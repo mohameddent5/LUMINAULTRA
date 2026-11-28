@@ -1957,7 +1957,7 @@ export default function Studio() {
   const muted = hc ? "text-white" : "text-slate-300";
   const btnBase =
     "min-h-[56px] px-6 rounded-2xl font-semibold inline-flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-200 disabled:opacity-40 disabled:cursor-not-allowed transition-transform active:scale-[0.98]";
-  const primary = `${btnBase} ${hc ? "bg-amber-200 text-black" : "bg-sky-700 text-white hover:bg-sky-600"}`;
+  const primary = `${btnBase} ${hc ? "bg-amber-200 text-black" : "lu-btn text-white"}`;
   const ghost = `${btnBase} ${hc ? "border-2 border-white text-white" : "border border-white/25 text-white hover:bg-white/10"}`;
   const iconBtn = `min-h-[44px] min-w-[44px] px-3 rounded-xl inline-flex items-center justify-center gap-1.5 text-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-200 ${
     hc ? "border-2 border-white" : "border border-white/20 hover:bg-white/10"
@@ -2071,7 +2071,7 @@ export default function Studio() {
 
             {cameraOn ? (
               <div className="space-y-4">
-                <div className="relative rounded-2xl overflow-hidden bg-black" dir="ltr">
+                <div className="relative rounded-3xl overflow-hidden bg-black lu-cam" dir="ltr">
                   <video
                     ref={videoRef}
                     playsInline
@@ -2083,6 +2083,7 @@ export default function Studio() {
                     className="pointer-events-none absolute inset-0 flex items-center justify-center"
                   >
                     <div className="w-[48%] aspect-[3/4] rounded-[50%] border-4 border-dashed border-white/60" />
+                    <span className="lu-corner tl" /><span className="lu-corner tr" /><span className="lu-corner bl" /><span className="lu-corner br" />
                   </div>
                 </div>
                 <p

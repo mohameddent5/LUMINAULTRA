@@ -160,10 +160,10 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
   return (
     <div className="space-y-3" data-testid="dsd-flow">
-      <div role="tablist" className="flex gap-2">
+      <div role="tablist" className="lu-seg sticky top-[68px] z-10 flex gap-1 p-1 rounded-full">
         {tabs.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={step === k} data-testid={`dsd-tab-${k}`} onClick={() => setStep(k)}
-            className={`min-h-[44px] px-4 rounded-full border text-base ${step === k ? "bg-sky-700 border-sky-400 text-white" : "border-white/30"}`}>{l}</button>
+            className={`min-h-[44px] px-4 rounded-full border text-base flex-1 ${step === k ? "lu-btn text-white border-transparent" : "border-transparent"}`}>{l}</button>
         ))}
       </div>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Optional calibration: width of an upper central incisor (mm), measured with a caliper on the patient
