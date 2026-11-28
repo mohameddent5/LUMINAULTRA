@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
+import type { Consensus } from "@/lib/consensus";
 import { smileArcFindings } from "@/lib/screening";
 import { autoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "./RefLinesEditor";
@@ -49,7 +50,7 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean) {
 }
 const FLAG = { ok: ["Right", "bg-emerald-400"], note: ["Uncertain / borderline", "bg-amber-300"], check: ["Wrong (outside goal)", "bg-red-400"] } as const;
 
-function Report({ src, input, flags, muted, card, fs }: { src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
+function Report({ src, input, flags, muted, card, fs, agree }: { agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
   const rows = useMemo(() => {
     const a = autoLines(input);
     const f: Finding[] = [...measureLines(a.lines)];
@@ -83,6 +84,15 @@ function Report({ src, input, flags, muted, card, fs }: { src: HTMLCanvasElement
       } catch { /* pixel read failed: cross-check skipped */ }
     }
     f.push(...smileArcFindings(input));
+    if (agree) {
+      const c = agree.c;
+      if (agree.running) f.push({ id: "agree", label: "Tooth analysis across extra frames", value: "running...", level: "note", note: "Three more frames of the same smile are being read. The numbers above come from the best frame alone until this finishes." });
+      else if (!c) f.push({ id: "agree", label: "Tooth analysis across extra frames", value: "not enough frames agreed to report", level: "note", note: "Fewer than 3 frames could be read, or the upper-tooth count tied between frames. Treat the single-frame numbers with care." });
+      else {
+        const r1b = (v: number) => Math.round(v * 10) / 10;
+        f.push({ id: "agree", label: `Tooth analysis across ${c.nTotal} frames`, value: `${c.count ? `${c.count.mode} upper teeth in ${c.count.agree} of ${c.nTotal} frames` : "tooth count not agreed"}${c.mid ? `; dental midline ${r1b(c.mid.med)} mm off (spread ${r1b(c.mid.mad)}, ${c.mid.n} frames)` : "; midline not agreed"}${c.gum ? `; gum show (box top) ${r1b(c.gum.med)} mm (spread ${r1b(c.gum.mad)})` : ""}${c.arc ? `; smile arc ${c.arc.mode} in ${c.arc.agree} of ${c.nTotal}` : ""}`, level: c.count ? "ok" : "note", note: `Frames whose tooth count differed from the most common count were dropped (${c.nTotal - c.nUsed} of ${c.nTotal}). Plain majority and median, no tuned thresholds. On a test with one held-out photo copied 9 times (re-encoded and nudged) the single-frame midline error ranged from 0.2 to 8.3 mm and the tooth count from 6 to 7, which is why this row exists. Spread shows repeatability, not accuracy. Untested on a real camera.${c.flagged.yes > 0 && c.flagged.yes < c.flagged.of ? ` The braces or decay flag was raised in ${c.flagged.yes} of ${c.flagged.of} frames, so it is not stable.` : ""}` });
+      }
+    }
     if (fs && typeof fs.tiltDeg === "number") {
       f.push({ id: "phone-tilt", label: "Phone tilt during capture (sensor)", value: `${(Math.round(fs.tiltDeg * 10) / 10)}° sideways; eye line in the image ${(Math.round(fs.eye.med * 10) / 10)}°`, level: "note", note: "Head roll and camera roll cannot be told apart from the image alone. The phone's tilt sensor gives the camera roll, but its sign differs between the front and back camera and is not verified on a live device yet, so the two numbers are shown side by side and NOT subtracted. If the tilt is near 0, the eye line angle is mostly head roll. Untested on a live camera." });
     }
@@ -129,7 +139,7 @@ function Report({ src, input, flags, muted, card, fs }: { src: HTMLCanvasElement
   );
 }
 
-export function DsdFlow({ frameStats, src, input, flags, caseKey, muted, card }: { frameStats?: FrameStats | null; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; caseKey: string; muted: string; card: string }) {
+export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, card }: { agree?: { c: Consensus | null; running: boolean } | null; frameStats?: FrameStats | null; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; caseKey: string; muted: string; card: string }) {
   const [step, setStep] = useState<"trace" | "design" | "report">("trace");
   const tabs = [["trace", "1. Tracing"], ["design", "2. Design"], ["report", "3. Report"]] as const;
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
@@ -143,7 +153,7 @@ export function DsdFlow({ frameStats, src, input, flags, caseKey, muted, card }:
       </div>
       <div hidden={step !== "trace"}><RefLinesEditor src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
       <div hidden={step !== "design"}><ProposedDesign src={src} input={input} flags={flags} muted={muted} card={box} /></div>
-      <div hidden={step !== "report"}><Report src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
+      <div hidden={step !== "report"}><Report agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
     </div>
   );
 }

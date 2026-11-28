@@ -24,6 +24,8 @@ export interface Finding {
   unreliable?: string;
   /** what it means and how sure we are */
   note: string;
+  /** the number behind the value, in mm, for consensus across frames (midline: signed toward the patient's left; gum-show: mm) */
+  num?: number;
 }
 
 /** assumed width of an upper central incisor, only used to turn a ratio into an approximate mm figure */
@@ -110,6 +112,7 @@ export function measureLines(L: RefLines): Finding[] {
     const sc = scaleOf(L);
     const mm = Math.abs(dx) / sc.ppm;
     out.push({
+      num: dx > 0 ? mm : -mm,
       id: "midline", label: "Dental midline vs facial midline",
       value: `${r1(ratio * 100)}% of central width (${sc.tag === "calibrated" ? "" : "about "}${r1(mm)} mm, ${sc.tag}) toward ${side(dx)}`,
       level: ratio > 0.35 ? "check" : ratio > 0.2 ? "note" : "ok",
@@ -145,6 +148,7 @@ export function measureLines(L: RefLines): Finding[] {
     const gum = (L.ctop - L.marks.upperLip.y) / ppm;
     const cal = sc.text;
     out.push({
+      num: gum,
       id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: gum <= 0 ? `none (lip covers about ${r1(-gum)} mm of crown)` : `${r1(gum)} mm`,
       level: gum > 3 ? "check" : gum > 2 ? "note" : "ok",
       note: `Goal: 0 to 2 mm ok, 2 to 3 mm borderline, above 3 mm gummy. Only valid if the photo is a natural posed smile. The top of the tooth box stands in for the gingival margin; on the one photo with hand-marked cervical margins it sat 7 to 21% of the box height above them (median 16%, 7 teeth), so this number is probably too high by 1 to 2 mm, and the lip edge comes from the face mesh; ${cal}.`,

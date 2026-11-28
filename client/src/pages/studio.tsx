@@ -26,6 +26,8 @@ import {
   Type,
   UserRound,
 } from "lucide-react";
+import { consensus, type Consensus, type FrameRes } from "@/lib/consensus";
+import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { RestDisplay } from "@/components/RestDisplay";
 import { samTeethRobust, type SamTeeth } from "@/lib/samTeeth";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
@@ -1156,6 +1158,7 @@ export default function Studio() {
   const [thumbs, setThumbs] = useState<Partial<Record<PresetKey, string>>>({});
   const [photoVersion, setPhotoVersion] = useState(0);
   const [frameStats, setFrameStats] = useState<FrameStats | null>(null);
+  const [agree, setAgree] = useState<{ c: Consensus | null; running: boolean } | null>(null);
   const guideRef = useRef<HTMLCanvasElement>(null);
   const revealed = useRef(0);
   const [live, setLive] = useState<{ ok: boolean; text: string } | null>(null);
@@ -1277,7 +1280,7 @@ export default function Studio() {
   const onFile = async (f: File | undefined) => {
     if (!f) return;
     sourceRef.current = "file";
-    setFrameStats(null);
+    setFrameStats(null); setAgree(null);
     const url = URL.createObjectURL(f);
     try {
       const im = await loadImage(url);
@@ -1294,7 +1297,7 @@ export default function Studio() {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return;
     sourceRef.current = "camera-single";
-    setFrameStats(null);
+    setFrameStats(null); setAgree(null);
     const c = toCanvas(v, v.videoWidth, v.videoHeight, 1280);
     stopCamera();
     await process(c);
@@ -1320,7 +1323,7 @@ export default function Studio() {
     let best = pool[0];
     for (const g of pool) if (peak(g) > peak(best)) best = g;
     sourceRef.current = "camera-burst";
-    setFrameStats(null);
+    setFrameStats(null); setAgree(null);
     setBurstMsg("");
     setSaved(false);
     setMsg("");
@@ -1369,6 +1372,8 @@ export default function Studio() {
     let prev: Uint8Array | null = null;
     const t0 = Date.now();
     const tilts: number[] = [];
+    const extras: HTMLCanvasElement[] = [];
+    let fn = 0;
     const onTilt = (e: DeviceOrientationEvent) => { if (typeof e.gamma === "number" && Number.isFinite(e.gamma)) tilts.push(e.gamma); };
     window.addEventListener("deviceorientation", onTilt);
     try {
@@ -1381,6 +1386,7 @@ export default function Studio() {
           prev = r.small;
           try { const g = faceGuides(f, small.width, small.height); samples.push({ eyeDeg: (Math.atan2(g.ipl[1].y - g.ipl[0].y, g.ipl[1].x - g.ipl[0].x) * 180) / Math.PI, comDeg: g.comCantDeg, midPct: g.midOffsetPct, irisRel: (g.irisPx || NaN) / small.width }); } catch { /* frame skipped */ }
           tr.add(r.m, () => toCanvas(v, v.videoWidth, v.videoHeight, 1280));
+          if (r.m.ok && fn++ % 8 === 0) { extras.push(toCanvas(v, v.videoWidth, v.videoHeight, 1280)); if (extras.length > 4) extras.splice(1, 1); }
         }
         await new Promise((r) => setTimeout(r, 60));
       }
@@ -1407,6 +1413,23 @@ export default function Studio() {
     console.info("[peak] gum ratio of picked frame (median of 5)", pick.ratio.toFixed(2), "range seen", rg?.map((x) => x.toFixed(2)).join("-"), "natural frames", tr.natural);
     setBusy(false);
     setStep(2);
+    // extra frames of the same smile, analysed after the first result is on screen; the Report shows their agreement when ready
+    const toRes = (g: Graded): FrameRes | null => {
+      if (!g.engine || !g.region) return null;
+      const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
+      const a = autoLines(inp), fs2 = measureLines(a.lines);
+      const arc = smileArcFindings(inp).find((x) => x.id === "smile-arc")?.value.split(" ")[0] ?? null;
+      return { nUp: g.engine.teeth.filter((t) => t.incisalDown).length, midMm: a.trusted ? fs2.find((x) => x.id === "midline")?.num ?? null : null, gumMm: fs2.find((x) => x.id === "gum-show")?.num ?? null, arc, flagged: checkTeeth(g.engine).length > 0 };
+    };
+    const first = toRes(withSam);
+    if (first && extras.length >= 2) {
+      setAgree({ c: null, running: true });
+      const res: FrameRes[] = [first];
+      for (const c of extras.slice(0, 3)) {
+        try { const r = toRes(await refineWithSam(await gradeFrame(c))); if (r) res.push(r); } catch { /* frame skipped */ }
+      }
+      setAgree({ c: consensus(res), running: false });
+    }
   };
   const trackRef = useRef<() => Promise<void>>(async () => {});
   trackRef.current = trackPeak;
@@ -2288,7 +2311,7 @@ export default function Studio() {
                   }} />
                 )}
                 {engine && region && originalRef.current && (
-                  <DsdFlow frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                  <DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches (possible decay). ${INVESTIGATIONAL.en}`] : []),

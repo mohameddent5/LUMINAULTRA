@@ -2,6 +2,7 @@
 import { summarizeFrames } from "../client/src/lib/frameStats";
 import { screen, measureLines, restDisplay } from "../client/src/lib/screening";
 import { autoDesign } from "../client/src/lib/autoDesign";
+import { consensus } from "../client/src/lib/consensus";
 import { designSvg } from "../client/src/lib/designExport";
 let failed = 0;
 const check = (n: string, ok: boolean) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}`); if (!ok) failed++; };
@@ -108,6 +109,17 @@ void row;
   const rd = restDisplay({ face: deep, teeth: teeth(), region })!;
   check("rest display: box edge below the lower lip is not measured and names the lip opening as the upper bound", rd.mm === null && /at most the lip opening/.test(rd.text));
   check("rest display: no face gives nothing", restDisplay({ face: null, teeth: teeth(), region }) === null);
+}
+{
+  // observed on 9 runs of one held-out smiling selfie (the original and 8 re-encoded, nudged copies); see docs/open-items.md
+  const R = (nUp: number, midMm: number | null, gumMm: number | null, arc: string | null, flagged = false) => ({ nUp, midMm, gumMm, arc, flagged });
+  const runs = [R(6, 0.9, 4.2, "consonant", true), R(6, 0.5, 3.5, "consonant", true), R(6, 0.2, 4.1, "consonant", true), R(6, 0.7, 3.4, "consonant"), R(6, 0.9, 4.6, "consonant", true), R(7, null, 4.0, "consonant", true), R(6, 0.4, 4.0, "consonant", true), R(6, 0.3, 4.3, "consonant"), R(7, null, 4.4, "consonant", true)];
+  const c = consensus(runs)!;
+  check("consensus: tooth count is the majority count (6 of 9), the two 7-tooth frames are dropped", c.count!.mode === 6 && c.count!.agree === 7 && c.nUsed === 7);
+  check("consensus: midline median over the kept frames is about 0.5 mm", !!c.mid && Math.abs(c.mid.med - 0.5) < 0.05);
+  check("consensus: an 8.3 mm spike frame with 7 teeth does not move the midline", Math.abs(consensus([...runs, R(7, 8.3, 4.4, "flat")])!.mid!.med - c.mid!.med) < 1e-9);
+  check("consensus: a 3 to 3 tie on tooth count gives no count and no numbers", (() => { const t2 = consensus([R(6, 1, 4, "a"), R(6, 1, 4, "a"), R(6, 1, 4, "a"), R(7, 1, 4, "a"), R(7, 1, 4, "a"), R(7, 1, 4, "a")])!; return t2.count === null && t2.mid === null; })());
+  check("consensus: fewer than 3 frames gives nothing", consensus(runs.slice(0, 2)) === null);
 }
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));
 console.log(failed ? `screening: ${failed} FAILED` : "screening: all checks passed");
