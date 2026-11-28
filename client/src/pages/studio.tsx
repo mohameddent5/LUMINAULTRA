@@ -14,6 +14,8 @@ import {
   Camera,
   Check,
   Contrast,
+  Moon,
+  Sun,
   Download,
   FolderOpen,
   ImagePlus,
@@ -29,6 +31,7 @@ import {
 import { consensus, type Consensus, type FrameRes } from "@/lib/consensus";
 import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { RestDisplay } from "@/components/RestDisplay";
+import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import { samTeethRobust, type SamTeeth } from "@/lib/samTeeth";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
@@ -1115,6 +1118,8 @@ export default function Studio() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("studioLang") === "ar" ? "ar" : "en"));
   const [big, setBig] = useState(() => localStorage.getItem("studioBig") === "1");
   const [hc, setHc] = useState(() => localStorage.getItem("studioHc") === "1");
+  const [theme, setTheme] = useState<Theme>(() => initialTheme());
+  useEffect(() => { applyTheme(theme, hc); }, [theme, hc]);
   const t = T[lang];
 
   const [step, setStep] = useState(0);
@@ -1945,7 +1950,7 @@ export default function Studio() {
 
   /* look and feel */
   const fs = big ? "text-xl" : "text-lg";
-  const bg = hc ? "bg-black text-white" : "bg-[#111827] text-slate-100";
+  const bg = hc ? "bg-black text-white" : "studio-bg text-slate-100";
   const card = hc ? "border-2 border-white bg-black" : "border border-white/15 bg-white/5";
   const muted = hc ? "text-white" : "text-slate-300";
   const btnBase =
@@ -1977,6 +1982,10 @@ export default function Studio() {
         <button className={iconBtn} onClick={() => setBig(!big)} aria-pressed={big} aria-label={t.textSize}>
           <Type className="w-4 h-4" aria-hidden />
           <span className="hidden sm:inline">{t.textSize}</span>
+        </button>
+        <button className={iconBtn} onClick={() => { const n: Theme = theme === "dark" ? "light" : "dark"; setTheme(n); saveTheme(n); }} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} data-testid="theme-toggle">
+          {theme === "dark" ? <Sun className="w-4 h-4" aria-hidden /> : <Moon className="w-4 h-4" aria-hidden />}
+          <span className="hidden sm:inline">{theme === "dark" ? "Light" : "Dark"}</span>
         </button>
         <button className={iconBtn} onClick={() => setHc(!hc)} aria-pressed={hc} aria-label={t.contrast}>
           <Contrast className="w-4 h-4" aria-hidden />
