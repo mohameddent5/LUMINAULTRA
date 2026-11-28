@@ -79,6 +79,9 @@ function Report({ src, input, flags, muted, card, fs }: { src: HTMLCanvasElement
         }
       } catch { /* pixel read failed: cross-check skipped */ }
     }
+    if (fs && typeof fs.tiltDeg === "number") {
+      f.push({ id: "phone-tilt", label: "Phone tilt during capture (sensor)", value: `${(Math.round(fs.tiltDeg * 10) / 10)}° sideways; eye line in the image ${(Math.round(fs.eye.med * 10) / 10)}°`, level: "note", note: "Head roll and camera roll cannot be told apart from the image alone. The phone's tilt sensor gives the camera roll, but its sign differs between the front and back camera and is not verified on a live device yet, so the two numbers are shown side by side and NOT subtracted. If the tilt is near 0, the eye line angle is mostly head roll. Untested on a live camera." });
+    }
     if (fs) {
       const r1 = (v: number) => Math.round(v * 10) / 10;
       const bad = fs.eye.sd > EYE_SD_TOL_DEG || fs.com.sd > EYE_SD_TOL_DEG;

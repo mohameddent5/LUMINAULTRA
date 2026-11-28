@@ -1,3 +1,4 @@
+import { autoDesign } from "@/lib/autoDesign";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput } from "@/lib/screening";
 
@@ -146,6 +147,20 @@ export function RefLinesEditor({ src, input, caseKey, muted, card }: { src: HTML
       </div>
       {showW && <p className={`text-sm ${muted}`} data-testid="reflines-width-note">Tooth width and W/H labels come from the detected tooth boxes, which are rough (they can include gum, shadow or a neighbour): treat them as about plus or minus 15% and check by eye. Goal W/H is about 75%; amber means more than 12 points away from it.</p>}
       <p className={`text-sm ${muted}`}>{pxPerMm ? "mm values use the width you entered for the central teeth, so they are only as good as that number and the tooth boxes." : "Without a width, mm values assume 8.5 mm for a central incisor and are marked about."}</p>
+      {(() => {
+        const tr = autoDesign(input, src)?.traced || [];
+        if (!tr.length) return null;
+        return (
+          <table className={`text-sm ${muted} w-full`} data-testid="traced-table">
+            <caption className="text-left font-semibold">Traced per tooth (as detected, not idealized; estimated)</caption>
+            <thead><tr><th className="text-left">Tooth</th><th>Width mm</th><th>Crown height mm (gum step)</th><th>W/H</th><th>Note</th></tr></thead>
+            <tbody>{tr.map((t) => (
+              <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center">{t.wMm.toFixed(1)}</td><td className="text-center">{t.hMm === null ? "not found" : t.hMm.toFixed(1)}</td><td className="text-center">{t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
+            ))}</tbody>
+            <tfoot><tr><td colSpan={5}>Boxes are rough (plus or minus 15%) and the gum step was tuned on one photo; heights read from a gum margin that was found, never filled in.</td></tr></tfoot>
+          </table>
+        );
+      })()}
       <ul className="space-y-2">
         {findings.map((f) => (
           <li key={f.id} className="text-base" data-testid={`screen-${f.id}`}>

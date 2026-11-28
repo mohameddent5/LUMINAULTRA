@@ -1368,6 +1368,9 @@ export default function Studio() {
     const samples: FrameSample[] = [];
     let prev: Uint8Array | null = null;
     const t0 = Date.now();
+    const tilts: number[] = [];
+    const onTilt = (e: DeviceOrientationEvent) => { if (typeof e.gamma === "number" && Number.isFinite(e.gamma)) tilts.push(e.gamma); };
+    window.addEventListener("deviceorientation", onTilt);
     try {
       const lm = await getLandmarker();
       while (Date.now() - t0 < 8000 && !tr.done) {
@@ -1390,7 +1393,10 @@ export default function Studio() {
     setBusy(true);
     setBurstMsg("");
     sourceRef.current = "camera-burst";
-    setFrameStats(summarizeFrames(samples));
+    window.removeEventListener("deviceorientation", onTilt);
+    const fsum = summarizeFrames(samples);
+    const tsorted = [...tilts].sort((a, b) => a - b);
+    setFrameStats(fsum ? { ...fsum, tiltDeg: tsorted.length >= 5 ? tsorted[tsorted.length >> 1] : null } : fsum);
     setSaved(false);
     setMsg("Reading each tooth...");
     const g = await gradeFrame(pick.frame);

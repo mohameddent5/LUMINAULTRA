@@ -23,6 +23,8 @@ export interface AutoDesign {
   midline: [P2, P2];
   /** proposed changes from the measured tracing to the ideal, in mm; empty when the tracing is within the measurement error */
   corrections: string[];
+  /** per detected tooth, as traced (not idealized) */
+  traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
   bbox: { x0: number; y0: number; x1: number; y1: number };
 }
@@ -82,6 +84,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null): 
   const zenLat = Math.min(1 / mmPerPx, 0.12 * Hc); // 1 mm more incisal, capped
   const teeth: DesignTooth[] = [];
   const corrections: string[] = [];
+  const traced: AutoDesign["traced"] = [];
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
   let fitted = 0;
   for (const side of ["R", "L"] as const) {
@@ -103,12 +106,15 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null): 
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
+      const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null };
+      traced.push(tr);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
       if (Math.abs(dw - w * mmPerPx) >= tolMm) corrections.push(`${dw > w * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - w * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(w * mmPerPx).toFixed(1)} mm)`);
       if (photo) {
         const gy = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
         if (gy !== null && gy >= y0 + det.by - 0.02 * det.bh && gy <= y0 + det.by + 0.4 * det.bh) {
           const hm = (y0 + det.by + det.bh - gy) * mmPerPx, hi = h * mmPerPx;
+          tr.hMm = hm; tr.wh = dw / hm;
           if (Math.abs(hi - hm) >= tolMm) corrections.push(`${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)`);
         }
       }
@@ -131,7 +137,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null): 
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
   const half = S * 0.62;
   return {
-    teeth, gum, gumCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
+    teeth, gum, gumCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: widthBasis },
