@@ -1,0 +1,11 @@
+import { summarizeFrames, type FrameSample } from "../client/src/lib/frameStats";
+const mk = (e: number, c: number, m: number, i: number): FrameSample => ({ eyeDeg: e, comDeg: c, midPct: m, irisRel: i });
+let fail = 0; const ok = (c: boolean, n: string) => { if (!c) { fail++; console.error("FAIL", n); } else console.log("ok", n); };
+const steady = Array.from({ length: 12 }, (_, k) => mk(1 + 0.1 * (k % 3), -1, 2, 0.05 + 0.0005 * (k % 2)));
+const a = summarizeFrames(steady)!; ok(a.n === 12 && a.dropped === 0, "steady: nothing dropped");
+const glitch = [...steady, mk(14, -1, 2, 0.05), mk(1, 9, 2, 0.05)];
+const b = summarizeFrames(glitch)!; ok(b.dropped === 2 && b.eye.sd < 1, "two glitch frames dropped, spread stays small");
+const few = [mk(1, 1, 1, 0.05), mk(30, 1, 1, 0.05), mk(1, 1, 1, 0.05)]; ok(summarizeFrames(few) === null, "fewer than 5 frames gives no stats");
+const noisy = Array.from({ length: 12 }, (_, k) => mk(k * 2, k, k, 0.05 + 0.002 * k));
+const c = summarizeFrames(noisy)!; ok(c.n >= 5, "a uniformly noisy capture is kept, not emptied");
+process.exit(fail ? 1 : 0);
