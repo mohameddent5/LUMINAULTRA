@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
+import { smileArcFindings } from "@/lib/screening";
 import { autoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "./RefLinesEditor";
 import { ProposedDesign } from "./ProposedDesign";
@@ -53,6 +54,8 @@ function Report({ src, input, flags, muted, card, fs }: { src: HTMLCanvasElement
     const a = autoLines(input);
     const f: Finding[] = [...measureLines(a.lines)];
     if (a.asym) f.push(a.asym);
+    const nUp = input.teeth.filter((t) => t.incisalDown).length;
+    if (nUp % 2 === 1) for (const x of f) if (x.id === "midline" || x.id === "midline-angle") x.unreliable = `an odd number of upper teeth (${nUp}) was found, so the gap taken as the dental midline may be one tooth off`;
     if (!a.enough) f.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so tooth-based numbers are not available." });
     else if (!a.trusted) f.push({ id: "midline-unreliable", label: "Dental midline", value: "n/a", level: "note", note: "The row found is not symmetric enough (missing, broken or merged tooth): mark by eye." });
     if (a.centrals && a.lines.marks?.upperLip && a.lines.cw) {
@@ -79,6 +82,7 @@ function Report({ src, input, flags, muted, card, fs }: { src: HTMLCanvasElement
         }
       } catch { /* pixel read failed: cross-check skipped */ }
     }
+    f.push(...smileArcFindings(input));
     if (fs && typeof fs.tiltDeg === "number") {
       f.push({ id: "phone-tilt", label: "Phone tilt during capture (sensor)", value: `${(Math.round(fs.tiltDeg * 10) / 10)}° sideways; eye line in the image ${(Math.round(fs.eye.med * 10) / 10)}°`, level: "note", note: "Head roll and camera roll cannot be told apart from the image alone. The phone's tilt sensor gives the camera roll, but its sign differs between the front and back camera and is not verified on a live device yet, so the two numbers are shown side by side and NOT subtracted. If the tilt is near 0, the eye line angle is mostly head roll. Untested on a live camera." });
     }

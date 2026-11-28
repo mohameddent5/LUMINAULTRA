@@ -286,6 +286,12 @@ export function restDisplay(inp: ScreenInput): { mm: number | null; px: number; 
   const lipY = ry(f.marks.upperLip);
   const edgeY = cen.reduce((a, t) => a + ry({ x: inp.region.x0 + t.cx, y: inp.region.y0 + t.by + t.bh }), 0) / cen.length;
   const px = edgeY - lipY;
+  // geometry: a tooth seen at rest lies inside the lip opening, so a box edge below the lower inner lip means the box holds more than the visible tooth
+  const lo = f.lowerLip && f.lowerLip.length > 5 && f.irisPx ? f.lowerLip[5] : null;
+  if (lo && f.irisPx) {
+    const gapPx = ry(lo) - lipY;
+    if (px > gapPx + 0.1 * f.irisPx) return { mm: null, px, errPct: 0, text: `The tooth box reaches below the lower lip, so it includes more than the visible tooth. The incisor display can be at most the lip opening, about ${Math.max(0, gapPx / (f.irisPx / IRIS_MM)).toFixed(1)} mm here; not measured` };
+  }
   if (!f.irisPx) return { mm: null, px, errPct: 0, text: "no iris found, so no mm value" };
   const mm = px / (f.irisPx / IRIS_MM);
   return { mm: Math.max(0, mm), px, errPct: 12, text: mm <= 0 ? "central edges are not below the upper lip" : mm > 8 ? "Over 8 mm is more than a relaxed lip shows, so this photo is probably a smile, not a rest photo. Retake with the lips relaxed" : "" };

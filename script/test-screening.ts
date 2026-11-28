@@ -104,6 +104,9 @@ void row;
   check("rest display: closed lips and no teeth says no incisor visible, 0 mm", rc.mm === 0 && /closed/.test(rc.text));
   const ro = restDisplay({ face: lips(0.6), teeth: [], region })!;
   check("rest display: open lips and no teeth found is not measurable, never 0", ro.mm === null);
+  const deep: any = { ...f, lowerLip: [0, 1, 2, 3, 4].map(() => ({ x: 0, y: 0 })).concat([{ x: 300, y: 190 }]) }; // lip opening 10 px, box edge 20 px below the upper lip
+  const rd = restDisplay({ face: deep, teeth: teeth(), region })!;
+  check("rest display: box edge below the lower lip is not measured and names the lip opening as the upper bound", rd.mm === null && /at most the lip opening/.test(rd.text));
   check("rest display: no face gives nothing", restDisplay({ face: null, teeth: teeth(), region }) === null);
 }
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));
