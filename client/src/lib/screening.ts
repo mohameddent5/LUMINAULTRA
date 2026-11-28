@@ -19,6 +19,8 @@ export interface Finding {
   label: string;
   /** measured value with unit, or "n/a" */
   value: string;
+  /** short uncalibrated range, e.g. "range 4.4 to 4.8 mm"; the basis is shown once in the Report */
+  range?: string;
   level: Level;
   /** set when the number is not trustworthy on this photo: the reason. Show "not reliable, check by eye" instead of the value. */
   unreliable?: string;

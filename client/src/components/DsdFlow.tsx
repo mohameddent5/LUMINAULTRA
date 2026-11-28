@@ -17,7 +17,7 @@ const SRC: Record<string, [string, string]> = {
   "eye-line": ["teaching norm", "DSD protocol (PMID 28196157)"], commissure: ["teaching norm", "PMC3010027"], thirds: ["teaching norm", "PMC3010027"], "lower-third": ["teaching norm", "PMC3010027"],
   midline: ["teaching norm", "over 2 mm is often tolerated if parallel to the facial midline (PMC6112329)"], "midline-angle": ["evidence", "cant noticed by over 90% of raters at 4 degrees (PMC3668882); our 2 degree note is a screening choice"],
   "incisal-plane": ["evidence", "cant noticed by over 90% of raters at 4 degrees (PMC3668882); our 2 degree note is a screening choice"],
-  "gum-show": ["evidence", "up to about 3 mm accepted (doi 10.1038/s41598-023-45641-y); 0 to 2 ideal is a teaching norm"], "gum-box": ["evidence", "same thresholds; box top tends to read high"], "gum-colour": ["evidence", "same gum display thresholds; estimate checked on one labelled photo only"], "scale-check": ["assumption", "iris 11.7 mm and central 8.5 mm are population averages"], "incisal-asym": ["teaching norm", "PMC6112329"],
+  "gum-show": ["evidence", "up to about 3 mm accepted (doi 10.1038/s41598-023-45641-y); 0 to 2 ideal is a teaching norm"], "gum-box": ["evidence", "same thresholds; box top tends to read high"], "gum-colour": ["evidence", "same gum display thresholds; estimate checked on one labelled photo only"], "scale-check": ["assumption", "iris 12.2 mm and central 8.5 mm are population averages"], "incisal-asym": ["teaching norm", "PMC6112329"],
 };
 const VERIFY: Record<string, string> = {
   "eye-line": "Retake level or confirm head position before trusting the other angles.",
@@ -31,17 +31,17 @@ const VERIFY: Record<string, string> = {
   "incisal-asym": "Verify on the mouth with a mirror, not from the photo box.",
 };
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-function printReport(rows: Finding[], flags: string[], calibrated: boolean) {
+function printReport(rows: Finding[], flags: string[], calibrated: boolean, scaleText: string) {
   const w = window.open("", "_blank");
   if (!w) return;
   const key = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
   const flagged = rows.filter((r) => r.level !== "ok").length;
-  const card = (r: Finding) => `<div class="card"><b>${esc(r.label)}: ${esc(r.unreliable ? "check by eye" : r.value)}</b><div>${r.unreliable ? "Not reliable on this photo" : r.level === "check" ? "Outside the goal on this photo" : "Borderline or uncertain"} (goal: ${esc(GOAL[r.id] || "n/a")})</div><div class="v">Verify: ${esc(VERIFY[r.id] || "Check clinically.")}</div></div>`;
-  const snap = rows.map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.unreliable ? "Not reliable, check by eye: " + r.unreliable : r.value)}</td><td>${esc(GOAL[r.id] || "")}${SRC[r.id] ? `<br><small>${esc(SRC[r.id][0] + ": " + SRC[r.id][1])}</small>` : ""}</td><td>${r.unreliable ? "Check by eye" : r.level === "ok" ? "Right" : r.level === "note" ? "Uncertain" : "Wrong"}</td></tr>`).join("");
+  const card = (r: Finding) => `<div class="card"><b>${esc(r.label)}: ${esc(r.unreliable ? "check by eye" : r.value + (r.range ? " (" + r.range + ")" : ""))}</b><div>${r.unreliable ? "Not reliable on this photo" : r.level === "check" ? "Outside the goal on this photo" : "Borderline or uncertain"} (goal: ${esc(GOAL[r.id] || "n/a")})</div><div class="v">Verify: ${esc(VERIFY[r.id] || "Check clinically.")}</div></div>`;
+  const snap = rows.map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.unreliable ? "Not reliable, check by eye: " + r.unreliable : r.value + (r.range ? " (" + r.range + ")" : ""))}</td><td>${esc(GOAL[r.id] || "")}${SRC[r.id] ? `<br><small>${esc(SRC[r.id][0] + ": " + SRC[r.id][1])}</small>` : ""}</td><td>${r.unreliable ? "Check by eye" : r.level === "ok" ? "Right" : r.level === "note" ? "Uncertain" : "Wrong"}</td></tr>`).join("");
   const list = ["Review key findings before the patient is seated.", "Prepare full-smile and at-rest photographs for clinical comparison.", ...(rows.some((r) => r.id === "gum-show" && r.level !== "ok") ? ["Periodontal probing is recommended: gum show is outside the goal."] : []), "Frontal clinical photograph with a horizontal reference level may be useful.", ...(flagged >= 3 ? ["Several parameters flagged: consider mounted models before consultation."] : []), ...flags.map((f) => `Flag to check clinically: ${f}`)];
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pre-clinical DSD screening summary</title><style>body{font:13px/1.4 system-ui,sans-serif;margin:24px;color:#0f172a}h1{font-size:20px;margin:0}h2{background:#0e7490;color:#fff;padding:4px 8px;font-size:12px;margin:14px 0 6px}.card{border:1px solid #94a3b8;border-radius:8px;padding:8px;margin:6px 0}.v{color:#475569;font-size:12px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #e2e8f0;padding:3px 4px;text-align:left;vertical-align:top}.meta{display:flex;gap:24px;background:#f1f5f9;padding:6px 8px;margin-top:8px}li{margin:3px 0;list-style:none}li:before{content:"\\2610  "}small{color:#475569}</style></head><body>
 <h1>Pre-clinical DSD screening summary</h1><small>Screening only. Requires clinical verification before any decision. No single score is given on purpose.</small>
-<div class="meta"><span>Patient ID: ________</span><span>Date: ${esc(new Date().toLocaleString())}</span><span>Scale: ${calibrated ? "Calibrated on entered central width" : "Assumed 8.5 mm central incisor"}</span><span>Mode: single photo, no depth</span></div>
+<div class="meta"><span>Patient ID: ________</span><span>Date: ${esc(new Date().toLocaleString())}</span><span>Scale: ${esc(scaleText)}</span><span>Mode: single photo, no depth</span></div>
 <h2>KEY FINDINGS (${key.length})</h2>${key.length ? key.map(card).join("") : "<div class='card'>No measured parameter is outside its goal on this photo. Still verify clinically.</div>"}
 <h2>PARAMETER SNAPSHOT</h2><table><tr><th>Measure</th><th>Value</th><th>Goal</th><th>Flag</th></tr>${snap}</table>
 <h2>ADDITIONAL OBSERVATIONS</h2><div class="card">Heights in the design are derived (width / 0.78), not measured; 8.5 mm and 12.2 mm are population averages. Numbers come from a face mesh and rough tooth boxes (about 5 to 15% error); gum show and mm values are estimates (about 1 mm). Decay flags are investigational.</div>
@@ -113,29 +113,32 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
       const e = sc0.errPct / 100, q = (v: number) => Math.round(v * 10) / 10;
       for (const x of f) if (x.num !== undefined && !x.unreliable && (x.id === "gum-show" || x.id === "midline")) {
         const m0 = /^(-?[\d.]+) mm/.exec(x.value); if (!m0) continue; const v = Math.abs(parseFloat(m0[1])), lo = q(v * (1 - e)), hi = q(v * (1 + e));
-        x.value = `${x.value} (range ${lo} to ${hi} mm ${sc0.tag === "iris" ? `from the published iris-scale error ±${sc0.errPct}%, not validated on teeth; the eye-to-tooth gap and the rough tooth boxes add unquantified error` : `from the assumed 8.5 mm central (±${sc0.errPct}%, our own estimate); tooth boxes add error`})`;
+        x.range = `range ${lo} to ${hi} mm`;
       }
     }
     return f;
   }, [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
   const gum = rows.find((r) => r.id === "gum-show");
+  const scTag = useMemo(() => { const a = autoLines(input); if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm; return scaleOf(a.lines); }, [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
+  const basis = scTag.tag === "iris" ? `Range from the published iris-scale error (±${scTag.errPct}%, Sci Rep 2023), not validated on teeth. The eye-to-tooth gap and the rough tooth boxes add error that is not quantified.` : scTag.tag === "assumed" ? `Range from an assumed 8.5 mm central incisor (±${scTag.errPct}%, our own estimate). Enter a caliper width to calibrate.` : "Scale from your caliper width; the rough tooth boxes still add about 15%.";
   const calibrated = !!(calMm && calMm > 3 && calMm < 15);
   return (
     <section className={`${card} w-full`} data-testid="dsd-report">
       <h3 className="text-xl font-semibold">Report for the dentist</h3>
       <div className="rounded-xl border border-white/20 p-3 mt-2" data-testid="report-headline">
         <div className={muted}>Headline: gum show at this smile</div>
-        <div className="text-2xl font-semibold">{gum ? (gum.unreliable ? "not reliable, check by eye" : gum.value) : "not measurable"}</div>
-        <div className={muted}>{gum ? gum.note : "Needs a face in frame (lip edge) and 4 or more upper teeth. Without a calibrated central width it assumes an 8.5 mm central incisor."}</div>
+        <div className="text-3xl font-semibold">{gum ? (gum.unreliable ? "not reliable, check by eye" : gum.value) : "not measurable"}{gum?.range && !gum.unreliable ? <span className="text-base font-normal opacity-75"> ({gum.range})</span> : null}</div>
+        <div className={`${muted} text-sm`}>{basis}</div>
+        <details className={`${muted} text-sm`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">How this was measured</summary>{gum ? gum.note : "Needs a face in frame (lip edge) and 4 or more upper teeth. Without a calibrated central width it assumes an 8.5 mm central incisor."}</details>
       </div>
-      <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" onClick={() => printReport(rows, flags, calibrated)}>Print or save the report (one page)</button>
+      <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" onClick={() => printReport(rows, flags, calibrated, scTag.tag === "calibrated" ? "Calibrated on the caliper width entered" : scTag.tag === "iris" ? "Iris 12.2 mm, published error about 4%, not validated on teeth" : "Assumed 8.5 mm central incisor, about 20%")}>Print or save the report (one page)</button>
       <table className="w-full table-fixed text-left mt-3 text-base"><colgroup><col style={{ width: "42%" }} /><col style={{ width: "20%" }} /><col style={{ width: "20%" }} /><col style={{ width: "18%" }} /></colgroup>
         <thead><tr className={muted}><th className="py-1 pr-2">Measure</th><th className="pr-2">Value</th><th className="pr-2">Goal</th><th>Flag</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className="border-t border-white/10 align-top" data-testid={`report-${r.id}`}>
-              <td className="py-2 pr-2">{r.label}<div className={`text-sm ${muted}`}>{r.note}</div></td>
-              <td className="pr-2 break-words">{r.unreliable ? `Not reliable, check by eye (${r.unreliable})` : r.value}</td>
+              <td className="py-2 pr-2">{r.label}<details className={`text-sm ${muted}`}><summary className="cursor-pointer underline min-h-[32px] flex items-center">Details</summary>{r.note}</details></td>
+              <td className="pr-2 break-words">{r.unreliable ? <>Not reliable, check by eye<details className={`text-sm ${muted}`}><summary className="cursor-pointer underline">Why</summary>{r.unreliable}</details></> : <>{r.value}{r.range && <div className={`text-sm ${muted}`}>{r.range}</div>}</>}</td>
               <td className="pr-2">{GOAL[r.id] || ""}{SRC[r.id] && <div className={`text-sm ${muted}`}>{SRC[r.id][0]}: {SRC[r.id][1]}</div>}</td>
               <td><span className={`inline-block w-3 h-3 rounded-full mr-1 ${r.unreliable ? "bg-slate-400" : FLAG[r.level][1]}`} />{r.unreliable ? "Check by eye" : FLAG[r.level][0]}</td>
             </tr>
@@ -143,7 +146,7 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
         </tbody>
       </table>
       {flags.length > 0 && <ul className={`${muted} list-disc pl-5 mt-2`}>{flags.map((x) => <li key={x}>Flag: {x}</li>)}</ul>}
-      <p className={`${muted} mt-2`}>Confidence: measured on one 2D photo with no depth, from a face mesh and rough tooth boxes (about 5 to 15% error). Goals are marked "teaching norm" or "evidence" with their source. Tooth heights in the design are derived from a W/H goal (width / 0.78), not measured. The 8.5 mm central and 11.7 mm iris are population-average assumptions. Buccal corridor is not scored because the evidence is mixed. "Right" means inside the goal on this photo, not a diagnosis. Any decay or braces flag is for the dentist to check clinically. There is no single DSD score on purpose.</p>
+      <p className={`${muted} mt-2`}>Confidence: measured on one 2D photo with no depth, from a face mesh and rough tooth boxes (about 5 to 15% error). Goals are marked "teaching norm" or "evidence" with their source. Tooth heights in the design are derived from a W/H goal (width / 0.78), not measured. The 8.5 mm central and 12.2 mm iris are population-average assumptions. Buccal corridor is not scored because the evidence is mixed. "Right" means inside the goal on this photo, not a diagnosis. Any decay or braces flag is for the dentist to check clinically. There is no single DSD score on purpose.</p>
     </section>
   );
 }
