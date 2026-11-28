@@ -108,6 +108,14 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
       const w = input.teeth.filter((t) => t.incisalDown).sort((x, y) => x.cx - y.cx);
       f.push({ id: "teeth-found", label: "Upper teeth found", value: `${w.length}`, level: w.length >= 6 ? "ok" : "note", note: "Teeth the automatic outline found; design uses the 6 nearest the midline." });
     }
+    const sc0 = scaleOf(a.lines);
+    if (sc0.tag !== "calibrated") {
+      const e = sc0.errPct / 100, q = (v: number) => Math.round(v * 10) / 10;
+      for (const x of f) if (x.num !== undefined && !x.unreliable && (x.id === "gum-show" || x.id === "midline")) {
+        const m0 = /^(-?[\d.]+) mm/.exec(x.value); if (!m0) continue; const v = Math.abs(parseFloat(m0[1])), lo = q(v * (1 - e)), hi = q(v * (1 + e));
+        x.value = `${x.value} (range ${lo} to ${hi} mm, uncalibrated scale ±${sc0.errPct}%; tooth boxes add error)`;
+      }
+    }
     return f;
   }, [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
   const gum = rows.find((r) => r.id === "gum-show");
