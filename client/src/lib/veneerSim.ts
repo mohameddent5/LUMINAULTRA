@@ -24,7 +24,7 @@ export function cropOf(d: AutoDesign, src: { width: number; height: number }, ma
  * The photo's own light and shadow inside each shape is kept (luminance relative to the mean), so the result keeps texture and shine.
  * Colour only: tooth outlines are not reshaped (that would need the lip and gum redrawn). Illustrative only.
  */
-export function renderVeneer(canvas: HTMLCanvasElement, src: HTMLCanvasElement, d: AutoDesign, rgb: [number, number, number], strength = 0.7) {
+export function renderVeneer(canvas: HTMLCanvasElement, src: HTMLCanvasElement, d: AutoDesign, rgb: [number, number, number], strength = 0.7, reshape = false) {
   const { sx, sy, sw, sh, scale } = cropOf(d, src);
   canvas.width = Math.round(sw * scale); canvas.height = Math.round(sh * scale);
   const g = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -69,6 +69,28 @@ export function renderVeneer(canvas: HTMLCanvasElement, src: HTMLCanvasElement, 
     if (a <= 0.01) continue;
     const k = Math.max(0.4, Math.min(1.0, Math.pow(lum[i] / ref, 1.4)));
     for (let c = 0; c < 3; c++) px[i * 4 + c] = Math.round(px[i * 4 + c] * (1 - a) + Math.min(255, rgb[c] * k) * a);
+  }
+  if (reshape) {
+    // Trial: where the proposed shape is wider or longer than the visible tooth, extend the tooth into the dark mouth only.
+    // Never above the visible gum edge of the tooth, and never over lip (red): gum and lip are left as photographed.
+    const top = new Int32Array(W).fill(-1);
+    for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (wt[y * W + x] > 0.5) { top[x] = y; break; }
+    const sm = new Int32Array(W).fill(-1);
+    for (let x = 0; x < W; x++) { const v: number[] = []; for (let k = -6; k <= 6; k++) { const t = top[Math.max(0, Math.min(W - 1, x + k))]; if (t >= 0) v.push(t); } if (v.length >= 5) { v.sort((p1, p2) => p1 - p2); sm[x] = v[Math.floor(v.length / 2)]; } }
+    // columns just outside the tooth row borrow the nearest tooth top, so a widened tooth keeps a flat top
+    let last = -1; for (let x = 0; x < W; x++) { if (sm[x] >= 0) last = sm[x]; else if (last >= 0 && mk[(Math.max(0, H >> 1) * W + x) * 4] > 0) sm[x] = last; }
+    last = -1; for (let x = W - 1; x >= 0; x--) { if (sm[x] >= 0) last = sm[x]; else if (last >= 0) sm[x] = last; }
+    g.putImageData(im, 0, 0);
+    const im3 = g.getImageData(0, 0, W, H); const p3 = im3.data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, a = mk[i * 4] / 255;
+      if (a <= 0.02 || wt[i] > 0.5 || sm[x] < 0 || y < sm[x]) continue;
+      const w2 = a * sig((rt - red[i]) / rs) * strength;
+      if (w2 <= 0.02) continue;
+      for (let c = 0; c < 3; c++) p3[i * 4 + c] = Math.round(p3[i * 4 + c] * (1 - w2) + rgb[c] * 0.66 * w2);
+    }
+    g.putImageData(im3, 0, 0);
+    return;
   }
   g.putImageData(im, 0, 0);
 }
