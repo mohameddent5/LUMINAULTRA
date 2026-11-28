@@ -89,3 +89,6 @@ Tab 4 "Preview": the visible teeth inside the proposed design are recoloured wit
 
 ## Reshape trial in Preview (11:13)
 "Colour and shape (trial)": where the proposed outline is wider or longer than the visible tooth, the tooth is extended into the dark mouth only (non-red, below the visible tooth top per column). Gum and lip are never redrawn, so no upward lengthening and no narrowing. On his smiling selfie the change is subtle (some fuller laterals, slightly jagged edges where it meets the dark area). Not a faithful designer mockup. Seen on one photo only, by eye. Default is the trial; "Colour only" stays one tap away.
+
+## Designer-style lines and middle-ground preview (11:20)
+Design overlay redrawn (lib/designDraw.ts): thin strokes with a soft dark halo, outlines, midline, incisal plane, smile arc through the incisal edges, gum zenith line, RED boundary hairlines, label chips (crown height inside, width below, one ratio legend). Preview trial now also lengthens up to 1.5 mm (our own cap, mm estimated) over the visible gum edge with a feathered blend, edge smoothed over the columns; lip never redrawn. Known flaws on his selfie: a faint line where the feather starts, pink streaks left on the right teeth, labels still close together on small crops. One photo, by eye. "Better than hand-drawn" is not shown: no designer or dentist comparison done.

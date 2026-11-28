@@ -11,6 +11,9 @@ export const SHADES: { id: string; name: string; rgb: [number, number, number] }
   { id: "a3", name: "A3", rgb: [220, 199, 163] },
 ];
 
+/** the most the trial extends a tooth upward over the visible gum edge, in mm (our own choice, estimate only: the mm scale is uncalibrated) */
+export const CAP_MM = 1.5;
+
 export function cropOf(d: AutoDesign, src: { width: number; height: number }, maxW = 760) {
   const bb = d.bbox, w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
   const padX = w * 0.35, padY = h * 0.6;
@@ -77,6 +80,9 @@ export function renderVeneer(canvas: HTMLCanvasElement, src: HTMLCanvasElement, 
     for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (wt[y * W + x] > 0.5) { top[x] = y; break; }
     const sm = new Int32Array(W).fill(-1);
     for (let x = 0; x < W; x++) { const v: number[] = []; for (let k = -6; k <= 6; k++) { const t = top[Math.max(0, Math.min(W - 1, x + k))]; if (t >= 0) v.push(t); } if (v.length >= 5) { v.sort((p1, p2) => p1 - p2); sm[x] = v[Math.floor(v.length / 2)]; } }
+    const real = new Uint8Array(W); for (let x = 0; x < W; x++) real[x] = sm[x] >= 0 ? 1 : 0;
+    // smooth the edge so the extension has no steps
+    { const k = Math.max(3, Math.round(W / 45)); for (let pass = 0; pass < 3; pass++) { const o = Int32Array.from(sm); for (let x = 0; x < W; x++) { if (!real[x]) continue; let t = 0, c = 0; for (let j = -k; j <= k; j++) { const xx = x + j; if (xx >= 0 && xx < W && real[xx]) { t += o[xx]; c++; } } sm[x] = Math.round(t / c); } } }
     // columns just outside the tooth row borrow the nearest tooth top, so a widened tooth keeps a flat top
     let last = -1; for (let x = 0; x < W; x++) { if (sm[x] >= 0) last = sm[x]; else if (last >= 0 && mk[(Math.max(0, H >> 1) * W + x) * 4] > 0) sm[x] = last; }
     last = -1; for (let x = W - 1; x >= 0; x--) { if (sm[x] >= 0) last = sm[x]; else if (last >= 0) sm[x] = last; }
@@ -88,6 +94,16 @@ export function renderVeneer(canvas: HTMLCanvasElement, src: HTMLCanvasElement, 
       const w2 = a * sig((rt - red[i]) / rs) * strength;
       if (w2 <= 0.02) continue;
       for (let c = 0; c < 3; c++) p3[i * 4 + c] = Math.round(p3[i * 4 + c] * (1 - w2) + rgb[c] * 0.66 * w2);
+    }
+    // limited, feathered extension above the visible tooth edge (a soft crown-lengthening look), capped at CAP_MM
+    const capPx = Math.max(2, (CAP_MM / d.mmPerPx) * scale);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, a = mk[i * 4] / 255;
+      if (a <= 0.02 || !real[x] || y >= sm[x]) continue;
+      const dist = sm[x] - y;
+      if (dist > capPx) continue;
+      const w3 = a * strength * 0.9 * Math.pow(1 - dist / capPx, 1.3);
+      for (let c = 0; c < 3; c++) p3[i * 4 + c] = Math.round(p3[i * 4 + c] * (1 - w3) + rgb[c] * 0.9 * w3);
     }
     g.putImageData(im3, 0, 0);
     return;

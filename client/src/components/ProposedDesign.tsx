@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { autoDesign } from "@/lib/autoDesign";
 import type { ScreenInput } from "@/lib/screening";
-import { smoothSegments, openSegments, designSvg } from "@/lib/designExport";
+import { drawDesignOverlay } from "@/lib/designDraw";
+import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design next to the untouched photo. Estimated from ratios; not a finished treatment plan. */
 export function ProposedDesign({ calMm, src, input, flags, muted, card }: { calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string }) {
@@ -20,33 +21,7 @@ export function ProposedDesign({ calMm, src, input, flags, muted, card }: { calM
       g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
       if (!after) continue;
       g.save(); g.scale(scale, scale); g.translate(-sx, -sy);
-      const lw = Math.max(1.2, sw / 330);
-      const path = (poly: { x: number; y: number }[]) => { g.beginPath(); g.moveTo(poly[0].x, poly[0].y); for (const s of smoothSegments(poly)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); g.closePath(); };
-      g.lineJoin = "round";
-      for (const t of d.teeth) { path(t.poly); g.fillStyle = "rgba(255,255,255,0.22)"; g.fill(); g.strokeStyle = "rgba(255,255,255,0.95)"; g.lineWidth = lw; g.stroke(); }
-      // full-width horizontal reference line (parallel to the incisal plane) and the plane itself over the teeth
-      const ux = Math.cos(d.angle), uy = Math.sin(d.angle), far = Math.max(sw, sh) * 2;
-      g.strokeStyle = "rgba(56,189,248,0.8)"; g.lineWidth = lw; g.beginPath(); g.moveTo(d.origin.x - ux * far, d.origin.y - uy * far); g.lineTo(d.origin.x + ux * far, d.origin.y + uy * far); g.stroke();
-      // scalloped gum line through the zeniths (papilla height is schematic)
-      g.strokeStyle = "#f472b6"; g.lineWidth = lw * 1.3; g.beginPath(); g.moveTo(d.gumCurve[0].x, d.gumCurve[0].y);
-      for (const s of openSegments(d.gumCurve)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y);
-      g.stroke();
-      g.fillStyle = "#f472b6"; for (const p of d.gum) { g.beginPath(); g.arc(p.x, p.y, lw * 1.6, 0, 6.3); g.fill(); }
-      if (d.tracedPlane) { g.strokeStyle = "#c084fc"; g.lineWidth = lw; g.setLineDash([lw * 4, lw * 2]); g.beginPath(); g.moveTo(d.tracedPlane[0].x, d.tracedPlane[0].y); g.lineTo(d.tracedPlane[1].x, d.tracedPlane[1].y); g.stroke(); g.setLineDash([]); }
-      g.strokeStyle = "#fcd34d"; g.beginPath(); g.moveTo(d.midline[0].x, d.midline[0].y); g.lineTo(d.midline[1].x, d.midline[1].y); g.stroke();
-      // height arrows (zenith to edge) with mm labels, ratio under each tooth
-      const fs = Math.max(7, sw / 46);
-      g.font = `600 ${fs}px sans-serif`; g.textAlign = "center";
-      for (const t of d.teeth) {
-        g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = lw * 0.8; g.beginPath(); g.moveTo(t.zenith.x, t.zenith.y + lw * 2); g.lineTo(t.edge.x, t.edge.y - lw * 2); g.stroke();
-        const lx = t.zenith.x, ly = (t.zenith.y + t.edge.y) / 2;
-        const tag = "";
-        g.fillStyle = "#fff"; g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lw * 2;
-        const hs = `${t.hMm.toFixed(1)}${tag}`, ws = `${t.wMm.toFixed(1)}`;
-        g.strokeText(hs, lx, ly); g.fillText(hs, lx, ly);
-        g.strokeText(ws, t.edge.x, t.edge.y + fs * 1.1); g.fillText(ws, t.edge.x, t.edge.y + fs * 1.1);
-        const rs = t.widthRel.toFixed(2); g.strokeText(rs, t.edge.x, t.edge.y + fs * 2.3); g.fillText(rs, t.edge.x, t.edge.y + fs * 2.3);
-      }
+      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 360));
       g.restore();
     }
   }, [d, src]);

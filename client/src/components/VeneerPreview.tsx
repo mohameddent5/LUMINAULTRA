@@ -40,7 +40,7 @@ export function VeneerPreview({ calMm, src, input, muted, card }: { calMm?: numb
     <section className={card} data-testid="veneer-preview">
       <h3 className="text-xl font-semibold">Preview (illustrative simulation)</h3>
       <p className="text-base font-semibold" data-testid="veneer-label">Illustrative simulation, not a treatment promise.</p>
-      <p className={`${muted} text-sm`}>The visible teeth inside the proposed design are recoloured with the chosen shade; the light and shadow of the photo are kept. {reshape ? "Shape trial: where the proposed outline is wider or longer than the visible tooth, the tooth is extended into the dark mouth only. Gum and lip are never redrawn, so teeth are not lengthened upward. " : "Colour only: tooth length and width are not changed. "}Drag the slider to compare.</p>
+      <p className={`${muted} text-sm`}>The visible teeth inside the proposed design are recoloured with the chosen shade; the light and shadow of the photo are kept. {reshape ? "Shape trial: where the proposed outline is wider or longer than the visible tooth, the tooth is extended into the dark mouth only. The edge near the gum is lengthened by at most about 1.5 mm with a soft feathered blend (the mm is an estimate); lip is never redrawn. " : "Colour only: tooth length and width are not changed. "}Drag the slider to compare.</p>
       <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Shade">
         {SHADES.map((s) => (
           <button key={s.id} type="button" role="radio" aria-checked={shade === s.id} data-testid={`shade-${s.id}`} onClick={() => setShade(s.id)}
@@ -65,7 +65,7 @@ export function VeneerPreview({ calMm, src, input, muted, card }: { calMm?: numb
       <input type="range" min={0} max={100} value={pos} onChange={(e) => setPos(+e.target.value)} className="w-full min-h-[44px]" aria-label="Before and after slider" data-testid="veneer-slider" />
       <div className="flex gap-2 items-center flex-wrap">
         <button type="button" className="px-3 py-1 rounded border min-h-[44px]" data-testid="veneer-png" onClick={exportPng}>Save before and after (PNG)</button>
-        <span className={`${muted} text-sm`}>{ms !== null ? `Drawn in ${ms} ms.` : ""} Shade colours are approximate on-screen colours, not a calibrated shade match. {reshape ? "Shape changes are limited to extending into the mouth opening; gum and lip are as photographed." : "Only colour changes; shape, gum and lip are as photographed."}</span>
+        <span className={`${muted} text-sm`}>{ms !== null ? `Drawn in ${ms} ms.` : ""} Shade colours are approximate on-screen colours, not a calibrated shade match. {reshape ? "Shape changes are capped: into the mouth opening, and at most about 1.5 mm (estimated) over the gum edge, feathered." : "Only colour changes; shape, gum and lip are as photographed."}</span>
       </div>
     </section>
   );
