@@ -1084,6 +1084,17 @@ function tierOf(q: CaptureQuality | null, e: TeethEngine | null, closeUp = false
 }
 
 /** Teeth to mark "check": every tooth when braces are suspected, else the colour-flagged ones. Empty when the photo is plain. */
+/** Which cue raised the check flag, for the wording. Braces cue is a screening guess (one braces example, no validation): check by eye. */
+function checkCue(e: TeethEngine | null): string {
+  if (!e) return "";
+  const br = bracesSuspected(e);
+  const dec = lesionFlags(e).length > 0;
+  if (br && dec) return "braces-like edges (hardware cue) and a decay colour cue";
+  if (br) return "braces-like edges (hardware cue; a screening guess that also fires on some natural edges, check by eye)";
+  if (dec) return "a decay colour cue (investigational)";
+  return "";
+}
+
 function checkTeeth(e: TeethEngine | null): number[] {
   if (!e) return [];
   if (bracesSuspected(e)) return e.teeth.map((t) => t.id);
@@ -1534,7 +1545,7 @@ export default function Studio() {
         : !shapeOk
         ? { ok: false, reason: "The teeth are not clear and separate enough to draw a design honestly (damaged, merged or crowded outlines). No design is drawn." }
         : proposeOutline(upT, region, gumVisibleShare(o, region, upT) >= 0.5, true, analysis && !analysis.close && analysis.outerLip ? analysis.polygon : null, checkTeeth(engine));
-      if (design.ok && checkMode(quality, engine)) design = { ...design, notes: ["CHECK: braces or possible decay were flagged on this photo, so outlines on the marked teeth are less reliable. Verify each marked tooth clinically before using the design. Decay flags: " + INVESTIGATIONAL.en + " " + INVESTIGATIONAL.ar, ...design.notes] };
+      if (design.ok && checkMode(quality, engine)) design = { ...design, notes: ["CHECK: " + checkCue(engine) + " was flagged on this photo, so outlines on the marked teeth are less reliable. Verify each marked tooth clinically before using the design. Decay flags: " + INVESTIGATIONAL.en + " " + INVESTIGATIONAL.ar, ...design.notes] };
       if (design.ok && analysis?.close) design = { ...design, notes: ["No face in frame: the facial midline and lips were not checked, so the dental midline is used as the reference.", ...design.notes] };
     } else if (engine && region && (engine as { rowSuspect?: boolean }).rowSuspect) design = { ok: false, reason: "The tool may have picked up the lower front teeth instead of the upper ones, because another tooth-sized shape sits above the teeth it found. No design is drawn. Retake with the upper front teeth fully visible and in focus, or check the upper teeth by eye." };
     else if (engine && region) design = { ok: false, reason: "The photo checks did not pass, so no design is drawn." };
@@ -2333,7 +2344,7 @@ export default function Studio() {
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches (possible decay). ${INVESTIGATIONAL.en}`] : []),
-                      ...(checkMode(quality, engine) ? ["braces or possible decay flagged: outlines on those teeth are less reliable, verify clinically"] : []),
+                      ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
                     ]} />
                   </>
                 )}
