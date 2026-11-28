@@ -56,9 +56,9 @@ void row;
   check("a dragged eye line changes the angle", get(measureLines({ ...L, ipl: [{ x: 0, y: 0 }, { x: 100, y: 10 }] }), "eye-line").value === "5.7°");
 }
 {
-  const L: any = { ipl: [{ x: 0, y: 0 }, { x: 100, y: 0 }], mid: [{ x: 50, y: -50 }, { x: 50, y: 50 }], dmid: [{ x: 60, y: -10 }, { x: 60, y: 10 }], cw: 20, irisPx: 23.4 };
+  const L: any = { ipl: [{ x: 0, y: 0 }, { x: 100, y: 0 }], mid: [{ x: 50, y: -50 }, { x: 50, y: 50 }], dmid: [{ x: 60, y: -10 }, { x: 60, y: 10 }], cw: 20, irisPx: 24.4 };
   const a = measureLines(L);
-  check("iris scale: 11.7 mm iris at 23.4 px gives 2 px/mm, midline 5 mm marked iris", /5 mm, iris/.test(get(a, "midline").value));
+  check("iris scale: 12.2 mm iris at 24.4 px gives 2 px/mm, midline 5 mm marked iris", /5 mm, iris/.test(get(a, "midline").value));
   check("iris scale: implied central width 10 mm is reported", /^10 mm/.test(get(a, "scale-check").value));
   const b = measureLines({ ...L, cw: 60 });
   check("iris scale: implausible central width (30 mm) is not used and is flagged", /assumed/.test(get(b, "midline").value) && get(b, "scale-check").level === "check");
@@ -97,8 +97,8 @@ void row;
 }
 {
   const f: any = { ...face(), irisPx: 40, marks: { glabella: { x: 300, y: 60 }, subnasale: { x: 300, y: 150 }, stomion: { x: 300, y: 190 }, menton: { x: 300, y: 330 }, upperLip: { x: 300, y: 180 } } };
-  const r = restDisplay({ face: f, teeth: teeth(), region })!; // central bottoms at y=200, lip edge y=180, iris 40 px = 11.7 mm
-  check("rest display: 20 px below the lip with a 40 px iris is about 5.9 mm", !!r && r.mm !== null && Math.abs(r.mm - 5.85) < 0.1);
+  const r = restDisplay({ face: f, teeth: teeth(), region })!; // central bottoms at y=200, lip edge y=180, iris 40 px = 12.2 mm
+  check("rest display: 20 px below the lip with a 40 px iris is about 6.1 mm", !!r && r.mm !== null && Math.abs(r.mm - 6.1) < 0.1);
   check("rest display: no iris gives no mm", restDisplay({ face: { ...f, irisPx: undefined }, teeth: teeth(), region })!.mm === null);
   const lips = (gapIris: number): any => ({ ...f, lowerLip: [0, 1, 2, 3, 4].map(() => ({ x: 0, y: 0 })).concat([{ x: 300, y: 180 + gapIris * 40 }]) });
   const rc = restDisplay({ face: lips(0.05), teeth: [], region })!;

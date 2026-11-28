@@ -44,7 +44,7 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean) {
 <div class="meta"><span>Patient ID: ________</span><span>Date: ${esc(new Date().toLocaleString())}</span><span>Scale: ${calibrated ? "Calibrated on entered central width" : "Assumed 8.5 mm central incisor"}</span><span>Mode: single photo, no depth</span></div>
 <h2>KEY FINDINGS (${key.length})</h2>${key.length ? key.map(card).join("") : "<div class='card'>No measured parameter is outside its goal on this photo. Still verify clinically.</div>"}
 <h2>PARAMETER SNAPSHOT</h2><table><tr><th>Measure</th><th>Value</th><th>Goal</th><th>Flag</th></tr>${snap}</table>
-<h2>ADDITIONAL OBSERVATIONS</h2><div class="card">Heights in the design are derived (width / 0.78), not measured; 8.5 mm and 11.7 mm are population averages. Numbers come from a face mesh and rough tooth boxes (about 5 to 15% error); gum show and mm values are estimates (about 1 mm). Decay flags are investigational.</div>
+<h2>ADDITIONAL OBSERVATIONS</h2><div class="card">Heights in the design are derived (width / 0.78), not measured; 8.5 mm and 12.2 mm are population averages. Numbers come from a face mesh and rough tooth boxes (about 5 to 15% error); gum show and mm values are estimates (about 1 mm). Decay flags are investigational.</div>
 <h2>PRE-SESSION CONSIDERATIONS</h2><ul style="padding:0">${list.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></body></html>`);
   w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
 }
@@ -113,7 +113,7 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
       const e = sc0.errPct / 100, q = (v: number) => Math.round(v * 10) / 10;
       for (const x of f) if (x.num !== undefined && !x.unreliable && (x.id === "gum-show" || x.id === "midline")) {
         const m0 = /^(-?[\d.]+) mm/.exec(x.value); if (!m0) continue; const v = Math.abs(parseFloat(m0[1])), lo = q(v * (1 - e)), hi = q(v * (1 + e));
-        x.value = `${x.value} (range ${lo} to ${hi} mm, uncalibrated scale ±${sc0.errPct}%; tooth boxes add error)`;
+        x.value = `${x.value} (range ${lo} to ${hi} mm ${sc0.tag === "iris" ? `from the published iris-scale error ±${sc0.errPct}%, not validated on teeth; the eye-to-tooth gap and the rough tooth boxes add unquantified error` : `from the assumed 8.5 mm central (±${sc0.errPct}%, our own estimate); tooth boxes add error`})`;
       }
     }
     return f;

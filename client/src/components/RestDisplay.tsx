@@ -8,7 +8,7 @@ export function RestDisplay({ analyze, muted, card }: { analyze: (f: File) => Pr
   return (
     <section className={card} data-testid="rest-display">
       <h3 className="text-xl font-semibold">Incisor display at rest (optional second photo)</h3>
-      <p className={muted}>Take a second photo with the lips relaxed and the teeth just parted. Photo only, no camera needed. The scale comes from the iris (about plus or minus 12%).</p>
+      <p className={muted}>Take a second photo with the lips relaxed and the teeth just parted. Photo only, no camera needed. The scale comes from the iris (published error about 4% at the eye plane, not validated on teeth).</p>
       <input type="file" accept="image/*" data-testid="rest-input" onChange={async (e) => {
         const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
         setState("busy");

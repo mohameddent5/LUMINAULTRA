@@ -30,15 +30,15 @@ export interface Finding {
 
 /** assumed width of an upper central incisor, only used to turn a ratio into an approximate mm figure */
 export const CENTRAL_WIDTH_MM = 8.5;
-/** mean horizontal visible iris diameter in adults, about 11.7 mm (individual spread about 5 to 6%) */
-export const IRIS_MM = 11.7;
+/** horizontal visible iris diameter used as the scale: 12.2 mm, the constant of Sci Rep 2023 (https://www.nature.com/articles/s41598-023-40839-6; 94 subjects, mean absolute error 2.9% horizontal and 4.3% vertical on facial distances, not teeth). Corneal diameter studies give SD about 0.4 to 0.5 mm (about 4%). */
+export const IRIS_MM = 12.2;
 
 /** Which scale to use for mm: the dentist's own width, else the iris (if the implied central width is plausible), else the assumed width. */
 export function scaleOf(L: RefLines): { ppm: number; tag: "calibrated" | "iris" | "assumed"; errPct: number; text: string } {
   if (L.pxPerMm) return { ppm: L.pxPerMm, tag: "calibrated", errPct: 5, text: "calibrated on the entered central width" };
   if (L.irisPx && L.cw) {
     const ppm = L.irisPx / IRIS_MM, cwMm = L.cw / ppm;
-    if (cwMm >= 6.5 && cwMm <= 11) return { ppm, tag: "iris", errPct: 12, text: `scaled from the iris (${IRIS_MM} mm average, about 12% error incl. depth difference between eye and teeth)` };
+    if (cwMm >= 6.5 && cwMm <= 11) return { ppm, tag: "iris", errPct: 4, text: `scaled from the iris (${IRIS_MM} mm, published error about 4% at the eye plane, not validated on teeth; the eye-to-tooth distance adds an unquantified error)` };
   }
   return { ppm: (L.cw || 1) / CENTRAL_WIDTH_MM, tag: "assumed", errPct: 20, text: `scaled by assuming a ${CENTRAL_WIDTH_MM} mm central incisor (about 20% error)` };
 }
@@ -140,7 +140,7 @@ export function measureLines(L: RefLines): Finding[] {
     out.push({
       id: "scale-check", label: "Scale cross-check: central width implied by the iris", value: bad ? `${r1(cwMm)} mm (not plausible, mm values use the assumed width)` : `${r1(cwMm)} mm`,
       level: bad ? "check" : cwMm < 7.5 || cwMm > 10 ? "note" : "ok",
-      note: "Independent of the tooth boxes: the iris (about 11.7 mm) gives a scale, and an upper central is normally about 8 to 9.5 mm wide. A value far outside means the tooth box or the iris reading is off, so mm figures are unreliable.",
+      note: "Independent of the tooth boxes: the iris (12.2 mm) gives a scale, and an upper central is normally about 8 to 9.5 mm wide. A value far outside means the tooth box or the iris reading is off, so mm figures are unreliable.",
     });
   }
   if (L.marks?.upperLip && L.ctop !== undefined && L.cw) {
