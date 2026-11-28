@@ -10,15 +10,14 @@ type Key = "ipl" | "mid" | "com" | "dmid" | "inc";
 const COL: Record<Key, string> = { ipl: "#e2e8f0", mid: "#e2e8f0", com: "#fcd34d", dmid: "#f472b6", inc: "#38bdf8" };
 const NAME: Record<Key, string> = { ipl: "Eye line", mid: "Facial midline", com: "Mouth corners", dmid: "Dental midline", inc: "Incisal plane" };
 
-export function RefLinesEditor({ src, input, caseKey, muted, card }: { src: HTMLCanvasElement; input: ScreenInput; caseKey: string; muted: string; card: string }) {
+export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { calMm?: number; src: HTMLCanvasElement; input: ScreenInput; caseKey: string; muted: string; card: string }) {
   const auto = useMemo(() => autoLines(input), [input.teeth, input.face, input.region.x0, input.region.y0]); // eslint-disable-line react-hooks/exhaustive-deps
   const [lines, setLines] = useState<RefLines>(auto.lines);
-  const [toothMm, setToothMm] = useState("");
-  const [showW, setShowW] = useState(true);
+    const [showW, setShowW] = useState(true);
   const cv = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ k: Key; i: number | "move" } | null>(null);
-  useEffect(() => { setLines(auto.lines); setToothMm(""); }, [auto, caseKey]);
-  const mm = parseFloat(toothMm);
+  useEffect(() => { setLines(auto.lines); }, [auto, caseKey]);
+  const mm = calMm ?? NaN;
   const pxPerMm = lines.cw && mm > 3 && mm < 15 ? lines.cw / mm : undefined;
   const L2: RefLines = { ...lines, pxPerMm };
   const findings: Finding[] = [...measureLines(L2)];
@@ -141,14 +140,11 @@ export function RefLinesEditor({ src, input, caseKey, muted, card }: { src: HTML
         <button type="button" className="underline text-base min-h-[44px]" onClick={() => setLines(auto.lines)} data-testid="reflines-reset">Reset lines</button>
         <button type="button" className="underline text-base min-h-[44px]" onClick={exportPng} data-testid="reflines-export">Save photo with lines (PNG)</button>
         <label className="text-base flex items-center gap-2"><input type="checkbox" checked={showW} onChange={(e) => setShowW(e.target.checked)} data-testid="reflines-widths" />Tooth widths and W/H</label>
-        <label className="text-base flex items-center gap-2">Central incisor width (mm), optional
-          <input inputMode="decimal" value={toothMm} onChange={(e) => setToothMm(e.target.value)} className="w-20 rounded-lg px-2 py-1 bg-slate-900 border border-slate-600" data-testid="reflines-mm" />
-        </label>
       </div>
       {showW && <p className={`text-sm ${muted}`} data-testid="reflines-width-note">Tooth width and W/H labels come from the detected tooth boxes, which are rough (they can include gum, shadow or a neighbour): treat them as about plus or minus 15% and check by eye. Goal W/H is about 75%; amber means more than 12 points away from it.</p>}
       <p className={`text-sm ${muted}`}>{pxPerMm ? "mm values use the width you entered for the central teeth, so they are only as good as that number and the tooth boxes." : "Without a width, mm values assume 8.5 mm for a central incisor and are marked about."}</p>
       {(() => {
-        const tr = autoDesign(input, src)?.traced || [];
+        const tr = autoDesign(input, src, calMm)?.traced || [];
         if (!tr.length) return null;
         return (
           <table className={`text-sm ${muted} w-full`} data-testid="traced-table">

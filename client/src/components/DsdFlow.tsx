@@ -50,9 +50,10 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean) {
 }
 const FLAG = { ok: ["Right", "bg-emerald-400"], note: ["Uncertain / borderline", "bg-amber-300"], check: ["Wrong (outside goal)", "bg-red-400"] } as const;
 
-function Report({ src, input, flags, muted, card, fs, agree }: { agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
+function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
   const rows = useMemo(() => {
     const a = autoLines(input);
+    if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
     const f: Finding[] = [...measureLines(a.lines)];
     if (a.asym) f.push(a.asym);
     const nUp = input.teeth.filter((t) => t.incisalDown).length;
@@ -102,15 +103,15 @@ function Report({ src, input, flags, muted, card, fs, agree }: { agree?: { c: Co
       f.push({ id: "frames", label: `Frame-to-frame consensus over ${fs.n} camera frames`, value: `eye line ${r1(fs.eye.med)}° ± ${r1(fs.eye.sd)}°, mouth corners ${r1(fs.com.med)}° ± ${r1(fs.com.sd)}°, mid offset ${r1(fs.mid.med)}% ± ${r1(fs.mid.sd)}%, iris size ± ${r1((fs.iris.sd / Math.max(1e-6, fs.iris.med)) * 100)}%`, level: bad ? "check" : "ok", note: "Median over the frames of the smile capture with a robust spread (MAD). A large spread means the head or expression moved, so single-frame angles are not reliable. Spread shows repeatability, not accuracy against the truth." });
       if (bad) for (const x of f) if (x.id === "eye-line" || x.id === "commissure") x.unreliable = `angles vary by more than ${EYE_SD_TOL_DEG}° between frames`;
     }
-    const d = autoDesign(input);
+    const d = autoDesign(input, undefined, calMm);
     if (d) {
       const w = input.teeth.filter((t) => t.incisalDown).sort((x, y) => x.cx - y.cx);
       f.push({ id: "teeth-found", label: "Upper teeth found", value: `${w.length}`, level: w.length >= 6 ? "ok" : "note", note: "Teeth the automatic outline found; design uses the 6 nearest the midline." });
     }
     return f;
-  }, [input.teeth, input.face, input.region.x0, input.region.y0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
   const gum = rows.find((r) => r.id === "gum-show");
-  const calibrated = false;
+  const calibrated = !!(calMm && calMm > 3 && calMm < 15);
   return (
     <section className={`${card} w-full`} data-testid="dsd-report">
       <h3 className="text-xl font-semibold">Report for the dentist</h3>
@@ -142,6 +143,9 @@ function Report({ src, input, flags, muted, card, fs, agree }: { agree?: { c: Co
 export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, card }: { agree?: { c: Consensus | null; running: boolean } | null; frameStats?: FrameStats | null; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; caseKey: string; muted: string; card: string }) {
   const [step, setStep] = useState<"trace" | "design" | "report">("trace");
   const tabs = [["trace", "1. Tracing"], ["design", "2. Design"], ["report", "3. Report"]] as const;
+  const [calTxt, setCalTxt] = useState("");
+  const cm = parseFloat(calTxt.replace(",", "."));
+  const calMm = cm > 3 && cm < 15 ? cm : undefined;
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
   return (
     <div className="space-y-3" data-testid="dsd-flow">
@@ -151,9 +155,13 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
             className={`min-h-[44px] px-4 rounded-full border text-base ${step === k ? "bg-sky-700 border-sky-400 text-white" : "border-white/30"}`}>{l}</button>
         ))}
       </div>
-      <div hidden={step !== "trace"}><RefLinesEditor src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
-      <div hidden={step !== "design"}><ProposedDesign src={src} input={input} flags={flags} muted={muted} card={box} /></div>
-      <div hidden={step !== "report"}><Report agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
+      <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Optional calibration: width of an upper central incisor (mm), measured with a caliper on the patient
+        <input inputMode="decimal" value={calTxt} onChange={(e) => setCalTxt(e.target.value)} className="w-20 rounded-lg px-2 py-1 bg-slate-900 border border-slate-600" data-testid="cal-mm" />
+        <span data-testid="cal-state">{calMm ? `All mm values now use ${calMm} mm (calibrated by your caliper; still limited by the rough tooth boxes, about 15%).` : "Empty: mm values are estimated and uncalibrated, prefer the ratios."}</span>
+      </label>
+      <div hidden={step !== "trace"}><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
+      <div hidden={step !== "design"}><ProposedDesign calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
+      <div hidden={step !== "report"}><Report calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
     </div>
   );
 }

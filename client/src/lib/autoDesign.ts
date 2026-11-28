@@ -33,10 +33,11 @@ export interface AutoDesign {
 const GOLD = [0.5625, 0.75, 1];
 const NAMES = ["Canine", "Lateral", "Central"];
 
-export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null): AutoDesign | null {
+export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number): AutoDesign | null {
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (up.length < 3) return null;
-  const { lines } = autoLines(inp);
+  const { lines: lines0 } = autoLines(inp);
+  const lines = calMm && lines0.cw && calMm > 3 && calMm < 15 ? { ...lines0, pxPerMm: lines0.cw / calMm } : lines0;
   const x0 = inp.region.x0, y0 = inp.region.y0;
   const cxAll = up.reduce((s, t) => s + t.cx, 0) / up.length;
   const bottoms = up.map((t) => y0 + t.by + t.bh);
