@@ -56,15 +56,17 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   // midline
   halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
   if (d.tracedPlane) halo(line(d.tracedPlane[0], d.tracedPlane[1]), "rgba(192,132,252,0.95)", lw * 0.8, [lw * 4, lw * 2.5]);
-  // label chips: crown height inside each tooth, width and ratio below the edge
-  for (const t of d.teeth) {
-    chip(`${t.hMm.toFixed(1)}`, t.zenith.x, (t.zenith.y + t.edge.y) / 2);
-    chip(`${t.wMm.toFixed(1)}`, t.edge.x, t.edge.y + fs * 1.5);
-  }
-  // legend chips at the right end of each line
+  // one two-line chip per tooth, inside the crown: height on top, width below
+  const chip2 = (l1: string, l2: string, x: number, y: number) => {
+    g.save(); g.font = `600 ${fs}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+    const w = Math.max(g.measureText(l1).width, g.measureText(l2).width) + fs * 0.9, h = fs * 2.7;
+    g.fillStyle = "rgba(15,23,42,0.74)"; g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, fs * 0.7); g.fill();
+    g.fillStyle = "#fff"; g.fillText(l1, x, y - fs * 0.62); g.fillStyle = "rgba(186,230,253,1)"; g.fillText(l2, x, y + fs * 0.7); g.restore();
+  };
+  for (const t of d.teeth) chip2(`H ${t.hMm.toFixed(1)}`, `W ${t.wMm.toFixed(1)}`, t.zenith.x * 0.45 + t.edge.x * 0.55, (t.zenith.y + t.edge.y) / 2);
+  // line names, placed in clear space above the smile
   chip("midline", d.midline[0].y < d.midline[1].y ? d.midline[0].x : d.midline[1].x, topY - fs * 0.2);
   chip("incisal plane", d.origin.x + ux * far, d.origin.y + uy * far - fs * 1.2, "right");
-  chip("smile arc", arc[arc.length - 1].x + fs * 0.5, arc[arc.length - 1].y + fs * 3.2, "center");
-  chip("width ratio to central: lateral 0.75, canine 0.56 (RED rule)", bb.x0 - bw * 0.2, botY + fs * 1.6, "left");
+  chip("smile arc", arc[0].x - fs * 0.4, arc[0].y + fs * 2.4, "right");
   void cx;
 }

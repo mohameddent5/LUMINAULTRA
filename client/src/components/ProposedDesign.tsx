@@ -36,7 +36,7 @@ export function ProposedDesign({ calMm, src, input, flags, muted, card }: { calM
       </details>
       <div className="grid gap-3 mt-2 md:grid-cols-2">
         <figure><canvas ref={a} className="w-full h-auto rounded" data-testid="design-before" /><figcaption className={muted}>Before (photo)</figcaption></figure>
-        <figure><canvas ref={b} className="w-full h-auto rounded" data-testid="design-after" /><figcaption className={muted}>Proposed (estimated outlines, not a simulated result)</figcaption></figure>
+        <figure><canvas ref={b} className="w-full h-auto rounded" data-testid="design-after" /><figcaption className={muted}>Proposed (estimated outlines, not a simulated result). H = crown height, W = width, mm estimated. Width ratio to the central: lateral 0.75, canine 0.56 (RED rule).</figcaption></figure>
       </div>
       <div className="mt-2" data-testid="design-corrections">
         <details open={d.corrections.length > 0 && d.corrections.length <= 4}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold" data-testid="corrections-summary">Proposed corrections (tracing to ideal): {d.corrections.length ? `${d.corrections.length} listed, each within the rough-box error, confirm by eye` : "none above the measurement error"}</summary>
