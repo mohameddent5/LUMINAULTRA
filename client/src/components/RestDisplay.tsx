@@ -18,7 +18,7 @@ export function RestDisplay({ analyze, muted, card }: { analyze: (f: File) => Pr
       {state === "fail" && <p className={muted} role="alert">Could not read a face and upper front teeth in that photo. Retake with the whole face and the teeth just showing.</p>}
       {state === "done" && res && (
         <div data-testid="rest-result">
-          <p className="text-lg">{res.mm === null ? "Not measurable" : `${res.mm.toFixed(1)} mm`} <span className={muted}>(estimated{res.mm === null ? "" : `, plus or minus ${res.errPct}% scale error plus box error`})</span></p>
+          <p className="text-lg">{res.mm === null ? "Not measurable" : res.errPct === 0 ? "No incisor visible (0 mm)" : `${res.mm.toFixed(1)} mm`} <span className={muted}>{res.mm === null || res.errPct === 0 ? "" : `(estimated, plus or minus ${res.errPct}% scale error plus box error)`}</span></p>
           {res.text && <p className={muted}>{res.text}.</p>}
           <p className={muted}>Reference only, no flag: averages are 1.9 mm in men and 3.4 mm in women, and the display falls with age (Vig and Brundo, summarised in JCO 2005, https://www.jco-online.com/archive/2005/03/155-overview-the-eight-components-of-a-balanced-smile/). The lower edge of the central boxes can include shadow, so confirm by eye. Not tested on a live camera.</p>
         </div>

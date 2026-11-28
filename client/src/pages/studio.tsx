@@ -2277,7 +2277,7 @@ export default function Studio() {
                       const im = await loadImage(url);
                       const c = toCanvas(im, im.naturalWidth, im.naturalHeight, 1280);
                       const g = await refineWithSam(await gradeFrame(c));
-                      return g.engine && g.region ? { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region } : null;
+                      return g.analysis.face ? { face: g.analysis.face, teeth: g.engine && g.region ? g.engine.teeth : [], region: g.region || { x0: 0, y0: 0 } } : null;
                     } finally { URL.revokeObjectURL(url); }
                   }} />
                 )}

@@ -54,3 +54,4 @@ Our tooth box top vs his cyan cervical marks, 7 teeth: the box top is above the 
 
 ## Incisor display at rest (built, not validated)
 Optional second photo (RestDisplay): lip inner edge to the central box edge, iris scale, informational (averages 1.91 mm men, 3.40 mm women, JCO 2005 summary of Vig and Brundo). Pipeline run on a dev smile photo only (gave 13.3 mm, which the screen now calls "probably a smile, not a rest photo"). No real rest photo exists in the dev set, so accuracy is unknown. Not tested on a live camera.
+Held-out check (Mohamed's fully relaxed, lips-closed photo, private): before the fix the app said it could not read the photo (no number invented). Now it says "No incisor visible (0 mm)" when the mesh shows the lips shut and no teeth are found, and "not measurable" when the lips are open and no teeth are found. n=1, closed-lips case only; the parted-lips case is still unmeasured.

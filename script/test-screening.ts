@@ -99,6 +99,11 @@ void row;
   const r = restDisplay({ face: f, teeth: teeth(), region })!; // central bottoms at y=200, lip edge y=180, iris 40 px = 11.7 mm
   check("rest display: 20 px below the lip with a 40 px iris is about 5.9 mm", !!r && r.mm !== null && Math.abs(r.mm - 5.85) < 0.1);
   check("rest display: no iris gives no mm", restDisplay({ face: { ...f, irisPx: undefined }, teeth: teeth(), region })!.mm === null);
+  const lips = (gapIris: number): any => ({ ...f, lowerLip: [0, 1, 2, 3, 4].map(() => ({ x: 0, y: 0 })).concat([{ x: 300, y: 180 + gapIris * 40 }]) });
+  const rc = restDisplay({ face: lips(0.05), teeth: [], region })!;
+  check("rest display: closed lips and no teeth says no incisor visible, 0 mm", rc.mm === 0 && /closed/.test(rc.text));
+  const ro = restDisplay({ face: lips(0.6), teeth: [], region })!;
+  check("rest display: open lips and no teeth found is not measurable, never 0", ro.mm === null);
   check("rest display: no face gives nothing", restDisplay({ face: null, teeth: teeth(), region }) === null);
 }
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));

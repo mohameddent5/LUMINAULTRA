@@ -271,7 +271,14 @@ export function smileArcFindings(inp: ScreenInput): Finding[] {
 export function restDisplay(inp: ScreenInput): { mm: number | null; px: number; errPct: number; text: string } | null {
   const f = inp.face;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
-  if (!f || !f.marks?.upperLip || up.length < 2) return null;
+  if (!f || !f.marks?.upperLip) return null;
+  if (up.length < 2) {
+    // no teeth found: say "not visible" only when the mesh shows the lips shut (inner gap under 15% of an iris, about 1.7 mm)
+    const lo = f.lowerLip && f.lowerLip.length > 5 ? f.lowerLip[5] : null;
+    const gap = lo && f.irisPx ? Math.hypot(lo.x - f.marks.upperLip.x, lo.y - f.marks.upperLip.y) / f.irisPx : null;
+    if (gap !== null && gap < 0.15) return { mm: 0, px: 0, errPct: 0, text: "Lips closed and no upper teeth found below the upper lip, so no incisor is visible at rest (0 mm, not a measurement of the tooth position)" };
+    return { mm: null, px: 0, errPct: 0, text: "No upper front teeth were found, so the display at rest could not be measured" };
+  }
   const mid = up.reduce((s, t) => s + t.cx, 0) / up.length;
   const cen = [...up].sort((a, b) => Math.abs(a.cx - mid) - Math.abs(b.cx - mid)).slice(0, 2);
   const th = Math.atan2(f.ipl[1].y - f.ipl[0].y, f.ipl[1].x - f.ipl[0].x), c = Math.cos(-th), s = Math.sin(-th);
