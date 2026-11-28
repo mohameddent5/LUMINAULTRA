@@ -106,8 +106,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const m = ((a0 + a1) / 2) * sgn, xc = (a0 + a1) / 2;
       const edgeB = -sag * Math.pow(xc / xk, 2) * (i === 2 ? 1 : 1);
       const topB = i === 1 ? -Hc + zenLat : -Hc;
-      const zen = 0.08 * w * sgn * (i === 1 ? 0 : 1); // central and canine zenith leans distally, lateral centred
-      const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, zen, sgn, to);
+      const zen = ((i === 2 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
+      const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, (-2 * sag * xc) / (xk * xk));
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB;
       teeth.push({ name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: to(m + zen, topB), edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)" });
@@ -153,21 +153,34 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   };
 }
 
-/** Tooth templates: rounded incisal corners, cervical taper, tooth-type specific incisal edge. Points are clockwise from the bottom left and joined by a smooth curve when drawn. */
-function toothShape(kind: "central" | "lateral" | "canine", m: number, w: number, edgeB: number, topB: number, zen: number, _sgn: number, to: (a: number, b: number) => P2): P2[] {
+/**
+ * Tooth templates from published crown form (all citations in docs/research-2026-11.md):
+ * - the distal incisal corner is rounder than the mesial one, and the incisal embrasure grows from central to canine (Gupta et al., J Conserv Dent 2010, PMC3010027);
+ * - proximal outlines converge toward the cervix, more on the distal side, so the contact area sits incisal on centrals and moves apically on the laterals and canines (same source, 50:40:30 contact rule);
+ * - canine: a cusp tip with a shorter mesial and a longer distal slope (same source);
+ * - zenith offset distal to the tooth axis: central 1.1 mm, lateral 0.4 mm, canine 0 mm (Chu et al., J Esthet Restor Dent 2009, https://pubmed.ncbi.nlm.nih.gov/19368601/).
+ * The exact curve points are our own drawing choice. k is the slope of the incisal line (arc) at the tooth. Points run clockwise from the bottom left.
+ */
+function toothShape(kind: "central" | "lateral" | "canine", m: number, w: number, edgeB: number, topB: number, zen: number, sgn: number, to: (a: number, b: number) => P2, k = 0): P2[] {
   const h = edgeB - topB, hw = w / 2;
-  const taper = kind === "central" ? 0.3 : kind === "lateral" ? 0.36 : 0.46;
-  const half = (f: number) => hw * (1 - taper * Math.pow(f, 1.5)); // f: 0 at the edge, 1 at the zenith
-  const r = (kind === "central" ? 0.16 : 0.22) * w;
-  const P = (a: number, f: number) => to(m + a, edgeB - f * h);
+  // sgn: +1 on the image-right (patient left): distal is toward +a. d = +1 toward distal.
+  const dist = (v: number) => m + sgn * v; // v > 0 toward distal, < 0 toward mesial
+  const eb = (v: number) => edgeB + k * v; // incisal line at offset v
+  const rMes = (kind === "central" ? 0.10 : kind === "lateral" ? 0.15 : 0.12) * w, rDis = (kind === "central" ? 0.22 : kind === "lateral" ? 0.30 : 0.2) * w;
+  const tMes = kind === "central" ? 0.22 : kind === "lateral" ? 0.30 : 0.38, tDis = kind === "central" ? 0.34 : kind === "lateral" ? 0.42 : 0.5;
+  const mes = (f: number) => -hw * (1 - tMes * Math.pow(f, 1.4)), dis = (f: number) => hw * (1 - tDis * Math.pow(f, 1.4));
+  const P = (v: number, f: number) => to(dist(v), eb(v) - f * (edgeB - topB));
   const pts: P2[] = [];
-  if (kind === "canine") pts.push(P(-hw, 0.1), P(0, 0), P(hw, 0.1)); // cusp tip with sloping shoulders
-  else {
-    pts.push(to(m - hw + r, edgeB), to(m, edgeB), to(m + hw - r, edgeB), to(m + hw - 0.1 * r, edgeB - 0.3 * r), to(m + hw, edgeB - r));
+  if (kind === "canine") {
+    const tip = -0.06 * w; // cusp tip slightly mesial of centre
+    pts.push(P(-hw * 0.98, 0.14), P(-hw * 0.5, 0.045), P(tip, 0), P(hw * 0.45, 0.07), P(hw * 0.98, 0.2));
+  } else {
+    pts.push(P(-hw + rMes, 0.0), P(0, 0), P(hw - rDis, 0.0), P(hw - 0.12 * rDis, 0.0 + (rDis * 0.3) / h), P(hw, rDis / h));
   }
-  for (const f of [0.35, 0.6, 0.82]) pts.push(P(half(f), f));
-  pts.push(to(m + zen + hw * 0.4, topB + h * 0.025), to(m + zen, topB), to(m + zen - hw * 0.4, topB + h * 0.025));
-  for (const f of [0.82, 0.6, 0.35]) pts.push(P(-half(f), f));
-  if (kind !== "canine") pts.push(to(m - hw, edgeB - r), to(m - hw + 0.1 * r, edgeB - 0.3 * r));
+  for (const f of [0.3, 0.55, 0.78]) pts.push(P(dis(f), f));
+  pts.push(P(zen + hw * 0.34, 0.97), P(zen, 1), P(zen - hw * 0.34, 0.97));
+  for (const f of [0.78, 0.55, 0.3]) pts.push(P(mes(f), f));
+  if (kind === "canine") pts.push(P(-hw * 1.0, 0.3 * 0.5));
+  else pts.push(P(-hw, rMes / h), P(-hw + 0.1 * rMes, 0.3 * rMes / h));
   return pts;
 }
