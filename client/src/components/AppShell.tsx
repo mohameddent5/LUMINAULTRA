@@ -25,7 +25,7 @@ const SECTIONS: NavSection[] = [
   {
     title: "Workspace",
     items: [
-      { href: "/", label: "Smile Studio", icon: Sparkles, hint: "Guided chair-side flow" },
+      { href: "/", label: "Lumina Ultra", icon: Sparkles, hint: "Guided chair-side flow" },
     ],
   },
   {

@@ -1,3 +1,4 @@
+import { LogoMark, Wordmark } from "@/components/Logo";
 import Hero from "@/components/Hero";
 import { lesionFlags, INVESTIGATIONAL } from "@/lib/lesionFlags";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
@@ -45,7 +46,7 @@ type Lang = "en" | "ar";
 
 const T = {
   en: {
-    brand: "Smile Studio",
+    brand: "Lumina Ultra",
     steps: ["Patient", "Photo", "Design", "Share"],
     step: (i: number, n: number) => `Step ${i} of ${n}`,
     next: "Next",
@@ -171,7 +172,7 @@ const T = {
     preview: "Your smile preview",
   },
   ar: {
-    brand: "استوديو الابتسامة",
+    brand: "لومينا ألترا",
     steps: ["المريض", "الصورة", "التصميم", "المشاركة"],
     step: (i: number, n: number) => `الخطوة ${i} من ${n}`,
     next: "التالي",
@@ -1813,14 +1814,14 @@ export default function Studio() {
       `أدوات الشكل: ${shapeOk ? "متاحة لهذه الصورة" : engine && bracesSuspected(engine) ? "غير متاحة، توجد تقويمات أو حاصرات" : "غير متاحة، الصورة غير واضحة بما يكفي لإعادة تشكيل الأسنان بأمانة"}.`,
       ...(flagLine ? [flagLine] : []),
       `التعديلات المطبقة: ${used}. مستوى التبييض: ${levelWord}.`,
-      `رقم الحالة ${caseId || "-"} | استوديو الابتسامة | مصدر الصورة: ${sourceRef.current}`,
+      `رقم الحالة ${caseId || "-"} | لومينا ألترا | مصدر الصورة: ${sourceRef.current}`,
     ] : [
       `Consent: patient agreement confirmed by the dentist${consentAt.current ? " on " + new Date(consentAt.current).toLocaleString() : ""}`,
       `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Preview confidence ${tier}.`,
       `Shape tools: ${shapeOk ? "available for this photo" : engine && bracesSuspected(engine) ? "not offered, braces or brackets are present" : "not offered, the photo was not clear enough to reshape teeth honestly"}.`,
       ...(flagLine ? [flagLine] : []),
       `Edits applied: ${used}. Whitening level: ${levelWord.toLowerCase()}.`,
-      `Case ID ${caseId || "-"} | Smile Studio engine 1 | Photo source: ${sourceRef.current}`,
+      `Case ID ${caseId || "-"} | Lumina Ultra engine 1 | Photo source: ${sourceRef.current}`,
     ];
     let ly = by + 88;
     for (const l of lines) ly = wrap(x, l, ax(M + 28), ly, W - M * 2 - 56, 34);
@@ -1923,9 +1924,9 @@ export default function Studio() {
           option: preset,
           edits: { whiteningLevel: Math.round(level * 100) / 100, smooth, straighten, balance, enamel, tooth: edits },
         },
-        notes: "Smile Studio preview",
+        notes: "Lumina Ultra design",
         clinicalNotes: "",
-        visitHistory: [{ date: when.toLocaleDateString(), harmony: 0, notes: "Smile Studio preview" }],
+        visitHistory: [{ date: when.toLocaleDateString(), harmony: 0, notes: "Lumina Ultra design" }],
       });
       localStorage.setItem("patientArchive", JSON.stringify(archive));
       setSaved(true);
@@ -1971,10 +1972,8 @@ export default function Studio() {
     <div className={`min-h-screen ${bg} ${fs}`} data-testid="studio">
       <header className="sticky top-0 z-20 backdrop-blur bg-black/40 border-b border-white/10 px-3 sm:px-6 pr-16 py-2 flex items-center gap-2 flex-wrap">
         <div className="flex items-center gap-2 me-auto">
-          <span className="w-10 h-10 rounded-xl bg-sky-300/20 border border-sky-300/40 text-sky-200 font-bold flex items-center justify-center">
-            <Sparkles className="w-5 h-5" aria-hidden />
-          </span>
-          <span className="font-bold text-xl">{t.brand}</span>
+          <LogoMark size={36} />
+          <Wordmark ar={lang === "ar"} />
         </div>
         <button className={iconBtn} onClick={() => setLang(lang === "en" ? "ar" : "en")} aria-label="Language">
           <Languages className="w-4 h-4" aria-hidden />

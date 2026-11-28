@@ -30,7 +30,7 @@ export function jpegToPdf(jpeg: Uint8Array, wPx: number, hPx: number, title: str
   const content = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
   obj(5, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
   const safe = title.replace(/[^\x20-\x7e]/g, "").replace(/[()\\]/g, "");
-  obj(6, `<< /Title (${safe}) /Producer (Lumina Ultra Smile Studio) >>`);
+  obj(6, `<< /Title (${safe}) /Producer (Lumina Ultra) >>`);
   const xref = len;
   let x = `xref\n0 7\n0000000000 65535 f \n`;
   for (let i = 1; i <= 6; i++) x += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;

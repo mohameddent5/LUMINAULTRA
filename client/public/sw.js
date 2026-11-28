@@ -1,4 +1,4 @@
-/* Offline shell for Smile Studio. Same-origin GET only. Never caches /api or the big model files. */
+/* Offline shell for Lumina Ultra. Same-origin GET only. Never caches /api or the big model files. */
 const CACHE = "lumina-shell-v1";
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icons/icon-192.png"])).then(() => self.skipWaiting()));
