@@ -165,7 +165,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
       </div>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Optional calibration: width of an upper central incisor (mm), measured with a caliper on the patient
         <input inputMode="decimal" value={calTxt} onChange={(e) => setCalTxt(e.target.value)} className="w-20 rounded-lg px-2 py-1 bg-slate-900 border border-slate-600" data-testid="cal-mm" />
-        <span data-testid="cal-state">{calMm ? `All mm values now use ${calMm} mm (calibrated by your caliper; still limited by the rough tooth boxes, about 15%).` : "Empty: mm values are estimated and uncalibrated, prefer the ratios."}</span>
+        <span data-testid="cal-state">{calMm ? `All mm values now use ${calMm} mm (calibrated by your caliper). Exact for the central plane only: rotated centrals read narrow, and side teeth read low because the arch curves away; the tooth boxes add about 15%.` : "Empty: mm values are estimated and uncalibrated, prefer the ratios."}</span>
       </label>
       <div hidden={step !== "trace"}><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
       <div hidden={step !== "design"}><ProposedDesign calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>

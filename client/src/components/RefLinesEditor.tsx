@@ -151,9 +151,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
             <caption className="text-left font-semibold">Traced per tooth (as detected, not idealized; estimated)</caption>
             <thead><tr><th className="text-left">Tooth</th><th>Width mm</th><th>Crown height mm (gum step)</th><th>W/H</th><th>Note</th></tr></thead>
             <tbody>{tr.map((t) => (
-              <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center">{t.wMm.toFixed(1)}</td><td className="text-center">{t.hMm === null ? "not found" : t.hMm.toFixed(1)}</td><td className="text-center">{t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
+              <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Likely underestimated: arch curvature foreshortens side teeth in a frontal photo"}>{t.wMm.toFixed(1)}{t.name === "Central" ? "" : " *"}</td><td className="text-center">{t.hMm === null ? "not found" : t.hMm.toFixed(1)}</td><td className="text-center">{t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
             ))}</tbody>
-            <tfoot><tr><td colSpan={5}>Boxes are rough (plus or minus 15%) and the gum step was tuned on one photo; heights read from a gum margin that was found, never filled in.</td></tr></tfoot>
+            <tfoot><tr><td colSpan={5}>* Lateral and canine widths are likely underestimated (arch curvature foreshortens them in a frontal photo; not corrected, because the only study I found gives population means, not a per-patient correction). In 139 Korean and Japanese casts the frontal-view width was about 1.5% under the true width for centrals, about 12% for laterals and about 31% for canines (Acta Odontol Scand, https://medicaljournalssweden.se/actaodontologica/article/download/37852/43017/95597); fit worsened from centrals to canines. Boxes are rough (plus or minus 15%) and the gum step was tuned on one photo; heights read from a gum margin that was found, never filled in.</td></tr></tfoot>
           </table>
         );
       })()}
