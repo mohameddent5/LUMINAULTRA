@@ -1,6 +1,6 @@
 /** Screening measurements on synthetic landmarks. Run with `npm run test:screen`. Behaviour pins only. */
 import { summarizeFrames } from "../client/src/lib/frameStats";
-import { screen, measureLines } from "../client/src/lib/screening";
+import { screen, measureLines, restDisplay } from "../client/src/lib/screening";
 import { autoDesign } from "../client/src/lib/autoDesign";
 import { designSvg } from "../client/src/lib/designExport";
 let failed = 0;
@@ -93,6 +93,13 @@ void row;
   check("design: centrals and canines share the zenith level, laterals are lower on the screen (more incisal)", (() => { const z = (n: string) => d.teeth.find((t) => t.name === n)!.zenith.y; return Math.abs(z("Central R") - z("Canine R")) < 1 && z("Lateral R") > z("Central R"); })());
   const svg = designSvg(d, d.mmPerPx, d.scaleTag);
   check("svg export has the outlines, the gum line and a 10 mm scale bar", (svg.match(/<path/g) || []).length >= 7 && /10 mm/.test(svg));
+}
+{
+  const f: any = { ...face(), irisPx: 40, marks: { glabella: { x: 300, y: 60 }, subnasale: { x: 300, y: 150 }, stomion: { x: 300, y: 190 }, menton: { x: 300, y: 330 }, upperLip: { x: 300, y: 180 } } };
+  const r = restDisplay({ face: f, teeth: teeth(), region })!; // central bottoms at y=200, lip edge y=180, iris 40 px = 11.7 mm
+  check("rest display: 20 px below the lip with a 40 px iris is about 5.9 mm", !!r && r.mm !== null && Math.abs(r.mm - 5.85) < 0.1);
+  check("rest display: no iris gives no mm", restDisplay({ face: { ...f, irisPx: undefined }, teeth: teeth(), region })!.mm === null);
+  check("rest display: no face gives nothing", restDisplay({ face: null, teeth: teeth(), region }) === null);
 }
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));
 console.log(failed ? `screening: ${failed} FAILED` : "screening: all checks passed");

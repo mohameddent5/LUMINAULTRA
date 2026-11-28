@@ -263,3 +263,23 @@ export function smileArcFindings(inp: ScreenInput): Finding[] {
   }
   return out;
 }
+
+/** Maxillary incisor display at rest: from the lower edge of the upper lip (inner lip, face mesh) to the lower edge of the two central tooth boxes,
+ * measured on a separate relaxed-lip photo. Scale from the iris only (no tooth-width assumption, because the teeth are barely visible).
+ * Informational: average 1.91 mm in men and 3.40 mm in women, falling with age (Vig and Brundo, summarised at
+ * https://www.jco-online.com/archive/2005/03/155-overview-the-eight-components-of-a-balanced-smile/). No flag is raised. */
+export function restDisplay(inp: ScreenInput): { mm: number | null; px: number; errPct: number; text: string } | null {
+  const f = inp.face;
+  const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
+  if (!f || !f.marks?.upperLip || up.length < 2) return null;
+  const mid = up.reduce((s, t) => s + t.cx, 0) / up.length;
+  const cen = [...up].sort((a, b) => Math.abs(a.cx - mid) - Math.abs(b.cx - mid)).slice(0, 2);
+  const th = Math.atan2(f.ipl[1].y - f.ipl[0].y, f.ipl[1].x - f.ipl[0].x), c = Math.cos(-th), s = Math.sin(-th);
+  const ry = (p: P2) => p.x * s + p.y * c;
+  const lipY = ry(f.marks.upperLip);
+  const edgeY = cen.reduce((a, t) => a + ry({ x: inp.region.x0 + t.cx, y: inp.region.y0 + t.by + t.bh }), 0) / cen.length;
+  const px = edgeY - lipY;
+  if (!f.irisPx) return { mm: null, px, errPct: 0, text: "no iris found, so no mm value" };
+  const mm = px / (f.irisPx / IRIS_MM);
+  return { mm: Math.max(0, mm), px, errPct: 12, text: mm <= 0 ? "central edges are not below the upper lip" : mm > 8 ? "Over 8 mm is more than a relaxed lip shows, so this photo is probably a smile, not a rest photo. Retake with the lips relaxed" : "" };
+}

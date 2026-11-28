@@ -26,6 +26,7 @@ import {
   Type,
   UserRound,
 } from "lucide-react";
+import { RestDisplay } from "@/components/RestDisplay";
 import { samTeethRobust, type SamTeeth } from "@/lib/samTeeth";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
@@ -2268,6 +2269,17 @@ export default function Studio() {
                       </ul>
                     </details>
                   </div>
+                )}
+                {engine && region && originalRef.current && (
+                  <RestDisplay muted={muted} card={card} analyze={async (f) => {
+                    const url = URL.createObjectURL(f);
+                    try {
+                      const im = await loadImage(url);
+                      const c = toCanvas(im, im.naturalWidth, im.naturalHeight, 1280);
+                      const g = await refineWithSam(await gradeFrame(c));
+                      return g.engine && g.region ? { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region } : null;
+                    } finally { URL.revokeObjectURL(url); }
+                  }} />
                 )}
                 {engine && region && originalRef.current && (
                   <DsdFlow frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
