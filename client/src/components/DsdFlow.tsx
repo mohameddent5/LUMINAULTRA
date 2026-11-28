@@ -4,6 +4,7 @@ import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
 import type { Consensus } from "@/lib/consensus";
 import { smileArcFindings } from "@/lib/screening";
+import { RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
 import { autoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "./RefLinesEditor";
 import { ProposedDesign } from "./ProposedDesign";
@@ -155,6 +156,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
   const [step, setStep] = useState<"trace" | "design" | "report">("trace");
   const tabs = [["trace", "1. Tracing"], ["design", "2. Design"], ["report", "3. Report"]] as const;
   const [calTxt, setCalTxt] = useState("");
+  const [ratioSet, setRatioSet] = useState<RatioSetId>("red75");
   const cm = parseFloat(calTxt.replace(",", "."));
   const calMm = cm > 3 && cm < 15 ? cm : undefined;
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
@@ -166,12 +168,17 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
             className={`min-h-[44px] px-4 rounded-full border text-base flex-1 ${step === k ? "lu-btn text-white border-transparent" : "border-transparent"}`}>{l}</button>
         ))}
       </div>
+      <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Design width ratios (Design tab only)
+        <select value={ratioSet} onChange={(e) => setRatioSet(e.target.value as RatioSetId)} className="rounded-lg px-2 py-1 bg-slate-900 border border-slate-600 min-h-[44px]" data-testid="ratio-set">
+          {(Object.keys(RATIO_SETS) as RatioSetId[]).map((k) => <option key={k} value={k}>{RATIO_SETS[k].label}</option>)}
+        </select>
+      </label>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Optional calibration: width of an upper central incisor (mm), measured with a caliper on the patient
         <input inputMode="decimal" value={calTxt} onChange={(e) => setCalTxt(e.target.value)} className="w-20 rounded-lg px-2 py-1 bg-slate-900 border border-slate-600" data-testid="cal-mm" />
         <span data-testid="cal-state">{calMm ? `All mm values now use ${calMm} mm (calibrated by your caliper). Exact for the central plane only: rotated centrals read narrow, and side teeth read low because the arch curves away; the tooth boxes add about 15%.` : "Empty: mm values are estimated and uncalibrated, prefer the ratios."}</span>
       </label>
       <div hidden={step !== "trace"}><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
-      <div hidden={step !== "design"}><ProposedDesign calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
+      <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
       <div hidden={step !== "report"}><Report calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
     </div>
   );

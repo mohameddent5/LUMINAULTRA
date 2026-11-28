@@ -31,9 +31,17 @@ export interface AutoDesign {
 
 /** RED proportion 75%: each tooth is 75% of the apparent width of the one nearer the midline (canine, lateral, central). A teaching choice, not a measured norm. */
 const GOLD = [0.5625, 0.75, 1];
+/** Selectable width-ratio sets (canine, lateral, central, each relative to the central). Default stays RED 75%. */
+export type RatioSetId = "red75" | "red80" | "photo70";
+export const RATIO_SETS: Record<RatioSetId, { label: string; r: [number, number, number]; basis: string }> = {
+  red75: { label: "RED 75% (default)", r: [0.5625, 0.75, 1], basis: "Teaching norm: each tooth is 75% of the apparent width of the one nearer the midline. Not met by measured teeth in 384 subjects (Sci Rep 2019, https://www.nature.com/articles/s41598-018-36770-w)." },
+  red80: { label: "RED 80%", r: [0.64, 0.8, 1], basis: "Teaching norm, wider side teeth. Compared with 70% and golden in a Thai photo study of 140 adults, where satisfaction did not differ (P=0.054; https://pmc.ncbi.nlm.nih.gov/articles/PMC6797460/)." },
+  photo70: { label: "Photo-measured about 0.70 / 0.75", r: [0.525, 0.7, 1], basis: "Perceived frontal widths: lateral to central 0.67 in men and 0.70 in women, canine to lateral 0.74 and 0.71 (South Indian, n=240, https://pmc.ncbi.nlm.nih.gov/articles/PMC4589712/); lateral to central 0.72 and canine to lateral 0.80 (Thai, n=140, PMC6797460). Our own rounding: lateral 0.70, canine 0.75 of the lateral, so 0.525 of the central. Populations differ; Egyptian norms not found." },
+};
 const NAMES = ["Canine", "Lateral", "Central"];
 
-export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number): AutoDesign | null {
+export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75"): AutoDesign | null {
+  const GOLD = RATIO_SETS[ratioSet].r;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (up.length < 3) return null;
   const { lines: lines0 } = autoLines(inp);
