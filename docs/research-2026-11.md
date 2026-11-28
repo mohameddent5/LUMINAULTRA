@@ -1,0 +1,34 @@
+# Research pass (Nov 29): what could raise accuracy
+Sources were read by the build agent (abstract or full text as noted). Nothing here is shipped yet. Not medical advice; Arabic not involved.
+
+## 1. Segmentation from smile photos
+- Chen et al., J Dent Sci 2026;21(4):2144-51, https://pmc.ncbi.nlm.nih.gov/articles/PMC13689640/ (full text read). 1471 clinical smile photos (Canon full-frame, studio flash, brackets excluded), YOLO12x detector mAP50-95 0.915, then HQ-SAM (TinyViT) box-prompted: mean Dice 0.970 +/- 0.055 on 709 matched teeth (75 images, one dentist's polygons), 0.941 over all 731 teeth counting misses as 0. Incisors and canines: Dice >= 0.97, no misses; all errors were premolars. Intra-rater Dice 0.994 (the ceiling). Zero-shot HQ-SAM, no dental fine-tuning. Limits stated by the authors: single clinic, flash lighting, brackets excluded, 73.8% female, smartphone photos not validated. Dataset and weights: no public release found in the paper text. Licence of the article: CC BY-NC-ND.
+- Nguyen et al. SegmentAnyTooth, J Dent Sci 2025, https://github.com/thangngoc89/segmentanytooth/ (README read). Code MIT, weights NON-COMMERCIAL, by emailed request, trained on retracted intraoral views (Dice 0.920-0.983). Not usable here: wrong view, licence, YOLO needs a server or ONNX port.
+- Lee and Kim, YOLACT++ on 5500 facial photos: AP50 0.604 ("difficult to apply clinically", as quoted in Chen 2026).
+- Nedaei et al. TLNM (preprint, Mask R-CNN, smartphone photos): instance AP50 0.818 internal, 0.901 external; http://arxiv.org/abs/2608.06275 (abstract read). Open-source containerised API, not browser-ready; the numbers are not comparable with ours (different labels).
+- Takeaway: the only paper-backed lever we can run in the browser is the same idea they use: a per-tooth BOX prompt into a SAM decoder. We prompt MobileSAM with a point grid. Their boxes came from a trained detector we do not have.
+
+## 2. Design rules beyond RED (only what a source supports)
+- Perceived (frontal photo) widths, South Indian n=240, https://pmc.ncbi.nlm.nih.gov/articles/PMC4589712/: lateral/central 0.67 (men) and 0.703 (women); canine/lateral 0.744 and 0.714; central W/H 79.5% and 79.2%. Golden proportion not found.
+- Thai n=140 photos, https://pmc.ncbi.nlm.nih.gov/articles/PMC6797460/: lateral/central 0.72, canine/lateral 0.80, increasing in the mesio-distal direction; satisfaction did not differ between golden, 70% RED, 80% RED and the increasing proportion (P=0.054).
+- Caliper widths, 384 subjects, https://www.nature.com/articles/s41598-018-36770-w: central 8.58 x 9.35 mm, lateral 6.69 x 7.75, canine 7.69 x 8.68; golden proportion, golden percentage and RED not met.
+- Chu: mean widths apply to only 34% of the maxillary population (quoted in AJODO, https://www.ajodo.org/article/S0889-5406(16)30489-9/fulltext; the Chu 2007 paper itself was not read).
+- Gingival zenith, meta-analysis, J Prosthet Dent 2024, https://www.thejpd.org/article/S0022-3913(24)00225-7/abstract (abstract read; numbers not retrieved): GZ is not consistently distal to the long axis, tends to be more distal in anterior teeth; lateral GZ is described as level with or slightly above the central-canine line, with controversy. Our fixed scallop (22% of central height) has no source; no GZ numbers were added.
+- Incisor display falls with age, especially in men, n=265, https://pmc.ncbi.nlm.nih.gov/articles/PMC8601479/ (abstract level).
+- Smile arc and buccal corridor perception: https://pubmed.ncbi.nlm.nih.gov/24075662/ , https://www.jwfo.org/article/S2212-4438(13)00041-6/abstract (titles only, not read).
+- Finding: our design uses RED 75%, W/H 78% (teaching norms). The photo studies give lateral/central about 0.67-0.72 and canine/lateral about 0.71-0.80, populations differ, and nothing says which set "looks best". Changing the default has no ground truth to test against.
+
+## 3. Scoring without ground truth
+- Tracing (what we CAN measure): his hand-labelled borders (26 manifest entries, 18 photos at baseline), pooled recall/precision and median border error, any photo worse blocks the change. Ceiling: re-label a few existing photos a second time to get his own intra-rater agreement (Chen reached Dice 0.994).
+- Repeatability: jitter consensus on one photo (done), reports spread, not accuracy.
+- Design quality: no objective truth exists. The only valid test is a blinded rating by dentists of automatic designs against hand designs on the same cases. We have not run it.
+- mm accuracy: caliper on a cast or on the patient (his central incisor plan).
+
+## Ranked list
+| # | Item | Gain | Effort | Risk |
+|---|------|------|--------|------|
+| 1 | Box-prompted second SAM pass from our own tooth boxes, scored on his labelled borders | Unknown until measured; paper-backed idea | Medium (decoder box input, harness) | Our boxes include gum and shadow, may worsen borders; adds about 0.3 s per tooth |
+| 2 | Swap MobileSAM for Light HQ-SAM | Possibly cleaner masks | High (ONNX export of the HQ decoder, weights licence not verified here) | Medium |
+| 3 | Make design ratio sets selectable and cited (RED 75, perceived 0.70 and 0.75, 80% RED) instead of changing the default | No accuracy claim; honest options | Low | Low |
+| 4 | Intra-rater re-label for a ceiling and a blinded dentist rating of designs | Only real design validation | Needs his time | None |
+| 5 | Train a smile detector | Large in the paper | Not possible here: no public data, no GPU, SegmentAnyTooth weights non-commercial | n/a |
