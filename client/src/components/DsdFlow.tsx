@@ -6,6 +6,7 @@ import type { Consensus } from "@/lib/consensus";
 import { smileArcFindings } from "@/lib/screening";
 import { autoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "./RefLinesEditor";
+import { VeneerPreview } from "./VeneerPreview";
 import { ProposedDesign } from "./ProposedDesign";
 
 const GOAL: Record<string, string> = {
@@ -152,8 +153,8 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
 }
 
 export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, card }: { agree?: { c: Consensus | null; running: boolean } | null; frameStats?: FrameStats | null; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; caseKey: string; muted: string; card: string }) {
-  const [step, setStep] = useState<"trace" | "design" | "report">("trace");
-  const tabs = [["trace", "1. Tracing"], ["design", "2. Design"], ["report", "3. Report"]] as const;
+  const [step, setStep] = useState<"trace" | "design" | "report" | "preview">("trace");
+  const tabs = [["trace", "1. Tracing"], ["design", "2. Design"], ["report", "3. Report"], ["preview", "4. Preview"]] as const;
   const [calTxt, setCalTxt] = useState("");
   const cm = parseFloat(calTxt.replace(",", "."));
   const calMm = cm > 3 && cm < 15 ? cm : undefined;
@@ -172,6 +173,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
       </label>
       <div hidden={step !== "trace"}><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
       <div hidden={step !== "design"}><ProposedDesign calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
+      <div hidden={step !== "preview"}>{step === "preview" && <VeneerPreview calMm={calMm} src={src} input={input} muted={muted} card={box} />}</div>
       <div hidden={step !== "report"}><Report calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
     </div>
   );
