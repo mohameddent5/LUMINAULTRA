@@ -1,3 +1,4 @@
+import Hero from "@/components/Hero";
 import { lesionFlags, INVESTIGATIONAL } from "@/lib/lesionFlags";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow } from "@/components/DsdFlow";
@@ -2024,7 +2025,8 @@ export default function Studio() {
         )}
         {step === 0 && (
           <section className="space-y-5">
-            <h1 className="text-3xl sm:text-4xl font-bold">{t.p1Title}</h1>
+            <Hero lang={lang === "ar" ? "ar" : "en"} />
+            <h2 className="text-2xl sm:text-3xl font-bold rise">{t.p1Title}</h2>
             <div className={`rounded-2xl p-5 ${card}`}>
               <label htmlFor="pname" className="flex items-center gap-2 font-semibold mb-2">
                 <UserRound className="w-5 h-5" aria-hidden />
