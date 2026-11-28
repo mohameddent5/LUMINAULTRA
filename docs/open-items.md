@@ -92,3 +92,12 @@ Tab 4 "Preview": the visible teeth inside the proposed design are recoloured wit
 
 ## Designer-style lines and middle-ground preview (11:20)
 Design overlay redrawn (lib/designDraw.ts): thin strokes with a soft dark halo, outlines, midline, incisal plane, smile arc through the incisal edges, gum zenith line, RED boundary hairlines, label chips (crown height inside, width below, one ratio legend). Preview trial now also lengthens up to 1.5 mm (our own cap, mm estimated) over the visible gum edge with a feathered blend, edge smoothed over the columns; lip never redrawn. Known flaws on his selfie: a faint line where the feather starts, pink streaks left on the right teeth, labels still close together on small crops. One photo, by eye. "Better than hand-drawn" is not shown: no designer or dentist comparison done.
+
+## Decoder prompt grid experiment (G = points per row), 1 run per cell, headless Chrome 1 CPU
+Held-out: his smiling selfie (1e9916f1). Parted-lips rest photo (a0258b34) was run at baseline only (not measurable, 36.9 s) so it gives no comparison.
+| G | teeth found | gum show | midline | tooth reading |
+|---|---|---|---|---|
+| 14 (current) | 7 | 4.6 mm | not reliable | 18.1 s |
+| 10 | 6 | 3.9 mm | 0.3 mm | 17.1 s |
+| 8 | 4 | 3.9 mm | none | 15.8 s |
+Result: coarser grids save only 1 to 2 s of about 18 s and change the tooth count and gum number on the one photo that can be compared (the selfie is itself unstable between runs, so this is one sample, not a table). Any photo that gets worse blocks a change: G=8 loses 3 teeth. NOT shipped. G stays 14. The test hook `globalThis.__samG` stays (default 14, no effect). The cost sits in the encoder (about 6 s) and mask post-processing (about 4 s), which would need a results-identical optimisation instead.

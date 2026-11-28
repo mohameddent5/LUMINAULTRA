@@ -156,7 +156,7 @@ export async function samTeeth(
     if (area < 75) return null;
     return { m, iou, area, x0, x1, y0, y1, cy: sy / area, lum: sl / area, red: sr / area };
   };
-  const G = 14;
+  const G = Number((globalThis as { __samG?: number }).__samG) || 14;
   const rows = Math.max(4, Math.round((G * oh) / ow));
   const total = G * rows;
   const cands: Cand[] = [];
