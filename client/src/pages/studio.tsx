@@ -1239,6 +1239,7 @@ export default function Studio() {
     void sha256(g.c).then((h) => setCaseId(h.slice(0, 10)));
   }, []);
 
+  const [timing, setTiming] = useState<{ face: number; teeth: number } | null>(null);
   const process = useCallback(
     async (c: HTMLCanvasElement) => {
       setBusy(true);
@@ -1246,7 +1247,9 @@ export default function Studio() {
       setMsg("");
       const myRun = ++runRef.current;
       try {
+        const tA = performance.now();
         let g = await withTimeout(gradeFrame(c), GRADE_LIMIT_MS);
+        const tB = performance.now();
         if (runRef.current !== myRun) return;
         setMsg("Reading each tooth...");
         let note = "";
@@ -1254,6 +1257,8 @@ export default function Studio() {
         let live = true; // late progress from a run that timed out must not overwrite the notice
         try {
           g = await withTimeout(refineWithSam(g, (f) => { if (live) setMsg(`Reading each tooth... ${Math.round(f * 100)}%`); }), SAM_LIMIT_MS);
+          const tC = performance.now();
+          setTiming({ face: (tB - tA) / 1000, teeth: (tC - tB) / 1000 });
         } catch {
           live = false;
           // the detailed tooth reading took too long: keep the quick result, say so, and draw no design from it
@@ -2311,12 +2316,15 @@ export default function Studio() {
                   }} />
                 )}
                 {engine && region && originalRef.current && (
+                  <>
+                  {timing && <p className="text-sm opacity-70" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.</p>}
                   <DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches (possible decay). ${INVESTIGATIONAL.en}`] : []),
                       ...(checkMode(quality, engine) ? ["braces or possible decay flagged: outlines on those teeth are less reliable, verify clinically"] : []),
                     ]} />
+                  </>
                 )}
                 <div className={`rounded-2xl p-5 space-y-3 ${card}`}>
                   <div className="flex items-center justify-between gap-3 flex-wrap">
