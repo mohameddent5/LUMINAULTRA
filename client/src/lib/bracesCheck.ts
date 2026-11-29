@@ -6,15 +6,16 @@ import type { TeethEngine } from "./smileEngine";
  * interior pixels with a strong local luminance step or a blue cast. If most teeth carry it, we say braces.
  * NEITHER literature nor his labels: thresholds tuned by eye on a handful of photos, one braces example.
  */
-export function tooth_hardware(t: TeethEngine["teeth"][number]): number {
+export function tooth_hardware(t: TeethEngine["teeth"][number], m = 1): number {
   const { data, width: w, height: h } = t.own;
   const lum = (i: number) => 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
   let n = 0;
   let hw = 0;
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
+  for (let y = m; y < h - m; y++) {
+    for (let x = m; x < w - m; x++) {
       const i = (y * w + x) * 4;
-      if (data[i + 3] === 0 || data[i + 7] === 0 || data[i + w * 4 + 3] === 0 || data[i - 1] === 0 || data[i - w * 4 + 3] === 0) continue;
+      // m is the margin from the mask edge: masks leak into the dark gap beside a tooth, and that edge is not hardware
+      if (data[i + 3] === 0 || data[i + 3 + 4 * m] === 0 || data[i + 3 - 4 * m] === 0 || data[i + 3 + w * 4 * m] === 0 || data[i + 3 - w * 4 * m] === 0) continue;
       n++;
       const step = Math.abs(lum(i) - lum(i + 4)) + Math.abs(lum(i) - lum(i + w * 4));
       const R = data[i], G = data[i + 1], B = data[i + 2];
@@ -48,4 +49,9 @@ export function bracesSuspected(e: TeethEngine | null): boolean {
   const hit = shares.filter((s) => s >= 0.12).length;
   const blue = e.teeth.map((t) => box_blue(e, t)).filter((x) => x >= 0.07).length;
   return (hit >= 3 && hit / shares.length >= 0.4) || (blue >= 3 && blue / shares.length >= 0.4);
+}
+
+/** Diagnostic: per-tooth hardware share at edge margins 1 and 3, and blue shares. */
+export function bracesDiag(e: TeethEngine): { m1: number[]; m3: number[]; blue: number[] } {
+  return { m1: e.teeth.map((t) => tooth_hardware(t, 1)), m3: e.teeth.map((t) => tooth_hardware(t, 3)), blue: e.teeth.map((t) => box_blue(e, t)) };
 }

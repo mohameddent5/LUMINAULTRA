@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { autoDesign, RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
+import { autoDesign, getDesignFit, setDesignFit, RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport } from "@/lib/designDraw";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
 export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string }) {
-  const d = useMemo(() => autoDesign(input, src, calMm, ratioSet), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [fit, setFit] = useState(getDesignFit());
+  const d = useMemo(() => autoDesign(input, src, calMm, ratioSet, fit), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet, fit]); // eslint-disable-line react-hooks/exhaustive-deps
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
   const [showPhoto, setShowPhoto] = useState(false);
   const [showReal, setShowReal] = useState(false);
@@ -43,10 +44,14 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           <button type="button" className={btn(showPhoto)} aria-pressed={showPhoto} onClick={() => setShowPhoto(true)}>Photo</button>
         </div>
       </div>
+      <div className="flex gap-1" role="group" aria-label="Design mode" data-testid="fit-mode">
+        <button type="button" className={btn(fit === "own")} aria-pressed={fit === "own"} data-testid="fit-own" onClick={() => { setDesignFit("own"); setFit("own"); }}>Fitted to each tooth</button>
+        <button type="button" className={btn(fit === "ideal")} aria-pressed={fit === "ideal"} data-testid="fit-ideal" onClick={() => { setDesignFit("ideal"); setFit("ideal"); }}>Ideal proportions</button>
+      </div>
       <canvas ref={b} className="w-full h-auto rounded-xl" hidden={showPhoto} data-testid="design-after" />
       {d && !d.gumShown && d.teeth.some((t) => t.real) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={showReal} onChange={(e) => setShowReal(e.target.checked)} data-testid="show-real" />Show the tooth outlines as photographed (dashed)</label>}
       <canvas ref={a} className="w-full h-auto rounded-xl" hidden={!showPhoto} data-testid="design-before" />
-      <p className={`${muted} text-sm`}>An idealized proposal from ratios, not a trace and not a result. Widths in mm are estimates. For the dentist to review.</p>
+      <p className={`${muted} text-sm`}>{fit === "own" ? "Each outline follows that tooth's own detected width and position; the outline shape is idealized. A proposal, not a trace and not a result." : "An idealized proposal from ratios, not a trace and not a result."} Widths in mm are estimates. For the dentist to review.</p>
       <div data-testid="design-corrections">
         <details open={d.corrections.length > 0 && d.corrections.length <= 4}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold" data-testid="corrections-summary">Corrections to reach the ideal: {d.corrections.length ? `${d.corrections.length} to check by eye` : "none above the measurement error"}</summary>
         {d.corrections.length > 0 && <ul className={`${muted} list-disc pl-5`}>{d.corrections.map((c) => <li key={c}>{c}</li>)}</ul>}

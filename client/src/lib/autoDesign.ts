@@ -98,7 +98,11 @@ export const RATIO_SETS: Record<RatioSetId, { label: string; r: [number, number,
 };
 const NAMES = ["Canine", "Lateral", "Central"];
 
-export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75"): AutoDesign | null {
+let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit") === "ideal" ? "ideal" : "own"; } catch { return "own"; } })();
+/** Design mode: "own" draws each tooth at its own detected width and position (shape still idealized); "ideal" uses the ratio ladder (papers) with a pull toward the real tooth. */
+export function getDesignFit(): "own" | "ideal" { return curFit; }
+export function setDesignFit(f: "own" | "ideal"): void { curFit = f; try { localStorage.setItem("designFit", f); } catch { /* private mode */ } }
+export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
   const GOLD = RATIO_SETS[ratioSet].r;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (up.length < 3) return null;
@@ -197,11 +201,16 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const mine = sel.filter((t) => (side === "R" ? x0 + t.cx < midX : x0 + t.cx >= midX)).sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX));
     for (let i = 2; i >= 0; i--) {
       const slot = 2 - i; // 0 central, 1 lateral, 2 canine
-      const w = W[i], a0 = off, a1 = off + w; off = a1;
       const det = mine[slot];
+      // Own fit: this tooth's own detected width replaces the ladder width when it is plausible (within 40% of the ladder width, else a merged or failed mask and the ladder width is used), and the tooth sits where its own mask is.
+      const ownW = fit === "own" && det && Math.abs(det.bw - W[i]) / W[i] <= 0.4 ? det.bw : null;
+      const w = ownW ?? W[i];
+      let a0 = off, a1 = off + w;
+      if (ownW && det) { const dxo = x0 + det.cx - midX, dyo = y0 + det.by + det.bh - edgeY; const cReal = Math.abs(dxo * cs + dyo * sn); a0 = Math.max(off, cReal - w / 2); a1 = a0 + w; }
+      off = a1;
       let m = ((a0 + a1) / 2) * sgn;
       // Adaptive placement: the ideal width ladder sets the width, but the tooth is centred where the real tooth is (pulled 60% of the way, at most a quarter width), so the outline sits on the patient's own arch, tilt and asymmetry instead of a fixed template. Neighbours may not overlap.
-      if (det) {
+      if (det && !ownW) {
         const dxr = x0 + det.cx - midX, dyr = y0 + det.by + det.bh - edgeY, mReal = dxr * cs + dyr * sn;
         const shift = Math.max(-0.25 * w, Math.min(0.25 * w, 0.6 * (mReal - m)));
         m += shift;
@@ -264,7 +273,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null };
       traced.push(tr);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
-      if (Math.abs(dw - w * mmPerPx) >= tolMm) corrections.push(`${dw > w * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - w * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(w * mmPerPx).toFixed(1)} mm)`);
+      if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) corrections.push(`${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)`);
       if (photo) {
         const gy = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
         if (gy !== null && gy >= y0 + det.by - 0.02 * det.bh && gy <= y0 + det.by + 0.4 * det.bh) {
@@ -299,7 +308,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
-    basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: widthBasis },
+    basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
   };
 }
 
