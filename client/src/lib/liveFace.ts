@@ -31,6 +31,7 @@ const FACE_FILES = [
   { key: "wasm", url: `${MP_WASM}/vision_wasm_internal.wasm`, size: 9423986, type: "application/wasm" },
   { key: "model", url: MP_MODEL, size: 3758596, type: "application/octet-stream" },
 ] as const;
+import { downloadKept } from "./modelStore";
 const FACE_CACHE = "lu-face-v1";
 const FACE_TOTAL = FACE_FILES.reduce((n, f) => n + f.size, 0);
 let faceBytes = 0;
@@ -44,16 +45,8 @@ export function onFaceProgress(cb: (pct: number) => void): () => void {
 }
 
 async function fetchKept(f: (typeof FACE_FILES)[number]): Promise<ArrayBuffer> {
-  let store: Cache | null = null;
-  try { store = await caches.open(FACE_CACHE); const hit = await store.match(f.url); if (hit) { const b = await hit.arrayBuffer(); if (b.byteLength === f.size) { faceBytes += f.size; tellFace(); return b; } } } catch { /* no Cache API: plain fetch */ }
-  const res = await fetch(f.url, { cache: "no-cache" });
-  if (!res.ok || !res.body) throw new Error(`${f.url} ${res.status}`);
-  const rd = res.body.getReader(); const parts: Uint8Array[] = []; let got = 0;
-  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; faceBytes += value.length; tellFace(); }
-  const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
-  if (got !== f.size) { faceBytes -= got; throw new Error(`${f.url} size ${got}`); } // truncated or replaced file: do not keep it
-  try { await store?.put(f.url, new Response(buf.slice(), { headers: { "content-type": f.type } })); } catch { /* quota: fine */ }
-  return buf.buffer;
+  const buf = await downloadKept({ url: f.url, cacheName: FACE_CACHE, type: f.type, knownSize: f.size, onBytes: (d) => { faceBytes += d; tellFace(); } });
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
 }
 
 let assetsP: Promise<{ fileset: { wasmLoaderPath: string; wasmBinaryPath: string }; model: Uint8Array }> | null = null;

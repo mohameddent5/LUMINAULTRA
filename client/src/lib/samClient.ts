@@ -1,4 +1,5 @@
 import type { SamTeeth, SamBox } from "./samTeeth";
+import { ensureSamFiles } from "./modelStore";
 import { samTeethRobust, preloadSam as preloadMain, getSamStage } from "./samTeeth";
 
 let worker: Worker | null | undefined;
@@ -14,9 +15,12 @@ function get(): Worker | null {
 
 /** Warm the models in the background. */
 export function preloadSam(): void {
-  const w = get();
-  if (w) w.postMessage({ type: "preload" });
-  else preloadMain();
+  // download first (progress, stall retry, kept on the device), then start the engine
+  void ensureSamFiles().then(() => {
+    const w = get();
+    if (w) w.postMessage({ type: "preload" });
+    else preloadMain();
+  }).catch(() => { /* the reading step shows the real download error */ });
 }
 
 export interface SamAttempt { label: string; ok: boolean; stage?: string; error?: string; env?: string; ms: number }

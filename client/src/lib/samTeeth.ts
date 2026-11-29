@@ -14,6 +14,7 @@
 import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
+import { cachedBytes, SAM_FILES } from "./modelStore";
 
 type Cvs = HTMLCanvasElement | OffscreenCanvas;
 /** A scratch canvas that works on the page and inside a worker. */
@@ -37,7 +38,12 @@ function load() {
     sessions = (async () => {
       samStage = "loading models";
       const opt = { executionProviders: ["wasm"], graphOptimizationLevel: "all" } as ort.InferenceSession.SessionOptions;
-      const [enc, dec] = await Promise.all([ort.InferenceSession.create(ENC_URL, opt), ort.InferenceSession.create(DEC_URL, opt)]);
+      // the page downloaded these with progress and kept them in the Cache API; use those bytes, else let the engine fetch
+      const [eb, db, wb] = await Promise.all([cachedBytes(ENC_URL), cachedBytes(DEC_URL), cachedBytes(SAM_FILES[2].url)]);
+      if (wb) (ort.env.wasm as { wasmBinary?: Uint8Array }).wasmBinary = wb;
+      samStage = "starting the tooth models";
+      const enc = eb ? await ort.InferenceSession.create(eb, opt) : await ort.InferenceSession.create(ENC_URL, opt);
+      const dec = db ? await ort.InferenceSession.create(db, opt) : await ort.InferenceSession.create(DEC_URL, opt);
       samStage = "models ready";
       return { enc, dec };
     })().catch((e) => {

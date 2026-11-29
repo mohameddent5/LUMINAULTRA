@@ -78,14 +78,30 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   }
   // per-tooth axis (middle of the incisal edge to the zenith), thin and dashed
   for (const t of d.teeth) halo(line(t.edge, t.zenith), "rgba(255,255,255,0.55)", lw * 0.4, [lw * 2, lw * 2.2]);
-  // per-tooth width label above the gum line, plain text with a dark outline (no boxes), like hand-made DSD sheets
-  g.save(); g.font = `600 ${fs * 0.95}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
-  for (const t of d.teeth) {
-    const cr = !d.gumShown && t.real ? { x: t.real.reduce((a, q) => a + q.x, 0) / t.real.length, y: t.real.reduce((a, q) => a + q.y, 0) / t.real.length } : null;
-    const x = cr ? cr.x : t.zenith.x, y = cr ? cr.y : t.zenith.y - fs * 1.1, txt = t.wMm.toFixed(1);
-    g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = fs * 0.35; g.strokeText(txt, x, y); g.fillStyle = "#fff"; g.fillText(txt, x, y);
+  // per-tooth width labels: sized to the teeth (never larger than a third of a tooth width), nudged up or down when two would touch, dropped when there is no free spot
+  {
+    const tw = d.teeth.map((t) => { const xs = t.poly.map((q) => q.x); return Math.max(...xs) - Math.min(...xs); }).sort((p, q) => p - q);
+    const medW = tw[Math.floor(tw.length / 2)] || fs * 4;
+    const lf = Math.max(4.5, Math.min(fs * 0.95, medW * 0.3));
+    g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+    const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    const order = [...d.teeth].sort((p, q) => p.zenith.x - q.zenith.x);
+    for (const t of order) {
+      const cr = !d.gumShown && t.real ? { x: t.real.reduce((a2, q) => a2 + q.x, 0) / t.real.length, y: t.real.reduce((a2, q) => a2 + q.y, 0) / t.real.length } : null;
+      const x = cr ? cr.x : t.zenith.x, y0 = cr ? cr.y : t.zenith.y - lf * 1.1, txt = t.wMm.toFixed(1);
+      const wTxt = g.measureText(txt).width + lf * 0.3;
+      let ok = false;
+      for (const dy of [0, -1.3, 1.3, -2.6]) {
+        const y = y0 + dy * lf, r = { x0: x - wTxt / 2, x1: x + wTxt / 2, y0: y - lf * 0.6, y1: y + lf * 0.6 };
+        if (placed.some((o) => r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0)) continue;
+        placed.push(r); ok = true;
+        g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(txt, x, y); g.fillStyle = "#fff"; g.fillText(txt, x, y);
+        break;
+      }
+      void ok;
+    }
+    g.restore();
   }
-  g.restore();
   // one compact callout for the central proportion, left of the smile
   const c = d.teeth.find((t) => t.name.startsWith("Central"));
   if (c) chip(`W/H ${(c.wh * 100).toFixed(0)}%`, bb.x0, c.zenith.y - fs * 3.2, "left");

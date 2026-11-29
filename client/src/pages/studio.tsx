@@ -35,6 +35,7 @@ import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
 import { samRead, preloadSam, resetSam, samReportText } from "@/lib/samClient";
+import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
 import { warmFace } from "@/lib/liveFace";
@@ -737,7 +738,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     p.then((v) => { clearTimeout(id); resolve(v); }, (e) => { clearTimeout(id); reject(e); });
   });
 }
-const GRADE_LIMIT_MS = 25000;
+const GRADE_LIMIT_MS = 60000; // face + smile reading; a slow phone needs more than 25 s the first time (face engine start)
 const SAM_LIMIT_MS = 170000; // three tries, see samClient.samRead: 45 + 45 + 60 s
 
 async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promise<Graded> {
@@ -1140,6 +1141,8 @@ export default function Studio() {
   const [camError, setCamError] = useState(false);
   // start the small face-tracking download as soon as the photo step opens, so it is ready when the camera is
   useEffect(() => { if (step === 1) void warmFace().catch(() => {}); }, [step]);
+  // while the live camera runs (face files already on the device), fetch the tooth models in the background: download only, nothing starts, so tracking is not slowed
+  useEffect(() => { if (cameraOn) void warmFace().then(() => ensureSamFiles()).catch(() => {}); }, [cameraOn]);
   const [ro, setRo] = useState<import("@/lib/liveFace").LiveReadout | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -1256,7 +1259,9 @@ export default function Studio() {
 
   const [timing, setTiming] = useState<{ face: number; teeth: number } | null>(null);
   const [samOk, setSamOk] = useState(false);
-  const [refining, setRefining] = useState<{ text: string } | null>(null);
+  const [refining, setRefining] = useState<{ text: string; pct?: number } | null>(null);
+  const [refSec, setRefSec] = useState(0);
+  useEffect(() => { if (!refining) { setRefSec(0); return; } const t0 = Date.now(); const id = setInterval(() => setRefSec(Math.round((Date.now() - t0) / 1000)), 1000); return () => clearInterval(id); }, [!!refining]); // eslint-disable-line react-hooks/exhaustive-deps
   const [vDims, setVDims] = useState<[number, number]>([4, 3]);
   const [fps, setFps] = useState(0);
   const liveCv = useRef<HTMLCanvasElement>(null);
@@ -1283,19 +1288,26 @@ export default function Studio() {
         let g = await withTimeout(gradeFrame(c), GRADE_LIMIT_MS);
         const tB = performance.now();
         if (runRef.current !== myRun) return;
-        setRefining({ text: "Reading each tooth" });
         let note = "";
         samEngineFailed = false;
         let live = true; // late progress from a run that timed out must not overwrite the notice
+        // step 1: make sure the tooth models are on the device, with MB progress and a stall timeout of its own (not counted in the reading limit)
+        let dlErr = "";
+        setRefining({ text: "Preparing the tooth models" });
+        const unsub = onSamProgress(() => { if (runRef.current !== myRun) return; const d = samDlState(); if (d.pct < 100) setRefining({ text: `Downloading the tooth models: ${d.loadedMB.toFixed(1)} of ${d.totalMB.toFixed(0)} MB${d.note && !/downloading|ready/.test(d.note) ? ` (${d.note})` : ""}` }); });
+        try { await ensureSamFiles(); } catch (e) { dlErr = String((e as Error)?.message ?? e); } finally { unsub(); }
+        if (runRef.current !== myRun) return;
+        setRefining({ text: "Reading each tooth" });
         try {
-          g = await withTimeout(refineWithSam(g, (f) => { if (live && runRef.current === myRun) setRefining({ text: `Reading each tooth ${Math.round(f * 100)}%` }); }), SAM_LIMIT_MS);
+          if (dlErr) throw new Error("download");
+          g = await withTimeout(refineWithSam(g, (f) => { if (live && runRef.current === myRun) setRefining({ text: `Reading each tooth ${Math.round(f * 100)}%`, pct: Math.round(f * 100) }); }), SAM_LIMIT_MS);
           const tC = performance.now();
           setTiming({ face: (tB - tA) / 1000, teeth: (tC - tB) / 1000 });
         } catch {
           live = false;
           resetSam();
           g = { ...g, sam: null };
-          note = `The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.${samReportText() ? "\n" + samReportText() : ""}`;
+          if (dlErr) note = `The tooth models could not be downloaded: ${dlErr}. Nothing is wrong with your photo. No design is drawn. Check the connection and tap "Try the tooth reading again".`; else note = `The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.${samReportText() ? "\n" + samReportText() : ""}`;
         }
         if (runRef.current !== myRun) return; // user went Back or started another photo: drop this result
         setEngineDown(samEngineFailed);
@@ -1303,10 +1315,10 @@ export default function Studio() {
         apply(g);
         setMsg(note);
         setRefining(null);
-      } catch {
+      } catch (e) {
         if (runRef.current !== myRun) return;
         setRefining(null);
-        setMsg("This photo could not be read. Retake it, or choose a different photo. If it keeps happening, reload the page.");
+        setMsg(`This photo could not be read (${String((e as Error)?.message ?? e).slice(0, 160)}). Retake it, or choose a different photo. If it keeps happening, reload the page.`);
         setStep(1);
       }
     },
@@ -1488,7 +1500,7 @@ export default function Studio() {
     cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
     const g = cv.getContext("2d")!;
     g.drawImage(c, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-    if (lm) { g.save(); g.scale(k, k); g.translate(-sx, -sy); drawLive(g, lm, c.width, c.height, { noClear: true, lines: false, unit: Math.max(1, sw / 600) }); g.restore(); }
+    // no template overlay on the quick view: a fitted template can look like a wrong trace of the teeth, so show the clean photo and the stage
   }, [refining, step]);
 
   /* redraw */
@@ -1720,7 +1732,7 @@ export default function Studio() {
     x.fillText(name.trim() || L("Patient", "المريض"), ax(M), 235);
 
     const iw = (W - M * 2 - 30) / 2;
-    const ih = 470;
+    const ih = Math.max(200, Math.min(470, Math.round((iw * o.height) / o.width))); // show the whole smile, not a cover crop of the middle teeth
     coverDraw(x, o, o.width, o.height, rtl ? M + iw + 30 : M, 265, iw, ih); // Arabic reads right to left: before on the right
     coverDraw(x, a, a.width, a.height, rtl ? M : M + iw + 30, 265, iw, ih);
     x.font = "bold 26px sans-serif";
@@ -2118,8 +2130,10 @@ export default function Studio() {
             {step === 2 && refining && (
               <section className={`${card} p-3`} data-testid="quick-look" role="status">
                 <canvas ref={quickCv} className="w-full h-auto rounded-xl" />
-                <p className="mt-2 font-semibold flex items-center gap-2"><span className="inline-block shrink-0 w-4 h-4 rounded-full border-2 border-sky-300 border-t-transparent animate-spin" aria-hidden />{refining.text}. The real design appears here when it is ready.</p>
-                <p className={`text-sm ${muted}`}>PREVIEW ONLY, not the final design and not saved or exported. It is a template fitted to the mouth, not a trace of the teeth.</p>
+                <p className="mt-2 font-semibold flex items-center gap-2"><span className="inline-block shrink-0 w-4 h-4 rounded-full border-2 border-sky-300 border-t-transparent animate-spin" aria-hidden />{refining.text}. {refSec} s</p>
+                <div className="h-2 rounded-full bg-white/15 overflow-hidden mt-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={refining.pct ?? undefined} data-testid="reading-bar"><div className={`h-full bg-sky-300 ${refining.pct === undefined ? "animate-pulse w-1/3" : ""}`} style={refining.pct === undefined ? undefined : { width: `${refining.pct}%`, transition: "width .4s" }} /></div>
+                <p className={`text-sm ${muted}`}>The design appears here when the reading is done.</p>
+                <p className={`text-sm ${muted}`}>Your photo, cropped to the mouth. Nothing is drawn on it until the reading is done.</p>
               </section>
             )}
             {step === 2 && !refining && (
