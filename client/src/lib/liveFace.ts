@@ -182,12 +182,12 @@ export class SmileGate {
     if (!m || hint) { this.reset(); return { steady: false, fire: false }; }
     const mv = this.prev ? Math.hypot(m.mouth.x - this.prev.x, m.mouth.y - this.prev.y) / (m.faceW * 640 || 1) : 1;
     this.prev = m.mouth;
-    if (mv > 0.03) { this.still = 0; this.best = 0; this.since = 0; return { steady: false, fire: false }; }
+    if (mv > 0.05) { this.still = 0; this.best = 0; this.since = 0; return { steady: false, fire: false }; }
     if (!this.since) this.since = now;
     this.still++;
     const score = m.open * 0.6 + m.smile * 0.4;
     if (score > this.best) this.best = score;
-    const fire = this.still >= 6 && now - this.since >= 700 && score >= this.best * 0.96;
+    const fire = this.still >= 4 && now - this.since >= 600 && score >= this.best * 0.96;
     return { steady: true, fire };
   }
   reset() { this.still = 0; this.best = 0; this.prev = null; this.since = 0; }
