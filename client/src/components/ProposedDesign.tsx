@@ -48,6 +48,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       <div data-testid="design-corrections">
         <details open={d.corrections.length > 0 && d.corrections.length <= 4}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold" data-testid="corrections-summary">Corrections to reach the ideal: {d.corrections.length ? `${d.corrections.length} to check by eye` : "none above the measurement error"}</summary>
         {d.corrections.length > 0 && <ul className={`${muted} list-disc pl-5`}>{d.corrections.map((c) => <li key={c}>{c}</li>)}</ul>}
+        {(!d.gumShown || d.lenSkipped > 0) && <p className={`${muted} text-sm`} data-testid="len-note">Crown length can't be measured on this photo{!d.gumShown ? ": the upper lip covers the gum line, so only the visible part of each tooth is drawn" : ": the gum edge was unclear on some teeth"}. No length corrections are listed.</p>}
         </details>
       </div>
       <details className={`${muted} text-sm`} data-testid="design-how">

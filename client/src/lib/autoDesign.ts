@@ -27,6 +27,10 @@ export interface AutoDesign {
   midline: [P2, P2];
   /** proposed changes from the measured tracing to the ideal, in mm; empty when the tracing is within the measurement error */
   corrections: string[];
+  /** the real gum margin was found on at least 4 teeth, so the pink gum line and zeniths are drawn; otherwise the lip covers it and they are hidden */
+  gumShown: boolean;
+  /** teeth whose crown height was not measurable (implausible width/height), so no length correction is listed */
+  lenSkipped: number;
   /** per detected tooth, as traced (not idealized) */
   traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
@@ -135,7 +139,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const corrections: string[] = [];
   const traced: AutoDesign["traced"] = [];
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
-  let fitted = 0;
+  let fitted = 0, nGumFound = 0, nLenSkipped = 0;
   for (const side of ["R", "L"] as const) {
     const sgn = side === "R" ? -1 : 1; // patient's right is image left
     let off = 0;
@@ -146,7 +150,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const m = ((a0 + a1) / 2) * sgn, xc = (a0 + a1) / 2;
       const edgeB = edgeAt(m);
       const det = mine[slot];
-      const topB = i === 1 ? -Hc + zenLat : -Hc; let fitGum = false; let realGum: { p: P2; b: number } | null = null;
+      let topB = i === 1 ? -Hc + zenLat : -Hc; let fitGum = false; let realGum: { p: P2; b: number } | null = null;
       if (det && photo) {
         const gy0 = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
         if (gy0 !== null && gy0 >= y0 + det.by - 0.02 * det.bh && gy0 <= y0 + det.by + 0.4 * det.bh) {
@@ -155,6 +159,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
           if (hh >= 0.6 * Hc && hh <= 1.15 * Hc) { fitGum = true; realGum = { p: { x: x0 + det.cx, y: gy0 }, b: bb0 }; }
         }
       }
+      // No real gum line found for this tooth: the lip covers the neck, so the crown is only partly visible. Draw the visible part (top = detected top of the tooth, never above the ideal top), not a full ideal-height arch floating over lip and gum.
+      if (det && !fitGum) {
+        const dxv = x0 + det.cx - midX, vTop = -dxv * sn + (y0 + det.by - edgeY) * cs;
+        if (vTop > topB && vTop < edgeB - 0.25 * Hc) topB = vTop;
+      }
+      if (fitGum) nGumFound++;
       const zen = ((i === 2 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
       const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
@@ -172,7 +182,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         if (gy !== null && gy >= y0 + det.by - 0.02 * det.bh && gy <= y0 + det.by + 0.4 * det.bh) {
           const hm = (y0 + det.by + det.bh - gy) * mmPerPx, hi = hIdeal * mmPerPx;
           tr.hMm = hm; tr.wh = dw / hm;
-          if (Math.abs(hi - hm) >= tolMm) corrections.push(`${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)`);
+          const whm = dw / hm;
+          // plausibility: a natural upper anterior crown has width/height of about 0.6 to 1.0 (papers, docs/research-2026-11.md); outside 0.5 to 1.15 (our own wider margin) the gum step was misread, so show nothing
+          if (whm < 0.5 || whm > 1.15) { tr.hMm = null; tr.wh = null; nLenSkipped++; }
+          else if (Math.abs(hi - hm) >= tolMm) corrections.push(`${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)`);
         }
       }
     }
@@ -194,7 +207,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
   const half = S * 0.62;
   return {
-    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
+    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: widthBasis },
