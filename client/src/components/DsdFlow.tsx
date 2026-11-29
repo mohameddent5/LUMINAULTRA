@@ -9,12 +9,12 @@ import { autoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "./RefLinesEditor";
 import { ProposedDesign } from "./ProposedDesign";
 
-const GOAL: Record<string, string> = {
+export const GOAL: Record<string, string> = {
   "eye-line": "0 to 2° (level)", commissure: "parallel to eye line, within 2°", thirds: "about 100% (middle = lower third)", "lower-third": "about 1 : 2",
   midline: "dental on facial midline, under about 2 mm", "midline-angle": "parallel to facial midline, within 2°", "incisal-plane": "parallel to eye line, within 2°",
   "gum-show": "0 to 2 ok, 2 to 3 borderline, over 3 gummy (mm)", "scale-check": "about 8 to 9.5 mm", "gum-box": "0 to 2 ok, 2 to 3 borderline, over 3 gummy (mm)", "gum-colour": "0 to 2 ok, 2 to 3 borderline, over 3 gummy (mm)", "incisal-asym": "under 6% of central length",
 };
-const SRC: Record<string, [string, string]> = {
+export const SRC: Record<string, [string, string]> = {
   "eye-line": ["teaching norm", "DSD protocol (PMID 28196157)"], commissure: ["teaching norm", "PMC3010027"], thirds: ["teaching norm", "PMC3010027"], "lower-third": ["teaching norm", "PMC3010027"],
   midline: ["teaching norm", "over 2 mm is often tolerated if parallel to the facial midline (PMC6112329)"], "midline-angle": ["evidence", "cant noticed by over 90% of raters at 4 degrees (PMC3668882); our 2 degree note is a screening choice"],
   "incisal-plane": ["evidence", "cant noticed by over 90% of raters at 4 degrees (PMC3668882); our 2 degree note is a screening choice"],
@@ -51,8 +51,7 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean, scal
 }
 const FLAG = { ok: ["Right", "bg-emerald-400"], note: ["Uncertain / borderline", "bg-amber-300"], check: ["Wrong (outside goal)", "bg-red-400"] } as const;
 
-function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
-  const rows = useMemo(() => {
+export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined): Finding[] {
     const a = autoLines(input);
     if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
     const f: Finding[] = [...measureLines(a.lines)];
@@ -118,7 +117,10 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
       }
     }
     return f;
-  }, [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
+  const rows = useMemo(() => reportRows(input, src, calMm, agree, fs), [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showAll, setShowAll] = useState(false);
   const needLook = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
   const shown = showAll ? rows : needLook;

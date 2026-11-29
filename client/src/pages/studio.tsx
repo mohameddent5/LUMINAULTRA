@@ -2,7 +2,9 @@ import { LogoMark, Wordmark } from "@/components/Logo";
 import Hero from "@/components/Hero";
 import { lesionFlags, INVESTIGATIONAL } from "@/lib/lesionFlags";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
-import { DsdFlow } from "@/components/DsdFlow";
+import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
+import { renderDentistReport } from "@/lib/dentistReport";
+import { autoDesign, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes } from "@/lib/spacingGeometry";
 import { bracesSuspected } from "@/lib/bracesCheck";
@@ -1704,153 +1706,61 @@ export default function Studio() {
   const buildReport = async (): Promise<HTMLCanvasElement | null> => {
     const o0 = originalRef.current;
     const a0 = designExport.canvas || afterRef.current;
-    const { o, a } = o0 && a0 ? cropBoth(o0, a0) : { o: o0 as HTMLCanvasElement, a: a0 as HTMLCanvasElement };
-    if (!o || !a) return null;
-    const W = 1240, H = 1754, M = 70;
-    const c = document.createElement("canvas");
-    c.width = W;
-    c.height = H;
-    const x = c.getContext("2d")!;
-    const rtl = lang === "ar"; // Arabic report: right-aligned, right-to-left canvas text. English stays the default and is unchanged.
-    const L = (en: string, ar: string) => (rtl ? ar : en);
-    const ax = (px: number) => (rtl ? W - px : px);
-    const align = () => { x.direction = rtl ? "rtl" : "ltr"; x.textAlign = rtl ? "right" : "left"; };
-    align();
-    x.fillStyle = "#ffffff";
-    x.fillRect(0, 0, W, H);
-    x.fillStyle = "#0b1220";
-    x.fillRect(0, 0, W, 170);
-    x.fillStyle = "#ffffff";
-    x.font = "bold 54px sans-serif";
-    x.fillText(L("Your smile preview", "معاينة ابتسامتك"), ax(M), 85);
-    x.font = "28px sans-serif";
-    x.fillStyle = "#67e8f9";
-    const clinic = clinicName();
-    x.fillText(`${clinic || L("Dental clinic", "عيادة الأسنان")}  |  ${new Date().toLocaleDateString(rtl ? "ar-EG" : undefined)}`, ax(M), 135);
-    x.fillStyle = "#0f172a";
-    x.font = "bold 34px sans-serif";
-    x.fillText(name.trim() || L("Patient", "المريض"), ax(M), 235);
+    if (!o0 || !a0) throw new Error("the design image is not ready yet (the tooth reading has not finished)");
+    if (!engine || !region) throw new Error("no tooth reading to report on");
+    const { o, a } = cropBoth(o0, a0);
+    const input = { face: analysis?.face || null, teeth: engine.teeth, region };
+    const rows = reportRows(input, o0, undefined, agree, frameStats);
+    let d3: AutoDesign | null = null;
+    try { d3 = autoDesign(input, o0, undefined); } catch { d3 = null; }
+    const sc = d3 ? (d3.scaleTag === "iris" ? `iris 12.2 mm, about ${d3.scaleErrPct}% error, one camera` : d3.scaleTag === "calibrated" ? "caliper calibrated" : `assumed 8.5 mm central, about ${d3.scaleErrPct}% error`) : "scale not available";
+    const flags: string[] = [];
+    if (quality) for (const sg of quality.signals) if (!sg.ok) flags.push(`photo check "${sg.id}" did not pass, so tooth boxes may be off`);
+    if (engine && bracesSuspected(engine)) flags.push("Braces or brackets look present: outlines are less reliable.");
+    else if (engine && lesionFlags(engine).length) flags.push(`Colour prompt on ${lesionFlags(engine).length} tooth/teeth (possible decay or stain), not a diagnosis. ${INVESTIGATIONAL.en}`);
+    return renderDentistReport({
+      before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
+      clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
+      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Overall confidence ${tier}. Source: ${sourceRef.current}.`,
+      scaleLine: sc, consentRecorded: !!consentAt.current,
+    });
+  };
 
-    const iw = (W - M * 2 - 30) / 2;
-    const ih = Math.max(200, Math.min(470, Math.round((iw * o.height) / o.width))); // show the whole smile, not a cover crop of the middle teeth
-    coverDraw(x, o, o.width, o.height, rtl ? M + iw + 30 : M, 265, iw, ih); // Arabic reads right to left: before on the right
-    coverDraw(x, a, a.width, a.height, rtl ? M : M + iw + 30, 265, iw, ih);
-    x.font = "bold 26px sans-serif";
-    x.fillStyle = "#ffffff";
-    const bx0 = rtl ? M + iw + 30 + 14 : M + 14, ax0 = rtl ? M + 14 : M + iw + 44;
-    x.fillRect(bx0, 279, 120, 40);
-    x.fillRect(ax0, 279, 100, 40);
-    x.fillStyle = "#0f172a";
-    if (rtl) { x.textAlign = "center"; x.fillText("قبل", bx0 + 60, 308); x.fillText("التصميم", ax0 + 50, 308); align(); }
-    else { x.fillText("Before", M + 26, 308); x.fillText("Design", M + iw + 52, 308); }
-
-    let y = 265 + ih + 50;
-    const optImgs: [string, string | undefined][] = [
-      [L("Whitening", "تبييض"), thumbs.whiten],
-      [L("Bonding", "ترميم بالحشو التجميلي"), thumbs.bonding],
-      [L("Veneers style", "نمط القشور"), thumbs.veneers],
-    ];
-    const showOptions = false as boolean; // option previews were removed from the product
-    if (showOptions && thumbs.bonding && thumbs.veneers) {
-      x.fillStyle = "#0f172a";
-      x.font = "bold 30px sans-serif";
-      x.fillText(L("Options we can discuss", "خيارات يمكننا مناقشتها"), ax(M), y);
-      y += 24;
-      const ow = (W - M * 2 - 40) / 3;
-      const oh = 250;
-      for (let i = 0; i < 3; i++) {
-        const [label, src] = optImgs[i];
-        if (!src) continue;
-        const im = await loadImage(src);
-        const col = rtl ? 2 - i : i;
-        coverDraw(x, im, im.width, im.height, M + col * (ow + 20), y, ow, oh);
-        x.fillStyle = "#0f172a";
-        x.font = "bold 24px sans-serif";
-        x.fillText(label, M + col * (ow + 20) + (rtl ? ow : 0), y + oh + 34);
-      }
-      y += 250 + 80;
+  const [rep, setRep] = useState<{ url: string; pdf: Blob } | null>(null);
+  const [repBusy, setRepBusy] = useState("");
+  const openReport = async () => {
+    if (repBusy) return;
+    setRepBusy("Building the report...");
+    try {
+      await new Promise((r) => setTimeout(r, 30)); // let the status paint first
+      const c = await buildReport();
+      if (!c) throw new Error("nothing to report on");
+      const jpg: Blob | null = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+      if (!jpg) throw new Error("could not encode the report image");
+      const pdf = jpegToPdf(new Uint8Array(await jpg.arrayBuffer()), c.width, c.height, "Smile analysis report");
+      if (rep) URL.revokeObjectURL(rep.url);
+      setRep({ url: URL.createObjectURL(jpg), pdf });
+      setRepBusy("");
+    } catch (e) {
+      setRepBusy("");
+      setMsg(`Report failed at the build step: ${String((e as Error)?.message ?? e)}. Tap Report to try again.`);
     }
-
-    x.fillStyle = "#0f172a";
-    x.font = "bold 30px sans-serif";
-    x.fillText(L("What we see", "ما نراه"), ax(M), y);
-    y += 40;
-    x.font = "26px sans-serif";
-    x.fillStyle = "#334155";
-    for (const n of notes) y = wrap(x, "• " + n, ax(M), y, W - M * 2, 36);
-
-    // record box
-    const by = Math.max(y + 30, 1230);
-    const flagLine = engine && bracesSuspected(engine)
-      ? L("Flag for the dentist: braces or brackets look present, outlines are less reliable.", "تنبيه للطبيب: يبدو أن هناك تقويماً أو حاصرات على الأسنان، والمحيطات عليها أقل موثوقية.")
-      : engine && lesionFlags(engine).length
-        ? L(`Flag for the dentist: colour prompt on ${lesionFlags(engine).length} ${lesionFlags(engine).length === 1 ? "tooth" : "teeth"} (possible decay or stain), not a diagnosis. ${INVESTIGATIONAL.en}`, `تنبيه للطبيب: إشارة لونية على ${lesionFlags(engine).length} ${lesionFlags(engine).length === 1 ? "سن" : "أسنان"} (تسوس محتمل أو تصبغ)، وليست تشخيصاً. ${INVESTIGATIONAL.ar}`)
-        : "";
-    x.fillStyle = "#f1f5f9";
-    x.beginPath();
-    x.roundRect(M, by, W - M * 2, 270 + (flagLine ? 38 : 0), 18);
-    x.fill();
-    x.fillStyle = "#0f172a";
-    x.font = "bold 28px sans-serif";
-    x.fillText(L("Case record", "سجل الحالة"), ax(M + 28), by + 48);
-    x.font = "24px sans-serif";
-    x.fillStyle = "#334155";
-    const used = (rtl ? [smooth && "تنعيم الحواف", straighten && "تعديل الميلان", balance && "موازنة الأحجام", enamel && "عمق طبيعي", Object.keys(edits).length ? "تعديلات على الأسنان" : ""] : [smooth && "smooth edges", straighten && "straighten", balance && "balance sizes", enamel && "natural depth", Object.keys(edits).length ? "tooth adjustments" : ""]).filter(Boolean).join(rtl ? "، " : ", ") || L("whitening only", "تبييض فقط");
-    const consentDate = consentAt.current ? new Date(consentAt.current).toLocaleString("ar-EG") : "";
-    const lines = rtl ? [
-      `الموافقة: أكد الطبيب موافقة المريض${consentDate ? " بتاريخ " + consentDate : ""}`,
-      `التقاط الصورة: ${quality?.acceptable ? "اجتازت كل الفحوص" : "لم تجتز كل الفحوص، اعتبرها فكرة تقريبية"}. ثقة المعاينة ${tier}.`,
-      `أدوات الشكل: ${shapeOk ? "متاحة لهذه الصورة" : engine && bracesSuspected(engine) ? "غير متاحة، توجد تقويمات أو حاصرات" : "غير متاحة، الصورة غير واضحة بما يكفي لإعادة تشكيل الأسنان بأمانة"}.`,
-      ...(flagLine ? [flagLine] : []),
-      `التعديلات المطبقة: ${used}. مستوى التبييض: ${levelWord}.`,
-      `رقم الحالة ${caseId || "-"} | لومينا ألترا | مصدر الصورة: ${sourceRef.current}`,
-    ] : [
-      `Consent: patient agreement confirmed by the dentist${consentAt.current ? " on " + new Date(consentAt.current).toLocaleString() : ""}`,
-      `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Preview confidence ${tier}.`,
-      `Shape tools: ${shapeOk ? "available for this photo" : engine && bracesSuspected(engine) ? "not offered, braces or brackets are present" : "not offered, the photo was not clear enough to reshape teeth honestly"}.`,
-      ...(flagLine ? [flagLine] : []),
-      `Edits applied: ${used}. Whitening level: ${levelWord.toLowerCase()}.`,
-      `Case ID ${caseId || "-"} | Lumina Ultra engine 1 | Photo source: ${sourceRef.current}`,
-    ];
-    let ly = by + 88;
-    for (const l of lines) ly = wrap(x, l, ax(M + 28), ly, W - M * 2 - 56, 34);
-
-    x.fillStyle = "#64748b";
-    x.font = "22px sans-serif";
-    wrap(x, L("This is a visual preview made by software to help a conversation with your dentist. It is not a diagnosis and does not guarantee the final result. Your dentist reviews every result.", "هذه معاينة مرئية أعدّها برنامج لمساعدتك في الحوار مع طبيبك. وهي ليست تشخيصاً ولا تضمن النتيجة النهائية. يراجع طبيبك كل نتيجة."), ax(M), H - 100, W - M * 2, 30);
-    return c;
   };
-
-  const reportPdf = async (): Promise<Blob | null> => {
-    const c = await buildReport();
-    if (!c) return null;
-    const blob: Blob | null = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
-    if (!blob) return null;
-    return jpegToPdf(new Uint8Array(await blob.arrayBuffer()), c.width, c.height, "Smile preview report");
-  };
-
-  const downloadReport = async () => {
-    const b = await reportPdf();
-    if (!b) return;
-    const url = URL.createObjectURL(b);
+  const downloadReport = () => {
+    if (!rep) return;
+    const url = URL.createObjectURL(rep.pdf);
     const a = document.createElement("a");
     a.href = url;
     a.download = `smile-report-${caseId || Date.now()}.pdf`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
-
   const shareReport = async () => {
-    const b = await reportPdf();
-    if (!b) return;
-    const file = new File([b], "smile-report.pdf", { type: "application/pdf" });
+    if (!rep) return;
+    const file = new File([rep.pdf], "smile-report.pdf", { type: "application/pdf" });
     const nav: any = navigator;
     if (nav.canShare?.({ files: [file] })) {
-      try {
-        await nav.share({ files: [file], title: t.preview });
-      } catch {
-        /* cancelled */
-      }
+      try { await nav.share({ files: [file], title: "Smile analysis report" }); } catch { /* cancelled */ }
     } else setMsg(t.shareFail);
   };
 
@@ -2255,18 +2165,26 @@ export default function Studio() {
                     <Share2 className="w-5 h-5" aria-hidden />
                     {t.share}
                   </button>
-                  <button className={ghost} onClick={downloadReport} data-testid="report-pdf">
+                  <button className={ghost} onClick={() => void openReport()} data-testid="report-pdf" disabled={!!repBusy}>
                     <Download className="w-5 h-5" aria-hidden />
-                    {t.report}
-                  </button>
-                  <button className={ghost} onClick={shareReport}>
-                    <Share2 className="w-5 h-5" aria-hidden />
-                    {t.reportShare}
+                    {repBusy || "Dentist report"}
                   </button>
                 </div>
                 <p role="status" className="min-h-[1.5rem] text-emerald-300">
                   {msg}
                 </p>
+                {rep && (
+                  <div className="fixed inset-0 z-50 bg-black/90 overflow-auto p-3" data-testid="report-view">
+                    <div className="max-w-3xl mx-auto space-y-3">
+                      <div className="flex gap-2 sticky top-0 bg-black/80 py-2">
+                        <button className={primary} onClick={downloadReport} data-testid="report-download"><Download className="w-5 h-5" aria-hidden />Download PDF</button>
+                        <button className={ghost} onClick={shareReport}><Share2 className="w-5 h-5" aria-hidden />Share</button>
+                        <button className={ghost} onClick={() => { URL.revokeObjectURL(rep.url); setRep(null); }}>Close</button>
+                      </div>
+                      <img src={rep.url} alt="Dentist report" className="w-full rounded bg-white" data-testid="report-img" />
+                    </div>
+                  </div>
+                )}
                 <p className={`text-base ${muted}`}>{t.disclaimer}</p>
                 <details className={`text-sm ${muted}`}>
                   <summary className="cursor-pointer underline underline-offset-2">Intended use and limits</summary>

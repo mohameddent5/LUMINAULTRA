@@ -1,0 +1,124 @@
+import type { Finding } from "./screening";
+import type { AutoDesign } from "./autoDesign";
+
+export interface DentistReportInput {
+  before: HTMLCanvasElement; design: HTMLCanvasElement;
+  rows: Finding[]; goals: Record<string, string>; sources: Record<string, [string, string]>;
+  design3: AutoDesign | null; flags: string[];
+  clinic: string; patient: string; caseId: string; date: string;
+  captureLine: string; scaleLine: string; consentRecorded: boolean;
+}
+
+const W = 1240, M = 56;
+const INK = "#0f172a", SUB = "#475569", RULE = "#cbd5e1";
+const DOT: Record<string, string> = { ok: "#16a34a", note: "#d97706", check: "#dc2626" };
+
+function wrap(x: CanvasRenderingContext2D, text: string, px: number, y: number, maxW: number, lh: number): number {
+  let line = "";
+  for (const w of text.split(/\s+/)) {
+    const t = line ? line + " " + w : w;
+    if (x.measureText(t).width > maxW && line) { x.fillText(line, px, y); y += lh; line = w; } else line = t;
+  }
+  if (line) { x.fillText(line, px, y); y += lh; }
+  return y;
+}
+function fit(x: CanvasRenderingContext2D, im: HTMLCanvasElement, px: number, py: number, w: number, h: number) {
+  // whole image, never cropped
+  const k = Math.min(w / im.width, h / im.height), dw = im.width * k, dh = im.height * k;
+  x.fillStyle = "#0b1220"; x.fillRect(px, py, w, h);
+  x.drawImage(im, px + (w - dw) / 2, py + (h - dh) / 2, dw, dh);
+}
+
+/** Dentist-facing one-page report: measured data first, per-metric status and confidence, what could not be measured, full-smile images. English only. */
+export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = W; c.height = 4200;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W, c.height);
+  x.fillStyle = "#0b1220"; x.fillRect(0, 0, W, 120);
+  x.fillStyle = "#fff"; x.font = "bold 40px sans-serif"; x.fillText("Smile analysis for the dentist", M, 62);
+  x.font = "24px sans-serif"; x.fillStyle = "#67e8f9";
+  x.fillText([i.clinic, i.date, i.patient ? "Patient: " + i.patient : "", i.caseId ? "Case " + i.caseId : ""].filter(Boolean).join("   |   "), M, 98);
+
+  let y = 150;
+  const iw = (W - 2 * M - 24) / 2, ih = Math.max(220, Math.min(520, Math.round(iw * Math.min(i.before.height / i.before.width, 0.75))));
+  fit(x, i.before, M, y, iw, ih); fit(x, i.design, M + iw + 24, y, iw, ih);
+  x.font = "bold 22px sans-serif"; x.fillStyle = "#fff";
+  x.fillRect(M + 10, y + ih - 44, 100, 34); x.fillRect(M + iw + 34, y + ih - 44, 190, 34);
+  x.fillStyle = INK; x.fillText("Photo", M + 24, y + ih - 19); x.fillText("Design proposal", M + iw + 44, y + ih - 19);
+  y += ih + 40;
+
+  const head = (t: string) => { x.fillStyle = INK; x.font = "bold 30px sans-serif"; x.fillText(t, M, y); y += 10; x.fillStyle = RULE; x.fillRect(M, y, W - 2 * M, 2); y += 30; };
+  const usable = i.rows.filter((r) => !r.unreliable && r.value !== "n/a" && !/^(agree|frames|phone-tilt|teeth-found)$/.test(r.id));
+  head(`Measured on this photo (${usable.length})`);
+  x.font = "bold 20px sans-serif"; x.fillStyle = SUB;
+  x.fillText("Measure", M + 30, y); x.fillText("Value", M + 500, y); x.fillText("Goal", M + 700, y); x.fillText("Basis", M + 930, y); y += 12;
+  for (const r of usable) {
+    y += 16;
+    x.font = "22px sans-serif";
+    const y0 = y + 14;
+    x.fillStyle = DOT[r.level]; x.beginPath(); x.arc(M + 10, y0 - 7, 8, 0, 6.3); x.fill();
+    x.fillStyle = INK;
+    const lab = r.label.length > 60 ? r.label.slice(0, 58) + "..." : r.label;
+    const ya = wrap(x, lab, M + 30, y0, 450, 26);
+    x.font = "bold 22px sans-serif";
+    const yb = wrap(x, r.value, M + 500, y0, 190, 26);
+    x.font = "19px sans-serif"; x.fillStyle = SUB;
+    const yc = wrap(x, i.goals[r.id] || "", M + 700, y0, 210, 24);
+    const basis = r.range ? r.range : /mm/.test(r.value) ? "mm: " + i.scaleLine : "angle or ratio, no scale needed";
+    const yd = wrap(x, basis, M + 930, y0, W - M - 930 - 4, 24);
+    y = Math.max(ya, yb, yc, yd) - 8;
+    x.fillStyle = "#e2e8f0"; x.fillRect(M, y, W - 2 * M, 1);
+  }
+  if (!usable.length) { x.font = "22px sans-serif"; x.fillStyle = SUB; x.fillText("No measurement was reliable on this photo.", M, y + 20); y += 40; }
+  y += 14;
+  x.font = "19px sans-serif"; x.fillStyle = SUB;
+  x.fillText("Dot: green inside the goal, amber borderline, red outside. Goals are teaching norms, not diagnoses.", M, y + 14); y += 54;
+
+  const d = i.design3;
+  if (d && d.traced.length) {
+    head("Teeth as traced (upper, photo-based)");
+    const cen = d.traced.filter((t) => t.fdi % 10 === 1);
+    const cw = cen.length ? cen.reduce((s, t) => s + t.wMm, 0) / cen.length : 0;
+    x.font = "bold 20px sans-serif"; x.fillStyle = SUB;
+    x.fillText("Tooth", M, y); x.fillText("Width (est.)", M + 330, y); x.fillText("Width vs central", M + 560, y); x.fillText("W/H", M + 840, y); y += 12;
+    for (const t of d.traced) {
+      y += 30;
+      x.font = "22px sans-serif"; x.fillStyle = INK;
+      x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
+      x.fillText(`${t.wMm.toFixed(1)} mm`, M + 330, y);
+      x.fillText(cw ? Math.round((t.wMm / cw) * 100) + " %" : "n/a", M + 560, y);
+      x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
+    }
+    y += 20; x.font = "19px sans-serif"; x.fillStyle = SUB;
+    y = wrap(x, `Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). Width vs central needs no scale. W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, ideal about 0.75 to 0.80.`, M, y, W - 2 * M, 26);
+    y += 24;
+  }
+
+  const bad = i.rows.filter((r) => r.unreliable || r.value === "n/a");
+  head("Could not be measured or not reliable");
+  x.font = "22px sans-serif"; x.fillStyle = INK;
+  const items: string[] = [];
+  for (const r of bad) items.push(`${r.label}: ${r.unreliable ? "not reliable, " + r.unreliable : r.note}`);
+  if (d && d.lenSkipped) items.push(`Crown length: gum margin not found on ${d.lenSkipped} tooth${d.lenSkipped > 1 ? "s" : ""}, so no crown-length figure is given for them.`);
+  if (d && !d.gumShown) items.push("Gum line and papillae: not visible on enough teeth, so they are not drawn.");
+  for (const f of i.flags) items.push(f);
+  if (!items.length) items.push("Nothing flagged. Everything the tool attempts was measured.");
+  for (const t of items) y = wrap(x, "• " + t, M, y, W - 2 * M, 30);
+  y += 20;
+
+  head("Capture and consistency");
+  x.font = "22px sans-serif"; x.fillStyle = INK;
+  y = wrap(x, i.captureLine, M, y, W - 2 * M, 30);
+  for (const r of i.rows.filter((r) => /^(agree|frames|phone-tilt)$/.test(r.id))) y = wrap(x, `${r.label}: ${r.value}`, M, y, W - 2 * M, 30);
+  y += 30;
+
+  x.fillStyle = SUB; x.font = "19px sans-serif";
+  y = wrap(x, `Software preview, for dentist review. One 2D photo: expect 5 to 15% error; the design is an idealized proposal, not a diagnosis. ${i.consentRecorded ? "Patient consent recorded in the case." : ""}`, M, y, W - 2 * M, 26);
+  y += 30;
+
+  const out = document.createElement("canvas");
+  out.width = W; out.height = Math.max(1000, Math.ceil(y));
+  out.getContext("2d")!.drawImage(c, 0, 0);
+  return out;
+}

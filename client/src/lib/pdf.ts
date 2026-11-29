@@ -1,7 +1,7 @@
 /** Minimal single-page PDF writer: one JPEG image filling an A4 page. No dependencies. */
 export function jpegToPdf(jpeg: Uint8Array, wPx: number, hPx: number, title: string): Blob {
   const W = 595;
-  const H = 842;
+  const H = Math.max(300, Math.round((W * hPx) / wPx));
   const enc = new TextEncoder();
   const parts: Uint8Array[] = [];
   const offsets: number[] = [];
