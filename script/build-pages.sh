@@ -29,7 +29,7 @@ python3 - "$OUT/index.html" "$BASE" <<'PY'
 import sys
 p, base = sys.argv[1], sys.argv[2]
 s = open(p).read()
-tag = '<script>if(!window.crossOriginIsolated&&"serviceWorker" in navigator&&window.isSecureContext&&!sessionStorage.getItem("coi")){sessionStorage.setItem("coi","1");navigator.serviceWorker.register("' + base + 'coi-sw.js").then(function(){location.reload()}).catch(function(){})}</script>'
+tag = '<script>if(!window.crossOriginIsolated&&"serviceWorker" in navigator&&window.isSecureContext&&!sessionStorage.getItem("coi")){sessionStorage.setItem("coi","1");navigator.serviceWorker.register("' + base + 'coi-sw.js").then(function(){return navigator.serviceWorker.ready}).then(function(){location.reload()}).catch(function(){})}</script>'
 s = s.replace("<head>", "<head>" + tag, 1)
 open(p, "w").write(s)
 PY
