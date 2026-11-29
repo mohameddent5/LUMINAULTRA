@@ -241,8 +241,14 @@ export async function samTeeth(
     const bw = k.x1 - k.x0 + 1, bh = k.y1 - k.y0 + 1;
     return k.area > 0.004 * n && k.area < 0.2 * n && k.area / (bw * bh) > 0.55 && bh / bw > 0.6 && bh / bw < 3.5;
   };
-  const pool = keep.filter((k) => okShape(k) && k.lum > lt && k.red < rt);
+  const pool0 = keep.filter((k) => okShape(k) && k.lum > lt && k.red < rt);
+  // a mask touching the image border is a retractor, glove, cheek or lip, not a tooth: drop those unless that would leave fewer than 3
+  const edge = (k: Cand) => k.x0 <= 1 || k.y0 <= 1 || k.x1 >= ow - 2 || k.y1 >= oh - 2;
+  const pool1 = pool0.filter((k) => !edge(k));
+  const pool = pool1.length >= 3 ? pool1 : pool0;
+  perfLog(`pass ${sw}x${sh}: ${cands.length} masks, ${keep.length} distinct, ${keep.filter(okShape).length} tooth-shaped, ${keep.filter((k) => okShape(k) && k.lum > lt).length} bright enough, ${pool.length} not too red`);
   if (!pool.length) { perfLog(`pass ${sw}x${sh}: refused, no tooth-like mask among ${keep.length} candidates`); return null; }
+  perfLog(`pool: ${pool.map((k) => `[x${k.x0}-${k.x1} y${k.y0}-${k.y1} a${k.area} L${k.lum.toFixed(0)} R${k.red.toFixed(2)}]`).join(" ")} lt=${lt.toFixed(0)} rt=${rt.toFixed(2)}`);
   const big = pool.reduce((a, b) => (b.area > a.area ? b : a));
   const bigH = big.y1 - big.y0 + 1;
   let teeth = pool.filter((k) => Math.abs(k.cy - big.cy) < 0.55 * bigH).sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
@@ -355,6 +361,7 @@ export async function samTeeth(
   }
 
   // the finder needs 3 teeth in the row, but only after the re-ask and the outward probe had a chance to find the rest (a decayed tooth often fails the first pass)
+  perfLog(`pass ${sw}x${sh}: row has ${teeth.length}: ${teeth.map((t) => `x${t.x0}-${t.x1} y${t.y0}-${t.y1}`).join(" | ")}`);
   if (teeth.length < 3) { perfLog(`pass ${sw}x${sh}: refused, only ${teeth.length} tooth/teeth in the row (3 needed)`); return null; }
 
   // masks often leak a little into the dark gap beside the tooth (a diastema, a shadow): trim edge columns that are clearly darker than the tooth
