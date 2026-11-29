@@ -107,6 +107,35 @@ export function liveHint(m: LiveMetrics | null, wasReady = false): string | null
   return null;
 }
 
+export interface LiveReadout { cant: number; mid: number; sym: number; width: number; show: number }
+/**
+ * Live numbers in degrees and percent only (no mm: one camera cannot give millimetres).
+ * cant: tilt of the eye line. mid: mouth-centre offset from the face midline, % of face width.
+ * sym: left/right balance of the two mouth corners about the midline, 100 = equal.
+ * width: mouth width as % of the distance between the pupils. show: inner lip opening as % of mouth width.
+ */
+export function liveReadout(f: LM, w: number, h: number): LiveReadout {
+  const p = (i: number): P => ({ x: f[i].x * w, y: f[i].y * h });
+  const nas = p(168), chin = p(152), eR = f.length > 473 ? p(468) : p(33), eL = f.length > 473 ? p(473) : p(263);
+  const dx = chin.x - nas.x, dy = chin.y - nas.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+  // signed distance from the face midline
+  const sd = (q: P) => ((q.x - nas.x) * -uy + (q.y - nas.y) * ux);
+  const c0 = p(61), c1 = p(291), mc = { x: (p(13).x + p(14).x) / 2, y: (p(13).y + p(14).y) / 2 };
+  const fw = Math.hypot(p(234).x - p(454).x, p(234).y - p(454).y) || 1;
+  const a = Math.abs(sd(c0)), b = Math.abs(sd(c1));
+  const eyeD = Math.hypot(eL.x - eR.x, eL.y - eR.y) || 1;
+  const iw = Math.hypot(p(78).x - p(308).x, p(78).y - p(308).y) || 1;
+  let cant = (Math.atan2(eL.y - eR.y, eL.x - eR.x) * 180) / Math.PI;
+  if (cant > 90) cant -= 180; if (cant < -90) cant += 180;
+  return {
+    cant,
+    mid: (sd(mc) / fw) * 100,
+    sym: (Math.min(a, b) / (Math.max(a, b) || 1)) * 100,
+    width: (Math.hypot(c1.x - c0.x, c1.y - c0.y) / eyeD) * 100,
+    show: (Math.hypot(p(13).x - p(14).x, p(13).y - p(14).y) / iw) * 100,
+  };
+}
+
 /** Ratio template: central 1, lateral 0.75, canine 0.5625 (red 75% rule). */
 const WR = [0.5625, 0.75, 1, 1, 0.75, 0.5625];
 const HR = [0.93, 0.96, 1, 1, 0.96, 0.93]; // lateral incisors sit a little shorter
@@ -134,7 +163,7 @@ function toothPath(g: CanvasRenderingContext2D, x: number, yt: number, w: number
   g.closePath();
 }
 
-export interface DrawOpts { unit?: number; lines?: boolean; teeth?: boolean; ready?: boolean; noClear?: boolean }
+export interface DrawOpts { mirror?: boolean; refs?: boolean; unit?: number; lines?: boolean; teeth?: boolean; ready?: boolean; noClear?: boolean }
 
 /**
  * Draw the live overlay. Coordinates are canvas pixels of a w x h frame. Thin lines only.
@@ -157,6 +186,24 @@ export function drawLive(g: CanvasRenderingContext2D, f: LM | null, w: number, h
     g.strokeStyle = "rgba(125,211,252,0.7)";
     const ex = eL.x - eR.x, ey = eL.y - eR.y;
     g.beginPath(); g.moveTo(eR.x - ex * 0.5, eR.y - ey * 0.5); g.lineTo(eL.x + ex * 0.5, eL.y + ey * 0.5); g.stroke();
+  }
+  if (o.refs) {
+    const px = -uy, py = ux; // across the face, square to the midline
+    const half = Math.hypot(p(234).x - p(454).x, p(234).y - p(454).y) * 0.5;
+    g.save();
+    g.font = `${Math.round(13 * u)}px sans-serif`;
+    g.setLineDash([4 * u, 5 * u]); g.lineWidth = Math.max(1, u);
+    for (const [id, name] of [[9, "Glabella"], [168, "Nasion"], [2, "Subnasale"], [152, "Menton"]] as [number, string][]) {
+      const q = p(id);
+      g.strokeStyle = "rgba(226,232,240,0.4)";
+      g.beginPath(); g.moveTo(q.x - px * half, q.y - py * half); g.lineTo(q.x + px * half, q.y + py * half); g.stroke();
+      g.save(); g.setLineDash([]); g.fillStyle = "rgba(226,232,240,0.7)";
+      g.translate(q.x + px * half, q.y + py * half - 3 * u);
+      if (o.mirror) g.scale(-1, 1);
+      g.textAlign = "right"; g.fillText(name, -3 * u, 0);
+      g.restore();
+    }
+    g.restore();
   }
   const ring = (ids: number[], style: string, width: number) => {
     g.beginPath();
@@ -227,7 +274,7 @@ export class SmileGate {
 
 export interface LiveHandle { stop: () => void; last: () => LM | null }
 
-export interface LiveStatus { text: string; ok: boolean; fps: number; delegate: string; faceSeen: boolean }
+export interface LiveStatus { readout: LiveReadout | null; text: string; ok: boolean; fps: number; delegate: string; faceSeen: boolean }
 
 /**
  * The live loop. Never gives up: model loading is retried, a stalled video is restarted, a thrown
@@ -238,7 +285,7 @@ export interface LiveStatus { text: string; ok: boolean; fps: number; delegate: 
 export function startLive(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  cb: { onStatus: (s: LiveStatus) => void; onFire: (lm: LM) => void; onDims?: (w: number, h: number) => void },
+  cb: { mirror?: boolean; onStatus: (s: LiveStatus) => void; onFire: (lm: LM) => void; onDims?: (w: number, h: number) => void },
 ): LiveHandle {
   let stopped = false;
   let lm: any = null;
@@ -253,9 +300,10 @@ export function startLive(
   const lum = document.createElement("canvas");
   lum.width = 32; lum.height = 24;
   const lx = lum.getContext("2d", { willReadFrequently: true })!;
+  let ro: LiveReadout | null = null, roAt = 0;
   const status = (text: string, ok = false) => {
-    const key = `${text}|${ok}|${delegate}`;
-    if (key !== lastKey) { lastKey = key; lastText = text; cb.onStatus({ text, ok, fps, delegate, faceSeen: !!shown }); }
+    const key = `${text}|${ok}|${delegate}|${ro ? Math.round(ro.cant) + Math.round(ro.mid) + Math.round(ro.sym / 2) : ""}`;
+    if (key !== lastKey) { lastKey = key; lastText = text; cb.onStatus({ text, ok, fps, delegate, faceSeen: !!shown, readout: ro }); }
   };
 
   // load the model; keep retrying with a growing pause, say what is happening
@@ -323,11 +371,12 @@ export function startLive(
     if (!hint && bright > 230) hint = "Too bright, reduce the glare";
     wasReady = !hint;
     const g = gate.push(m, hint, now);
-    drawLive(canvas.getContext("2d")!, f, cw, chh, { ready: !hint });
+    if (f && now - roAt > 200) { roAt = now; ro = liveReadout(f, cw, chh); } else if (!f) ro = null;
+    drawLive(canvas.getContext("2d")!, f, cw, chh, { ready: !hint, refs: true, mirror: cb.mirror });
     frames++;
     if (now - t0 > 1000) { fps = (frames * 1000) / (now - t0); frames = 0; t0 = now; }
     status(hint ?? (g.steady ? "Hold it, capturing" : "Hold still"), !hint && g.steady);
-    if (g.fire && raw) { stopped = true; cb.onFire(raw); }
+    if (g.fire && raw && !localStorage.getItem("dbgNoFire")) { stopped = true; cb.onFire(raw); }
   };
 
   const loop = (myGen: number) => {
