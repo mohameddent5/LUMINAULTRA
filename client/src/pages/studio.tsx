@@ -2156,7 +2156,10 @@ export default function Studio() {
             {engineDown && (
               <p role="alert" data-testid="engine-down" className="text-base text-amber-200">The tooth-reading engine could not start (check the connection and try again). This is not a problem with your photo, so there is no need to retake it.</p>
             )}
-            {designNote && !designNote.ok && (
+            {designNote && !designNote.ok && engine && !refining && (
+              <p role="status" className="text-base text-amber-200">Rough idea only: the photo checks did not all pass. Check the design by eye.</p>
+            )}
+            {designNote && !designNote.ok && !engine && (
               <p role="status" className="text-base text-amber-200">{`No design drawn: ${designNote.text}`}</p>
             )}
             {step === 2 && refining && (
