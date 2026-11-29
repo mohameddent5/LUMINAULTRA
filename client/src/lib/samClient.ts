@@ -21,6 +21,10 @@ export function preloadSam(): void {
 
 /** Tooth reading in a worker when the browser can, else on the page. Same result either way. */
 export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
+  // test hook for the failure states: localStorage dbgSamFail = "fail" (engine error) or "hang" (never finishes)
+  const dbg = typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamFail") : null;
+  if (dbg === "fail") throw new Error("test: engine failed");
+  if (dbg === "hang") return new Promise<SamTeeth | null>(() => {});
   const w = get();
   if (!w) return samTeethRobust(canvas, roi, onProgress);
   const bitmap = await createImageBitmap(canvas);

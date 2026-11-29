@@ -1251,6 +1251,7 @@ export default function Studio() {
   const apply = useCallback((g: Graded) => {
     originalRef.current = g.c;
     setHasPhoto(true);
+    setSamOk(!!g.sam);
     setAnalysis(g.analysis);
     setRegion(g.region);
     setEngine(g.engine);
@@ -1270,6 +1271,7 @@ export default function Studio() {
   }, []);
 
   const [timing, setTiming] = useState<{ face: number; teeth: number } | null>(null);
+  const [samOk, setSamOk] = useState(false);
   const [refining, setRefining] = useState<{ text: string } | null>(null);
   const [vDims, setVDims] = useState<[number, number]>([4, 3]);
   const [fps, setFps] = useState(0);
@@ -1287,7 +1289,7 @@ export default function Studio() {
       originalRef.current = c;
       quickLm.current = lm ?? null;
       setHasPhoto(true);
-      setEngine(null); setRegion(null); setQuality(null); setAnalysis(null); setTiming(null);
+      setEngine(null); setRegion(null); setQuality(null); setAnalysis(null); setTiming(null); setSamOk(false);
       designExport.canvas = null;
       setRefining({ text: "Reading the face" });
       setStep(2);
@@ -1985,7 +1987,7 @@ export default function Studio() {
   const Next = lang === "ar" ? ArrowLeft : ArrowRight;
   const Prev = lang === "ar" ? ArrowRight : ArrowLeft;
   const needRetake = step === 2 && !!quality && !quality.acceptable;
-  const canNext = step === 0 ? consent : step === 2 ? !refining : false;
+  const canNext = step === 0 ? consent : step === 2 ? !refining && samOk : false;
 
   return (
     <div className={`min-h-screen ${bg} ${fs}`} data-testid="studio">
@@ -2166,10 +2168,10 @@ export default function Studio() {
               <canvas ref={beforeShow} />
               <canvas ref={guideRef} />
             </div>
-            {engineDown && (
+            {engineDown && !msg && (
               <p role="alert" data-testid="engine-down" className="text-base text-amber-200">The tooth-reading engine could not start (check the connection and try again). This is not a problem with your photo, so there is no need to retake it.</p>
             )}
-            {designNote && !designNote.ok && engine && !refining && (
+            {designNote && !designNote.ok && engine && samOk && !refining && (
               <p role="status" className="text-base text-amber-200">Rough idea only: the photo checks did not all pass. Check the design by eye.</p>
             )}
             {designNote && !designNote.ok && !engine && (
@@ -2179,7 +2181,7 @@ export default function Studio() {
               <section className={`${card} p-3`} data-testid="quick-look" role="status">
                 <canvas ref={quickCv} className="w-full h-auto rounded-xl" />
                 <p className="mt-2 font-semibold flex items-center gap-2"><span className="inline-block shrink-0 w-4 h-4 rounded-full border-2 border-sky-300 border-t-transparent animate-spin" aria-hidden />{refining.text}. The real design appears here when it is ready.</p>
-                <p className={`text-sm ${muted}`}>This quick view is a template fitted to the mouth, not a trace of the teeth.</p>
+                <p className={`text-sm ${muted}`}>PREVIEW ONLY, not the final design and not saved or exported. It is a template fitted to the mouth, not a trace of the teeth.</p>
               </section>
             )}
             {step === 2 && !refining && (
@@ -2261,7 +2263,7 @@ export default function Studio() {
                     </details>
                   </div>
                 )}
-                {engine && region && originalRef.current && (
+                {samOk && engine && region && originalRef.current && (
                   <>
                   {timing && <p className="text-xs opacity-60" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.</p>}
                   <DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
