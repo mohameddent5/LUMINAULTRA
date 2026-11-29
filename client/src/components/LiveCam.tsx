@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState, useCallback } from "react";
+import { getVideoLandmarker, liveReadout, type LM, type LiveReadout } from "@/lib/liveFace";
+import { openCamera } from "@/lib/camera";
+
+/**
+ * The live camera screen, restored from the first Lumina Ultra build (ARCanvas.tsx, commit 436007c).
+ * Same idea: a full-screen camera, the clinical overlay drawn on every frame that has a face, toggles
+ * for Facial / Dental / Gingival / Measures, a readout panel and a Snapshot button. No gate, no prompts,
+ * no auto-capture.
+ * Changes from that build: the face model is served from this site (not a CDN), the GPU falls back to the
+ * CPU, a failed model load is retried, the overlay text is no longer mirrored, and the invented numbers
+ * (harmony score, fixed confidences, constants shown as results) are gone. Values here come straight from
+ * the face landmarks and are in degrees or percent only. This is a live guide, not a diagnosis.
+ */
+
+type Ctx = CanvasRenderingContext2D;
+let K = 1; // canvas pixels per screen pixel, so lines and text keep the same on-screen size at any camera resolution
+const mir = (f: LM): LM => f.map((q) => ({ ...q, x: 1 - q.x }));
+
+function drawFacial(g: Ctx, f: LM, w: number, h: number, refs: boolean, left: number) {
+  g.lineWidth = 2 * K;
+  g.strokeStyle = "hsl(180, 100%, 50%)";
+  g.beginPath(); g.moveTo(f[10].x * w, f[10].y * h); g.lineTo(f[152].x * w, f[152].y * h); g.stroke();
+  g.strokeStyle = "hsl(50, 100%, 50%)";
+  const a = f.length > 473 ? f[468] : f[33], b = f.length > 473 ? f[473] : f[263];
+  g.beginPath(); g.moveTo(a.x * w, a.y * h); g.lineTo(b.x * w, b.y * h); g.stroke();
+  g.strokeStyle = "rgba(200, 200, 200, 0.25)"; g.lineWidth = K; g.setLineDash([5 * K, 5 * K]);
+  const rl = (y: number, name?: string) => {
+    g.beginPath(); g.moveTo(0, y * h); g.lineTo(w, y * h); g.stroke();
+    if (name) { g.setLineDash([]); g.fillStyle = "rgba(255, 214, 120, 0.9)"; g.font = `bold ${Math.round(11 * K)}px sans-serif`; g.textAlign = "left"; g.fillText(name, left, y * h - 4); g.setLineDash([5 * K, 5 * K]); }
+  };
+  rl(f[13].y);
+  if (refs) { rl(f[9].y, "Glabella"); rl(f[168].y, "Nasion"); rl(f[2].y, "Subnasale"); rl(f[152].y, "Menton"); }
+  g.setLineDash([]);
+}
+
+function drawDental(g: Ctx, f: LM, w: number, h: number) {
+  g.lineWidth = 2 * K;
+  g.strokeStyle = "hsl(180, 100%, 50%)";
+  g.beginPath();
+  [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291].forEach((i, k) => (k ? g.lineTo(f[i].x * w, f[i].y * h) : g.moveTo(f[i].x * w, f[i].y * h)));
+  g.stroke();
+  g.strokeStyle = "hsl(50, 100%, 50%)";
+  g.beginPath(); g.moveTo(f[61].x * w, f[61].y * h); g.lineTo(f[291].x * w, f[291].y * h); g.stroke();
+  g.strokeStyle = "hsl(180, 100%, 50%)";
+  g.beginPath(); g.moveTo(f[13].x * w, (f[13].y - 0.15) * h); g.lineTo(f[14].x * w, (f[14].y + 0.15) * h); g.stroke();
+  g.lineWidth = K; g.strokeStyle = "rgba(100, 200, 255, 0.3)";
+  [82, 83, 84, 13, 314, 315, 316].forEach((i) => { g.beginPath(); g.moveTo(f[i].x * w, (f[i].y - 0.08) * h); g.lineTo(f[i].x * w, (f[i].y + 0.08) * h); g.stroke(); });
+}
+
+function drawGingival(g: Ctx, f: LM, w: number, h: number) {
+  const up = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308];
+  g.lineWidth = 2 * K; g.strokeStyle = "hsl(0, 100%, 50%)";
+  g.beginPath(); up.forEach((i, k) => (k ? g.lineTo(f[i].x * w, f[i].y * h) : g.moveTo(f[i].x * w, f[i].y * h))); g.stroke();
+  g.strokeStyle = "rgba(0, 200, 100, 0.4)"; g.lineWidth = K; g.setLineDash([3 * K, 3 * K]);
+  g.beginPath(); g.moveTo(f[up[0]].x * w, f[13].y * h); g.lineTo(f[up[up.length - 1]].x * w, f[13].y * h); g.stroke(); g.setLineDash([]);
+  up.forEach((i) => {
+    const dev = Math.abs(f[i].y - f[13].y) * 100;
+    g.fillStyle = dev > 5 ? "rgba(255,100,100,0.6)" : dev > 2 ? "rgba(255,200,100,0.6)" : "rgba(100,255,100,0.6)";
+    g.beginPath(); g.arc(f[i].x * w, f[i].y * h, 3.5 * K, 0, Math.PI * 2); g.fill();
+  });
+}
+
+function _unusedLabels(g: Ctx, f: LM, w: number, h: number, r: LiveReadout) {
+  g.font = `${Math.max(11, Math.round(w / 50))}px sans-serif`; g.fillStyle = "rgba(255,255,255,0.9)"; g.textAlign = "center";
+  g.fillText(`Teeth show ${r.show.toFixed(0)}%`, f[13].x * w, (f[13].y + 0.05) * h);
+  g.fillText(`Smile width ${r.width.toFixed(0)}%`, f[14].x * w, (f[14].y + 0.08) * h);
+  g.fillText(`Symmetry ${r.sym.toFixed(0)}%`, f[2].x * w, (f[2].y + 0.1) * h);
+}
+
+function _unusedBars(g: Ctx, w: number, h: number, r: LiveReadout) {
+  const cx = w * 0.5, top = h * 0.12, bw = Math.min(90, w * 0.2);
+  const col = (dev: number, good: number, ok: number) => (dev <= good ? "hsl(150, 80%, 50%)" : dev <= ok ? "hsl(45, 100%, 55%)" : "hsl(0, 85%, 58%)");
+  const m = [
+    { l: "Symmetry", v: `${r.sym.toFixed(0)}%`, c: col(100 - r.sym, 10, 20) },
+    { l: "Midline", v: `${Math.abs(r.mid).toFixed(1)}%`, c: col(Math.abs(r.mid), 2, 4) },
+    { l: "Cant", v: `${Math.abs(r.cant).toFixed(1)}°`, c: col(Math.abs(r.cant), 2, 4) },
+  ];
+  g.font = `${Math.max(11, Math.round(w / 48))}px monospace`; g.textAlign = "center";
+  m.forEach((q, i) => {
+    const x = cx - (bw * 3 + 20) / 2 + i * (bw + 10);
+    g.fillStyle = q.c; g.fillRect(x, top, bw, 3);
+    g.fillStyle = "rgba(255,255,255,0.9)"; g.fillText(q.l, x + bw / 2, top + 16); g.fillText(q.v, x + bw / 2, top + 29);
+  });
+}
+
+export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HTMLVideoElement, lm: LM | null) => void; onClose: () => void; error?: boolean }) {
+  const vRef = useRef<HTMLVideoElement>(null);
+  const cvRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const lastRaw = useRef<LM | null>(null);
+  const flags = useRef({ facial: true, dental: true, gingival: true, measures: true, refs: true });
+  const [tog, setTog] = useState(flags.current);
+  const [facing, setFacing] = useState<"user" | "environment">("user");
+  const [loading, setLoading] = useState(true);
+  const [camErr, setCamErr] = useState(false);
+  const [ro, setRo] = useState<LiveReadout | null>(null);
+  const [face, setFace] = useState(false);
+  useEffect(() => { flags.current = tog; }, [tog]);
+
+  // camera
+  useEffect(() => {
+    let dead = false;
+    setCamErr(false);
+    (async () => {
+      try {
+        const { stream } = await openCamera({ facingMode: facing, portrait: window.innerHeight > window.innerWidth });
+        if (dead) { stream.getTracks().forEach((t) => t.stop()); return; }
+        streamRef.current = stream;
+        const v = vRef.current!;
+        v.srcObject = stream;
+        await v.play().catch(() => {});
+      } catch { if (!dead) setCamErr(true); }
+    })();
+    return () => { dead = true; streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
+  }, [facing]);
+
+  // tracking loop: same as the first build (rAF, overlay on every frame that has a face), plus retry and CPU fallback
+  useEffect(() => {
+    let stop = false, lm: any = null, delegate: "GPU" | "CPU" = "GPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false;
+    const load = async () => {
+      for (let n = 0; !stop; n++) {
+        try { lm = await getVideoLandmarker(delegate); setLoading(false); return; } catch { await new Promise((r) => setTimeout(r, Math.min(4000, 700 * (n + 1)))); }
+      }
+    };
+    void load();
+    const tick = () => {
+      if (stop) return;
+      try {
+        const v = vRef.current, cv = cvRef.current;
+        if (v && cv && lm && v.videoWidth && v.readyState >= 2) {
+          if (cv.width !== v.videoWidth || cv.height !== v.videoHeight) { cv.width = v.videoWidth; cv.height = v.videoHeight; }
+          if (v.currentTime !== lastT) {
+            lastT = v.currentTime;
+            const now = performance.now(); const ts = Math.max(tsLast + 1, now); tsLast = ts;
+            let raw: LM | null = null;
+            try { raw = lm.detectForVideo(v, ts)?.faceLandmarks?.[0] ?? null; } catch { if (delegate === "GPU") { delegate = "CPU"; lm = null; void load(); } }
+            if (raw) { lastRaw.current = raw; noFace = 0; } else if (++noFace === 90 && delegate === "GPU") { delegate = "CPU"; lm = null; void load(); }
+            const g = cv.getContext("2d")!;
+            g.clearRect(0, 0, cv.width, cv.height);
+            const seen = !!raw;
+            if (seen !== faceShown) { faceShown = seen; setFace(seen); }
+            if (raw) {
+              const f = facing === "user" ? mir(raw) : raw; // the picture is mirrored for a selfie; draw on the mirrored points so the text reads normally
+              const fl = flags.current, W = cv.width, H = cv.height;
+              const r = liveReadout(raw, W, H);
+              if (now - roAt > 250) { roAt = now; setRo(r); }
+              const er = cv.getBoundingClientRect(); K = Math.min(W / (er.width || W), H / (er.height || H));
+              const vis = Math.min(1, (er.width / (er.height || 1)) / (W / H)); // share of the picture width that is on screen (object-cover crops the sides)
+              if (fl.facial) drawFacial(g, f, W, H, fl.refs, (0.5 - vis / 2) * W + W * 0.02);
+              if (fl.dental) drawDental(g, f, W, H);
+              if (fl.gingival) drawGingival(g, f, W, H);
+              
+            }
+          }
+        }
+      } catch (e) { console.warn("[live] frame skipped", e); }
+      const v2: any = vRef.current;
+      if (v2 && "requestVideoFrameCallback" in v2) v2.requestVideoFrameCallback(tick); else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    // a paused video or a lost callback would freeze the loop: poke it
+    const dog = setInterval(() => { const v = vRef.current; if (v && v.srcObject && v.paused) void v.play().catch(() => {}); if (!stop) requestAnimationFrame(() => {}); }, 1000);
+    return () => { stop = true; clearInterval(dog); };
+  }, [facing]);
+
+  const snap = useCallback(() => { const v = vRef.current; if (v && v.videoWidth) onSnapshot(v, lastRaw.current); }, [onSnapshot]);
+  const T = (k: keyof typeof tog, label: string) => (
+    <button key={k} type="button" aria-pressed={tog[k]} onClick={() => setTog((s) => ({ ...s, [k]: !s[k] }))}
+      style={{ color: "#fff", background: tog[k] ? "rgba(34,211,238,.18)" : "rgba(255,255,255,.06)", opacity: tog[k] ? 1 : 0.6 }} className={`flex shrink-0 items-center rounded-full border px-4 py-2 text-xs font-medium ${tog[k] ? "border-cyan-400/60" : "border-white/10"}`}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" dir="ltr" data-testid="livecam">
+      <div className="relative flex-1 overflow-hidden">
+        <video ref={vRef} playsInline muted className={`absolute inset-0 h-full w-full object-cover ${facing === "user" ? "-scale-x-100" : ""}`} />
+        <canvas ref={cvRef} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover" data-testid="live-overlay" />
+        {loading && !camErr && (
+          <div className="absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-3" role="status">
+            <div className="h-9 w-9 animate-spin rounded-full border-4 border-white/70 border-t-transparent" />
+            <p className="rounded-full bg-black/55 px-4 py-1 text-sm">Loading face tracking...</p>
+          </div>
+        )}
+        {(camErr || error) && <p role="alert" className="absolute inset-x-4 top-1/2 rounded-xl bg-black/70 p-4 text-center">The camera could not start. Allow camera access in the browser and try again.</p>}
+        {face && ro && tog.measures && (
+          <div className="pointer-events-none absolute inset-x-3 top-20 z-10 grid grid-cols-3 gap-2" data-testid="live-bars">
+            {([
+              ["Symmetry", `${ro.sym.toFixed(0)}%`, 100 - ro.sym, 10, 20],
+              ["Midline", `${Math.abs(ro.mid).toFixed(1)}%`, Math.abs(ro.mid), 2, 4],
+              ["Cant", `${Math.abs(ro.cant).toFixed(1)}°`, Math.abs(ro.cant), 2, 4],
+            ] as [string, string, number, number, number][]).map(([k, v, d, g1, g2]) => (
+              <div key={k} className="text-center text-xs font-medium drop-shadow-[0_1px_2px_rgba(0,0,0,.9)]">
+                <div className={`h-[3px] rounded ${d <= g1 ? "bg-emerald-400" : d <= g2 ? "bg-amber-400" : "bg-rose-400"}`} />
+                <div className="mt-1">{k} <b>{v}</b></div>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between bg-gradient-to-b from-black/80 to-transparent p-4">
+          <div>
+            <h1 className="text-lg font-bold text-white">Lumina<span className="text-cyan-300">Ultra</span></h1>
+            <p className="text-xs text-white/70">Live guide</p>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" aria-label="Flip camera" style={{ background: "rgba(0,0,0,.55)", color: "#fff" }} className="rounded-full px-4 py-2 text-sm font-medium" onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))}>Flip</button>
+            <button type="button" aria-label="Close" style={{ background: "rgba(0,0,0,.55)", color: "#fff" }} className="rounded-full px-4 py-2 text-sm font-medium" onClick={onClose}>Close</button>
+          </div>
+        </div>
+      </div>
+      <div className="relative z-30 space-y-3 rounded-t-3xl border-t border-white/10 bg-neutral-900/95 px-4 pb-5 pt-3">
+        <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Overlay layers">
+          {T("facial", "Facial")}{T("dental", "Dental")}{T("gingival", "Gingival")}{T("measures", "Numbers")}{T("refs", "Ref. lines")}
+        </div>
+        <div className="text-xs text-white/80" data-testid="live-readout">
+          {ro && face ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <span>Cant {Math.abs(ro.cant).toFixed(1)}°</span>
+              <span>Midline {Math.abs(ro.mid).toFixed(1)}%</span>
+              <span>Sym {ro.sym.toFixed(0)}%</span>
+              <span>Smile width {ro.width.toFixed(0)}%</span>
+              <span>Teeth show {ro.show.toFixed(0)}%</span>
+            </div>
+          ) : <span className="text-white/50">Looking for a face...</span>}
+          <p className="mt-1 text-[10px] leading-snug text-white/40">From face landmarks: degrees, % of face or pupil distance. A live guide, not a diagnosis. Colours are our own cut-offs.</p>
+        </div>
+        <button type="button" onClick={snap} data-testid="snapshot" style={{ background: "#22d3ee", color: "#000" }} className="w-full rounded-xl py-3.5 text-base font-semibold">Snapshot</button>
+      </div>
+    </div>
+  );
+}

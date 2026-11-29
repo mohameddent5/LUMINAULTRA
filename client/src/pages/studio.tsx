@@ -37,6 +37,7 @@ import type { SamTeeth } from "@/lib/samTeeth";
 import { samRead, preloadSam, resetSam } from "@/lib/samClient";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
+import { LiveCam } from "@/components/LiveCam";
 import { openCamera, describeCameraError, watchStreamEnded } from "@/lib/camera";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
@@ -1468,34 +1469,6 @@ export default function Studio() {
   const trackRef = useRef<() => Promise<void>>(async () => {});
   trackRef.current = trackPeak;
 
-  /* live tracking: face mesh on every video frame, overlay drawn live, auto-capture of a steady smile */
-  useEffect(() => {
-    if (!cameraOn) { setLive(null); liveRef.current = null; return; }
-    preloadSam();
-    void getLandmarker().catch(() => {});
-    let h: { stop: () => void; last: () => LiveLM | null } | null = null;
-    let cancelled = false;
-    const begin = () => {
-      const v = videoRef.current, cv = liveCv.current;
-      if (cancelled) return;
-      if (!v || !cv) { setTimeout(begin, 100); return; }
-      h = startLive(v, cv, {
-        mirror: facing === "user", onStatus: (st) => { setLive({ ok: st.ok, text: st.text }); setFps(Math.round(st.fps)); setRo(st.readout); },
-        onDims: (w, hh) => setVDims([w, hh]),
-        onFire: (lm) => {
-          const c = toCanvas(v, v.videoWidth, v.videoHeight, 1280);
-          sourceRef.current = "camera-single";
-          setFrameStats(null); setAgree(null);
-          stopCamera();
-          void process(c, lm);
-        },
-      });
-      liveRef.current = h;
-    };
-    begin();
-    return () => { cancelled = true; h?.stop(); };
-  }, [cameraOn, process, stopCamera]);
-
   /* quick view: photo cropped to the mouth with the live-style overlay, shown while the tooth reading runs */
   useEffect(() => {
     if (!refining || step !== 2) return;
@@ -2072,58 +2045,18 @@ export default function Studio() {
             <p className={muted}>{t.p2Hint}</p>
 
             {cameraOn ? (
-              <div className="space-y-4">
-                <div className="relative mx-auto rounded-3xl overflow-hidden bg-black lu-cam" dir="ltr" style={{ aspectRatio: `${vDims[0]} / ${vDims[1]}`, width: `min(100%, calc(60vh * ${vDims[0] / vDims[1]}))` }}>
-                  <div className={`absolute inset-0 ${facing === "user" ? "-scale-x-100" : ""}`}>
-                    <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-fill" />
-                    <canvas ref={liveCv} aria-hidden className="pointer-events-none absolute inset-0 w-full h-full" data-testid="live-overlay" />
-                  </div>
-                  <span className="pointer-events-none absolute bottom-2 end-3 text-[10px] text-white/50" data-testid="live-fps">{fps ? `${fps} fps` : ""}</span>
-                  {ro && (
-                    <>
-                      <div className="pointer-events-none absolute top-2 inset-x-3 grid grid-cols-3 gap-2" data-testid="live-bars">
-                        {([
-                          ["Symmetry", `${Math.round(ro.sym)}%`, ro.sym >= 90 ? 0 : ro.sym >= 80 ? 1 : 2],
-                          ["Midline", `${Math.abs(ro.mid).toFixed(1)}%`, Math.abs(ro.mid) <= 2 ? 0 : Math.abs(ro.mid) <= 4 ? 1 : 2],
-                          ["Cant", `${Math.abs(ro.cant).toFixed(1)}°`, Math.abs(ro.cant) <= 2 ? 0 : Math.abs(ro.cant) <= 4 ? 1 : 2],
-                        ] as [string, string, number][]).map(([k, v, c]) => (
-                          <div key={k} className="text-center text-[10px] leading-tight text-white/90 drop-shadow">
-                            <div className={`h-[3px] rounded ${["bg-emerald-400", "bg-amber-400", "bg-rose-400"][c]}`} />
-                            <div className="mt-0.5">{k} <b>{v}</b></div>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="pointer-events-none absolute bottom-2 start-3 rounded-lg bg-black/45 px-2 py-1 text-[10px] leading-snug text-white/90" data-testid="live-readout">
-                        <div>Smile width {Math.round(ro.width)}% of pupil distance</div>
-                        <div>Teeth show {Math.round(ro.show)}% of mouth width</div>
-                        <div className="text-white/55">Live guide only. Our own colour cut-offs.</div>
-                      </div>
-                    </>
-                  )}
-                </div>
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className={`rounded-xl p-3 font-semibold text-center ${
-                    live?.ok ? "bg-emerald-300 text-black" : "bg-amber-200 text-black"
-                  }`}
-                >
-                  {burstMsg || live?.text || "Starting face tracking..."}
-                </p>
-                <div className="flex gap-3 flex-wrap">
-                  <button className={`${primary} flex-1`} onClick={snap}>
-                    <Camera className="w-6 h-6" aria-hidden />
-                    Take photo
-                  </button>
-                  <button className={ghost} onClick={() => startCamera(facing === "user" ? "environment" : "user")}>
-                    <RefreshCw className="w-5 h-5" aria-hidden />
-                    {t.flip}
-                  </button>
-                  <button className={ghost} onClick={() => { liveRef.current?.stop(); stopCamera(); }}>
-                    {t.cancel}
-                  </button>
-                </div>
-              </div>
+              <LiveCam
+                error={camError}
+                onClose={() => setCameraOn(false)}
+                onSnapshot={(v, lm) => {
+                  const c = toCanvas(v, v.videoWidth, v.videoHeight, 1280);
+                  sourceRef.current = "camera-single";
+                  setFrameStats(null); setAgree(null);
+                  setCameraOn(false);
+                  preloadSam(); // the heavy tooth models start only now, never competing with the face model
+                  void process(c, lm);
+                }}
+              />
             ) : busy ? (
               <div className={`rounded-2xl p-10 text-center ${card}`} role="status">
                 <div className="mx-auto mb-4 w-12 h-12 rounded-full border-4 border-sky-200 border-t-transparent animate-spin" />
@@ -2131,7 +2064,7 @@ export default function Studio() {
               </div>
             ) : (
               <div className="grid sm:grid-cols-2 gap-4">
-                <button className={`${primary} min-h-[140px] flex-col text-2xl`} onClick={() => startCamera(facing)}>
+                <button className={`${primary} min-h-[140px] flex-col text-2xl`} onClick={() => { setCamError(false); setCameraOn(true); }}>
                   <Camera className="w-10 h-10" aria-hidden />
                   {t.openCamera}
                 </button>
