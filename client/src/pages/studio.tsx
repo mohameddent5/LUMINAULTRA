@@ -36,6 +36,8 @@ import { consensus, type Consensus, type FrameRes } from "@/lib/consensus";
 import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
+import { DesignGuard } from "@/components/DesignGuard";
+import { perfLog, getPerf } from "@/lib/samTeeth";
 import { samRead, preloadSam, resetSam, samReportText, samReport } from "@/lib/samClient";
 import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
 import { designExport } from "@/lib/designDraw";
@@ -765,9 +767,9 @@ async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promi
     }
     const sam = await samRead(sc, roi, onProgress);
     const k = k0 * (sam?.scale ?? 1);
-    if (!sam) return { ...g, sam: null };
+    if (!sam) { perfLog("reading ended with no usable tooth row on any pass"); return { ...g, sam: null }; }
     const region = buildRegion(c, g.analysis.polygon);
-    if (!region) return { ...g, sam: null };
+    if (!region) { perfLog("smile region could not be built from the face outline"); return { ...g, sam: null }; }
     const inst = new Int32Array(region.w * region.h);
     for (let y = 0; y < region.h; y++) {
       const sy = Math.min(sam.h - 1, Math.floor((y + region.y0) * k));
@@ -779,9 +781,11 @@ async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promi
     const r = regrade(c, g.analysis, region, inst);
     if (r.engine && sam.upperRowSuspect) (r.engine as { rowSuspect?: boolean }).rowSuspect = true;
     const lower = sam.lowerBoxes.map((b) => ({ x0: b.x0 / k, x1: b.x1 / k, y0: b.y0 / k, y1: b.y1 / k }));
+    if (!r.engine) perfLog(`teeth read (${sam.count}) but the grading step rejected them`);
     return r.engine ? { ...r, sam, lower } : { ...g, sam: null };
   } catch (e) {
     console.warn("SAM unavailable:", e);
+    perfLog(`exception after reading: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
     samEngineFailed = true;
     return { ...g, sam: null };
   }
@@ -1313,6 +1317,7 @@ export default function Studio() {
         }
         if (runRef.current !== myRun) return; // user went Back or started another photo: drop this result
         setEngineDown(samEngineFailed);
+        if (!g.sam && !note && !samEngineFailed) note = `The reading finished (${((performance.now() - tB) / 1000).toFixed(0)} s) but no design is drawn. Reason: ${[...samReport.perf, ...getPerf()].filter((x) => /refused|reading ended|region|rejected|exception/.test(x)).join("; ") || "unknown"}.\nDetail: ${[...samReport.perf, ...getPerf()].join("; ")}`;
         if (samEngineFailed) note = `The tooth-reading engine failed on this device. This is not a problem with your photo, and no design is drawn. All three tries failed (worker, smaller input, page):\n${samReportText()}`;
         apply(g);
         setMsg(note);
@@ -2128,12 +2133,12 @@ export default function Studio() {
                 {samOk && engine && region && originalRef.current && (
                   <>
                   {timing && <p className="text-xs opacity-60" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` Detail: ${samReport.perf.join("; ")}.` : ""}</p>}
-                  <DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                  <DesignGuard><DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches (possible decay). ${INVESTIGATIONAL.en}`] : []),
                       ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
-                    ]} />
+                    ]} /></DesignGuard>
                   </>
                 )}
                 {!samOk && !refining && originalRef.current && (

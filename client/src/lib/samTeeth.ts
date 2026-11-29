@@ -99,7 +99,7 @@ export async function samTeeth(
   const ry = Math.max(0, Math.round(roi?.y ?? 0));
   const rw = Math.min(canvas.width - rx, Math.round(roi?.w ?? canvas.width));
   const rh = Math.min(canvas.height - ry, Math.round(roi?.h ?? canvas.height));
-  if (rw < 64 || rh < 32) return null;
+  if (rw < 64 || rh < 32) { perfLog(`pass refused: region too small (${rw}x${rh})`); return null; }
   const sc = SAM_SIDE() / Math.max(rw, rh);
   const sw = Math.round(rw * sc);
   const sh = Math.round(rh * sc);
@@ -233,7 +233,7 @@ export async function samTeeth(
     return k.area > 0.004 * n && k.area < 0.2 * n && k.area / (bw * bh) > 0.55 && bh / bw > 0.6 && bh / bw < 3.5;
   };
   const pool = keep.filter((k) => okShape(k) && k.lum > lt && k.red < rt);
-  if (!pool.length) return null;
+  if (!pool.length) { perfLog(`pass ${sw}x${sh}: refused, no tooth-like mask among ${keep.length} candidates`); return null; }
   const big = pool.reduce((a, b) => (b.area > a.area ? b : a));
   const bigH = big.y1 - big.y0 + 1;
   let teeth = pool.filter((k) => Math.abs(k.cy - big.cy) < 0.55 * bigH).sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
@@ -247,7 +247,7 @@ export async function samTeeth(
       teeth = up;
     }
   }
-  if (teeth.length < 1) return null;
+  if (teeth.length < 1) { perfLog(`pass ${sw}x${sh}: refused, no tooth row found`); return null; }
   const upperRowSuspect = upperRowSuspectFn(teeth, keep.filter((k) => !teeth.includes(k)), big, bigH, lt, ow, oh);
   // a failed wide mask often holds one real tooth plus gum or a neighbour: keep only its bright, non-claimed pixels and take the biggest solid blob
   const refineResidual = (k0: Cand, taken: Cand[]): Cand | null => {
@@ -346,7 +346,7 @@ export async function samTeeth(
   }
 
   // the finder needs 3 teeth in the row, but only after the re-ask and the outward probe had a chance to find the rest (a decayed tooth often fails the first pass)
-  if (teeth.length < 3) return null;
+  if (teeth.length < 3) { perfLog(`pass ${sw}x${sh}: refused, only ${teeth.length} tooth/teeth in the row (3 needed)`); return null; }
 
   // masks often leak a little into the dark gap beside the tooth (a diastema, a shadow): trim edge columns that are clearly darker than the tooth
   for (const t of teeth) {
