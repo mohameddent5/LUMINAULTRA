@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head><script>if(!window.crossOriginIsolated&&"serviceWorker" in navigator&&window.isSecureContext&&!sessionStorage.getItem("coi")){sessionStorage.setItem("coi","1");navigator.serviceWorker.register("/LUMINAULTRA/coi-sw.js").then(function(){location.reload()}).catch(function(){})}</script>
+  <head><script>if(!window.crossOriginIsolated&&"serviceWorker" in navigator&&window.isSecureContext&&!sessionStorage.getItem("coi")){sessionStorage.setItem("coi","1");navigator.serviceWorker.register("/LUMINAULTRA/coi-sw.js").then(function(){return navigator.serviceWorker.ready}).then(function(){location.reload()}).catch(function(){})}</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lumina Ultra</title>
