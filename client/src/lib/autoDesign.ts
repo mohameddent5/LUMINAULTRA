@@ -129,11 +129,14 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const u = S / (2 * (GOLD[0] + GOLD[1] + GOLD[2]));
   // anchor the central width on the two detected centrals when both are there and plausible against the smile-width estimate; the other widths follow by ratio
   const cenDet = [...sel].sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX)).slice(0, 2);
-  const cMeas = cenDet.length === 2 ? (cenDet[0].bw + cenDet[1].bw) / 2 : 0;
+  // two centrals that differ by more than 15% usually mean a merged or clipped mask on one side (true centrals are close to symmetric): anchor on the smaller one, flagged
+  const cLo = cenDet.length === 2 ? Math.min(cenDet[0].bw, cenDet[1].bw) : 0, cHi = cenDet.length === 2 ? Math.max(cenDet[0].bw, cenDet[1].bw) : 0;
+  const cUneven = cLo > 0 && cHi / cLo > 1.15;
+  const cMeas = cenDet.length === 2 ? (cUneven ? cLo : (cHi + cLo) / 2) : 0;
   const cAnch = cMeas >= 0.85 * u && cMeas <= 1.2 * u ? cMeas : u;
   const W = [GOLD[0] * cAnch, GOLD[1] * cAnch, GOLD[2] * cAnch]; // canine, lateral, central
   const cW = W[2];
-  const widthBasis = cAnch === u ? "central width from the smile width" : "central width from the two detected centrals";
+  const widthBasis = cAnch === u ? "central width from the smile width" : (cUneven ? "central width from the narrower of two uneven centrals (one mask may be merged or clipped, estimate)" : "central width from the two detected centrals");
   let ang = 0, planeBasis = "level (no face, no slope)";
   if (lines.ipl) { ang = Math.atan2(lines.ipl[1].y - lines.ipl[0].y, lines.ipl[1].x - lines.ipl[0].x); planeBasis = "parallel to the eye line"; }
   else if (lines.inc) { ang = Math.atan2(lines.inc[1].y - lines.inc[0].y, lines.inc[1].x - lines.inc[0].x); planeBasis = "detected incisal slope"; }
