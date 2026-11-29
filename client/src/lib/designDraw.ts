@@ -145,6 +145,9 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
   for (const t of tc) {
     const cx = t.pts.reduce((u, q) => u + q.x, 0) / t.pts.length, cy = t.pts.reduce((u, q) => u + q.y, 0) / t.pts.length, txt = (t.wPx * d.mmPerPx).toFixed(1);
     g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(txt, cx, cy); g.fillStyle = "#fff"; g.fillText(txt, cx, cy);
+    // FDI tooth number (by position from the midline, not read from the photo), just above the contour
+    const top = Math.min(...t.pts.map((q) => q.y)), tx = t.pts.reduce((u, q) => u + q.x, 0) / t.pts.length;
+    g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(String(t.fdi), tx, top - lf * 0.9); g.fillStyle = "rgba(253,224,71,1)"; g.fillText(String(t.fdi), tx, top - lf * 0.9);
   }
   g.restore();
 }

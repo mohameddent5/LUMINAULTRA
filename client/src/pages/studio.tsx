@@ -2116,7 +2116,7 @@ export default function Studio() {
                         <p className={`text-base ${muted}`}>{t.relLowWhy}</p>
                         <ul className={`text-base list-disc ps-6 ${muted}`} data-testid="retake-tips">
                           {quality.signals.filter((x) => !x.ok).map((x) => (
-                            <li key={x.id}>{RETAKE_TIPS[lang][x.id] ?? x.note}</li>
+                            <li key={x.id}>{RETAKE_TIPS[lang][x.id] ?? x.note}{x.id === "exposure" ? ` (measured: ${x.note})` : ""}</li>
                           ))}
                         </ul>
                       </>
