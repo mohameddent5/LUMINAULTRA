@@ -228,7 +228,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         if (vTop > topB && vTop < edgeB - 0.25 * Hc) topB = vTop;
       }
       if (fitGum) nGumFound++;
-      const zen = ((i === 2 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
+      const zen = ((i === 0 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; /* i: 0 canine, 1 lateral, 2 central. Was reversed (central 0, canine 1.1), which hooked the canine apex to its outer corner. */ // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
       const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
