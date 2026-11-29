@@ -90,7 +90,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       x.fillText(cw ? Math.round((t.wMm / cw) * 100) + " %" : "n/a", M + 560, y);
       x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
     }
-    y += 20; x.font = "19px sans-serif"; x.fillStyle = SUB;
+    y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
     y = wrap(x, `Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). Width vs central needs no scale. W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, ideal about 0.75 to 0.80.`, M, y, W - 2 * M, 26);
     y += 24;
   }
