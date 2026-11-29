@@ -51,7 +51,18 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   if (d.idealCurve) halo(() => { const c = d.idealCurve!; g.beginPath(); g.moveTo(c[0].x, c[0].y); for (const p of c) g.lineTo(p.x, p.y); }, "rgba(253,224,71,0.95)", lw * 0.7, [lw * 3, lw * 2.4]);
   const arc = sorted.map((t) => t.edge);
   // tooth outlines on top. Real mask contours only when the gum margin is hidden by the lip (the full-height ideal arch would float over the lip); with the gum visible the ideal outline is kept, as before.
-  for (const t of d.teeth) halo(toothPath(!d.gumShown && t.real ? t.real : t.poly), "rgba(255,255,255,0.97)", !d.gumShown && t.real ? lw * 0.55 : lw * 0.7);
+  for (const t of d.teeth) {
+    if (!d.gumShown && t.real) {
+      // as photographed: thin dashed contour of the real tooth; proposal: solid thin outline on the real incisal edge and measured widths
+      halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
+      // fit the proposal to the visible part: same top and bottom as the real tooth (the lip hides the neck), ideal widths and shape
+      const pY = t.poly.map((q) => q.y), rY = t.real.map((q) => q.y);
+      const p0 = Math.min(...pY), p1 = Math.max(...pY), r0 = Math.min(...rY), r1 = Math.max(...rY);
+      const k = p1 - p0 > 1e-6 ? (r1 - r0) / (p1 - p0) : 1;
+      const fit = t.poly.map((q) => ({ x: q.x, y: r0 + (q.y - p0) * k }));
+      halo(toothPath(fit), "rgba(255,255,255,0.97)", lw * 0.55);
+    } else halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.7);
+  }
   // midline
   halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
   if (d.tracedPlane) halo(line(d.tracedPlane[0], d.tracedPlane[1]), "rgba(192,132,252,0.95)", lw * 0.8, [lw * 4, lw * 2.5]);
@@ -65,7 +76,8 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   // per-tooth width label above the gum line, plain text with a dark outline (no boxes), like hand-made DSD sheets
   g.save(); g.font = `600 ${fs * 0.95}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
   for (const t of d.teeth) {
-    const x = t.zenith.x, y = t.zenith.y - fs * 1.1, txt = t.wMm.toFixed(1);
+    const cr = !d.gumShown && t.real ? { x: t.real.reduce((a, q) => a + q.x, 0) / t.real.length, y: t.real.reduce((a, q) => a + q.y, 0) / t.real.length } : null;
+    const x = cr ? cr.x : t.zenith.x, y = cr ? cr.y : t.zenith.y - fs * 1.1, txt = t.wMm.toFixed(1);
     g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = fs * 0.35; g.strokeText(txt, x, y); g.fillStyle = "#fff"; g.fillText(txt, x, y);
   }
   g.restore();

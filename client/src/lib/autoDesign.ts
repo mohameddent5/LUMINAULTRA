@@ -44,23 +44,47 @@ export interface AutoDesign {
 export function maskContour(img: { data: Uint8ClampedArray | number[]; width: number; height: number } | undefined | null, ox: number, oy: number): P2[] | null {
   if (!img || !img.width || !img.height) return null;
   const { width: w, height: h, data } = img;
-  let sx = 0, sy = 0, n = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 40) { sx += x; sy += y; n++; }
+  // 1 px zero border so the trace never leaves the grid
+  const W = w + 2, H = h + 2, m = new Uint8Array(W * H);
+  let n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 40) { m[(y + 1) * W + x + 1] = 1; n++; }
   if (n < 40) return null;
-  const cx = sx / n, cy = sy / n, K = 48;
-  const rad: number[] = [];
-  for (let k = 0; k < K; k++) {
-    const a = (k / K) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
-    let best = 0;
-    for (let r = 0; r < Math.hypot(w, h); r += 0.5) {
-      const x = Math.round(cx + dx * r), y = Math.round(cy + dy * r);
-      if (x < 0 || y < 0 || x >= w || y >= h) break;
-      if (data[(y * w + x) * 4 + 3] > 40) best = r;
+  // start at the first mask pixel in reading order and trace the outer boundary (Moore neighbourhood, Jacob stopping rule)
+  let sx = -1, sy = -1;
+  outer: for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (m[y * W + x]) { sx = x; sy = y; break outer; }
+  if (sx < 0) return null;
+  const dx = [1, 1, 0, -1, -1, -1, 0, 1], dy = [0, 1, 1, 1, 0, -1, -1, -1];
+  const path: P2[] = [];
+  let cx = sx, cy = sy, d = 6, guard = 0;
+  do {
+    path.push({ x: cx - 1, y: cy - 1 });
+    let found = false;
+    for (let k = 0; k < 8; k++) {
+      const nd = (d + 6 + k) % 8; // start just past the direction we came from
+      const nx = cx + dx[nd], ny = cy + dy[nd];
+      if (m[ny * W + nx]) { cx = nx; cy = ny; d = nd; found = true; break; }
     }
-    rad.push(best);
+    if (!found) break;
+  } while ((cx !== sx || cy !== sy) && ++guard < W * H * 2);
+  if (path.length < 12) return null;
+  // thin to about one point per 2 px, then two rounds of corner-keeping smoothing (Chaikin cuts 25 % off each corner, so real corners stay close)
+  let pts = path.filter((_, i) => i % 2 === 0);
+  const rdp = (a: P2[], eps: number): P2[] => {
+    if (a.length < 3) return a;
+    const p = a[0], q = a[a.length - 1], L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    let mx = 0, mi = 0;
+    for (let i = 1; i < a.length - 1; i++) { const dd = Math.abs((q.y - p.y) * a[i].x - (q.x - p.x) * a[i].y + q.x * p.y - q.y * p.x) / L; if (dd > mx) { mx = dd; mi = i; } }
+    if (mx <= eps) return [p, q];
+    return [...rdp(a.slice(0, mi + 1), eps).slice(0, -1), ...rdp(a.slice(mi), eps)];
+  };
+  const half = Math.floor(pts.length / 2);
+  pts = [...rdp(pts.slice(0, half + 1), 1.2).slice(0, -1), ...rdp([...pts.slice(half), pts[0]], 1.2).slice(0, -1)];
+  for (let it = 0; it < 2; it++) {
+    const o: P2[] = [];
+    for (let i = 0; i < pts.length; i++) { const a2 = pts[i], b2 = pts[(i + 1) % pts.length]; o.push({ x: 0.75 * a2.x + 0.25 * b2.x, y: 0.75 * a2.y + 0.25 * b2.y }, { x: 0.25 * a2.x + 0.75 * b2.x, y: 0.25 * a2.y + 0.75 * b2.y }); }
+    pts = o;
   }
-  const sm = rad.map((_, k) => (rad[(k + K - 1) % K] + 2 * rad[k] + rad[(k + 1) % K]) / 4);
-  return sm.map((r, k) => { const a = (k / K) * Math.PI * 2; return { x: ox + cx + Math.cos(a) * r, y: oy + cy + Math.sin(a) * r }; });
+  return pts.length >= 8 ? pts.map((q) => ({ x: ox + q.x, y: oy + q.y })) : null;
 }
 
 /** RED proportion 75%: each tooth is 75% of the apparent width of the one nearer the midline (canine, lateral, central). A teaching choice, not a measured norm. */
