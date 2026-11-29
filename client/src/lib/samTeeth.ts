@@ -30,6 +30,7 @@ export function describeEnv(): string {
   const g = globalThis as { crossOriginIsolated?: boolean; navigator?: { hardwareConcurrency?: number; deviceMemory?: number } };
   return `isolated=${!!g.crossOriginIsolated} threads=${ort.env.wasm.numThreads} cores=${g.navigator?.hardwareConcurrency ?? "?"} mem=${g.navigator?.deviceMemory ?? "?"}GB side=${SAM_SIDE()}`;
 }
+const SLOPED_ROW = (globalThis as { __noSlope?: boolean }).__noSlope !== true;
 const SAM_SIDE = () => Number((globalThis as { __samSide?: number }).__samSide) || 1024;
 let sessions: Promise<{ enc: ort.InferenceSession; dec: ort.InferenceSession }> | null = null;
 function load() {
@@ -264,6 +265,27 @@ export async function samTeeth(
   }
   if (teeth.length < 1) { perfLog(`pass ${sw}x${sh}: refused, no tooth row found`); return null; }
   const upperRowSuspect = upperRowSuspectFn(teeth, keep.filter((k) => !teeth.includes(k)), big, bigH, lt, ow, oh);
+  // Angled smiles tilt the row: fit the row height as a line through the centres found so far (slope clamped to about 24 degrees), so a tooth far along a sloped row is not rejected for sitting off the mean height. Level photos get a near-zero slope, so they behave as before.
+  const rowAt = (x: number): number => {
+    const ts = teeth;
+    const my = ts.reduce((a, t) => a + t.cy, 0) / ts.length;
+    if (ts.length < 3 || !SLOPED_ROW) return my;
+    const mx = ts.reduce((a, t) => a + (t.x0 + t.x1) / 2, 0) / ts.length;
+    let sxx = 0, sxy = 0;
+    for (const t of ts) { const dx = (t.x0 + t.x1) / 2 - mx; sxx += dx * dx; sxy += dx * (t.cy - my); }
+    const sl = sxx > 1 ? Math.max(-0.45, Math.min(0.45, sxy / sxx)) : 0;
+    return my + sl * (x - mx);
+  };
+  if (SLOPED_ROW && teeth.length >= 3) {
+    for (const k of pool) {
+      if (teeth.includes(k) || rowLow.includes(k)) continue;
+      const kc = (k.x0 + k.x1) / 2;
+      if (Math.abs(k.cy - rowAt(kc)) >= 0.45 * bigH) continue;
+      const ovl = (t: Cand) => Math.max(0, Math.min(t.x1, k.x1) - Math.max(t.x0, k.x0)) / Math.max(1, Math.min(t.x1 - t.x0 + 1, k.x1 - k.x0 + 1));
+      if (teeth.some((t) => ovl(t) > 0.25)) continue;
+      teeth = [...teeth, k].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
+    }
+  }
   // a failed wide mask often holds one real tooth plus gum or a neighbour: keep only its bright, non-claimed pixels and take the biggest solid blob
   const refineResidual = (k0: Cand, taken: Cand[]): Cand | null => {
     const thr = 0.88 * k0.lum;
@@ -310,14 +332,15 @@ export async function samTeeth(
         const fx = 0.04 + (0.92 * ix) / (G - 1);
         const pxx = fx * ow;
         if (teeth.some((t) => pxx >= t.x0 && pxx <= t.x1)) continue;
-        const pi = Math.min(oh - 1, Math.floor((rowY0 / oh) * oh)) * ow + Math.min(ow - 1, Math.floor(pxx));
+        const rowYx = rowAt(pxx);
+        const pi = Math.min(oh - 1, Math.max(0, Math.floor(rowYx))) * ow + Math.min(ow - 1, Math.floor(pxx));
         if (lum[pi] < lt * 0.9 || red[pi] > rt) continue;
         const negs = [...teeth].sort((a, b) => Math.abs((a.x0 + a.x1) / 2 - pxx) - Math.abs((b.x0 + b.x1) / 2 - pxx)).slice(0, 3).map((t) => ({ x: (t.x0 + t.x1) / 2 / ow, y: t.cy / oh }));
-        const k0 = await decodeAt(fx, rowY0 / oh, 0.7, negs);
+        const k0 = await decodeAt(fx, Math.min(0.98, Math.max(0.02, rowYx / oh)), 0.7, negs);
         let k = k0;
         if (k0 && !okShape(k0)) k = refineResidual(k0, teeth);
         if (!k || !okShape(k) || !(k.lum > lt && k.red < rt)) continue;
-        if (Math.abs(k.cy - big.cy) >= 0.55 * bigH) continue;
+        if (Math.abs(k.cy - rowAt((k.x0 + k.x1) / 2)) >= 0.55 * bigH) continue;
         const kw = k.x1 - k.x0 + 1;
         const wMed = teeth.map((t) => t.x1 - t.x0 + 1).sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
         if (kw < 0.4 * wMed || kw > 1.6 * wMed) continue;
@@ -342,7 +365,7 @@ export async function samTeeth(
         const eh = edge.y1 - edge.y0 + 1;
         for (const [off, yo] of [[0.3, 0], [0.5, 0], [0.7, 0], [0.3, 0.35], [0.5, 0.35], [0.7, 0.35], [0.5, 0.7]] as const) {
           const px = dir < 0 ? edge.x0 - off * wAvg : edge.x1 + off * wAvg;
-          const py = rowY + yo * eh;
+          const py = rowAt(px) + yo * eh;
           if (px < 2 || px > ow - 2 || py > oh - 2) continue;
           const k = await decodeAt(px / ow, py / oh, 0.6);
           if (!k) continue;
@@ -351,7 +374,7 @@ export async function samTeeth(
           const gap = dir < 0 ? edge.x0 - k.x1 : k.x0 - edge.x1;
           const ok = k.area > 0.001 * n && k.area < 0.05 * n && solid > 0.45 && kh / kw > 0.5 && kh / kw < 4.5 &&
             kw > 0.3 * wAvg && kw < 1.6 * wAvg && kh < 1.8 * (edge.y1 - edge.y0 + 1) && gap > -0.2 * wAvg && gap < 0.5 * wAvg &&
-            !teeth.some((t) => overl(t, k) > 0.25) && k.lum > lt * 0.7 && k.red < rt * 1.3 && Math.abs(k.cy - rowY) < 0.7 * kh + 0.3 * (edge.y1 - edge.y0 + 1);
+            !teeth.some((t) => overl(t, k) > 0.25) && k.lum > lt * 0.7 && k.red < rt * 1.3 && Math.abs(k.cy - rowAt((k.x0 + k.x1) / 2)) < 0.7 * kh + 0.3 * (edge.y1 - edge.y0 + 1);
           if (ok) { added = k; break; }
         }
         if (!added) break;
