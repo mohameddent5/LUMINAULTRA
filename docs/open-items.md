@@ -146,7 +146,3 @@ Nov 29 2:15: the traced-gum line was drawn on his degraded selfie (4+ teeth) and
 
 ## Oblique proxy set (Nov 29, 10:40)
 Generator: /tmp/obl (projective yaw-like squeeze of one side, 3 strengths, mirrored, plus a low-res and 6 degree rotated variant), 6 held-out sources x 4. Teeth found vs the unmodified photo, v25 finder: ex2 6/6/6/5, ex4 6/7/5/4, ex7 7/4/7/6, ex11 6/5/7/6 (base 8), ex13 10/9 (base 10). Old finder, ex2 only: 7/6/5. Weak cases: ex4 yawLow 4, ex7 yawS 4, ex11 yawS 5. ex7 yawS: the row found 4 teeth, the pool held 4 narrow masks (about 30 px wide vs a 62 px median) on the compressed side, which the sloped row did not take in. Next: width-ratio and spacing rule for a compressed side, gated on the held-out table.
-
-## Consistency (Nov 29)
-Measured spread of width/central ratios over 8 stress variants (ex2, ex11): see report. Clean photo: central SD 0.04, lateral 12 SD 0.10 under rotation. Harder photo: lateral range up to 0.71 (finder merges/misses).
-Local change (not shipped, not re-measured): design anchor uses the narrower central when the two differ by more than 15% (likely merged mask), labelled as estimate. Needs var.mjs rerun on a hook build before shipping.
