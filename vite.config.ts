@@ -37,6 +37,7 @@ export default defineConfig({
   },
   // static test build (GitHub Pages): VITE_BASE=/LUMINAULTRA/ VITE_STATIC=1
   base: process.env.VITE_BASE || "/",
+  define: { __BUILD_ID__: JSON.stringify(process.env.BUILD_ID || "dev") },
   root: path.resolve(import.meta.dirname, "client"),
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),

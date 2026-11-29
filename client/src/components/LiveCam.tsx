@@ -99,6 +99,12 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
   const [face, setFace] = useState(false);
   const [pct, setPct] = useState(0);
   const [perf, setPerf] = useState("");
+  const [diag, setDiag] = useState("");
+  const [stale, setStale] = useState(false);
+  // a phone can keep an old page for minutes: ask the server which build is current and say so if this one is older
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}build.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j?.id && j.id !== __BUILD_ID__) setStale(true); }).catch(() => {});
+  }, []);
   useEffect(() => onFaceProgress(setPct), []);
   useEffect(() => { flags.current = tog; }, [tog]);
 
@@ -149,7 +155,11 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
               const f = raw; // the picture is mirrored for a selfie; draw on the mirrored points so the text reads normally
               const fl = flags.current, W = cv.width, H = cv.height;
               const r = liveReadout(raw, W, H);
-              if (now - roAt > 250) { roAt = now; setRo(r); }
+              if (now - roAt > 250) {
+                roAt = now; setRo(r);
+                const eye = Math.hypot(raw[263].x - raw[33].x, (raw[263].y - raw[33].y) * (H / W)); const fw = Math.hypot(raw[454].x - raw[234].x, (raw[454].y - raw[234].y) * (H / W));
+                setDiag(`video ${v.videoWidth}x${v.videoHeight}, view ${Math.round(cv.clientWidth)}x${Math.round(cv.clientHeight)}, dpr ${window.devicePixelRatio}, face ${(fw * 100).toFixed(0)}% of width, eye/face ${(eye / (fw || 1)).toFixed(2)} (usual 0.65 to 0.8)`);
+              }
               MIRROR = facing === "user"; const er = cv.getBoundingClientRect(); K = Math.min(W / (er.width || W), H / (er.height || H));
               const vis = Math.min(1, (er.width / (er.height || 1)) / (W / H)); // share of the picture width that is on screen (object-cover crops the sides)
               if (fl.facial) {
@@ -207,6 +217,9 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
             ))}
           </div>
         )}
+        {stale && (
+          <button type="button" onClick={() => location.reload()} style={{ background: "#f59e0b", color: "#000" }} className="absolute inset-x-4 bottom-4 z-20 rounded-xl px-4 py-3 text-sm font-semibold">A newer version is ready. Tap to reload.</button>
+        )}
         <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between bg-gradient-to-b from-black/80 to-transparent p-4">
           <div>
             <h1 className="text-lg font-bold text-white">Lumina<span className="text-cyan-300">Ultra</span></h1>
@@ -233,6 +246,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
             </div>
           ) : <span className="text-white/50">Looking for a face...</span>}
           <p className="mt-1 text-[10px] leading-snug text-white/40">From face landmarks: degrees, % of face or pupil distance. A live guide, not a diagnosis. Colours are our own cut-offs.{perf ? ` Tracking: ${perf}.` : ""}</p>
+          <p className="mt-0.5 text-[10px] leading-snug text-white/35" data-testid="build-id">Build {__BUILD_ID__}{diag ? ` | ${diag}` : ""}</p>
         </div>
         <button type="button" onClick={snap} data-testid="snapshot" style={{ background: "#22d3ee", color: "#000" }} className="w-full rounded-xl py-3.5 text-base font-semibold">Snapshot</button>
       </div>

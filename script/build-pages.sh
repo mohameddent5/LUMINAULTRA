@@ -4,10 +4,12 @@
 set -e
 OUT=${1:-/tmp/pages-build}; BASE=${VITE_BASE:-/LUMINAULTRA/}
 rm -rf "$OUT"
+BUILD_ID=${BUILD_ID:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)-$(date -u +%d%H%M)}; export BUILD_ID
 VITE_BASE=$BASE VITE_STATIC=1 npx vite build --outDir "$OUT" --emptyOutDir
 rm -f "$OUT/sw.js"
 sed -i 's#"start_url": *"/"#"start_url": "./"#; s#"scope": *"/"#"scope": "./"#; s#"src": *"/icons/#"src": "icons/#' "$OUT/manifest.webmanifest"
 touch "$OUT/.nojekyll"
+printf '{"id":"%s"}' "$BUILD_ID" > "$OUT/build.json"
 # Cross-origin isolation for multi-threaded wasm (GitHub Pages cannot send COOP/COEP headers): a small service worker adds them.
 # COEP "credentialless" keeps the CDN-hosted face model and fonts loading. Browsers without it stay on one thread, nothing breaks.
 cat > "$OUT/coi-sw.js" <<'JS'
