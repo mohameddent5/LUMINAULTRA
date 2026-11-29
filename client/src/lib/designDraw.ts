@@ -143,6 +143,8 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
   for (const t of tc) if (!clipped(t.pts)) halo(line(t.axis[0], t.axis[1]), "rgba(15,23,42,0.9)", lw * 0.45);
   halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
   if (markers) {
+    // measured gum margin point at each tooth's centre, where the gum edge was found (pink); none is drawn where it was not
+    for (const t of d.teeth) if (t.gumReal) { g.save(); g.fillStyle = "rgba(244,114,182,1)"; g.strokeStyle = "rgba(15,23,42,0.9)"; g.lineWidth = lw * 0.5; g.beginPath(); g.arc(t.gumReal.x, t.gumReal.y, lw * 1.3, 0, 6.3); g.stroke(); g.fill(); g.restore(); }
     // contact points: where two neighbouring contours face each other, at the height of their most facing points (measured from the contours, not a rule)
     const ord = [...tc].sort((a, b) => Math.min(...a.pts.map((q) => q.x)) - Math.min(...b.pts.map((q) => q.x)));
     for (let i = 0; i + 1 < ord.length; i++) {
