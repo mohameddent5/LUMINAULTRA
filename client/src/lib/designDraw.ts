@@ -41,9 +41,9 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   // gum zenith line (soft) and zeniths
   halo(() => { g.beginPath(); g.moveTo(d.gumCurve[0].x, d.gumCurve[0].y); for (const s of openSegments(d.gumCurve)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); }, "rgba(244,114,182,0.95)", lw * 0.7);
   g.fillStyle = "rgba(244,114,182,1)"; for (const p of d.gum) { g.beginPath(); g.arc(p.x, p.y, lw * 0.9, 0, 6.3); g.fill(); }
-  // smile arc through the incisal edge midpoints
+  // the incisal curve: one continuous smooth line along the incisal edges (consonant-style arc), drawn behind the tooth outlines
+  halo(() => { g.beginPath(); g.moveTo(d.edgeCurve[0].x, d.edgeCurve[0].y); for (const p of d.edgeCurve) g.lineTo(p.x, p.y); }, "rgba(167,243,208,0.95)", lw * 0.8);
   const arc = sorted.map((t) => t.edge);
-  if (arc.length > 2) halo(() => { g.beginPath(); g.moveTo(arc[0].x, arc[0].y); for (const s of openSegments(arc)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); }, "rgba(167,243,208,0.95)", lw * 0.8);
   // tooth outlines on top
   for (const t of d.teeth) halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.7);
   // midline

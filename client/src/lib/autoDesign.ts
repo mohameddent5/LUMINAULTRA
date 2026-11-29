@@ -15,6 +15,8 @@ export interface AutoDesign {
   gum: P2[]; // zeniths left to right
   /** smooth scalloped gum line through the zeniths, fixed papilla depth (22% of a central height) */
   gumCurve: P2[];
+  /** the one smooth incisal curve, left to right, and how it was made */
+  edgeCurve: P2[]; incBasis: string;
   mmPerPx: number; scaleTag: string; scaleErrPct: number;
   angle: number; origin: P2;
   /** incisal plane through the detected edges (only when it can differ from the reference line) */
@@ -90,11 +92,25 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const mid = at(0), side = (at(-xk) + at(xk)) / 2;
     if (Number.isFinite(mid) && Number.isFinite(side)) { sag = Math.max(0.03 * Hc, Math.min(0.1 * Hc, mid - side)); arcBasis = "follows the lower lip curve (clamped to 3 to 10% of a central height)"; }
   }
-  // traced real incisal edge: bottom of each detected tooth box in plane coordinates; the parabola is only the fallback, the residuals of the traced teeth are interpolated
-  const baseEdge = (a: number) => -sag * Math.pow(a / xk, 2);
-  const resPts = sel.map((t) => { const dx = x0 + t.cx - midX, dy = y0 + t.by + t.bh - edgeY; const a = dx * cs + dy * sn, b = -dx * sn + dy * cs; return { a, r: b - baseEdge(a) }; }).sort((p, q) => p.a - q.a);
-  const resAt = (a: number) => { if (!resPts.length) return 0; if (a <= resPts[0].a) return resPts[0].r; for (let i = 0; i < resPts.length - 1; i++) if (a <= resPts[i + 1].a) { const f = (a - resPts[i].a) / ((resPts[i + 1].a - resPts[i].a) || 1); return resPts[i].r + f * (resPts[i + 1].r - resPts[i].r); } return resPts[resPts.length - 1].r; };
-  const edgeAt = (a: number) => baseEdge(a) + resAt(a);
+  // One smooth incisal curve b(a) = c0 + c1 a + c2 a^2 (a along the incisal plane, b down). Least-squares through the traced incisal edges of the detected teeth (needs 4+),
+  // curvature clamped to 1 to 12% of a central height at the canine distance, so it stays a consonant-style arc, not a zigzag. Fewer teeth: the lip-based sag arc.
+  const c2Lo = -0.12 * Hc / (xk * xk), c2Hi = -0.01 * Hc / (xk * xk);
+  const pts = sel.map((t) => { const dx = x0 + t.cx - midX, dy = y0 + t.by + t.bh - edgeY; return { a: dx * cs + dy * sn, b: -dx * sn + dy * cs }; });
+  let cf = { c0: 0, c1: 0, c2: -sag / (xk * xk) }, incBasis = "lip-based arc (fewer than 4 teeth traced)";
+  if (pts.length >= 4) {
+    // normal equations for [1 a a^2]
+    const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];
+    for (const p of pts) { const r = [1, p.a, p.a * p.a]; for (let i = 0; i < 3; i++) { v[i] += r[i] * p.b; for (let j = 0; j < 3; j++) M[i][j] += r[i] * r[j]; } }
+    const det3 = (m: number[][]) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    const D = det3(M);
+    if (Math.abs(D) > 1e-9) {
+      const sol = [0, 1, 2].map((c) => det3(M.map((row, i) => row.map((x, j) => (j === c ? v[i] : x)))) / D);
+      cf = { c0: sol[0], c1: sol[1], c2: Math.max(c2Lo, Math.min(c2Hi, sol[2])) };
+      incBasis = "smooth curve fitted through the traced incisal edges";
+    }
+  }
+  const edgeAt = (a: number) => cf.c0 + cf.c1 * a + cf.c2 * a * a;
+  const edgeCurve: P2[] = []; for (let j = 0; j <= 40; j++) { const a = -(xk + W[0] / 2) * 1.0 + (j / 40) * 2 * (xk + W[0] / 2); edgeCurve.push(to(a, edgeAt(a))); }
   const zenLat = Math.min(1 / mmPerPx, 0.12 * Hc); // 1 mm more incisal, capped
   const teeth: DesignTooth[] = [];
   const corrections: string[] = [];
@@ -121,7 +137,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         }
       }
       const zen = ((i === 2 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
-      const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, sgn * ((edgeAt(m + w * 0.25) - edgeAt(m - w * 0.25)) / (w * 0.5)));
+      const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       teeth.push({ name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: to(m + zen, topB), edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
@@ -159,7 +175,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
   const half = S * 0.62;
   return {
-    teeth, gum, gumCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
+    teeth, gum, gumCurve, edgeCurve, incBasis, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: widthBasis },
@@ -174,11 +190,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
  * - zenith offset distal to the tooth axis: central 1.1 mm, lateral 0.4 mm, canine 0 mm (Chu et al., J Esthet Restor Dent 2009, https://pubmed.ncbi.nlm.nih.gov/19368601/).
  * The exact curve points are our own drawing choice. k is the slope of the incisal line (arc) at the tooth. Points run clockwise from the bottom left.
  */
-function toothShape(kind: "central" | "lateral" | "canine", m: number, w: number, edgeB: number, topB: number, zen: number, sgn: number, to: (a: number, b: number) => P2, k = 0): P2[] {
+function toothShape(kind: "central" | "lateral" | "canine", m: number, w: number, edgeB: number, topB: number, zen: number, sgn: number, to: (a: number, b: number) => P2, edgeAt: (a: number) => number): P2[] {
   const h = edgeB - topB, hw = w / 2;
   // sgn: +1 on the image-right (patient left): distal is toward +a. d = +1 toward distal.
   const dist = (v: number) => m + sgn * v; // v > 0 toward distal, < 0 toward mesial
-  const eb = (v: number) => edgeB + k * v; // incisal line at offset v
+  const eb = (v: number) => edgeAt(m + sgn * v); // incisal curve at offset v
+   // incisal line at offset v
   const rMes = (kind === "central" ? 0.10 : kind === "lateral" ? 0.15 : 0.12) * w, rDis = (kind === "central" ? 0.22 : kind === "lateral" ? 0.30 : 0.2) * w;
   const tMes = kind === "central" ? 0.22 : kind === "lateral" ? 0.30 : 0.38, tDis = kind === "central" ? 0.34 : kind === "lateral" ? 0.42 : 0.5;
   const mes = (f: number) => -hw * (1 - tMes * Math.pow(f, 1.4)), dis = (f: number) => hw * (1 - tDis * Math.pow(f, 1.4));
@@ -188,7 +205,7 @@ function toothShape(kind: "central" | "lateral" | "canine", m: number, w: number
     const tip = -0.06 * w; // cusp tip slightly mesial of centre
     pts.push(P(-hw * 0.98, 0.14), P(-hw * 0.5, 0.045), P(tip, 0), P(hw * 0.45, 0.07), P(hw * 0.98, 0.2));
   } else {
-    pts.push(P(-hw + rMes, 0.0), P(0, 0), P(hw - rDis, 0.0), P(hw - 0.12 * rDis, 0.0 + (rDis * 0.3) / h), P(hw, rDis / h));
+    pts.push(P(-hw + rMes, 0.0), P(-hw * 0.4, 0), P(0, 0), P(hw * 0.4, 0), P(hw - rDis, 0.0), P(hw - 0.12 * rDis, 0.0 + (rDis * 0.3) / h), P(hw, rDis / h));
   }
   for (const f of [0.3, 0.55, 0.78]) pts.push(P(dis(f), f));
   pts.push(P(zen + hw * 0.34, 0.97), P(zen, 1), P(zen - hw * 0.34, 0.97));
