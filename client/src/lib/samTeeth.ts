@@ -149,7 +149,9 @@ export async function samTeeth(
   console.info(`[sam] encoder ${Math.round(performance.now() - tEnc0)} ms, load+prep ${Math.round(tEnc0 - t0)} ms`);
   const lt0 = pct(lum, 50) * 0.95;
   const rt0 = pct(red, 70);
+  let lastFrac = 0;
   const decodeAt = async (fx: number, fy: number, minIou: number, neg: { x: number; y: number }[] = []): Promise<Cand | null> => {
+    onProgress?.(lastFrac); // heartbeat so a slow but working reading is never taken for a hung one
     const out = await dec.run({
       image_embeddings: emb,
       point_coords: new ort.Tensor("float32", Float32Array.from([fx * sw, fy * sh, ...neg.flatMap((q) => [q.x * sw, q.y * sh])]), [1, 1 + neg.length, 2]),
@@ -198,7 +200,7 @@ export async function samTeeth(
       }
       done++;
       if (done % 8 === 0) {
-        onProgress?.(done / total);
+        lastFrac = done / total; onProgress?.(lastFrac);
         await new Promise((r) => setTimeout(r, 0));
       }
       const c0 = await decodeAt(fx, fy, 0.8);

@@ -741,7 +741,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 const GRADE_LIMIT_MS = 60000; // face + smile reading; a slow phone needs more than 25 s the first time (face engine start)
-const SAM_LIMIT_MS = 170000; // three tries, see samClient.samRead: 45 + 45 + 60 s
+const SAM_LIMIT_MS = 720000; // the ladder in samClient has its own stall watchdog (no sign of life) and a 240 s cap per try
 
 async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promise<Graded> {
   try {

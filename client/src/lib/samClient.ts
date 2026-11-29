@@ -27,14 +27,15 @@ export interface SamAttempt { label: string; ok: boolean; stage?: string; error?
 /** What each try did, so the screen can show the real stage and error instead of a generic notice. */
 export const samReport: { attempts: SamAttempt[] } = { attempts: [] };
 
+const HARD_MS = 240000;
 interface Plan { label: string; threads?: number; side: number; worker: boolean; limitMs: number }
 function plans(): Plan[] {
   const ls = typeof localStorage !== "undefined" ? localStorage : null;
   const forced = Number(ls?.getItem("dbgThreads")) || undefined;
   return [
-    { label: "worker, auto threads, 1024 px", threads: forced, side: 1024, worker: true, limitMs: 45000 },
-    { label: "worker, 1 thread, 768 px", threads: 1, side: 768, worker: true, limitMs: 45000 },
-    { label: "page, 1 thread, 512 px", threads: 1, side: 512, worker: false, limitMs: 60000 },
+    { label: "worker, auto threads, 1024 px", threads: forced, side: 1024, worker: true, limitMs: 90000 },
+    { label: "worker, 1 thread, 768 px", threads: 1, side: 768, worker: true, limitMs: 90000 },
+    { label: "page, 1 thread, 512 px", threads: 1, side: 512, worker: false, limitMs: 90000 },
   ];
 }
 
@@ -60,10 +61,17 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
   }));
 }
 
-function withLimit<T>(pr: Promise<T>, ms: number): Promise<T> {
+/** Stall watchdog: fail only when the reading shows no sign of life (progress or heartbeat) for stallMs, or after hardMs overall.
+ * A slow phone that keeps making progress is never killed. The first window is longer because the encoder is one blocking call. */
+function withStall<T>(start: (touch: () => void) => Promise<T>, firstMs: number, stallMs: number, hardMs: number): Promise<T> {
   return new Promise<T>((res, rej) => {
-    const t = setTimeout(() => rej(Object.assign(new Error(`no result after ${Math.round(ms / 1000)} s`), { stage: "timeout" })), ms);
-    pr.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
+    let timer: ReturnType<typeof setTimeout>, window = firstMs;
+    const t0 = performance.now();
+    const fail = (why: string) => rej(Object.assign(new Error(why), { stage: "timeout" }));
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => fail(`no sign of life for ${Math.round(window / 1000)} s (${Math.round((performance.now() - t0) / 1000)} s in)`), Math.min(window, Math.max(1000, hardMs - (performance.now() - t0)))); };
+    const touch = () => { window = stallMs; if (performance.now() - t0 > hardMs) { fail(`gave up after ${Math.round(hardMs / 1000)} s`); return; } arm(); };
+    arm();
+    start(touch).then((v) => { clearTimeout(timer); res(v); }, (e) => { clearTimeout(timer); rej(e); });
   });
 }
 
@@ -88,12 +96,12 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
     try {
       if (i < Number(typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamAttemptFail") : 0)) throw Object.assign(new Error("test: simulated failure"), { stage: "encoding the photo (test)" });
       let res: SamTeeth | null;
-      if (p.worker) res = await withLimit(runInWorker(p, canvas, roi, onProgress), p.limitMs);
+      if (p.worker) res = await withStall((touch) => runInWorker(p, canvas, roi, (f) => { touch(); onProgress?.(f); }), p.limitMs, 40000, HARD_MS);
       else {
         resetSam();
         const g = globalThis as { __samThreads?: number; __samSide?: number };
         g.__samSide = p.side; if (p.threads) g.__samThreads = p.threads;
-        res = await withLimit(samTeethRobust(canvas, roi, onProgress), p.limitMs);
+        res = await withStall((touch) => samTeethRobust(canvas, roi, (f) => { touch(); onProgress?.(f); }), p.limitMs, 40000, HARD_MS);
       }
       samReport.attempts.push({ label: p.label, ok: true, ms: Math.round(performance.now() - t0) });
       return res;
