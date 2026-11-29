@@ -739,6 +739,15 @@ async function gradeFrame(c: HTMLCanvasElement): Promise<Graded> {
 
 /** One careful pass on the chosen frame: one mask per tooth (MobileSAM, zero-shot). Slow, so never run on live frames. */
 /** Give up on a step that takes too long, so the screen never sticks on "Reading each tooth". */
+/** Crop the photo and the design to the mouth for the saved image and the report, so the drawing is readable. */
+function cropBoth(o: HTMLCanvasElement, a: HTMLCanvasElement): { o: HTMLCanvasElement; a: HTMLCanvasElement } {
+  const k = designExport.crop;
+  if (!k || a !== designExport.canvas) return { o, a };
+  const sc = Math.min(2, 1400 / k.sw);
+  const mk = (src: HTMLCanvasElement) => { const c = document.createElement("canvas"); c.width = Math.round(k.sw * sc); c.height = Math.round(k.sh * sc); c.getContext("2d")!.drawImage(src, k.sx, k.sy, k.sw, k.sh, 0, 0, c.width, c.height); return c; };
+  return { o: mk(o), a: mk(a) };
+}
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const id = setTimeout(() => reject(new Error("timeout")), ms);
@@ -1661,8 +1670,9 @@ export default function Studio() {
 
   /* outputs */
   const composite = (): HTMLCanvasElement | null => {
-    const o = originalRef.current;
-    const a = designExport.canvas || afterRef.current;
+    const o0 = originalRef.current;
+    const a0 = designExport.canvas || afterRef.current;
+    const { o, a } = o0 && a0 ? cropBoth(o0, a0) : { o: o0 as HTMLCanvasElement, a: a0 as HTMLCanvasElement };
     if (!o || !a) return null;
     const w = 900;
     const h = Math.round((o.height / o.width) * w);
@@ -1721,8 +1731,9 @@ export default function Studio() {
   };
 
   const buildReport = async (): Promise<HTMLCanvasElement | null> => {
-    const o = originalRef.current;
-    const a = designExport.canvas || afterRef.current;
+    const o0 = originalRef.current;
+    const a0 = designExport.canvas || afterRef.current;
+    const { o, a } = o0 && a0 ? cropBoth(o0, a0) : { o: o0 as HTMLCanvasElement, a: a0 as HTMLCanvasElement };
     if (!o || !a) return null;
     const W = 1240, H = 1754, M = 70;
     const c = document.createElement("canvas");
@@ -1900,8 +1911,9 @@ export default function Studio() {
   };
 
   const save = () => {
-    const o = originalRef.current;
-    const a = designExport.canvas || afterRef.current;
+    const o0 = originalRef.current;
+    const a0 = designExport.canvas || afterRef.current;
+    const { o, a } = o0 && a0 ? cropBoth(o0, a0) : { o: o0 as HTMLCanvasElement, a: a0 as HTMLCanvasElement };
     if (!o || !a) return;
     try {
       const archive = JSON.parse(localStorage.getItem("patientArchive") || "[]");

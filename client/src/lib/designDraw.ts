@@ -4,7 +4,7 @@ import { smoothSegments, openSegments } from "./designExport";
 type G = CanvasRenderingContext2D;
 
 /** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
-export const designExport: { canvas: HTMLCanvasElement | null } = { canvas: null };
+export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: number; sy: number; sw: number; sh: number } | null } = { canvas: null, crop: null };
 
 /**
  * Designer-style overlay for the proposed design: thin consistent strokes with a soft dark halo so they read on any photo,

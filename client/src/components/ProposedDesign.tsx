@@ -10,7 +10,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
   const [showPhoto, setShowPhoto] = useState(false);
   useEffect(() => {
-    if (!d || !a.current || !b.current) { designExport.canvas = null; return; }
+    if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
     const bb = d.bbox, w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
     const padX = w * 0.18, padY = h * 0.5;
     const sx = Math.max(0, bb.x0 - padX), sy = Math.max(0, bb.y0 - padY);
@@ -29,7 +29,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const full = document.createElement("canvas"); full.width = src.width; full.height = src.height;
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
     drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420));
-    designExport.canvas = full; // stays after this tab closes: the saved image and report read it
+    designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
   }, [d, src]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>Fewer than 3 upper teeth were found, so no design is drawn. Retake with the upper front teeth in view.</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
