@@ -1156,7 +1156,7 @@ export default function Studio() {
   const beforeShow = useRef<HTMLCanvasElement>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [region, setRegion] = useState<Region | null>(null);
-  const [level, setLevel] = useState(0.6);
+  const [level, setLevel] = useState(0); // whitening removed from the product: never applied
   const [split, setSplit] = useState(50);
   const [saved, setSaved] = useState(false);
   const [msg, setMsg] = useState("");
@@ -1557,7 +1557,7 @@ export default function Studio() {
 
   const choosePreset = (k: PresetKey) => {
     const pz = PRESETS[k];
-    setLevel(pz.level);
+    setLevel(0);
     setSmooth(pz.smooth);
     setStraighten(pz.straighten);
     setBalance(pz.balance);
@@ -1810,7 +1810,7 @@ export default function Studio() {
           statement:
             "Clinician confirmed the patient was told what is captured, why, and how long it is kept, and agreed.",
         },
-        studio: { before: thumb(o), after: thumb(a), look: levelWord, lookLevel: Math.round(level * 100) / 100 },
+        studio: { before: thumb(o), after: thumb(a), look: "design", lookLevel: 0 },
         audit: {
           engine: "smile-studio/1",
           capturedAt: when.toISOString(),
@@ -1822,7 +1822,7 @@ export default function Studio() {
             : null,
           tier,
           option: preset,
-          edits: { whiteningLevel: Math.round(level * 100) / 100, smooth, straighten, balance, enamel, tooth: edits },
+          edits: { smooth, straighten, balance, enamel, tooth: edits },
         },
         notes: "Lumina Ultra design",
         clinicalNotes: "",
