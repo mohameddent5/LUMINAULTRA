@@ -26,13 +26,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
       if (!after) continue;
       g.save(); g.scale(scale, scale); g.translate(-sx, -sy);
-      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers);
+      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height });
       g.restore();
     }
     // full-size copy for the saved image and the report
     const full = document.createElement("canvas"); full.width = src.width; full.height = src.height;
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
-    drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers);
+    drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height });
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
   }, [d, src, showReal, layer, markers]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>Fewer than 3 upper teeth were found, so no design is drawn. Retake with the upper front teeth in view.</p></section>;

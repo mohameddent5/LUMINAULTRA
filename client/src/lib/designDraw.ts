@@ -11,7 +11,7 @@ export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: numbe
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
  */
-export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false) {
+export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }) {
   const halo = (draw: () => void, color: string, w: number, dash: number[] = []) => {
     g.save(); g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash);
     g.strokeStyle = "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * 1.6; draw(); g.stroke();
@@ -29,7 +29,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   };
   const ux = Math.cos(d.angle), uy = Math.sin(d.angle);
   const bb = d.bbox, bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
-  if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line, markers); return; }
+  if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line, markers, imgSize); return; }
   // tooth fills (very faint) and outlines
   for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
   const sorted = [...d.teeth].sort((a, b) => a.zenith.x - b.zenith.x);
@@ -135,10 +135,12 @@ export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; 
 }
 
 type Pt = { x: number; y: number };
-function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void, toothPath: (poly: Pt[]) => () => void, line: (a: Pt, b: Pt) => () => void, markers: boolean) {
+function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void, toothPath: (poly: Pt[]) => () => void, line: (a: Pt, b: Pt) => () => void, markers: boolean, imgSize?: { w: number; h: number }) {
   const tc = tracedContours(d);
-  for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.97)", lw * 0.7);
-  for (const t of tc) halo(line(t.axis[0], t.axis[1]), "rgba(15,23,42,0.9)", lw * 0.45);
+  // a tooth cut by the frame edge has no real width: draw it dashed, with no width or axis
+  const clipped = (pts: Pt[]) => !!imgSize && pts.some((q) => q.x <= 2 || q.y <= 2 || q.x >= imgSize.w - 2 || q.y >= imgSize.h - 2);
+  for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.97)", lw * 0.7, clipped(t.pts) ? [lw * 2, lw * 1.6] : []);
+  for (const t of tc) if (!clipped(t.pts)) halo(line(t.axis[0], t.axis[1]), "rgba(15,23,42,0.9)", lw * 0.45);
   halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
   if (markers) {
     // contact points: where two neighbouring contours face each other, at the height of their most facing points (measured from the contours, not a rule)
@@ -153,6 +155,7 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
   const lf = Math.max(4.5, Math.min(fs * 0.95, (tc.length ? Math.min(...tc.map((t) => t.wPx)) : fs * 4) * 0.3));
   g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
   for (const t of tc) {
+    if (clipped(t.pts)) continue;
     const cx = t.pts.reduce((u, q) => u + q.x, 0) / t.pts.length, cy = t.pts.reduce((u, q) => u + q.y, 0) / t.pts.length, txt = (t.wPx * d.mmPerPx).toFixed(1);
     g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(txt, cx, cy); g.fillStyle = "#fff"; g.fillText(txt, cx, cy);
     // FDI tooth number (by position from the midline, not read from the photo), just above the contour
