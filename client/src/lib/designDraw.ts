@@ -43,6 +43,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   g.fillStyle = "rgba(244,114,182,1)"; for (const p of d.gum) { g.beginPath(); g.arc(p.x, p.y, lw * 0.9, 0, 6.3); g.fill(); }
   // the incisal curve: one continuous smooth line along the incisal edges (consonant-style arc), drawn behind the tooth outlines
   halo(() => { g.beginPath(); g.moveTo(d.edgeCurve[0].x, d.edgeCurve[0].y); for (const p of d.edgeCurve) g.lineTo(p.x, p.y); }, "rgba(167,243,208,0.95)", lw * 0.8);
+  if (d.idealCurve) halo(() => { const c = d.idealCurve!; g.beginPath(); g.moveTo(c[0].x, c[0].y); for (const p of c) g.lineTo(p.x, p.y); }, "rgba(253,224,71,0.95)", lw * 0.7, [lw * 3, lw * 2.4]);
   const arc = sorted.map((t) => t.edge);
   // tooth outlines on top
   for (const t of d.teeth) halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.7);

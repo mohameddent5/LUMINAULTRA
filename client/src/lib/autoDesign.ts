@@ -17,6 +17,8 @@ export interface AutoDesign {
   gumCurve: P2[];
   /** the one smooth incisal curve, left to right, and how it was made */
   edgeCurve: P2[]; incBasis: string;
+  /** lip-parallel ideal incisal curve (dashed), null without lip points */
+  idealCurve: P2[] | null;
   mmPerPx: number; scaleTag: string; scaleErrPct: number;
   angle: number; origin: P2;
   /** incisal plane through the detected edges (only when it can differ from the reference line) */
@@ -111,6 +113,23 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   }
   const edgeAt = (a: number) => cf.c0 + cf.c1 * a + cf.c2 * a * a;
   const edgeCurve: P2[] = []; for (let j = 0; j <= 40; j++) { const a = -(xk + W[0] / 2) * 1.0 + (j / 40) * 2 * (xk + W[0] / 2); edgeCurve.push(to(a, edgeAt(a))); }
+  // lip-parallel ideal (Sarver 2001): the lower-lip curve (quadratic fit in plane coordinates, within the six-tooth span) moved so it passes the fitted incisal edge at the midline
+  let idealCurve: P2[] | null = null;
+  if (lip && lip.length >= 5) {
+    const lp = lip.map((p) => ({ a: (p.x - midX) * cs + (p.y - edgeY) * sn, b: -(p.x - midX) * sn + (p.y - edgeY) * cs })).filter((p) => Math.abs(p.a) <= xk + W[0] / 2);
+    if (lp.length >= 5) {
+      const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];
+      for (const p of lp) { const r = [1, p.a, p.a * p.a]; for (let i = 0; i < 3; i++) { v[i] += r[i] * p.b; for (let j = 0; j < 3; j++) M[i][j] += r[i] * r[j]; } }
+      const det3 = (m: number[][]) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+      const D = det3(M);
+      if (Math.abs(D) > 1e-9) {
+        const q = [0, 1, 2].map((c) => det3(M.map((row, i) => row.map((x, j) => (j === c ? v[i] : x)))) / D);
+        const off = edgeAt(0) - q[0];
+        idealCurve = [];
+        for (let j = 0; j <= 40; j++) { const a = -(xk + W[0] / 2) + (j / 40) * 2 * (xk + W[0] / 2); idealCurve.push(to(a, q[0] + q[1] * a + q[2] * a * a + off)); }
+      }
+    }
+  }
   const zenLat = Math.min(1 / mmPerPx, 0.12 * Hc); // 1 mm more incisal, capped
   const teeth: DesignTooth[] = [];
   const corrections: string[] = [];
@@ -175,7 +194,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
   const half = S * 0.62;
   return {
-    teeth, gum, gumCurve, edgeCurve, incBasis, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
+    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: widthBasis },
