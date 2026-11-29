@@ -3,8 +3,8 @@
 import { samTeethRobust, preloadSam, getSamStage, describeEnv, getPerf } from "./samTeeth";
 
 self.onmessage = async (e: MessageEvent) => {
-  const m = e.data as { type: "cfg"; threads?: number; side?: number } | { type: "preload" } | { type: "run"; id: number; bitmap: ImageBitmap; roi: { x: number; y: number; w: number; h: number } | null };
-  if (m.type === "cfg") { const g = globalThis as { __samThreads?: number; __samSide?: number }; if (m.threads) g.__samThreads = m.threads; if (m.side) g.__samSide = m.side; return; }
+  const m = e.data as { type: "cfg"; threads?: number; side?: number; df?: number } | { type: "preload" } | { type: "run"; id: number; bitmap: ImageBitmap; roi: { x: number; y: number; w: number; h: number } | null };
+  if (m.type === "cfg") { const g = globalThis as { __samThreads?: number; __samSide?: number }; if (m.threads) g.__samThreads = m.threads; if (m.side) g.__samSide = m.side; (globalThis as { __samDF?: number }).__samDF = m.df || 1; return; }
   if (m.type === "preload") { preloadSam(); return; }
   try {
     const c = new OffscreenCanvas(m.bitmap.width, m.bitmap.height);

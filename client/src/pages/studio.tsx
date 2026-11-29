@@ -38,7 +38,7 @@ import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
 import { DesignGuard } from "@/components/DesignGuard";
 import { perfLog, getPerf } from "@/lib/samTeeth";
-import { samRead, preloadSam, resetSam, samReportText, samReport } from "@/lib/samClient";
+import { getSamMode, setSamMode, samRead, preloadSam, resetSam, samReportText, samReport } from "@/lib/samClient";
 import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
@@ -791,6 +791,21 @@ async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promi
   }
 }
 
+function ModePicker({ onChange }: { onChange?: () => void }) {
+  const [m, setM] = useState(getSamMode());
+  const pick = (v: "fast" | "accurate") => { setSamMode(v); setM(v); onChange?.(); };
+  const b = (v: "fast" | "accurate", label: string) => (
+    <button type="button" data-testid={`mode-${v}`} aria-pressed={m === v} onClick={() => pick(v)}
+      className={`flex-1 rounded-xl px-3 py-2 text-base font-semibold border ${m === v ? "bg-emerald-300 text-black border-emerald-300" : "border-white/30"}`}>{label}</button>
+  );
+  return (
+    <div className="space-y-1" data-testid="mode-picker">
+      <div className="flex gap-2">{b("accurate", "Accurate")}{b("fast", "Fast")}</div>
+      <p className="text-xs opacity-70">{m === "fast" ? "Fast: shorter wait, but it can miss or mis-trim teeth on some photos. If it refuses, switch to Accurate." : "Accurate: the full reading we validated. Slower on a phone (about 1.5 minutes)."}</p>
+    </div>
+  );
+}
+
 /** set when the tooth-reading engine threw (model load, wasm, memory): the photo is not at fault, so the notice must not tell the user to retake it */
 let samEngineFailed = false;
 
@@ -1317,7 +1332,7 @@ export default function Studio() {
         }
         if (runRef.current !== myRun) return; // user went Back or started another photo: drop this result
         setEngineDown(samEngineFailed);
-        if (!g.sam && !note && !samEngineFailed) note = `The reading finished (${((performance.now() - tB) / 1000).toFixed(0)} s) but no design is drawn. Reason: ${[...samReport.perf, ...getPerf()].filter((x) => /refused|reading ended|region|rejected|exception/.test(x)).join("; ") || "unknown"}.\nDetail: ${[...samReport.perf, ...getPerf()].join("; ")}`;
+        if (!g.sam && !note && !samEngineFailed) note = `The reading finished (${((performance.now() - tB) / 1000).toFixed(0)} s) but no design is drawn.${getSamMode() === "fast" ? " You are in Fast mode: scroll down, tap Accurate and re-run." : ""} Reason: ${[...samReport.perf, ...getPerf()].filter((x) => /refused|reading ended|region|rejected|exception/.test(x)).join("; ") || "unknown"}.\nDetail: ${[...samReport.perf, ...getPerf()].join("; ")}`;
         if (samEngineFailed) note = `The tooth-reading engine failed on this device. This is not a problem with your photo, and no design is drawn. All three tries failed (worker, smaller input, page):\n${samReportText()}`;
         apply(g);
         setMsg(note);
@@ -1973,6 +1988,7 @@ export default function Studio() {
           <section className="space-y-5">
             <h1 className="text-3xl sm:text-4xl font-bold">{t.p2Title}</h1>
             <p className={muted}>{t.p2Hint}</p>
+            <ModePicker />
 
             {cameraOn ? (
               <LiveCam
@@ -2142,7 +2158,10 @@ export default function Studio() {
                   </>
                 )}
                 {!samOk && !refining && originalRef.current && (
-                  <button className={primary} data-testid="retry-reading" onClick={() => void process(originalRef.current!, quickLm.current)}>Try the tooth reading again</button>
+                  <div className="space-y-2">
+                    <ModePicker />
+                    <button className={primary} data-testid="retry-reading" onClick={() => void process(originalRef.current!, quickLm.current)}>Re-run the tooth reading</button>
+                  </div>
                 )}
                 {!shapeOk && <p role="status" className="rounded-xl p-3 bg-amber-200 text-black font-semibold">{t.shapeRefused}</p>}
 

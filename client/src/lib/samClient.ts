@@ -28,6 +28,11 @@ export interface SamAttempt { label: string; ok: boolean; stage?: string; error?
 export const samReport: { attempts: SamAttempt[]; perf: string[] } = { attempts: [], perf: [] };
 
 const HARD_MS = 240000;
+/** Reading mode: "fast" decodes tooth masks at a smaller size (shorter wait, can miss or mis-trim teeth on some photos); "accurate" is the validated full-size reading. */
+export const FAST_DF = 2;
+export function getSamMode(): "fast" | "accurate" { try { return localStorage.getItem("samMode") === "fast" ? "fast" : "accurate"; } catch { return "accurate"; } }
+export function setSamMode(m: "fast" | "accurate"): void { try { localStorage.setItem("samMode", m); } catch { /* private mode */ } }
+const curDf = () => (getSamMode() === "fast" ? FAST_DF : 1);
 interface Plan { label: string; threads?: number; side: number; worker: boolean; limitMs: number }
 function plans(): Plan[] {
   const ls = typeof localStorage !== "undefined" ? localStorage : null;
@@ -43,7 +48,7 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
   resetSam();
   const w = get();
   if (!w) return Promise.reject(Object.assign(new Error("workers unavailable"), { stage: "start" }));
-  w.postMessage({ type: "cfg", threads: p.threads, side: p.side });
+  w.postMessage({ type: "cfg", threads: p.threads, side: p.side, df: curDf() });
   return createImageBitmap(canvas).then((bitmap) => new Promise<SamTeeth | null>((resolve, reject) => {
     const id = ++seq;
     const done = () => { w.removeEventListener("message", on); w.removeEventListener("error", onErr); };
@@ -101,7 +106,7 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
       else {
         resetSam();
         const g = globalThis as { __samThreads?: number; __samSide?: number };
-        g.__samSide = p.side; if (p.threads) g.__samThreads = p.threads;
+        g.__samSide = p.side; (globalThis as { __samDF?: number }).__samDF = curDf(); if (p.threads) g.__samThreads = p.threads;
         res = await withStall((touch) => samTeethRobust(canvas, roi, (f) => { touch(); onProgress?.(f); }), p.limitMs, 40000, HARD_MS);
         samReport.perf = getPerf();
       }

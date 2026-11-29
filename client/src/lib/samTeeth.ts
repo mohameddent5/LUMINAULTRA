@@ -151,6 +151,8 @@ export async function samTeeth(
   const lt0 = pct(lum, 50) * 0.95;
   const rt0 = pct(red, 70);
   let lastFrac = 0;
+  const DF = Number((globalThis as { __samDF?: number }).__samDF) || 1; // decode at 1/DF size, bilinear back up (decoder cost scales with mask size)
+  const dw = Math.max(8, Math.round(ow / DF)), dh = Math.max(8, Math.round(oh / DF));
   const decodeAt = async (fx: number, fy: number, minIou: number, neg: { x: number; y: number }[] = []): Promise<Cand | null> => {
     onProgress?.(lastFrac); // heartbeat so a slow but working reading is never taken for a hung one
     const out = await dec.run({
@@ -159,7 +161,7 @@ export async function samTeeth(
       point_labels: new ort.Tensor("float32", Float32Array.from([1, ...neg.map(() => 0)]), [1, 1 + neg.length]),
       mask_input: new ort.Tensor("float32", new Float32Array(256 * 256), [1, 1, 256, 256]),
       has_mask_input: new ort.Tensor("float32", Float32Array.from([0]), [1]),
-      orig_im_size: new ort.Tensor("float32", Float32Array.from([oh, ow]), [2]),
+      orig_im_size: new ort.Tensor("float32", Float32Array.from([dh, dw]), [2]),
     });
     const iou = (out.iou_predictions.data as Float32Array)[0];
     if (iou < minIou) return null;
@@ -169,7 +171,14 @@ export async function samTeeth(
     for (let y = 0; y < oh; y++)
       for (let x = 0; x < ow; x++) {
         const i = y * ow + x;
-        if (md[i] > 0) {
+        let v: number;
+        if (DF === 1) v = md[i];
+        else {
+          const gx = Math.min(dw - 1, Math.max(0, (x + 0.5) * dw / ow - 0.5)), gy = Math.min(dh - 1, Math.max(0, (y + 0.5) * dh / oh - 0.5));
+          const x0i = Math.floor(gx), y0i = Math.floor(gy), x1i = Math.min(dw - 1, x0i + 1), y1i = Math.min(dh - 1, y0i + 1), fx2 = gx - x0i, fy2 = gy - y0i;
+          v = (md[y0i * dw + x0i] * (1 - fx2) + md[y0i * dw + x1i] * fx2) * (1 - fy2) + (md[y1i * dw + x0i] * (1 - fx2) + md[y1i * dw + x1i] * fx2) * fy2;
+        }
+        if (v > 0) {
           m[i] = 1;
           area++;
           if (x < x0) x0 = x;
