@@ -52,15 +52,8 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   if (d.tracedPlane) halo(line(d.tracedPlane[0], d.tracedPlane[1]), "rgba(192,132,252,0.95)", lw * 0.8, [lw * 4, lw * 2.5]);
   // traced real gum margin (solid, from the photo) against the proposed zenith line; the gap is the callout in mm, as on hand-made sheets
   const rg = sorted.filter((t) => t.gumReal);
-  if (rg.length >= 4) { // needs most teeth traced, else the line and mm callouts are not shown (the gum finder found only the 2 centrals on his selfie)
+  if (false && rg.length >= 4) { // disabled: on his degraded selfie the traced line cut through the crowns, not the gum margin (see docs/open-items.md)
     halo(() => { const pp = rg.map((t) => t.gumReal!); g.beginPath(); g.moveTo(pp[0].x, pp[0].y); for (const s of openSegments(pp)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); }, "rgba(251,146,60,0.95)", lw * 0.7, [lw * 3, lw * 2]);
-    g.save(); g.font = `700 ${fs * 0.9}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
-    for (const t of rg) {
-      const dm = t.gumDeltaMm!; if (Math.abs(dm) < 0.8) continue;
-      const txt = `${dm < 0 ? "+" : "-"}${Math.abs(dm).toFixed(1)}`; const x = t.gumReal!.x, y = t.gumReal!.y + fs * 1.3;
-      g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = fs * 0.35; g.strokeText(txt, x, y); g.fillStyle = "rgb(253,186,116)"; g.fillText(txt, x, y);
-    }
-    g.restore();
   }
   // per-tooth axis (middle of the incisal edge to the zenith), thin and dashed
   for (const t of d.teeth) halo(line(t.edge, t.zenith), "rgba(255,255,255,0.55)", lw * 0.4, [lw * 2, lw * 2.2]);
@@ -73,6 +66,6 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   g.restore();
   // one compact callout for the central proportion, left of the smile
   const c = d.teeth.find((t) => t.name.startsWith("Central"));
-  if (c) chip(`W/H ${(c.wh * 100).toFixed(0)}%  mm`, bb.x0 - fs * 0.5, c.zenith.y - fs * 3.2, "right");
+  if (c) chip(`W/H ${(c.wh * 100).toFixed(0)}%`, bb.x0, c.zenith.y - fs * 3.2, "left");
   void ux; void uy; void topY; void cx; void arc;
 }

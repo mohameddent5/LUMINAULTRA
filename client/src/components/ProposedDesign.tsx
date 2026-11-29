@@ -36,7 +36,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       </details>
       <div className="grid gap-3 mt-2 md:grid-cols-2">
         <figure><canvas ref={a} className="w-full h-auto rounded" data-testid="design-before" /><figcaption className={muted}>Before (photo)</figcaption></figure>
-        <figure><canvas ref={b} className="w-full h-auto rounded" data-testid="design-after" /><figcaption className={muted}>Proposed (estimated outlines, not a simulated result). H = crown height, W = width, mm estimated. Width ratio to the central: lateral {RATIO_SETS[ratioSet].r[1]}, canine {RATIO_SETS[ratioSet].r[0]} ({RATIO_SETS[ratioSet].label}).</figcaption></figure>
+        <figure><canvas ref={b} className="w-full h-auto rounded" data-testid="design-after" /><figcaption className={muted}>Proposed (estimated outlines, not a simulated result). Numbers above the gum line are tooth widths in mm (estimated). White = proposed outlines, pink = proposed gum line, green = fitted real incisal curve, yellow dashed = lip-parallel ideal (Sarver 2001). Width ratio to the central: lateral {RATIO_SETS[ratioSet].r[1]}, canine {RATIO_SETS[ratioSet].r[0]} ({RATIO_SETS[ratioSet].label}).</figcaption></figure>
       </div>
       <div className="mt-2" data-testid="design-corrections">
         <details open={d.corrections.length > 0 && d.corrections.length <= 4}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold" data-testid="corrections-summary">Proposed corrections (tracing to ideal): {d.corrections.length ? `${d.corrections.length} listed, each within the rough-box error, confirm by eye` : "none above the measurement error"}</summary>
