@@ -193,14 +193,26 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   let fitted = 0, nGumFound = 0, nLenSkipped = 0;
   for (const side of ["R", "L"] as const) {
     const sgn = side === "R" ? -1 : 1; // patient's right is image left
-    let off = 0;
+    let off = 0, lastOut = 0;
     const mine = sel.filter((t) => (side === "R" ? x0 + t.cx < midX : x0 + t.cx >= midX)).sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX));
     for (let i = 2; i >= 0; i--) {
       const slot = 2 - i; // 0 central, 1 lateral, 2 canine
       const w = W[i], a0 = off, a1 = off + w; off = a1;
-      const m = ((a0 + a1) / 2) * sgn, xc = (a0 + a1) / 2;
-      const edgeB = edgeAt(m);
       const det = mine[slot];
+      let m = ((a0 + a1) / 2) * sgn;
+      // Adaptive placement: the ideal width ladder sets the width, but the tooth is centred where the real tooth is (pulled 60% of the way, at most a quarter width), so the outline sits on the patient's own arch, tilt and asymmetry instead of a fixed template. Neighbours may not overlap.
+      if (det) {
+        const dxr = x0 + det.cx - midX, dyr = y0 + det.by + det.bh - edgeY, mReal = dxr * cs + dyr * sn;
+        const shift = Math.max(-0.25 * w, Math.min(0.25 * w, 0.6 * (mReal - m)));
+        m += shift;
+      }
+      {
+        const out = Math.abs(m) + w / 2;
+        const minM = lastOut + w / 2 - 0.04 * w; // allow a sliver of overlap only
+        if (Math.abs(m) < minM) m = sgn * minM;
+        lastOut = Math.abs(m) + w / 2;
+      }
+      const edgeB = edgeAt(m);
       let topB = i === 1 ? -Hc + zenLat : -Hc; let fitGum = false; let realGum: { p: P2; b: number } | null = null;
       if (det && photo) {
         const gy0 = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
