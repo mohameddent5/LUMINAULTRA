@@ -229,11 +229,35 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       }
       if (fitGum) nGumFound++;
       const zen = ((i === 0 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; /* i: 0 canine, 1 lateral, 2 central. Was reversed (central 0, canine 1.1), which hooked the canine apex to its outer corner. */ // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
+      let zenithPt = to(m + zen, topB);
       const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
+      // Lean: the real tooth's long axis (principal axis of its mask contour, only for a clearly elongated tooth) tilts the proposed outline about its incisal midpoint, halfway and at most 7 degrees, so a tilted arch or a leaning canine is followed instead of drawn upright.
+      let leanDeg = 0;
+      if (det) {
+        const rp = maskContour((det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by);
+        if (rp && rp.length > 12) {
+          const mx = rp.reduce((a, p) => a + p.x, 0) / rp.length, my = rp.reduce((a, p) => a + p.y, 0) / rp.length;
+          let sxx = 0, syy = 0, sxy = 0; for (const p of rp) { sxx += (p.x - mx) ** 2; syy += (p.y - my) ** 2; sxy += (p.x - mx) * (p.y - my); }
+          const lam1 = (sxx + syy) / 2 + Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy), lam2 = (sxx + syy) / 2 - Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
+          if (lam2 > 0 && Math.sqrt(lam1 / lam2) > 1.25) {
+            let ax = Math.cos(0.5 * Math.atan2(2 * sxy, sxx - syy)), ay = Math.sin(0.5 * Math.atan2(2 * sxy, sxx - syy));
+            if (ay > 0) { ax = -ax; ay = -ay; } // point up the image
+            const up0 = to(0, 0), up1 = to(0, -1), ux = up1.x - up0.x, uy = up1.y - up0.y, un = Math.hypot(ux, uy) || 1;
+            const ang = Math.atan2(ux * ay - uy * ax, ux * ax + uy * ay) * 180 / Math.PI; // real axis relative to the design's upright
+            leanDeg = Math.max(-7, Math.min(7, 0.5 * ang));
+          }
+        }
+      }
+      if (leanDeg) {
+        const c0 = to(m, edgeB), r = leanDeg * Math.PI / 180, cr = Math.cos(r), sr = Math.sin(r);
+        const rot = (p: P2): P2 => ({ x: c0.x + (p.x - c0.x) * cr - (p.y - c0.y) * sr, y: c0.y + (p.x - c0.x) * sr + (p.y - c0.y) * cr });
+        for (let k = 0; k < poly.length; k++) poly[k] = rot(poly[k]);
+        zenithPt = rot(zenithPt);
+      }
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       const realPoly = det ? maskContour((det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by) : null;
-      teeth.push({ real: realPoly ?? undefined, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: to(m + zen, topB), edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ real: realPoly ?? undefined, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
