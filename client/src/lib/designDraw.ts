@@ -11,7 +11,7 @@ export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: numbe
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
  */
-export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false) {
+export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false) {
   const halo = (draw: () => void, color: string, w: number, dash: number[] = []) => {
     g.save(); g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash);
     g.strokeStyle = "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * 1.6; draw(); g.stroke();
@@ -29,7 +29,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   };
   const ux = Math.cos(d.angle), uy = Math.sin(d.angle);
   const bb = d.bbox, bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
-  if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line); return; }
+  if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line, markers); return; }
   // tooth fills (very faint) and outlines
   for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
   const sorted = [...d.teeth].sort((a, b) => a.zenith.x - b.zenith.x);
@@ -130,16 +130,26 @@ export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; 
     const tilt = Math.atan2(ax, -ay); const tc = Math.max(-0.44, Math.min(0.44, tilt)); ax = Math.sin(tc); ay = -Math.cos(tc);
     const ys = pts.map((q) => q.y), L = Math.max(...ys) - Math.min(...ys);
     const xs = pts.map((q) => q.x);
-    return { fdi: t.fdi, pts, axis: [{ x: mx - ax * L * 0.5, y: my - ay * L * 0.5 }, { x: mx + ax * L * 0.5, y: my + ay * L * 0.5 }] as [{ x: number; y: number }, { x: number; y: number }], wPx: Math.max(...xs) - Math.min(...xs) };
+    return { fdi: t.fdi, pts, axis: [{ x: mx - ax * L * 0.4, y: my - ay * L * 0.4 }, { x: mx + ax * L * 0.4, y: my + ay * L * 0.4 }] as [{ x: number; y: number }, { x: number; y: number }], wPx: Math.max(...xs) - Math.min(...xs) };
   });
 }
 
 type Pt = { x: number; y: number };
-function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void, toothPath: (poly: Pt[]) => () => void, line: (a: Pt, b: Pt) => () => void) {
+function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void, toothPath: (poly: Pt[]) => () => void, line: (a: Pt, b: Pt) => () => void, markers: boolean) {
   const tc = tracedContours(d);
   for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.97)", lw * 0.7);
   for (const t of tc) halo(line(t.axis[0], t.axis[1]), "rgba(15,23,42,0.9)", lw * 0.45);
   halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
+  if (markers) {
+    // contact points: where two neighbouring contours face each other, at the height of their most facing points (measured from the contours, not a rule)
+    const ord = [...tc].sort((a, b) => Math.min(...a.pts.map((q) => q.x)) - Math.min(...b.pts.map((q) => q.x)));
+    for (let i = 0; i + 1 < ord.length; i++) {
+      const A = ord[i].pts.reduce((m, q) => (q.x > m.x ? q : m)), B = ord[i + 1].pts.reduce((m, q) => (q.x < m.x ? q : m));
+      if (B.x - A.x > 0.2 * Math.min(ord[i].wPx, ord[i + 1].wPx)) continue;
+      const cx = (A.x + B.x) / 2, cy = (A.y + B.y) / 2;
+      g.save(); g.fillStyle = "rgba(34,211,238,1)"; g.strokeStyle = "rgba(15,23,42,0.9)"; g.lineWidth = lw * 0.5; g.beginPath(); g.arc(cx, cy, lw * 1.3, 0, 6.3); g.stroke(); g.fill(); g.restore();
+    }
+  }
   const lf = Math.max(4.5, Math.min(fs * 0.95, (tc.length ? Math.min(...tc.map((t) => t.wPx)) : fs * 4) * 0.3));
   g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
   for (const t of tc) {
