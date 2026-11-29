@@ -98,7 +98,7 @@ export const RATIO_SETS: Record<RatioSetId, { label: string; r: [number, number,
 };
 const NAMES = ["Canine", "Lateral", "Central"];
 
-let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit") === "ideal" ? "ideal" : "own"; } catch { return "own"; } })();
+let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit") === "own" ? "own" : "ideal"; } catch { return "ideal"; } })();
 /** Design mode: "own" draws each tooth at its own detected width and position (shape still idealized); "ideal" uses the ratio ladder (papers) with a pull toward the real tooth. */
 export function getDesignFit(): "own" | "ideal" { return curFit; }
 export function setDesignFit(f: "own" | "ideal"): void { curFit = f; try { localStorage.setItem("designFit", f); } catch { /* private mode */ } }
