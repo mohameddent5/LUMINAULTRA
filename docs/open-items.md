@@ -132,3 +132,9 @@ Nov 29 2:15: the traced-gum line was drawn on his degraded selfie (4+ teeth) and
 - Crown height: proposedOutline already sets the crown top from the detected gingival line when gum is seen (never above it, at least width/length ratio tall), else keeps the visible top. No separate wide-gum rule is built; none is claimed.
 - v20 (gated): the finder no longer anchors on a mask that touches the image border (glove, cheek, lip). Held-out 26 photos: matched borders 114 -> 119, ex8 refused -> 5 of 10, none worse.
 - Remaining refusals (ex16, ex24, ex26, ex27, inpainted test images): ex16 has two large decayed upper incisors and 4 lower incisors, so the upper row has 2 clear teeth and the 3-tooth rule refuses. This is an honest refusal, not changed. Diagnostics (mask counts per filter, row boxes) are in the reading Detail on a refusal.
+
+## v21 to v23 (Nov 29 evening)
+- v21: Fitted-to-each-tooth is opt-in. Ideal stays the default: on the labelled-border score own fit matched 10 vs 16 for ideal over 7 photos, worse on 6 of 7.
+- v22: "Traced outline" layer (each tooth's own mask outline, smoothed, small contact gaps closed, own axis, traced width, FDI number by position). Border score ideal vs traced over 16 held-out photos: 40 vs 60 matched; better on 12, equal on 3, worse on ex17 (5 to 2). Opt-in layer, not default. The metric uses the same masks that draw the outline, so it does not test crown top or gum line.
+- v23: shorter axes, optional contact points (measured from the outlines). Retake note prints the measured exposure numbers (the check runs on the whole frame; not changed, so a dark mouth interior can trip the crushed-shadow limit).
+- Open: teeth cut by the frame edge are drawn with a small width; braces flag margin change unvalidated (no true positive in the held-out set); crown to the gum line, zenith and embrasure markers, tooth type from the arch, add/reduce map, ruler: not built.
