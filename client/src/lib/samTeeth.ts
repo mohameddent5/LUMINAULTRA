@@ -22,13 +22,23 @@ function mkCanvas(): any { return typeof document !== "undefined" ? document.cre
 const ENC_URL = `${import.meta.env.BASE_URL}models/mobilesam_encoder.onnx`;
 const DEC_URL = `${import.meta.env.BASE_URL}models/mobilesam_decoder.onnx`;
 
+/** where the reading is, so a failure can say which step broke */
+let samStage = "idle";
+export function getSamStage(): string { return samStage; }
+export function describeEnv(): string {
+  const g = globalThis as { crossOriginIsolated?: boolean; navigator?: { hardwareConcurrency?: number; deviceMemory?: number } };
+  return `isolated=${!!g.crossOriginIsolated} threads=${ort.env.wasm.numThreads} cores=${g.navigator?.hardwareConcurrency ?? "?"} mem=${g.navigator?.deviceMemory ?? "?"}GB side=${SAM_SIDE()}`;
+}
+const SAM_SIDE = () => Number((globalThis as { __samSide?: number }).__samSide) || 1024;
 let sessions: Promise<{ enc: ort.InferenceSession; dec: ort.InferenceSession }> | null = null;
 function load() {
   if (!sessions) {
     configureOrt();
     sessions = (async () => {
+      samStage = "loading models";
       const opt = { executionProviders: ["wasm"], graphOptimizationLevel: "all" } as ort.InferenceSession.SessionOptions;
       const [enc, dec] = await Promise.all([ort.InferenceSession.create(ENC_URL, opt), ort.InferenceSession.create(DEC_URL, opt)]);
+      samStage = "models ready";
       return { enc, dec };
     })().catch((e) => {
       sessions = null;
@@ -84,7 +94,7 @@ export async function samTeeth(
   const rw = Math.min(canvas.width - rx, Math.round(roi?.w ?? canvas.width));
   const rh = Math.min(canvas.height - ry, Math.round(roi?.h ?? canvas.height));
   if (rw < 64 || rh < 32) return null;
-  const sc = 1024 / Math.max(rw, rh);
+  const sc = SAM_SIDE() / Math.max(rw, rh);
   const sw = Math.round(rw * sc);
   const sh = Math.round(rh * sc);
   const c = mkCanvas();
@@ -126,7 +136,9 @@ export async function samTeeth(
     red[i] = (r - g) / (lum[i] + 1);
   }
   const tEnc0 = performance.now();
+  samStage = `encoding the photo (${sw}x${sh})`;
   const emb = (await enc.run({ input_image: new ort.Tensor("float32", img, [sh, sw, 3]) })).image_embeddings;
+  samStage = "finding teeth";
 
   console.info(`[sam] encoder ${Math.round(performance.now() - tEnc0)} ms, load+prep ${Math.round(tEnc0 - t0)} ms`);
   const lt0 = pct(lum, 50) * 0.95;

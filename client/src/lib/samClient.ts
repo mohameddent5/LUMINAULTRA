@@ -1,5 +1,5 @@
 import type { SamTeeth, SamBox } from "./samTeeth";
-import { samTeethRobust, preloadSam as preloadMain } from "./samTeeth";
+import { samTeethRobust, preloadSam as preloadMain, getSamStage } from "./samTeeth";
 
 let worker: Worker | null | undefined;
 let seq = 0;
@@ -19,27 +19,94 @@ export function preloadSam(): void {
   else preloadMain();
 }
 
-/** Tooth reading in a worker when the browser can, else on the page. Same result either way. */
+export interface SamAttempt { label: string; ok: boolean; stage?: string; error?: string; env?: string; ms: number }
+/** What each try did, so the screen can show the real stage and error instead of a generic notice. */
+export const samReport: { attempts: SamAttempt[] } = { attempts: [] };
+
+interface Plan { label: string; threads?: number; side: number; worker: boolean; limitMs: number }
+function plans(): Plan[] {
+  const ls = typeof localStorage !== "undefined" ? localStorage : null;
+  const forced = Number(ls?.getItem("dbgThreads")) || undefined;
+  return [
+    { label: "worker, auto threads, 1024 px", threads: forced, side: 1024, worker: true, limitMs: 45000 },
+    { label: "worker, 1 thread, 768 px", threads: 1, side: 768, worker: true, limitMs: 45000 },
+    { label: "page, 1 thread, 512 px", threads: 1, side: 512, worker: false, limitMs: 60000 },
+  ];
+}
+
+function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
+  resetSam();
+  const w = get();
+  if (!w) return Promise.reject(Object.assign(new Error("workers unavailable"), { stage: "start" }));
+  w.postMessage({ type: "cfg", threads: p.threads, side: p.side });
+  return createImageBitmap(canvas).then((bitmap) => new Promise<SamTeeth | null>((resolve, reject) => {
+    const id = ++seq;
+    const done = () => { w.removeEventListener("message", on); w.removeEventListener("error", onErr); };
+    const on = (e: MessageEvent) => {
+      const d = e.data;
+      if (d.id !== id) return;
+      if (d.progress !== undefined) { onProgress?.(d.progress); return; }
+      done();
+      if (d.error) reject(Object.assign(new Error(d.error), { stage: d.stage, env: d.env })); else resolve(d.res);
+    };
+    const onErr = (e: ErrorEvent) => { done(); reject(Object.assign(new Error(`worker crashed: ${e.message || "no message"}`), { stage: "worker" })); };
+    w.addEventListener("message", on);
+    w.addEventListener("error", onErr);
+    w.postMessage({ type: "run", id, bitmap, roi }, [bitmap]);
+  }));
+}
+
+function withLimit<T>(pr: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((res, rej) => {
+    const t = setTimeout(() => rej(Object.assign(new Error(`no result after ${Math.round(ms / 1000)} s`), { stage: "timeout" })), ms);
+    pr.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
+  });
+}
+
+/**
+ * Tooth reading with a fallback ladder: worker with auto threads, then worker with one thread and a smaller
+ * input, then the page itself at the smallest input. The first try that finishes wins. Every failure is recorded
+ * in samReport with its stage. Throws only when all tries failed (the last error carries the report).
+ */
 export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
   // test hook for the failure states: localStorage dbgSamFail = "fail" (engine error) or "hang" (never finishes)
   const dbg = typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamFail") : null;
   if (dbg === "fail") throw new Error("test: engine failed");
   if (dbg === "hang") return new Promise<SamTeeth | null>(() => {});
-  const w = get();
-  if (!w) return samTeethRobust(canvas, roi, onProgress);
-  const bitmap = await createImageBitmap(canvas);
-  const id = ++seq;
-  return new Promise<SamTeeth | null>((resolve, reject) => {
-    const on = (e: MessageEvent) => {
-      const d = e.data;
-      if (d.id !== id) return;
-      if (d.progress !== undefined) { onProgress?.(d.progress); return; }
-      w.removeEventListener("message", on);
-      if (d.error) reject(new Error(d.error)); else resolve(d.res);
-    };
-    w.addEventListener("message", on);
-    w.postMessage({ type: "run", id, bitmap, roi }, [bitmap]);
-  });
+  samReport.attempts = [];
+  const ps = plans();
+  const canWorker = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof createImageBitmap !== "undefined";
+  let last: unknown = null;
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i];
+    if (p.worker && !canWorker) continue;
+    const t0 = performance.now();
+    try {
+      if (i < Number(typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamAttemptFail") : 0)) throw Object.assign(new Error("test: simulated failure"), { stage: "encoding the photo (test)" });
+      let res: SamTeeth | null;
+      if (p.worker) res = await withLimit(runInWorker(p, canvas, roi, onProgress), p.limitMs);
+      else {
+        resetSam();
+        const g = globalThis as { __samThreads?: number; __samSide?: number };
+        g.__samSide = p.side; if (p.threads) g.__samThreads = p.threads;
+        res = await withLimit(samTeethRobust(canvas, roi, onProgress), p.limitMs);
+      }
+      samReport.attempts.push({ label: p.label, ok: true, ms: Math.round(performance.now() - t0) });
+      return res;
+    } catch (e) {
+      const x = e as Error & { stage?: string; env?: string };
+      samReport.attempts.push({ label: p.label, ok: false, stage: x.stage ?? getSamStage(), error: String(x.message ?? e).slice(0, 200), env: x.env, ms: Math.round(performance.now() - t0) });
+      last = e;
+      console.warn("[sam] attempt failed:", p.label, x.stage, x.message);
+    }
+  }
+  resetSam();
+  throw last ?? new Error("tooth reading unavailable");
+}
+
+/** Plain-text summary of the failed tries for the screen. */
+export function samReportText(): string {
+  return samReport.attempts.filter((a) => !a.ok).map((a, i) => `#${i + 1} ${a.label}: ${a.error ?? "failed"} at "${a.stage ?? "?"}" after ${(a.ms / 1000).toFixed(0)} s${a.env ? ` [${a.env}]` : ""}`).join("\n");
 }
 
 /** Stop a reading that ran too long and start fresh next time. */

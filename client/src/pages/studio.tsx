@@ -34,7 +34,7 @@ import { consensus, type Consensus, type FrameRes } from "@/lib/consensus";
 import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
-import { samRead, preloadSam, resetSam } from "@/lib/samClient";
+import { samRead, preloadSam, resetSam, samReportText } from "@/lib/samClient";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
 import { warmFace } from "@/lib/liveFace";
@@ -738,7 +738,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 const GRADE_LIMIT_MS = 25000;
-const SAM_LIMIT_MS = 60000;
+const SAM_LIMIT_MS = 170000; // three tries, see samClient.samRead: 45 + 45 + 60 s
 
 async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promise<Graded> {
   try {
@@ -1295,11 +1295,11 @@ export default function Studio() {
           live = false;
           resetSam();
           g = { ...g, sam: null };
-          note = "The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.";
+          note = `The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.${samReportText() ? "\n" + samReportText() : ""}`;
         }
         if (runRef.current !== myRun) return; // user went Back or started another photo: drop this result
         setEngineDown(samEngineFailed);
-        if (samEngineFailed) note = "The tooth-reading engine could not start (check the connection and try again). This is not a problem with your photo, and no design is drawn.";
+        if (samEngineFailed) note = `The tooth-reading engine failed on this device. This is not a problem with your photo, and no design is drawn. All three tries failed (worker, smaller input, page):\n${samReportText()}`;
         apply(g);
         setMsg(note);
         setRefining(null);
@@ -1374,7 +1374,7 @@ export default function Studio() {
     } catch {
       live = false;
       bestSam = { ...best, sam: null };
-      note = "The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.";
+      note = `The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.${samReportText() ? "\n" + samReportText() : ""}`;
     }
     setMsg(note);
     apply(bestSam);
@@ -1998,7 +1998,7 @@ export default function Studio() {
 
         {/* STEP 1 */}
         {!busy && msg && (step === 1 || step === 2) && (
-          <p role="alert" data-testid="notice" className="text-base text-amber-200 border border-amber-300/40 rounded-xl p-3 mb-3">{msg}</p>
+          <p role="alert" data-testid="notice" className="text-base text-amber-200 border border-amber-300/40 rounded-xl p-3 mb-3 whitespace-pre-wrap break-words">{msg}</p>
         )}
         {step === 0 && (
           <section className="space-y-5">
