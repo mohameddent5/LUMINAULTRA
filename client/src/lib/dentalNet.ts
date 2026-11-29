@@ -26,8 +26,8 @@ export const KP_STRIDE = 4;
 export const KP_H = NET_H / KP_STRIDE; // 32
 export const KP_W = NET_W / KP_STRIDE; // 48
 
-export const MODEL_URL = "/models/lumina_dental_net.onnx";
-export const MODEL_URL_INT8 = "/models/lumina_dental_net.int8.onnx";
+export const MODEL_URL = `${import.meta.env.BASE_URL}models/lumina_dental_net.onnx`;
+export const MODEL_URL_INT8 = `${import.meta.env.BASE_URL}models/lumina_dental_net.int8.onnx`;
 
 export const MODEL_CARD = {
   file: "lumina_dental_net.onnx",
@@ -53,7 +53,7 @@ export function configureOrt(): void {
   // Self-hosted wasm: no CDN, works offline on venue wifi.
   // The /wasm entry point loads ort-wasm-simd-threaded.wasm (not the larger jsep
   // variant), which is the file mirrored into client/public/ort/.
-  ort.env.wasm.wasmPaths = "/ort/";
+  ort.env.wasm.wasmPaths = `${import.meta.env.BASE_URL}ort/`;
   // Single-threaded avoids the SharedArrayBuffer requirement, which would need
   // COOP/COEP headers the static host does not send.
   // Threads need SharedArrayBuffer, i.e. cross-origin isolation (the server sends COOP/COEP).

@@ -32,6 +32,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    if (import.meta.env.VITE_STATIC) { setState("in"); return; } // static test build: no server, no sign-in, cases stay in this browser
     api("GET", "/api/auth/me").then(enter).catch(() => setState("out"));
     const onSync = (e: Event) => setSyncBad(!(e as CustomEvent).detail.ok);
     window.addEventListener("lumina-sync", onSync);
@@ -74,9 +75,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
             {ar() ? "التغييرات لا تُحفظ على الخادم. تحقق من اتصالك ولا تمسح بيانات هذا المتصفح الآن." : "Changes are not saving to the server. Check your connection; do not clear this browser's data yet."}
           </div>
         )}
-        <button onClick={signOut} className="fixed top-1 right-1 z-[100] text-xs px-2 py-1 text-white/70 hover:text-white underline">
+        {import.meta.env.VITE_STATIC && (
+          <div role="status" className="fixed bottom-3 left-3 z-[100] rounded bg-slate-900/90 text-slate-100 text-xs px-3 py-2 max-w-[16rem]">Test build. Nothing is uploaded or saved on a server: photos are read on this device and cases stay in this browser only.</div>
+        )}
+        {!import.meta.env.VITE_STATIC && <button onClick={signOut} className="fixed top-1 right-1 z-[100] text-xs px-2 py-1 text-white/70 hover:text-white underline">
           {ar() ? "تسجيل الخروج" : "Sign out"}
-        </button>
+        </button>}
       </>
     );
   }

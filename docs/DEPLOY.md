@@ -36,3 +36,6 @@ Open the site, choose "New clinic? Create an account", then set `ALLOW_REGISTRAT
 - Keep the consent record: each saved capture stores when the clinician confirmed patient consent.
 - The neural net was trained on synthetic images and is not validated on real photographs. Use the tool as a design and visualization aid, not for diagnosis.
 - Snapshot images are stored inside the database as JPEG data. Fine for a small clinic; move to object storage before large scale.
+
+## Static test build (GitHub Pages, no server)
+`sh script/build-pages.sh` builds a client-only copy (no login, no server, no database, no env vars; cases stay in the browser only; no service worker; hash routes). It is for testing the camera and the analysis on a phone, not for patient records. Push the output folder to a `gh-pages` branch. The face model files come from jsdelivr and Google storage (public CDNs), the tooth models are in the build.

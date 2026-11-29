@@ -22,7 +22,7 @@
  */
 import * as ort from "onnxruntime-web/wasm";
 
-export const DEPTH_MODEL_URL = "/models/lumina_depth.onnx";
+export const DEPTH_MODEL_URL = `${import.meta.env.BASE_URL}models/lumina_depth.onnx`;
 
 export interface DepthProbe {
   available: boolean;
@@ -101,7 +101,7 @@ export async function loadDepthModel(url: string = DEPTH_MODEL_URL): Promise<Dep
   if (!probe.available) return null;
 
   try {
-    ort.env.wasm.wasmPaths = "/ort/";
+    ort.env.wasm.wasmPaths = `${import.meta.env.BASE_URL}ort/`;
     ort.env.wasm.numThreads = 1;
     const session = await ort.InferenceSession.create(url, {
       executionProviders: ["wasm"],
@@ -192,7 +192,7 @@ export async function loadDepthEstimator(
   if (!probe.available) return null;
 
   try {
-    ort.env.wasm.wasmPaths = "/ort/";
+    ort.env.wasm.wasmPaths = `${import.meta.env.BASE_URL}ort/`;
     ort.env.wasm.numThreads = 1;
     const session = await ort.InferenceSession.create(url, {
       executionProviders: ["wasm"],

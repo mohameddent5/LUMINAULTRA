@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
-import { Switch, Route, useLocation } from "wouter";
+import { Switch, Route, useLocation, Router as WouterRouter } from "wouter";
+import { useHashLocation } from "wouter/use-hash-location";
 import Studio from "@/pages/studio";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -63,7 +64,7 @@ function App() {
       <TooltipProvider>
         <Toaster />
         <AuthGate>
-          <Frame />
+          {import.meta.env.VITE_STATIC ? <WouterRouter hook={useHashLocation}><Frame /></WouterRouter> : <Frame />}
         </AuthGate>
       </TooltipProvider>
     </QueryClientProvider>

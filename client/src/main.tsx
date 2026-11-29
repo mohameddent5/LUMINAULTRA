@@ -12,7 +12,7 @@ createRoot(document.getElementById("root")!).render(
   </ErrorBoundary>,
 );
 
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
+if ("serviceWorker" in navigator && import.meta.env.PROD && !import.meta.env.VITE_STATIC) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {
       /* offline install is optional */

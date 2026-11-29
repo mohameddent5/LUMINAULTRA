@@ -15,8 +15,8 @@ import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 
-const ENC_URL = "/models/mobilesam_encoder.onnx";
-const DEC_URL = "/models/mobilesam_decoder.onnx";
+const ENC_URL = `${import.meta.env.BASE_URL}models/mobilesam_encoder.onnx`;
+const DEC_URL = `${import.meta.env.BASE_URL}models/mobilesam_decoder.onnx`;
 
 let sessions: Promise<{ enc: ort.InferenceSession; dec: ort.InferenceSession }> | null = null;
 function load() {
