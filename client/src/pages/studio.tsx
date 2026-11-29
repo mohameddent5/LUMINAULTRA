@@ -35,6 +35,7 @@ import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { RestDisplay } from "@/components/RestDisplay";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import { samTeethRobust, type SamTeeth } from "@/lib/samTeeth";
+import { designExport } from "@/lib/designDraw";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
 import { jpegToPdf } from "@/lib/pdf";
@@ -115,9 +116,9 @@ const T = {
     replay: "Replay reveal",
     report: "Patient report (PDF)",
     reportShare: "Share report",
-    tierA: "Preview confidence A: every check passed and enough clear teeth were found.",
-    tierB: "Preview confidence B: usable with care. Some checks are borderline.",
-    tierC: "Preview confidence C: a rough idea only. Do not rely on the shape tools.",
+    tierA: "All checks passed.",
+    tierB: "Usable with care. Some checks are borderline.",
+    tierC: "Rough idea only. Check every tooth by eye.",
     clinician: "Clinician details",
     chipOk: "passed",
     chipNo: "not passed",
@@ -1536,7 +1537,7 @@ export default function Studio() {
     beforeShow.current.width = o.width;
     beforeShow.current.height = o.height;
     beforeShow.current.getContext("2d")!.drawImage(o, 0, 0);
-    paintAfter(o, afterRef.current, region, engine, { level, smooth, straighten, balance, enamel, edits });
+    if (step === 3) paintAfter(o, afterRef.current, region, engine, { level, smooth, straighten, balance, enamel, edits });
     let design: Proposal | null = null;
     if (engine && region && showGuides) {
       const upT = engine.teeth.filter((t) => t.incisalDown);
@@ -1567,7 +1568,7 @@ export default function Studio() {
   /* option previews (whitening / bonding / veneers style) */
   useEffect(() => {
     const o = originalRef.current;
-    if (step !== 2 || !o || !region) return;
+    if (step !== 3 || !o || !region) return; // option thumbnails are only needed for the report image
     const next: Partial<Record<PresetKey, string>> = {};
     const tmp = document.createElement("canvas");
     (Object.keys(PRESETS) as PresetKey[]).forEach((k) => {
@@ -1608,7 +1609,7 @@ export default function Studio() {
     requestAnimationFrame(tick);
   }, []);
   useEffect(() => {
-    if (step === 2 && hasPhoto && revealed.current !== photoVersion) {
+    if (false && step === 2 && hasPhoto && revealed.current !== photoVersion) {
       revealed.current = photoVersion;
       const id = setTimeout(playReveal, 350);
       return () => clearTimeout(id);
@@ -1667,7 +1668,7 @@ export default function Studio() {
   /* outputs */
   const composite = (): HTMLCanvasElement | null => {
     const o = originalRef.current;
-    const a = afterRef.current;
+    const a = designExport.canvas || afterRef.current;
     if (!o || !a) return null;
     const w = 900;
     const h = Math.round((o.height / o.width) * w);
@@ -1686,7 +1687,7 @@ export default function Studio() {
     x.fillStyle = "#fff";
     x.font = "bold 28px sans-serif";
     x.fillText("Before", 18, 34);
-    x.fillText("After", w + 18, 34);
+    x.fillText("Design", w + 18, 34);
     x.font = "22px sans-serif";
     x.fillStyle = "#cbd5e1";
     const clinic = clinicName();
@@ -1727,7 +1728,7 @@ export default function Studio() {
 
   const buildReport = async (): Promise<HTMLCanvasElement | null> => {
     const o = originalRef.current;
-    const a = afterRef.current;
+    const a = designExport.canvas || afterRef.current;
     if (!o || !a) return null;
     const W = 1240, H = 1754, M = 70;
     const c = document.createElement("canvas");
@@ -1764,8 +1765,8 @@ export default function Studio() {
     x.fillRect(bx0, 279, 120, 40);
     x.fillRect(ax0, 279, 100, 40);
     x.fillStyle = "#0f172a";
-    if (rtl) { x.textAlign = "center"; x.fillText("قبل", bx0 + 60, 308); x.fillText("بعد", ax0 + 50, 308); align(); }
-    else { x.fillText("Before", M + 26, 308); x.fillText("After", M + iw + 58, 308); }
+    if (rtl) { x.textAlign = "center"; x.fillText("قبل", bx0 + 60, 308); x.fillText("التصميم", ax0 + 50, 308); align(); }
+    else { x.fillText("Before", M + 26, 308); x.fillText("Design", M + iw + 52, 308); }
 
     let y = 265 + ih + 50;
     const optImgs: [string, string | undefined][] = [
@@ -1773,7 +1774,8 @@ export default function Studio() {
       [L("Bonding", "ترميم بالحشو التجميلي"), thumbs.bonding],
       [L("Veneers style", "نمط القشور"), thumbs.veneers],
     ];
-    if (thumbs.bonding && thumbs.veneers) {
+    const showOptions = false as boolean; // option previews were removed from the product
+    if (showOptions && thumbs.bonding && thumbs.veneers) {
       x.fillStyle = "#0f172a";
       x.font = "bold 30px sans-serif";
       x.fillText(L("Options we can discuss", "خيارات يمكننا مناقشتها"), ax(M), y);
@@ -1905,7 +1907,7 @@ export default function Studio() {
 
   const save = () => {
     const o = originalRef.current;
-    const a = afterRef.current;
+    const a = designExport.canvas || afterRef.current;
     if (!o || !a) return;
     try {
       const archive = JSON.parse(localStorage.getItem("patientArchive") || "[]");
@@ -2164,87 +2166,17 @@ export default function Studio() {
           <section className="space-y-5">
             <h1 className="text-3xl sm:text-4xl font-bold">{step === 2 ? t.p3Title : t.p4Title}</h1>
 
-            <div
-              dir="ltr"
-              className="relative rounded-2xl overflow-hidden select-none touch-none bg-black"
-              style={{ aspectRatio: originalRef.current ? `${originalRef.current.width}/${originalRef.current.height}` : "4/3" }}
-              onPointerDown={(e) => {
-                dragging.current = true;
-                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                const onHandle = !!(e.target as HTMLElement).closest("[role=slider]");
-                const hit: number | null = null;
-                if (hit !== null) {
-                  setSel(hit);
-                  dragMoves.current = true;
-                } else setFromPointer(e);
-              }}
-              onPointerMove={(e) => dragging.current && !dragMoves.current && setFromPointer(e)}
-              onPointerUp={() => { dragging.current = false; dragMoves.current = false; }}
-              onPointerCancel={() => (dragging.current = false)}
-            >
-              <canvas ref={afterRef} className="absolute inset-0 w-full h-full" aria-label={t.after} />
-              <canvas
-                ref={beforeShow}
-                className="absolute inset-0 w-full h-full"
-                style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
-                aria-label={t.before}
-              />
-              <canvas
-                ref={guideRef}
-                aria-hidden
-                className="absolute inset-0 w-full h-full pointer-events-none"
-              />
-              <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-black/70 text-white text-base font-semibold">
-                {t.before}
-              </span>
-              <span className="absolute top-3 right-3 px-3 py-1 rounded-full bg-black/70 text-white text-base font-semibold">
-                {t.after}
-              </span>
-              <div
-                role="slider"
-                tabIndex={0}
-                aria-label={t.drag}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(split)}
-                aria-valuetext={split > 66 ? t.before : split < 34 ? t.after : `${t.before} / ${t.after}`}
-                onKeyDown={(e) => {
-                  const dirn = lang === "ar" ? 1 : 1;
-                  if (e.key === "ArrowLeft") setSplit((s) => Math.max(0, s - 5 * dirn));
-                  if (e.key === "ArrowRight") setSplit((s) => Math.min(100, s + 5 * dirn));
-                  if (e.key === "Home") setSplit(0);
-                  if (e.key === "End") setSplit(100);
-                }}
-                className="absolute top-0 bottom-0 w-12 -ml-6 flex items-center justify-center cursor-ew-resize focus:outline-none group"
-                style={{ left: `${split}%` }}
-              >
-                <div className="absolute inset-y-0 w-1 bg-white shadow" />
-                <div className="relative w-12 h-12 rounded-full bg-white text-slate-900 flex items-center justify-center shadow-lg group-focus-visible:ring-4 ring-amber-200 font-bold">
-                  ⇄
-                </div>
-              </div>
+            <div hidden aria-hidden>
+              <canvas ref={afterRef} />
+              <canvas ref={beforeShow} />
+              <canvas ref={guideRef} />
             </div>
-            <p className={`text-base ${muted}`}>{t.drag}</p>
             {engineDown && (
               <p role="alert" data-testid="engine-down" className="text-base text-amber-200">The tooth-reading engine could not start (check the connection and try again). This is not a problem with your photo, so there is no need to retake it.</p>
             )}
-            {designNote && (
-              <p role="status" className={`text-base ${designNote.ok ? "text-fuchsia-200" : "text-amber-200"}`}>
-                {designNote.ok ? `${PROPOSAL_LABEL} ${designNote.text}` : `No design drawn: ${designNote.text}`}
-              </p>
+            {designNote && !designNote.ok && (
+              <p role="status" className="text-base text-amber-200">{`No design drawn: ${designNote.text}`}</p>
             )}
-            {designNote?.ok && !bracesSuspected(engine) && (
-              <p className="text-sm text-amber-200" data-testid="braces-note">
-                {lang === "ar" ? "قد لا يتم اكتشاف الحاصرات الشفافة أو الخزفية. إذا كان المريض يرتدي تقويماً، أعد التقاط الصورة بعد إزالته قبل استخدام أي تصميم." : "Clear or ceramic brackets are not always detected. If this patient wears braces, retake the photo after they are removed before using any design."}
-              </p>
-            )}
-            {engine && (
-              <label className={`flex items-center gap-2 text-base ${muted}`}>
-                <input type="checkbox" checked={showDetect} onChange={(e) => setShowDetect(e.target.checked)} />
-                {lang === "ar" ? "البنية المكتشفة (متقدم)" : "Detected structure (advanced)"}
-              </label>
-            )}
-
             {step === 2 && (
               <>
                 {quality && (
@@ -2284,14 +2216,12 @@ export default function Studio() {
                       </p>
                     )}
                     {bracesSuspected(engine) ? (
-                      <p className={`text-base ${muted}`} data-testid="flag-braces">Braces or brackets look present on the teeth. The colour flags assume plain enamel, so no decay flags are shown. Any design is marked CHECK and is less reliable on brackets. This is a caution, not a finding.</p>
+                      <p className={`text-base ${muted}`} data-testid="flag-braces">Braces or brackets may be present. Check by eye. No decay flags are shown.</p>
                     ) : quality.acceptable && tier === "C" && rowSuspect ? (
                       <p className={`text-base ${muted}`}>The tool may have found the lower front teeth instead of the upper ones, so no design is drawn. Retake with the upper front teeth fully visible, or check them by eye.</p>
                     ) : quality.acceptable && tier === "C" ? (
                       <p className={`text-base ${muted}`}>The photo itself is fine, but dark patches suggest decay or damage. Any design is marked CHECK on those teeth because the shape tools assume sound crowns. <strong>{INVESTIGATIONAL.en}</strong> <span dir="rtl" lang="ar">{INVESTIGATIONAL.ar}</span></p>
-                    ) : quality.acceptable ? (
-                      <p className={`text-base ${muted}`}>{t.relGoodWhy}</p>
-                    ) : (
+                    ) : quality.acceptable ? null : (
                       <>
                         <p className={`text-base ${muted}`}>{t.relLowWhy}</p>
                         <ul className={`text-base list-disc ps-6 ${muted}`} data-testid="retake-tips">
@@ -2327,6 +2257,18 @@ export default function Studio() {
                   </div>
                 )}
                 {engine && region && originalRef.current && (
+                  <>
+                  {timing && <p className="text-xs opacity-60" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.</p>}
+                  <DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                    flags={[
+                      ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
+                      ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches (possible decay). ${INVESTIGATIONAL.en}`] : []),
+                      ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
+                    ]} />
+                  </>
+                )}
+                <details className={`rounded-2xl p-3 ${card}`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Optional: second photo at rest</summary>
+                {engine && region && originalRef.current && (
                   <RestDisplay muted={muted} card={card} analyze={async (f) => {
                     const url = URL.createObjectURL(f);
                     try {
@@ -2337,104 +2279,9 @@ export default function Studio() {
                     } finally { URL.revokeObjectURL(url); }
                   }} />
                 )}
-                {engine && region && originalRef.current && (
-                  <>
-                  {timing && <p className="text-sm opacity-70" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.</p>}
-                  <DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
-                    flags={[
-                      ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
-                      ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches (possible decay). ${INVESTIGATIONAL.en}`] : []),
-                      ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
-                    ]} />
-                  </>
-                )}
-                <div className={`rounded-2xl p-5 space-y-3 ${card}`}>
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <h2 className="font-semibold">{t.optTitle}</h2>
-                    <button className={iconBtn} onClick={playReveal}>
-                      <RefreshCw className="w-4 h-4" aria-hidden />
-                      {t.replay}
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label={t.optTitle}>
-                    {([
-                      ["whiten", t.optWhiten, t.optWhitenHint],
-                      ["bonding", t.optBond, t.optBondHint],
-                      ["veneers", t.optVeneer, t.optVeneerHint],
-                    ] as [PresetKey, string, string][]).map(([k, label, hint]) => {
-                      const off = k !== "whiten" && !shapeOk;
-                      const on = preset === k;
-                      return (
-                        <button
-                          key={k}
-                          role="radio"
-                          aria-checked={on}
-                          disabled={off}
-                          onClick={() => choosePreset(k)}
-                          className={`rounded-2xl overflow-hidden text-start focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-200 disabled:opacity-40 ${
-                            on ? (hc ? "border-4 border-amber-200" : "border-4 border-sky-300") : hc ? "border-2 border-white" : "border-2 border-white/20"
-                          }`}
-                        >
-                          <div className="aspect-[4/3] bg-black/40">
-                            {thumbs[k] ? <img src={thumbs[k]} alt="" className="w-full h-full object-cover" /> : null}
-                          </div>
-                          <div className="p-2">
-                            <p className="font-bold text-base">
-                              {on && <Check className="inline w-4 h-4 me-1" aria-hidden />}
-                              {label}
-                            </p>
-                            <p className="text-sm opacity-80">{hint}</p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {!shapeOk && <p className="text-amber-200 text-base">{t.optRefused}</p>}
-                  {shapeOk && designNote && !designNote.ok && <p className="text-amber-200 text-base" data-testid="opt-no-overlay">{t.optNoOverlay}</p>}
-                </div>
-
-                <div className={`rounded-2xl p-5 space-y-4 ${card}`}>
-                  <h2 className="font-semibold">{t.looks}</h2>
-                  <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label={t.looks}>
-                    {LOOKS.map((l) => {
-                      const on = Math.abs(level - l.level) < 0.001;
-                      return (
-                        <button
-                          key={l.key}
-                          role="radio"
-                          aria-checked={on}
-                          onClick={() => setLevel(l.level)}
-                          className={`min-h-[64px] rounded-2xl font-bold text-xl focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-200 ${
-                            on
-                              ? hc
-                                ? "bg-amber-200 text-black"
-                                : "bg-sky-700 text-white"
-                              : hc
-                                ? "border-2 border-white"
-                                : "border border-white/25 hover:bg-white/10"
-                          }`}
-                        >
-                          {t[l.key]}
-                          {on && <Check className="inline w-5 h-5 ms-1" aria-hidden />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
+                </details>
                 {!shapeOk && <p role="status" className="rounded-xl p-3 bg-amber-200 text-black font-semibold">{t.shapeRefused}</p>}
 
-                <div className={`rounded-2xl p-5 ${card}`}>
-                  <h2 className="font-semibold mb-2">{t.notes}</h2>
-                  <ul className={`space-y-2 ${muted}`}>
-                    {[...(analysis?.close ? [t.n_close] : analysis?.auto ? [t.foundMouth] : []), ...notes].map((n) => (
-                      <li key={n} className="flex gap-2">
-                        <Check className="w-5 h-5 mt-1 shrink-0 text-emerald-300" aria-hidden />
-                        {n}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
               </>
             )}
 

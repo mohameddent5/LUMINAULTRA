@@ -4,7 +4,7 @@ import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
 import type { Consensus } from "@/lib/consensus";
 import { smileArcFindings } from "@/lib/screening";
-import { RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
+import { type RatioSetId } from "@/lib/autoDesign";
 import { autoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "./RefLinesEditor";
 import { ProposedDesign } from "./ProposedDesign";
@@ -119,6 +119,9 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
     }
     return f;
   }, [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [showAll, setShowAll] = useState(false);
+  const needLook = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
+  const shown = showAll ? rows : needLook;
   const gum = rows.find((r) => r.id === "gum-show");
   const scTag = useMemo(() => { const a = autoLines(input); if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm; return scaleOf(a.lines); }, [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
   const basis = scTag.tag === "iris" ? `Range from the published iris-scale error (±${scTag.errPct}%, Sci Rep 2023), not validated on teeth. The eye-to-tooth gap and the rough tooth boxes add error that is not quantified.` : scTag.tag === "assumed" ? `Range from an assumed 8.5 mm central incisor (±${scTag.errPct}%, our own estimate). Enter a caliper width to calibrate.` : "Scale from your caliper width; the rough tooth boxes still add about 15%.";
@@ -133,30 +136,38 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
         <details className={`${muted} text-sm`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">How this was measured</summary>{gum ? gum.note : "Needs a face in frame (lip edge) and 4 or more upper teeth. Without a calibrated central width it assumes an 8.5 mm central incisor."}</details>
       </div>
       <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" onClick={() => printReport(rows, flags, calibrated, scTag.tag === "calibrated" ? "Calibrated on the caliper width entered" : scTag.tag === "iris" ? "Iris 12.2 mm, published error about 4%, not validated on teeth" : "Assumed 8.5 mm central incisor, about 20%")}>Print or save the report (one page)</button>
-      <table className="w-full table-fixed text-left mt-3 text-base"><colgroup><col style={{ width: "42%" }} /><col style={{ width: "20%" }} /><col style={{ width: "20%" }} /><col style={{ width: "18%" }} /></colgroup>
-        <thead><tr className={muted}><th className="py-1 pr-2">Measure</th><th className="pr-2">Value</th><th className="pr-2">Goal</th><th>Flag</th></tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} className="border-t border-white/10 align-top" data-testid={`report-${r.id}`}>
-              <td className="py-2 pr-2">{r.label}<details className={`text-sm ${muted}`}><summary className="cursor-pointer underline min-h-[32px] flex items-center">Details</summary>{r.note}</details></td>
-              <td className="pr-2 break-words">{r.unreliable ? <>Not reliable, check by eye<details className={`text-sm ${muted}`}><summary className="cursor-pointer underline">Why</summary>{r.unreliable}</details></> : <>{r.value}{r.range && <div className={`text-sm ${muted}`}>{r.range}</div>}</>}</td>
-              <td className="pr-2">{GOAL[r.id] || ""}{SRC[r.id] && <div className={`text-sm ${muted}`}>{SRC[r.id][0]}: {SRC[r.id][1]}</div>}</td>
-              <td><span className={`inline-block w-3 h-3 rounded-full mr-1 ${r.unreliable ? "bg-slate-400" : FLAG[r.level][1]}`} />{r.unreliable ? "Check by eye" : FLAG[r.level][0]}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ul className="mt-3 divide-y divide-white/10">
+        {shown.map((r) => (
+          <li key={r.id} className="py-3" data-testid={`report-${r.id}`}>
+            <div className="flex items-start gap-2">
+              <span className={`mt-1.5 inline-block w-3 h-3 rounded-full shrink-0 ${r.unreliable ? "bg-slate-400" : FLAG[r.level][1]}`} aria-hidden />
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold break-words">{r.label}</div>
+                <div className="break-words">{r.unreliable ? "Not reliable, check by eye" : <>{r.value}{r.range ? <span className={`text-sm ${muted}`}> ({r.range})</span> : null}</>} <span className={`text-sm ${muted}`}>· {r.unreliable ? "Check by eye" : FLAG[r.level][0]}</span></div>
+                {GOAL[r.id] && <div className={`text-sm ${muted}`}>Goal: {GOAL[r.id]}</div>}
+                <details className={`text-sm ${muted}`}><summary className="cursor-pointer underline min-h-[32px] flex items-center">Details and source</summary>
+                  {r.unreliable ? <p>Why not reliable: {r.unreliable}</p> : null}
+                  <p>{r.note}</p>
+                  {SRC[r.id] && <p>{SRC[r.id][0]}: {SRC[r.id][1]}</p>}
+                  {VERIFY[r.id] && <p>To verify: {VERIFY[r.id]}</p>}
+                </details>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="underline text-base min-h-[44px]" onClick={() => setShowAll(!showAll)}>{showAll ? "Show only what needs a look" : `Show all ${rows.length} measurements (${needLook.length} need a look)`}</button>
       {flags.length > 0 && <ul className={`${muted} list-disc pl-5 mt-2`}>{flags.map((x) => <li key={x}>Flag: {x}</li>)}</ul>}
-      <p className={`${muted} mt-2`}>Confidence: measured on one 2D photo with no depth, from a face mesh and rough tooth boxes (about 5 to 15% error). Goals are marked "teaching norm" or "evidence" with their source. Tooth heights in the design are derived from a W/H goal (width / 0.78), not measured. The 8.5 mm central and 12.2 mm iris are population-average assumptions. Buccal corridor is not scored because the evidence is mixed. "Right" means inside the goal on this photo, not a diagnosis. Any decay or braces flag is for the dentist to check clinically. There is no single DSD score on purpose.</p>
+      <p className={`${muted} mt-2 text-sm`}>One 2D photo, face mesh and rough tooth boxes: expect 5 to 15% error. Screening only, verify clinically.</p>
     </section>
   );
 }
 
 export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, card }: { agree?: { c: Consensus | null; running: boolean } | null; frameStats?: FrameStats | null; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; caseKey: string; muted: string; card: string }) {
-  const [step, setStep] = useState<"trace" | "design" | "report">("trace");
-  const tabs = [["trace", "1. Tracing"], ["design", "2. Design"], ["report", "3. Report"]] as const;
+  const [step, setStep] = useState<"trace" | "design" | "report">("design");
+  const tabs = [["design", "Design"], ["trace", "Tracing"], ["report", "Report"]] as const;
   const [calTxt, setCalTxt] = useState("");
-  const [ratioSet, setRatioSet] = useState<RatioSetId>("red75");
+  const ratioSet: RatioSetId = "red75"; // one default; the width-ratio selector was removed
   const cm = parseFloat(calTxt.replace(",", "."));
   const calMm = cm > 3 && cm < 15 ? cm : undefined;
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
@@ -168,18 +179,14 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
             className={`min-h-[44px] px-4 rounded-full border text-base flex-1 ${step === k ? "lu-btn text-white border-transparent" : "border-transparent"}`}>{l}</button>
         ))}
       </div>
-      <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Design width ratios (Design tab only)
-        <select value={ratioSet} onChange={(e) => setRatioSet(e.target.value as RatioSetId)} className="rounded-lg px-2 py-1 bg-slate-900 border border-slate-600 min-h-[44px]" data-testid="ratio-set">
-          {(Object.keys(RATIO_SETS) as RatioSetId[]).map((k) => <option key={k} value={k}>{RATIO_SETS[k].label}</option>)}
-        </select>
-      </label>
-      <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Optional calibration: width of an upper central incisor (mm), measured with a caliper on the patient
+      <div hidden={step !== "trace"}><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
+      <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
+      <div hidden={step !== "report"}><details className={`${card} rounded-2xl p-3`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Calibrate mm (optional)</summary>
+      <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Central incisor width in mm (caliper)
         <input inputMode="decimal" value={calTxt} onChange={(e) => setCalTxt(e.target.value)} className="w-20 rounded-lg px-2 py-1 bg-slate-900 border border-slate-600" data-testid="cal-mm" />
         <span data-testid="cal-state">{calMm ? `All mm values now use ${calMm} mm (calibrated by your caliper). Exact for the central plane only: rotated centrals read narrow, and side teeth read low because the arch curves away; the tooth boxes add about 15%.` : "Empty: mm values are estimated and uncalibrated, prefer the ratios."}</span>
       </label>
-      <div hidden={step !== "trace"}><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
-      <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
-      <div hidden={step !== "report"}><Report calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
+      </details><Report calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
     </div>
   );
 }

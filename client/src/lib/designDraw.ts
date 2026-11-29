@@ -3,6 +3,9 @@ import { smoothSegments, openSegments } from "./designExport";
 
 type G = CanvasRenderingContext2D;
 
+/** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
+export const designExport: { canvas: HTMLCanvasElement | null } = { canvas: null };
+
 /**
  * Designer-style overlay for the proposed design: thin consistent strokes with a soft dark halo so they read on any photo,
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.

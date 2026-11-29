@@ -14,6 +14,16 @@ async function api(method: string, url: string, body?: unknown) {
   return j;
 }
 
+function TestBanner() {
+  const [gone, setGone] = useState(() => sessionStorage.getItem("testBannerGone") === "1");
+  if (gone) return null;
+  return (
+    <button type="button" onClick={() => { sessionStorage.setItem("testBannerGone", "1"); setGone(true); }} className="fixed bottom-24 left-3 z-[100] rounded-full bg-slate-900/90 text-slate-100 text-xs px-3 py-2 text-start">
+      Test build: nothing is uploaded. Tap to hide.
+    </button>
+  );
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<"loading" | "out" | "in">("loading");
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -76,7 +86,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           </div>
         )}
         {import.meta.env.VITE_STATIC && (
-          <div role="status" className="fixed bottom-3 left-3 z-[100] rounded bg-slate-900/90 text-slate-100 text-xs px-3 py-2 max-w-[16rem]">Test build. Nothing is uploaded or saved on a server: photos are read on this device and cases stay in this browser only.</div>
+          <TestBanner />
         )}
         {!import.meta.env.VITE_STATIC && <button onClick={signOut} className="fixed top-1 right-1 z-[100] text-xs px-2 py-1 text-white/70 hover:text-white underline">
           {ar() ? "تسجيل الخروج" : "Sign out"}

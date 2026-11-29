@@ -133,31 +133,29 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
   };
   return (
     <section className={`rounded-2xl p-5 space-y-3 ${card}`} data-testid="dentist-screen" aria-label="Reference lines and screening for the dentist">
-      <h2 className="font-semibold">Reference lines and screening (for the dentist)</h2>
-      <p className={`text-sm ${muted}`}>Lines start from the automatic landmarks. Drag a dot to correct a line and the numbers update. Measured on this one photo with no depth. Cut-offs are not clinically validated. Prompts to look, not findings.</p>
+      <h2 className="font-semibold">Tracing</h2>
+      <p className={`text-sm ${muted}`}>Drag a dot to correct a line. One 2D photo, so check by eye.</p>
       <canvas ref={cv} data-testid="reflines-canvas" className="w-full rounded-xl touch-none" style={{ aspectRatio: `${src.width}/${src.height}` }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Photo with draggable reference lines" />
       <div className="flex flex-wrap gap-3 items-center">
-        <button type="button" className="underline text-base min-h-[44px]" onClick={() => setLines(auto.lines)} data-testid="reflines-reset">Reset lines</button>
-        <button type="button" className="underline text-base min-h-[44px]" onClick={exportPng} data-testid="reflines-export">Save photo with lines (PNG)</button>
+        <button type="button" className="underline text-base min-h-[44px]" onClick={() => setLines(auto.lines)} data-testid="reflines-reset">Reset</button>
+        <button type="button" className="underline text-base min-h-[44px]" onClick={exportPng} data-testid="reflines-export">Save image</button>
         <label className="text-base flex items-center gap-2"><input type="checkbox" checked={showW} onChange={(e) => setShowW(e.target.checked)} data-testid="reflines-widths" />Tooth widths and W/H</label>
       </div>
-      {showW && <p className={`text-sm ${muted}`} data-testid="reflines-width-note">Tooth width and W/H labels come from the detected tooth boxes, which are rough (they can include gum, shadow or a neighbour): treat them as about plus or minus 15% and check by eye. Goal W/H is about 75%; amber means more than 12 points away from it.</p>}
-      <p className={`text-sm ${muted}`}>{pxPerMm ? "mm values use the width you entered for the central teeth, so they are only as good as that number and the tooth boxes." : "Without a width, mm values assume 8.5 mm for a central incisor and are marked about."}</p>
       {(() => {
         const tr = autoDesign(input, src, calMm)?.traced || [];
         if (!tr.length) return null;
         return (
-          <table className={`text-sm ${muted} w-full`} data-testid="traced-table">
+          <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">Per-tooth widths and heights</summary><table className="text-sm w-full" data-testid="traced-table">
             <caption className="text-left font-semibold">Traced per tooth (as detected, not idealized; estimated)</caption>
             <thead><tr><th className="text-left">Tooth</th><th>Width mm</th><th>Crown height mm (gum step)</th><th>W/H</th><th>Note</th></tr></thead>
             <tbody>{tr.map((t) => (
               <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Likely underestimated: arch curvature foreshortens side teeth in a frontal photo"}>{t.wMm.toFixed(1)}{t.name === "Central" ? "" : " *"}</td><td className="text-center">{t.hMm === null ? "not found" : t.hMm.toFixed(1)}</td><td className="text-center">{t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
             ))}</tbody>
-            <tfoot><tr><td colSpan={5}>* Lateral and canine widths are likely underestimated (arch curvature foreshortens them in a frontal photo; not corrected, because the only study I found gives population means, not a per-patient correction). In 139 Korean and Japanese casts the frontal-view width was about 1.5% under the true width for centrals, about 12% for laterals and about 31% for canines (Acta Odontol Scand, https://medicaljournalssweden.se/actaodontologica/article/download/37852/43017/95597); fit worsened from centrals to canines. Boxes are rough (plus or minus 15%) and the gum step was tuned on one photo; heights read from a gum margin that was found, never filled in.</td></tr></tfoot>
-          </table>
+            <tfoot><tr><td colSpan={5} className="break-words">* Side teeth read narrow in a frontal photo (arch curvature), not corrected. Boxes are rough (plus or minus 15%). Cast study: Acta Odontol Scand, medicaljournalssweden.se/actaodontologica/article/download/37852/43017/95597</td></tr></tfoot>
+          </table></details>
         );
       })()}
-      <ul className="space-y-2">
+      <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">Screening notes ({findings.length})</summary><ul className="space-y-2">
         {findings.map((f) => (
           <li key={f.id} className="text-base" data-testid={`screen-${f.id}`}>
             <span className={`inline-block w-2.5 h-2.5 rounded-full mr-2 align-baseline ${dot(f.level)}`} aria-hidden />
@@ -166,7 +164,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
             <span className={`block text-sm ${muted}`}>{f.note}</span>
           </li>
         ))}
-      </ul>
+      </ul></details>
     </section>
   );
 }
