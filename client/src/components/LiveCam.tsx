@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { getVideoLandmarker, onFaceProgress, liveReadout, type LM, type LiveReadout } from "@/lib/liveFace";
+import { getVideoLandmarker, getFaceDetector, alignCheck, onFaceProgress, liveReadout, type LM, type LiveReadout } from "@/lib/liveFace";
 import { openCamera } from "@/lib/camera";
 
 /**
@@ -100,6 +100,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
   const [pct, setPct] = useState(0);
   const [perf, setPerf] = useState("");
   const [diag, setDiag] = useState("");
+  const [align, setAlign] = useState("");
   const [stale, setStale] = useState(false);
   // a phone can keep an old page for minutes: ask the server which build is current and say so if this one is older
   useEffect(() => {
@@ -127,13 +128,18 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
 
   // tracking loop: same as the first build (rAF, overlay on every frame that has a face), plus retry and CPU fallback
   useEffect(() => {
-    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false;
+    const frame: { c: HTMLCanvasElement | null } = { c: null };
+    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = localStorage.getItem("dbgGpu") ? "GPU" : "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false;
     const load = async () => {
       for (let n = 0; !stop; n++) {
         try { lm = await getVideoLandmarker(delegate); setLoading(false); return; } catch { await new Promise((r) => setTimeout(r, Math.min(4000, 700 * (n + 1)))); }
       }
     };
     void load();
+    // every ~1 s, compare the landmarks with an independent detector on the same frame and show the gap
+    let det: any = null, detTs = 0, nCheck = 0;
+    void getFaceDetector().then((d) => { det = d; }).catch(() => {});
+    const sinceCheck = { t: 0 };
     const tick = () => {
       if (stop) return;
       try {
@@ -143,12 +149,24 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
           if (v.currentTime !== lastT) {
             lastT = v.currentTime;
             const now = performance.now(); const ts = Math.max(tsLast + 1, now); tsLast = ts;
+            // freeze this exact frame into a canvas, detect on that canvas, and draw that same canvas: the picture and the points
+            // can never come from different frames, even when the model is slow (the video keeps moving while it thinks)
+            if (!frame.c) frame.c = document.createElement("canvas");
+            const fc = frame.c; if (fc.width !== v.videoWidth || fc.height !== v.videoHeight) { fc.width = v.videoWidth; fc.height = v.videoHeight; }
+            fc.getContext("2d")!.drawImage(v, 0, 0);
             let raw: LM | null = null;
-            try { raw = lm.detectForVideo(v, ts)?.faceLandmarks?.[0] ?? null; } catch { if (delegate === "GPU") { delegate = "CPU"; lm = null; void load(); } }
+            try { raw = lm.detectForVideo(fc, ts)?.faceLandmarks?.[0] ?? null; } catch { if (delegate === "GPU") { delegate = "CPU"; lm = null; void load(); } }
+            if (raw && det && now - sinceCheck.t > 1000) {
+              sinceCheck.t = now;
+              try {
+                const c = alignCheck(det, fc, raw, ++detTs * 40 + 1);
+                if (c) { nCheck++; setAlign(`check eyes ${(c.eyeDx * 100).toFixed(0)},${(c.eyeDy * 100).toFixed(0)} mouth ${(c.mouthDx * 100).toFixed(0)},${(c.mouthDy * 100).toFixed(0)} (% of face, x,y)`); }
+              } catch { /* detector failed: no check */ }
+            }
             if (raw) { lastRaw.current = raw; noFace = 0; } else if (++noFace === 90 && delegate === "GPU") { delegate = "CPU"; lm = null; void load(); }
             frames++; if (now - fpsAt > 1500) { setPerf(`${Math.round((frames * 1000) / (now - fpsAt))} fps, ${(lm as any)?.__d ?? delegate}`); frames = 0; fpsAt = now; }
             const g = cv.getContext("2d")!;
-            g.drawImage(v, 0, 0, cv.width, cv.height); // the picture and the overlay come from the same frame, so they never drift apart
+            g.drawImage(fc, 0, 0, cv.width, cv.height);
             const seen = !!raw;
             if (seen !== faceShown) { faceShown = seen; setFace(seen); }
             if (raw) {
@@ -246,7 +264,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
             </div>
           ) : <span className="text-white/50">Looking for a face...</span>}
           <p className="mt-1 text-[10px] leading-snug text-white/40">From face landmarks: degrees, % of face or pupil distance. A live guide, not a diagnosis. Colours are our own cut-offs.{perf ? ` Tracking: ${perf}.` : ""}</p>
-          <p className="mt-0.5 text-[10px] leading-snug text-white/35" data-testid="build-id">Build {__BUILD_ID__}{diag ? ` | ${diag}` : ""}</p>
+          <p className="mt-0.5 text-[10px] leading-snug text-white/35" data-testid="build-id">Build {__BUILD_ID__}{diag ? ` | ${diag}` : ""}{align ? ` | ${align}` : ""}</p>
         </div>
         <button type="button" onClick={snap} data-testid="snapshot" style={{ background: "#22d3ee", color: "#000" }} className="w-full rounded-xl py-3.5 text-base font-semibold">Snapshot</button>
       </div>

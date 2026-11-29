@@ -87,13 +87,48 @@ export function getVideoLandmarker(delegate: "GPU" | "CPU" = "CPU"): Promise<any
     cache[delegate] = (async () => {
       const [sdk, a] = await Promise.all([sdkP ?? (sdkP = import("@mediapipe/tasks-vision")), warmFace()]);
       const make = async (d: string) => { const o = await sdk.FaceLandmarker.createFromOptions(a.fileset, { baseOptions: { modelAssetBuffer: a.model.slice(), delegate: d }, runningMode: "VIDEO", numFaces: 1, ...CONF }); o.__d = d; return o; };
-      if (delegate === "GPU" && !(typeof localStorage !== "undefined" && localStorage.getItem("dbgCpu"))) {
+      if (delegate === "GPU") {
         try { return await make("GPU"); } catch { /* no GPU: fall through */ }
       }
       return make("CPU");
     })().catch((e) => { delete cache[delegate]; throw e; });
   }
   return cache[delegate];
+}
+
+/**
+ * A second, independent detector (BlazeFace short range, 0.2 MB) used only to check the landmarks: it sees the
+ * same frame but does not share the mesh model, so a landmark set that is shifted away from the face disagrees with it.
+ */
+let detP: Promise<any> | null = null;
+export function getFaceDetector(): Promise<any> {
+  if (!detP) {
+    detP = (async () => {
+      const [sdk, a] = await Promise.all([sdkP ?? (sdkP = import("@mediapipe/tasks-vision")), warmFace()]);
+      return sdk.FaceDetector.createFromOptions(a.fileset, { baseOptions: { modelAssetPath: `${BASE}mediapipe/face_detector.tflite`, delegate: "CPU" }, runningMode: "VIDEO", minDetectionConfidence: 0.4 });
+    })().catch((e) => { detP = null; throw e; });
+  }
+  return detP;
+}
+
+export interface AlignCheck { eyeDx: number; eyeDy: number; mouthDx: number; mouthDy: number; worst: number }
+/**
+ * Offset of the mesh landmarks from the detector's keypoints, as a share of face width (x and y, sign: mesh minus detector).
+ * Eyes: midpoint of the two irises vs the detector eyes. Mouth: middle of the lips vs the detector mouth point.
+ * Returns null when the detector sees no face.
+ */
+export function alignCheck(det: any, video: HTMLVideoElement | HTMLCanvasElement, f: LM, ts: number): AlignCheck | null {
+  const vw = video instanceof HTMLVideoElement ? video.videoWidth : video.width, vh = video instanceof HTMLVideoElement ? video.videoHeight : video.height;
+  const r = det.detectForVideo(video, ts)?.detections?.[0];
+  const k = r?.keypoints;
+  if (!k || k.length < 4 || !vw) return null;
+  const W = vw, H = vh;
+  const fw = Math.hypot((f[454].x - f[234].x) * W, (f[454].y - f[234].y) * H) || 1;
+  const eyeM = f.length > 473 ? { x: (f[468].x + f[473].x) / 2, y: (f[468].y + f[473].y) / 2 } : { x: (f[33].x + f[263].x) / 2, y: (f[33].y + f[263].y) / 2 };
+  const eyeD = { x: (k[0].x + k[1].x) / 2, y: (k[0].y + k[1].y) / 2 };
+  const mouthM = { x: (f[13].x + f[14].x) / 2, y: (f[13].y + f[14].y) / 2 };
+  const o = { eyeDx: ((eyeM.x - eyeD.x) * W) / fw, eyeDy: ((eyeM.y - eyeD.y) * H) / fw, mouthDx: ((mouthM.x - k[3].x) * W) / fw, mouthDy: ((mouthM.y - k[3].y) * H) / fw };
+  return { ...o, worst: Math.max(Math.abs(o.eyeDx), Math.abs(o.eyeDy), Math.abs(o.mouthDx)) };
 }
 
 /** A face landmarker for single photos (IMAGE mode). */
