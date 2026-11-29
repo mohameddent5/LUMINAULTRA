@@ -20,19 +20,22 @@ export async function downloadKept(opts: {
     if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); if (!opts.knownSize || b.byteLength === opts.knownSize) { opts.onBytes?.(b.byteLength); opts.onState?.({ file: name, loaded: b.byteLength, total: b.byteLength, note: "from this device", attempt: 0 }); return b; } }
   } catch { /* no Cache API: plain fetch */ }
   const parts: Uint8Array[] = [];
-  let got = 0, total = opts.knownSize ?? 0, lastErr = "";
+  let got = 0, total = opts.knownSize ?? 0, lastErr = "", noRange = false; // noRange: the host compresses in transit, so byte offsets cannot be resumed
   for (let attempt = 1; attempt <= TRIES; attempt++) {
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const arm = () => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), STALL_MS); };
     try {
       opts.onState?.({ file: name, loaded: got, total, note: attempt > 1 ? `no data for ${STALL_MS / 1000} s, retrying (${attempt}/${TRIES})` : "downloading", attempt });
+      if (noRange && got > 0) { opts.onBytes?.(-got); parts.length = 0; got = 0; }
       arm();
       const res = await fetch(url, { cache: "no-cache", signal: ac.signal, headers: got > 0 ? { Range: `bytes=${got}-` } : undefined });
+      if (res.headers.get("content-encoding")) noRange = true;
+      if (res.status === 416) { opts.onBytes?.(-got); parts.length = 0; got = 0; throw new Error("HTTP 416, restarting from zero"); }
       if (got > 0 && res.status !== 206) { opts.onBytes?.(-got); parts.length = 0; got = 0; } // host ignored the Range: start over
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const len = Number(res.headers.get("content-length")) || 0;
-      if (len) total = res.status === 206 ? got + len : len;
+      if (len && !res.headers.get("content-encoding")) total = res.status === 206 ? got + len : len; // content-length of a compressed body is not the byte count we read
       const rd = res.body.getReader();
       for (;;) {
         const { done, value } = await rd.read();
