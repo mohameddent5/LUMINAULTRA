@@ -95,6 +95,23 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     y += 24;
   }
 
+  if (d) {
+    head("What each part of the design is based on");
+    x.font = "22px sans-serif"; x.fillStyle = INK;
+    const b = d.basis;
+    const lines = [
+      `Midline: ${b.midline}`,
+      `Incisal plane and tilt: ${b.plane}`,
+      `Incisal curve: ${d.incBasis}`,
+      `Tooth widths: ${b.width}; span: ${b.span}`,
+      `Tooth positions: ${b.fitted} of 6 teeth were read from the photo and centred where the real tooth is (pulled 60% of the way, at most a quarter tooth width, no overlap); ${b.ratio} come from ratios.`,
+      `Apex (gingival zenith): central 1.1 mm distal, lateral 0.4 mm, canine 0 (Chu 2009 gingival zenith offsets).`,
+      d.gumShown ? "Gum line: gum margin found on at least 4 teeth, so the gum scallop and crown heights come from it." : "Gum line: not found on enough teeth, so no gum line is drawn and no crown-length change is suggested.",
+    ];
+    for (const t of lines) y = wrap(x, "• " + t, M, y, W - 2 * M, 30);
+    y += 20;
+  }
+
   const bad = i.rows.filter((r) => r.unreliable || r.value === "n/a");
   head("Could not be measured or not reliable");
   x.font = "22px sans-serif"; x.fillStyle = INK;
