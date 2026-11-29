@@ -9,7 +9,7 @@ import { gingivalTop } from "./gingival";
  * incisal curve following the lower lip, fixed papilla depth, template tooth shapes.
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
-export interface DesignTooth { name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line"; gumReal?: P2; gumDeltaMm?: number }
+export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line"; gumReal?: P2; gumDeltaMm?: number }
 export interface AutoDesign {
   teeth: DesignTooth[];
   gum: P2[]; // zeniths left to right
@@ -35,6 +35,32 @@ export interface AutoDesign {
   traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
   bbox: { x0: number; y0: number; x1: number; y1: number };
+}
+
+/**
+ * Outline of one detected tooth from its mask: farthest mask pixel along 48 rays from the centroid, smoothed over 3 neighbours.
+ * Star-shaped, so a ragged mask gives a clean closed contour that still follows the real incisal edge and the real side borders.
+ */
+export function maskContour(img: { data: Uint8ClampedArray | number[]; width: number; height: number } | undefined | null, ox: number, oy: number): P2[] | null {
+  if (!img || !img.width || !img.height) return null;
+  const { width: w, height: h, data } = img;
+  let sx = 0, sy = 0, n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 40) { sx += x; sy += y; n++; }
+  if (n < 40) return null;
+  const cx = sx / n, cy = sy / n, K = 48;
+  const rad: number[] = [];
+  for (let k = 0; k < K; k++) {
+    const a = (k / K) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
+    let best = 0;
+    for (let r = 0; r < Math.hypot(w, h); r += 0.5) {
+      const x = Math.round(cx + dx * r), y = Math.round(cy + dy * r);
+      if (x < 0 || y < 0 || x >= w || y >= h) break;
+      if (data[(y * w + x) * 4 + 3] > 40) best = r;
+    }
+    rad.push(best);
+  }
+  const sm = rad.map((_, k) => (rad[(k + K - 1) % K] + 2 * rad[k] + rad[(k + 1) % K]) / 4);
+  return sm.map((r, k) => { const a = (k / K) * Math.PI * 2; return { x: ox + cx + Math.cos(a) * r, y: oy + cy + Math.sin(a) * r }; });
 }
 
 /** RED proportion 75%: each tooth is 75% of the apparent width of the one nearer the midline (canine, lateral, central). A teaching choice, not a measured norm. */
@@ -137,6 +163,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const zenLat = Math.min(1 / mmPerPx, 0.12 * Hc); // 1 mm more incisal, capped
   const teeth: DesignTooth[] = [];
   const corrections: string[] = [];
+  const lenCorr: string[] = []; // crown-length lines are kept only when the real gum margin was found on at least 4 teeth
   const traced: AutoDesign["traced"] = [];
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
   let fitted = 0, nGumFound = 0, nLenSkipped = 0;
@@ -169,7 +196,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
-      teeth.push({ name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: to(m + zen, topB), edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      const realPoly = det ? maskContour((det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by) : null;
+      teeth.push({ real: realPoly ?? undefined, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: to(m + zen, topB), edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
@@ -185,11 +213,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
           const whm = dw / hm;
           // plausibility: a natural upper anterior crown has width/height of about 0.6 to 1.0 (papers, docs/research-2026-11.md); outside 0.5 to 1.15 (our own wider margin) the gum step was misread, so show nothing
           if (whm < 0.5 || whm > 1.15) { tr.hMm = null; tr.wh = null; nLenSkipped++; }
-          else if (Math.abs(hi - hm) >= tolMm) corrections.push(`${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)`);
+          else if (Math.abs(hi - hm) >= tolMm) lenCorr.push(`${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)`);
         }
       }
     }
   }
+  if (nGumFound >= 4) corrections.push(...lenCorr); else nLenSkipped += lenCorr.length;
   teeth.sort((a, b) => a.edge.x - b.edge.x);
   const gum = teeth.map((t) => t.zenith);
   // smooth scallop: half-cosine between neighbouring zeniths, fixed papilla depth, no sharp valleys

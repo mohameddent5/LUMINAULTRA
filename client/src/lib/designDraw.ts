@@ -50,8 +50,8 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   halo(() => { g.beginPath(); g.moveTo(d.edgeCurve[0].x, d.edgeCurve[0].y); for (const p of d.edgeCurve) g.lineTo(p.x, p.y); }, "rgba(167,243,208,0.95)", lw * 0.8);
   if (d.idealCurve) halo(() => { const c = d.idealCurve!; g.beginPath(); g.moveTo(c[0].x, c[0].y); for (const p of c) g.lineTo(p.x, p.y); }, "rgba(253,224,71,0.95)", lw * 0.7, [lw * 3, lw * 2.4]);
   const arc = sorted.map((t) => t.edge);
-  // tooth outlines on top
-  for (const t of d.teeth) halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.7);
+  // tooth outlines on top. Real mask contours only when the gum margin is hidden by the lip (the full-height ideal arch would float over the lip); with the gum visible the ideal outline is kept, as before.
+  for (const t of d.teeth) halo(toothPath(!d.gumShown && t.real ? t.real : t.poly), "rgba(255,255,255,0.97)", !d.gumShown && t.real ? lw * 0.55 : lw * 0.7);
   // midline
   halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
   if (d.tracedPlane) halo(line(d.tracedPlane[0], d.tracedPlane[1]), "rgba(192,132,252,0.95)", lw * 0.8, [lw * 4, lw * 2.5]);
