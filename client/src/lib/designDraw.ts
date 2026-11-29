@@ -11,7 +11,7 @@ export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: numbe
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
  */
-export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false) {
+export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false) {
   const halo = (draw: () => void, color: string, w: number, dash: number[] = []) => {
     g.save(); g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash);
     g.strokeStyle = "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * 1.6; draw(); g.stroke();
@@ -29,6 +29,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   };
   const ux = Math.cos(d.angle), uy = Math.sin(d.angle);
   const bb = d.bbox, bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
+  if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line); return; }
   // tooth fills (very faint) and outlines
   for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
   const sorted = [...d.teeth].sort((a, b) => a.zenith.x - b.zenith.x);
@@ -106,4 +107,44 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   const c = d.teeth.find((t) => t.name.startsWith("Central"));
   if (c) chip(`W/H ${(c.wh * 100).toFixed(0)}%`, bb.x0, c.zenith.y - fs * 3.2, "left");
   void ux; void uy; void topY; void cx; void arc;
+}
+
+/** Touching-contact closing: where two neighbouring real contours leave a small gap, move each facing side half the gap toward the other (never more than 14 % of a tooth width). Pure geometry on the contours. */
+export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; y: number }[]; axis: [{ x: number; y: number }, { x: number; y: number }]; wPx: number }[] {
+  const ts = d.teeth.filter((t) => t.real && t.real.length > 6).map((t) => {
+    const xs = t.real!.map((q) => q.x);
+    return { t, pts: t.real!.map((q) => ({ x: q.x, y: q.y })), x0: Math.min(...xs), x1: Math.max(...xs) };
+  }).sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
+  for (let i = 0; i + 1 < ts.length; i++) {
+    const a = ts[i], b = ts[i + 1], gap = b.x0 - a.x1, wa = a.x1 - a.x0, wb = b.x1 - b.x0;
+    if (gap <= 0 || gap > 0.14 * Math.min(wa, wb)) continue;
+    const mv = gap / 2;
+    for (const q of a.pts) { const k = (q.x - (a.x1 - 0.3 * wa)) / (0.3 * wa); if (k > 0) q.x += mv * Math.min(1, k); }
+    for (const q of b.pts) { const k = ((b.x0 + 0.3 * wb) - q.x) / (0.3 * wb); if (k > 0) q.x -= mv * Math.min(1, k); }
+  }
+  return ts.map(({ t, pts }) => {
+    const n = pts.length, mx = pts.reduce((u, q) => u + q.x, 0) / n, my = pts.reduce((u, q) => u + q.y, 0) / n;
+    let sxx = 0, syy = 0, sxy = 0; for (const q of pts) { sxx += (q.x - mx) ** 2; syy += (q.y - my) ** 2; sxy += (q.x - mx) * (q.y - my); }
+    let th = 0.5 * Math.atan2(2 * sxy, sxx - syy); let ax = Math.cos(th), ay = Math.sin(th); if (ay > 0) { ax = -ax; ay = -ay; }
+    // clamp the tilt to 25 degrees from vertical so a wide, short tooth does not get a sideways axis
+    const tilt = Math.atan2(ax, -ay); const tc = Math.max(-0.44, Math.min(0.44, tilt)); ax = Math.sin(tc); ay = -Math.cos(tc);
+    const ys = pts.map((q) => q.y), L = Math.max(...ys) - Math.min(...ys);
+    const xs = pts.map((q) => q.x);
+    return { fdi: t.fdi, pts, axis: [{ x: mx - ax * L * 0.5, y: my - ay * L * 0.5 }, { x: mx + ax * L * 0.5, y: my + ay * L * 0.5 }] as [{ x: number; y: number }, { x: number; y: number }], wPx: Math.max(...xs) - Math.min(...xs) };
+  });
+}
+
+type Pt = { x: number; y: number };
+function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void, toothPath: (poly: Pt[]) => () => void, line: (a: Pt, b: Pt) => () => void) {
+  const tc = tracedContours(d);
+  for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.97)", lw * 0.7);
+  for (const t of tc) halo(line(t.axis[0], t.axis[1]), "rgba(15,23,42,0.9)", lw * 0.45);
+  halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
+  const lf = Math.max(4.5, Math.min(fs * 0.95, (tc.length ? Math.min(...tc.map((t) => t.wPx)) : fs * 4) * 0.3));
+  g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+  for (const t of tc) {
+    const cx = t.pts.reduce((u, q) => u + q.x, 0) / t.pts.length, cy = t.pts.reduce((u, q) => u + q.y, 0) / t.pts.length, txt = (t.wPx * d.mmPerPx).toFixed(1);
+    g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(txt, cx, cy); g.fillStyle = "#fff"; g.fillText(txt, cx, cy);
+  }
+  g.restore();
 }
