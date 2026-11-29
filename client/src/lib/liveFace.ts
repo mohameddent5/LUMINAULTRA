@@ -77,13 +77,17 @@ export function warmFace() {
 const CONF = { minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3, minTrackingConfidence: 0.3 };
 
 const cache: Record<string, Promise<any>> = {};
-/** A face landmarker for live video (VIDEO mode, tracking between frames). GPU first, CPU if the GPU one cannot start. */
-export function getVideoLandmarker(delegate: "GPU" | "CPU" = "GPU"): Promise<any> {
+/**
+ * A face landmarker for live video (VIDEO mode). CPU by default: in our tests the GPU delegate returned landmarks
+ * offset from the real face (and ran slower on the test box), the CPU one landed on the pupils and mouth corners.
+ * GPU stays available by asking for it.
+ */
+export function getVideoLandmarker(delegate: "GPU" | "CPU" = "CPU"): Promise<any> {
   if (!cache[delegate]) {
     cache[delegate] = (async () => {
       const [sdk, a] = await Promise.all([sdkP ?? (sdkP = import("@mediapipe/tasks-vision")), warmFace()]);
-      const make = (d: string) => sdk.FaceLandmarker.createFromOptions(a.fileset, { baseOptions: { modelAssetBuffer: a.model.slice(), delegate: d }, runningMode: "VIDEO", numFaces: 1, ...CONF });
-      if (delegate === "GPU") {
+      const make = async (d: string) => { const o = await sdk.FaceLandmarker.createFromOptions(a.fileset, { baseOptions: { modelAssetBuffer: a.model.slice(), delegate: d }, runningMode: "VIDEO", numFaces: 1, ...CONF }); o.__d = d; return o; };
+      if (delegate === "GPU" && !(typeof localStorage !== "undefined" && localStorage.getItem("dbgCpu"))) {
         try { return await make("GPU"); } catch { /* no GPU: fall through */ }
       }
       return make("CPU");

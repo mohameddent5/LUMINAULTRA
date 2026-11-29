@@ -14,10 +14,11 @@ import { openCamera } from "@/lib/camera";
  */
 
 type Ctx = CanvasRenderingContext2D;
+let MIRROR = false;
 let K = 1; // canvas pixels per screen pixel, so lines and text keep the same on-screen size at any camera resolution
 const mir = (f: LM): LM => f.map((q) => ({ ...q, x: 1 - q.x }));
 
-function drawFacial(g: Ctx, f: LM, w: number, h: number, refs: boolean, left: number) {
+function drawFacial(g: Ctx, f: LM, w: number, h: number, refs: boolean, left: number, yMin: number, yMax: number) {
   g.lineWidth = 2 * K;
   g.strokeStyle = "hsl(180, 100%, 50%)";
   g.beginPath(); g.moveTo(f[10].x * w, f[10].y * h); g.lineTo(f[152].x * w, f[152].y * h); g.stroke();
@@ -27,7 +28,7 @@ function drawFacial(g: Ctx, f: LM, w: number, h: number, refs: boolean, left: nu
   g.strokeStyle = "rgba(200, 200, 200, 0.25)"; g.lineWidth = K; g.setLineDash([5 * K, 5 * K]);
   const rl = (y: number, name?: string) => {
     g.beginPath(); g.moveTo(0, y * h); g.lineTo(w, y * h); g.stroke();
-    if (name) { g.setLineDash([]); g.fillStyle = "rgba(255, 214, 120, 0.9)"; g.font = `bold ${Math.round(11 * K)}px sans-serif`; g.textAlign = "left"; g.fillText(name, left, y * h - 4); g.setLineDash([5 * K, 5 * K]); }
+    if (name && y * h >= yMin && y * h <= yMax) { g.setLineDash([]); g.fillStyle = "rgba(255, 214, 120, 0.9)"; g.font = `bold ${Math.round(11 * K)}px sans-serif`; g.textAlign = "left"; if (MIRROR) { g.save(); g.translate(w - left, y * h - 4); g.scale(-1, 1); g.textAlign = "left"; g.fillText(name, 0, 0); g.restore(); } else g.fillText(name, left, y * h - 4); g.setLineDash([5 * K, 5 * K]); }
   };
   rl(f[13].y);
   if (refs) { rl(f[9].y, "Glabella"); rl(f[168].y, "Nasion"); rl(f[2].y, "Subnasale"); rl(f[152].y, "Menton"); }
@@ -38,7 +39,7 @@ function drawDental(g: Ctx, f: LM, w: number, h: number) {
   g.lineWidth = 2 * K;
   g.strokeStyle = "hsl(180, 100%, 50%)";
   g.beginPath();
-  [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291].forEach((i, k) => (k ? g.lineTo(f[i].x * w, f[i].y * h) : g.moveTo(f[i].x * w, f[i].y * h)));
+  [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308].forEach((i, k) => (k ? g.lineTo(f[i].x * w, f[i].y * h) : g.moveTo(f[i].x * w, f[i].y * h)));
   g.stroke();
   g.strokeStyle = "hsl(50, 100%, 50%)";
   g.beginPath(); g.moveTo(f[61].x * w, f[61].y * h); g.lineTo(f[291].x * w, f[291].y * h); g.stroke();
@@ -97,6 +98,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
   const [ro, setRo] = useState<LiveReadout | null>(null);
   const [face, setFace] = useState(false);
   const [pct, setPct] = useState(0);
+  const [perf, setPerf] = useState("");
   useEffect(() => onFaceProgress(setPct), []);
   useEffect(() => { flags.current = tog; }, [tog]);
 
@@ -119,7 +121,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
 
   // tracking loop: same as the first build (rAF, overlay on every frame that has a face), plus retry and CPU fallback
   useEffect(() => {
-    let stop = false, lm: any = null, delegate: "GPU" | "CPU" = "GPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false;
+    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false;
     const load = async () => {
       for (let n = 0; !stop; n++) {
         try { lm = await getVideoLandmarker(delegate); setLoading(false); return; } catch { await new Promise((r) => setTimeout(r, Math.min(4000, 700 * (n + 1)))); }
@@ -138,18 +140,23 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
             let raw: LM | null = null;
             try { raw = lm.detectForVideo(v, ts)?.faceLandmarks?.[0] ?? null; } catch { if (delegate === "GPU") { delegate = "CPU"; lm = null; void load(); } }
             if (raw) { lastRaw.current = raw; noFace = 0; } else if (++noFace === 90 && delegate === "GPU") { delegate = "CPU"; lm = null; void load(); }
+            frames++; if (now - fpsAt > 1500) { setPerf(`${Math.round((frames * 1000) / (now - fpsAt))} fps, ${(lm as any)?.__d ?? delegate}`); frames = 0; fpsAt = now; }
             const g = cv.getContext("2d")!;
-            g.clearRect(0, 0, cv.width, cv.height);
+            g.drawImage(v, 0, 0, cv.width, cv.height); // the picture and the overlay come from the same frame, so they never drift apart
             const seen = !!raw;
             if (seen !== faceShown) { faceShown = seen; setFace(seen); }
             if (raw) {
-              const f = facing === "user" ? mir(raw) : raw; // the picture is mirrored for a selfie; draw on the mirrored points so the text reads normally
+              const f = raw; // the picture is mirrored for a selfie; draw on the mirrored points so the text reads normally
               const fl = flags.current, W = cv.width, H = cv.height;
               const r = liveReadout(raw, W, H);
               if (now - roAt > 250) { roAt = now; setRo(r); }
-              const er = cv.getBoundingClientRect(); K = Math.min(W / (er.width || W), H / (er.height || H));
+              MIRROR = facing === "user"; const er = cv.getBoundingClientRect(); K = Math.min(W / (er.width || W), H / (er.height || H));
               const vis = Math.min(1, (er.width / (er.height || 1)) / (W / H)); // share of the picture width that is on screen (object-cover crops the sides)
-              if (fl.facial) drawFacial(g, f, W, H, fl.refs, (0.5 - vis / 2) * W + W * 0.02);
+              if (fl.facial) {
+                // labels only where they are on screen and clear of the stat bars at the top (object-cover crops the picture)
+                const sc = 1 / K, off = Math.max(0, (H * sc - er.height) / 2);
+                drawFacial(g, f, W, H, fl.refs, (0.5 - vis / 2) * W + W * 0.02, (off + 135) / sc, (off + er.height - 16) / sc);
+              }
               if (fl.dental) drawDental(g, f, W, H);
               if (fl.gingival) drawGingival(g, f, W, H);
               
@@ -169,7 +176,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
   const snap = useCallback(() => { const v = vRef.current; if (v && v.videoWidth) onSnapshot(v, lastRaw.current); }, [onSnapshot]);
   const T = (k: keyof typeof tog, label: string) => (
     <button key={k} type="button" aria-pressed={tog[k]} onClick={() => setTog((s) => ({ ...s, [k]: !s[k] }))}
-      style={{ color: "#fff", background: tog[k] ? "rgba(34,211,238,.18)" : "rgba(255,255,255,.06)", opacity: tog[k] ? 1 : 0.6 }} className={`flex shrink-0 items-center rounded-full border px-4 py-2 text-xs font-medium ${tog[k] ? "border-cyan-400/60" : "border-white/10"}`}>
+      style={{ color: "#fff", background: tog[k] ? "rgba(34,211,238,.18)" : "rgba(255,255,255,.06)", opacity: tog[k] ? 1 : 0.6 }} className={`flex items-center rounded-full border px-3 py-1.5 text-xs font-medium ${tog[k] ? "border-cyan-400/60" : "border-white/10"}`}>
       {label}
     </button>
   );
@@ -177,8 +184,8 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" dir="ltr" data-testid="livecam">
       <div className="relative flex-1 overflow-hidden">
-        <video ref={vRef} playsInline muted className={`absolute inset-0 h-full w-full object-cover ${facing === "user" ? "-scale-x-100" : ""}`} />
-        <canvas ref={cvRef} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover" data-testid="live-overlay" />
+        <video ref={vRef} playsInline muted className="absolute inset-0 h-full w-full object-cover opacity-0" />
+        <canvas ref={cvRef} aria-hidden className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${facing === "user" ? "-scale-x-100" : ""}`} data-testid="live-overlay" />
         {loading && !camErr && (
           <div className="absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-3" role="status">
             <div className="h-9 w-9 animate-spin rounded-full border-4 border-white/70 border-t-transparent" />
@@ -212,7 +219,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
         </div>
       </div>
       <div className="relative z-30 space-y-3 rounded-t-3xl border-t border-white/10 bg-neutral-900/95 px-4 pb-5 pt-3">
-        <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Overlay layers">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Overlay layers">
           {T("facial", "Facial")}{T("dental", "Dental")}{T("gingival", "Gingival")}{T("measures", "Numbers")}{T("refs", "Ref. lines")}
         </div>
         <div className="text-xs text-white/80" data-testid="live-readout">
@@ -225,7 +232,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
               <span>Teeth show {ro.show.toFixed(0)}%</span>
             </div>
           ) : <span className="text-white/50">Looking for a face...</span>}
-          <p className="mt-1 text-[10px] leading-snug text-white/40">From face landmarks: degrees, % of face or pupil distance. A live guide, not a diagnosis. Colours are our own cut-offs.</p>
+          <p className="mt-1 text-[10px] leading-snug text-white/40">From face landmarks: degrees, % of face or pupil distance. A live guide, not a diagnosis. Colours are our own cut-offs.{perf ? ` Tracking: ${perf}.` : ""}</p>
         </div>
         <button type="button" onClick={snap} data-testid="snapshot" style={{ background: "#22d3ee", color: "#000" }} className="w-full rounded-xl py-3.5 text-base font-semibold">Snapshot</button>
       </div>
