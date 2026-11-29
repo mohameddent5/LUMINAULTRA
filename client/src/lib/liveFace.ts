@@ -6,9 +6,10 @@
  * The drawn teeth are a template (red 75% width ratio, W/H 78%) fitted to the mouth opening,
  * not a trace of the real teeth. The real tooth reading runs later, on the captured frame only.
  */
-const MP_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
-const MP_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-const MP_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const BASE = import.meta.env.BASE_URL;
+// Self-hosted: no CDN dependency, works on slow or filtered mobile networks and offline after the first load.
+const MP_WASM = `${BASE}mediapipe/wasm`;
+const MP_MODEL = `${BASE}mediapipe/face_landmarker.task`;
 
 export type LM = { x: number; y: number; z?: number }[];
 type P = { x: number; y: number };
@@ -18,14 +19,25 @@ const INNER_LIP = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 4
 const INNER_UP = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308];
 const INNER_LO = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308];
 
+let sdkP: Promise<any> | null = null;
+let filesP: Promise<any> | null = null;
+function files(): Promise<any> {
+  if (!sdkP) sdkP = import("@mediapipe/tasks-vision");
+  if (!filesP) filesP = sdkP.then((m) => m.FilesetResolver.forVisionTasks(MP_WASM));
+  return filesP.catch((e) => { filesP = null; sdkP = null; throw e; });
+}
+
+/** Tolerant thresholds: the defaults (0.5) drop the face on a tilted phone or in dim light. */
+const CONF = { minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3, minTrackingConfidence: 0.3 };
+
 const cache: Record<string, Promise<any>> = {};
-/** A face landmarker in video mode. Tries the GPU first, then the CPU. */
+/** A face landmarker for live video (VIDEO mode, tracking between frames). GPU first, CPU if the GPU one cannot start. */
 export function getVideoLandmarker(delegate: "GPU" | "CPU" = "GPU"): Promise<any> {
   if (!cache[delegate]) {
     cache[delegate] = (async () => {
-      const sdk: any = await import(/* @vite-ignore */ MP_ESM);
-      const files = await sdk.FilesetResolver.forVisionTasks(MP_WASM);
-      const make = (d: string) => sdk.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MP_MODEL, delegate: d }, runningMode: "VIDEO", numFaces: 1 });
+      const sdk: any = await (sdkP ?? (sdkP = import("@mediapipe/tasks-vision")));
+      const f = await files();
+      const make = (d: string) => sdk.FaceLandmarker.createFromOptions(f, { baseOptions: { modelAssetPath: MP_MODEL, delegate: d }, runningMode: "VIDEO", numFaces: 1, ...CONF });
       if (delegate === "GPU") {
         try { return await make("GPU"); } catch { /* no GPU: fall through */ }
       }
@@ -33,6 +45,19 @@ export function getVideoLandmarker(delegate: "GPU" | "CPU" = "GPU"): Promise<any
     })().catch((e) => { delete cache[delegate]; throw e; });
   }
   return cache[delegate];
+}
+
+/** A face landmarker for single photos (IMAGE mode). */
+let imageP: Promise<any> | null = null;
+export function getImageLandmarker(): Promise<any> {
+  if (!imageP) {
+    imageP = (async () => {
+      const sdk: any = await (sdkP ?? (sdkP = import("@mediapipe/tasks-vision")));
+      const f = await files();
+      return sdk.FaceLandmarker.createFromOptions(f, { baseOptions: { modelAssetPath: MP_MODEL, delegate: "CPU" }, runningMode: "IMAGE", numFaces: 1 });
+    })().catch((e) => { imageP = null; throw e; });
+  }
+  return imageP;
 }
 
 export interface LiveMetrics {
@@ -43,6 +68,7 @@ export interface LiveMetrics {
   open: number; // inner lip opening height / inner mouth width
   smile: number; // outer mouth width / face width
   mouth: P; // mouth centre in px
+  edge: boolean; // part of the face is outside the frame
 }
 
 export function liveMetrics(f: LM, w: number, h: number): LiveMetrics {
@@ -60,18 +86,24 @@ export function liveMetrics(f: LM, w: number, h: number): LiveMetrics {
     open: d(p(13), p(14)) / iw,
     smile: d(p(61), p(291)) / (d(p(234), p(454)) || 1),
     mouth: { x: (p(78).x + p(308).x) / 2, y: (p(13).y + p(14).y) / 2 },
+    edge: [234, 454, 10, 152, 61, 291].some((i) => f[i].x < 0.01 || f[i].x > 0.99 || f[i].y < 0.01 || f[i].y > 0.99),
   };
 }
 
-/** What to tell the person, in order of what to fix first. null = ready. */
-export function liveHint(m: LiveMetrics | null): string | null {
+/**
+ * What to tell the person, in order of what to fix first. null = ready.
+ * Hysteresis: once ready, the limits widen so a small wobble does not flip the prompt.
+ */
+export function liveHint(m: LiveMetrics | null, wasReady = false): string | null {
   if (!m) return "Face the camera";
-  if (m.faceW < 0.28) return "Move closer";
-  if (m.faceW > 0.8) return "Move back a little";
-  if (Math.abs(m.cx - 0.5) > 0.22) return "Centre your face";
-  if (Math.abs(m.roll) > 10) return "Level your head";
-  if (Math.abs(m.yaw) > 0.16) return "Look straight at the camera";
-  if (m.open < 0.1) return "Smile and show your teeth";
+  const k = wasReady ? 1.5 : 1;
+  if (m.faceW < 0.22 / k) return "Move closer";
+  if (m.faceW > 0.9) return "Move back a little";
+  if (m.edge) return "Keep your whole face in view";
+  if (Math.abs(m.cx - 0.5) > 0.3 * k) return "Centre your face";
+  if (Math.abs(m.roll) > 14 * k) return "Level your head";
+  if (Math.abs(m.yaw) > 0.22 * k) return "Look straight at the camera";
+  if (m.open < (wasReady ? 0.05 : 0.08)) return "Smile and show your teeth";
   return null;
 }
 
@@ -195,36 +227,89 @@ export class SmileGate {
 
 export interface LiveHandle { stop: () => void; last: () => LM | null }
 
-/** Run the loop on a video element. Calls onStatus on every change and onFire once when the smile is ready. */
+export interface LiveStatus { text: string; ok: boolean; fps: number; delegate: string; faceSeen: boolean }
+
+/**
+ * The live loop. Never gives up: model loading is retried, a stalled video is restarted, a thrown
+ * error skips one frame instead of ending the loop, and a face that disappears for a moment is
+ * held (not reset) for 0.6 s. The GPU delegate is swapped for the CPU one if it returns no face
+ * for a few seconds or throws.
+ */
 export function startLive(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  cb: { onStatus: (text: string, ok: boolean, fps: number) => void; onFire: (lm: LM) => void; onDims?: (w: number, h: number) => void },
+  cb: { onStatus: (s: LiveStatus) => void; onFire: (lm: LM) => void; onDims?: (w: number, h: number) => void },
 ): LiveHandle {
   let stopped = false;
   let lm: any = null;
-  let lastLM: LM | null = null;
+  let delegate: "GPU" | "CPU" = "GPU";
+  let gen = 0; // each (re)start of the loop gets a new number; older loops end themselves
+  let lastRaw: LM | null = null; // newest detection, for the capture
+  let shown: { x: number; y: number; z?: number }[] | null = null; // smoothed copy, for drawing and metrics
+  let lastSeen = 0, lastFrameAt = performance.now();
+  let lastT = -1, tsLast = 0, fps = 0, frames = 0, t0 = performance.now(), noFace = 0, errs = 0, tick = 0;
+  let lastText = "", lastKey = "", dimsSent = "", wasReady = false, bright = 128, loadingSince = performance.now();
   const gate = new SmileGate();
-  let lastT = -1, fails = 0, frames = 0, t0 = performance.now(), fps = 0, lastText = "", dimsSent = "";
-  let tick = 0;
   const lum = document.createElement("canvas");
   lum.width = 32; lum.height = 24;
   const lx = lum.getContext("2d", { willReadFrequently: true })!;
-  let bright = 128;
-  void getVideoLandmarker().then((x) => { lm = x; }).catch(() => cb.onStatus("Face tracking could not start. Use Take photo.", false, 0));
-  const loop = () => {
-    if (stopped) return;
-    const sched = () => { if (stopped) return; if ("requestVideoFrameCallback" in video) (video as any).requestVideoFrameCallback(loop); else requestAnimationFrame(loop); };
-    if (!video.videoWidth || video.readyState < 2) { setTimeout(sched, 100); return; }
+  const status = (text: string, ok = false) => {
+    const key = `${text}|${ok}|${delegate}`;
+    if (key !== lastKey) { lastKey = key; lastText = text; cb.onStatus({ text, ok, fps, delegate, faceSeen: !!shown }); }
+  };
+
+  // load the model; keep retrying with a growing pause, say what is happening
+  const acquire = async () => {
+    for (let n = 0; !stopped; n++) {
+      try { lm = await getVideoLandmarker(delegate); return; } catch (e) {
+        console.warn("[live] face model failed to load, retrying", e);
+        status(performance.now() - loadingSince > 8000 ? "Still loading face tracking. Check the connection." : "Loading face tracking...");
+        await new Promise((r) => setTimeout(r, Math.min(4000, 800 * (n + 1))));
+      }
+    }
+  };
+  status("Loading face tracking...");
+  void acquire();
+
+  const swapToCpu = () => {
+    if (delegate === "CPU") return;
+    delegate = "CPU"; lm = null; noFace = 0;
+    void acquire();
+  };
+
+  const smooth = (f: LM | null, now: number): LM | null => {
+    if (f) {
+      lastSeen = now;
+      if (!shown || shown.length !== f.length) shown = f.map((q) => ({ ...q }));
+      else for (let i = 0; i < f.length; i++) { shown[i].x += (f[i].x - shown[i].x) * 0.6; shown[i].y += (f[i].y - shown[i].y) * 0.6; }
+      return shown;
+    }
+    if (shown && now - lastSeen < 600) return shown; // brief dropout: keep the last face
+    shown = null;
+    return null;
+  };
+
+  const frame = () => {
+    const now = performance.now();
+    lastFrameAt = now;
     const key = `${video.videoWidth}x${video.videoHeight}`;
     if (key !== dimsSent) { dimsSent = key; cb.onDims?.(video.videoWidth, video.videoHeight); }
     const cw = Math.min(640, video.videoWidth), chh = Math.round((cw * video.videoHeight) / video.videoWidth);
     if (canvas.width !== cw || canvas.height !== chh) { canvas.width = cw; canvas.height = chh; }
-    if (!lm || video.currentTime === lastT) return sched();
+    if (!lm) { status(now - loadingSince > 8000 ? "Still loading face tracking. Check the connection." : "Loading face tracking..."); return; }
+    if (video.currentTime === lastT) return;
     lastT = video.currentTime;
-    let f: LM | null = null;
-    try { f = lm.detectForVideo(video, performance.now())?.faceLandmarks?.[0] ?? null; fails = 0; } catch { if (++fails > 3) { fails = -999; void getVideoLandmarker("CPU").then((x) => { lm = x; fails = 0; }); } }
-    lastLM = f;
+    let raw: LM | null = null;
+    try {
+      const ts = Math.max(tsLast + 1, now); tsLast = ts; // timestamps must increase
+      raw = lm.detectForVideo(video, ts)?.faceLandmarks?.[0] ?? null;
+      errs = 0;
+    } catch (e) {
+      console.warn("[live] detect failed", e);
+      if (++errs >= 3) { errs = 0; if (delegate === "GPU") swapToCpu(); else { lm = null; delete cache.CPU; void acquire(); } }
+    }
+    if (raw) { lastRaw = raw; noFace = 0; } else if (++noFace === 60 && delegate === "GPU") swapToCpu();
+    const f = smooth(raw, now);
     if (++tick % 12 === 0) {
       lx.drawImage(video, 0, 0, 32, 24);
       const d = lx.getImageData(0, 0, 32, 24).data;
@@ -233,19 +318,37 @@ export function startLive(
       bright = s / (d.length / 4);
     }
     const m = f ? liveMetrics(f, cw, chh) : null;
-    let hint = liveHint(m);
-    if (!hint && bright < 50) hint = "Too dark, find more light";
-    if (!hint && bright > 225) hint = "Too bright, reduce the glare";
-    const g = gate.push(m, hint, performance.now());
+    let hint = liveHint(m, wasReady);
+    if (!hint && bright < 45) hint = "Too dark, find more light";
+    if (!hint && bright > 230) hint = "Too bright, reduce the glare";
+    wasReady = !hint;
+    const g = gate.push(m, hint, now);
     drawLive(canvas.getContext("2d")!, f, cw, chh, { ready: !hint });
-    const text = hint ?? (g.steady ? "Hold it, capturing" : "Hold still");
     frames++;
-    const now = performance.now();
     if (now - t0 > 1000) { fps = (frames * 1000) / (now - t0); frames = 0; t0 = now; }
-    if (text !== lastText) { lastText = text; cb.onStatus(text, !hint && g.steady, fps); }
-    if (g.fire && f) { stopped = true; cb.onFire(f); return; }
-    sched();
+    status(hint ?? (g.steady ? "Hold it, capturing" : "Hold still"), !hint && g.steady);
+    if (g.fire && raw) { stopped = true; cb.onFire(raw); }
   };
-  loop();
-  return { stop: () => { stopped = true; }, last: () => lastLM };
+
+  const loop = (myGen: number) => {
+    if (stopped || myGen !== gen) return;
+    try {
+      if (video.videoWidth && video.readyState >= 2) frame();
+    } catch (e) { console.warn("[live] frame skipped", e); }
+    if (stopped || myGen !== gen) return;
+    const next = () => loop(myGen);
+    if ("requestVideoFrameCallback" in video) (video as any).requestVideoFrameCallback(next);
+    else requestAnimationFrame(next);
+  };
+  const restart = () => { gen++; loop(gen); };
+  restart();
+  // watchdog: a paused or stalled video (phone locked, autoplay blocked, callback never fired) is restarted
+  const dog = setInterval(() => {
+    if (stopped) return;
+    if (performance.now() - lastFrameAt > 1500) {
+      if (video.paused) void video.play().catch(() => status("Tap the screen to start the camera"));
+      restart();
+    }
+  }, 700);
+  return { stop: () => { stopped = true; gen++; clearInterval(dog); }, last: () => lastRaw };
 }

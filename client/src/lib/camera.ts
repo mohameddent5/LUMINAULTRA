@@ -175,14 +175,17 @@ export async function listVideoInputs(): Promise<MediaDeviceInfo[]> {
 export function buildConstraintChain(options: {
   deviceId?: string | null;
   facingMode?: "user" | "environment";
+  /** phone held upright: ask for a tall frame (720x1280) so the browser does not hand back a cropped landscape one */
+  portrait?: boolean;
 }): MediaStreamConstraints[] {
-  const { deviceId, facingMode } = options;
+  const { deviceId, facingMode, portrait } = options;
   const chain: MediaStreamConstraints[] = [];
+  const W = portrait ? 720 : 1280, H = portrait ? 1280 : 720;
 
   if (deviceId) {
     chain.push({
       audio: false,
-      video: { deviceId: { ideal: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { deviceId: { ideal: deviceId }, width: { ideal: W }, height: { ideal: H }, frameRate: { ideal: 30 } },
     });
   }
 
@@ -191,15 +194,16 @@ export function buildConstraintChain(options: {
       audio: false,
       video: {
         facingMode: { ideal: facingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
+        width: { ideal: W },
+        height: { ideal: H },
+        frameRate: { ideal: 30 },
       },
     });
   }
 
   chain.push({
     audio: false,
-    video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+    video: { width: { ideal: W }, height: { ideal: H }, frameRate: { ideal: 30 } },
   });
 
   // Absolute last resort: let the browser choose anything it can open.
@@ -231,6 +235,7 @@ export function stopStream(stream: MediaStream | null | undefined): void {
 export async function openCamera(options: {
   deviceId?: string | null;
   facingMode?: "user" | "environment";
+  portrait?: boolean;
 }): Promise<OpenedCamera> {
   const support = checkCameraSupport();
   if (!support.supported) throw support.failure;

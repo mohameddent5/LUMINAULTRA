@@ -36,7 +36,8 @@ import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
 import { samRead, preloadSam, resetSam } from "@/lib/samClient";
 import { designExport } from "@/lib/designDraw";
-import { startLive, drawLive, type LM as LiveLM } from "@/lib/liveFace";
+import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
+import { openCamera, describeCameraError, watchStreamEnded } from "@/lib/camera";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
 import { jpegToPdf } from "@/lib/pdf";
@@ -303,32 +304,13 @@ const T = {
 
 /* ------------------------------------------------------------ face engine */
 
-const MP_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
-const MP_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-const MP_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 // Inner lip loop, in order.
 // MediaPipe face mesh outer lip ring (upper lip left to right, then lower lip right to left)
 const OUTER_LIP = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
 const INNER_LIP = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95];
 
-let landmarkerPromise: Promise<any> | null = null;
 function getLandmarker(): Promise<any> {
-  if (!landmarkerPromise) {
-    landmarkerPromise = (async () => {
-      const sdk: any = await import(/* @vite-ignore */ MP_ESM);
-      const files = await sdk.FilesetResolver.forVisionTasks(MP_WASM);
-      return sdk.FaceLandmarker.createFromOptions(files, {
-        baseOptions: { modelAssetPath: MP_MODEL, delegate: "CPU" },
-        runningMode: "IMAGE",
-        numFaces: 1,
-      });
-    })().catch((e) => {
-      landmarkerPromise = null;
-      throw e;
-    });
-  }
-  return landmarkerPromise;
+  return getImageLandmarker();
 }
 
 type Pt = { x: number; y: number };
@@ -1225,11 +1207,9 @@ export default function Studio() {
       streamRef.current?.getTracks().forEach((tr) => tr.stop());
       setCamError(false);
       try {
-        const s = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: mode, width: { ideal: 1280 } },
-          audio: false,
-        });
+        const { stream: s } = await openCamera({ facingMode: mode, portrait: window.innerHeight > window.innerWidth });
         streamRef.current = s;
+        watchStreamEnded(s, () => { setCamError(true); stopCamera(); });
         setCameraOn(true);
         setFacing(mode);
         requestAnimationFrame(() => {
@@ -1499,7 +1479,7 @@ export default function Studio() {
       if (cancelled) return;
       if (!v || !cv) { setTimeout(begin, 100); return; }
       h = startLive(v, cv, {
-        onStatus: (text, ok, f) => { setLive({ ok, text }); setFps(Math.round(f)); },
+        onStatus: (st) => { setLive({ ok: st.ok, text: st.text }); setFps(Math.round(st.fps)); },
         onDims: (w, hh) => setVDims([w, hh]),
         onFire: (lm) => {
           const c = toCanvas(v, v.videoWidth, v.videoHeight, 1280);
