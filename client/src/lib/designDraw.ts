@@ -11,7 +11,7 @@ export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: numbe
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
  */
-export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }) {
+export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }, addReduce = false) {
   const halo = (draw: () => void, color: string, w: number, dash: number[] = []) => {
     g.save(); g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash);
     g.strokeStyle = "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * 1.6; draw(); g.stroke();
@@ -29,6 +29,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   };
   const ux = Math.cos(d.angle), uy = Math.sin(d.angle);
   const bb = d.bbox, bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
+  if (addReduce) { drawAddReduce(g, d, sw, sh, lw, toothPath, halo); return; }
   if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line, markers, imgSize); return; }
   // tooth fills (very faint) and outlines
   for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
@@ -165,4 +166,25 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
     g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(String(t.fdi), tx, top - lf * 0.9); g.fillStyle = "rgba(253,224,71,1)"; g.fillText(String(t.fdi), tx, top - lf * 0.9);
   }
   g.restore();
+}
+
+/** Add/reduce map: where the ideal outline lies outside the photographed tooth (green, material to add) and where the tooth lies outside the ideal (red, to reduce). Planning aid on estimated outlines, not a prescription. */
+function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
+  const tc = tracedContours(d);
+  const mk = () => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(sw)); c.height = Math.max(1, Math.round(sh)); return c; };
+  const sc = mk().width / sw;
+  for (const t of d.teeth) {
+    const r = tc.find((x) => x.fdi === t.fdi);
+    if (!r) continue;
+    const fill = (c: HTMLCanvasElement, poly: Pt[]) => { const q = c.getContext("2d")!; q.scale(sc, sc); q.fillStyle = "#000"; q.beginPath(); q.moveTo(poly[0].x, poly[0].y); for (const s of smoothSegments(poly)) q.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); q.closePath(); q.fill(); return q; };
+    const part = (a: Pt[], b: Pt[], color: string) => {
+      const c = mk(); const q = fill(c, a); q.globalCompositeOperation = "destination-out"; q.fillStyle = "#000"; q.beginPath(); q.moveTo(b[0].x, b[0].y); for (const s of smoothSegments(b)) q.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); q.closePath(); q.fill();
+      const o = mk(); const oq = o.getContext("2d")!; oq.drawImage(c, 0, 0); oq.globalCompositeOperation = "source-in"; oq.fillStyle = color; oq.fillRect(0, 0, o.width, o.height);
+      g.drawImage(o, 0, 0, sw, sh);
+    };
+    part(t.poly, r.pts, "rgba(34,197,94,0.55)");
+    part(r.pts, t.poly, "rgba(239,68,68,0.55)");
+  }
+  for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.9)", lw * 0.5);
+  for (const t of d.teeth) halo(toothPath(t.poly), "rgba(255,255,255,0.95)", lw * 0.5, [lw * 2, lw * 1.5]);
 }
