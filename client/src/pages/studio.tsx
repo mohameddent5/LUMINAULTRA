@@ -37,6 +37,7 @@ import type { SamTeeth } from "@/lib/samTeeth";
 import { samRead, preloadSam, resetSam } from "@/lib/samClient";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
+import { warmFace } from "@/lib/liveFace";
 import { LiveCam } from "@/components/LiveCam";
 import { openCamera, describeCameraError, watchStreamEnded } from "@/lib/camera";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
@@ -1137,6 +1138,8 @@ export default function Studio() {
   const [cameraOn, setCameraOn] = useState(false);
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [camError, setCamError] = useState(false);
+  // start the small face-tracking download as soon as the photo step opens, so it is ready when the camera is
+  useEffect(() => { if (step === 1) void warmFace().catch(() => {}); }, [step]);
   const [ro, setRo] = useState<import("@/lib/liveFace").LiveReadout | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);

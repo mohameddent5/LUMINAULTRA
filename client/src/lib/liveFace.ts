@@ -20,11 +20,57 @@ const INNER_UP = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308];
 const INNER_LO = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308];
 
 let sdkP: Promise<any> | null = null;
-let filesP: Promise<any> | null = null;
-function files(): Promise<any> {
-  if (!sdkP) sdkP = import("@mediapipe/tasks-vision");
-  if (!filesP) filesP = sdkP.then((m) => m.FilesetResolver.forVisionTasks(MP_WASM));
-  return filesP.catch((e) => { filesP = null; sdkP = null; throw e; });
+
+/**
+ * The three face-tracking files (about 13 MB raw, 6.7 MB on the wire) are fetched by us, so the page can show
+ * real progress, and kept in the browser's Cache API so the second visit starts at once. MediaPipe then
+ * reads them from memory (blob URLs and a model buffer): nothing is downloaded twice.
+ */
+const FACE_FILES = [
+  { key: "loader", url: `${MP_WASM}/vision_wasm_internal.js`, size: 209826, type: "text/javascript" },
+  { key: "wasm", url: `${MP_WASM}/vision_wasm_internal.wasm`, size: 9423986, type: "application/wasm" },
+  { key: "model", url: MP_MODEL, size: 3758596, type: "application/octet-stream" },
+] as const;
+const FACE_CACHE = "lu-face-v1";
+const FACE_TOTAL = FACE_FILES.reduce((n, f) => n + f.size, 0);
+let faceBytes = 0;
+let faceDone = false;
+const faceSubs = new Set<(pct: number) => void>();
+const tellFace = () => faceSubs.forEach((cb) => cb(faceDone ? 100 : Math.min(99, Math.round((faceBytes / FACE_TOTAL) * 100))));
+/** Subscribe to face-tracking load progress (0 to 100). Returns an unsubscribe function. */
+export function onFaceProgress(cb: (pct: number) => void): () => void {
+  faceSubs.add(cb); cb(faceDone ? 100 : Math.min(99, Math.round((faceBytes / FACE_TOTAL) * 100)));
+  return () => { faceSubs.delete(cb); };
+}
+
+async function fetchKept(f: (typeof FACE_FILES)[number]): Promise<ArrayBuffer> {
+  let store: Cache | null = null;
+  try { store = await caches.open(FACE_CACHE); const hit = await store.match(f.url); if (hit) { const b = await hit.arrayBuffer(); if (b.byteLength === f.size) { faceBytes += f.size; tellFace(); return b; } } } catch { /* no Cache API: plain fetch */ }
+  const res = await fetch(f.url, { cache: "no-cache" });
+  if (!res.ok || !res.body) throw new Error(`${f.url} ${res.status}`);
+  const rd = res.body.getReader(); const parts: Uint8Array[] = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; faceBytes += value.length; tellFace(); }
+  const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+  if (got !== f.size) { faceBytes -= got; throw new Error(`${f.url} size ${got}`); } // truncated or replaced file: do not keep it
+  try { await store?.put(f.url, new Response(buf.slice(), { headers: { "content-type": f.type } })); } catch { /* quota: fine */ }
+  return buf.buffer;
+}
+
+let assetsP: Promise<{ fileset: { wasmLoaderPath: string; wasmBinaryPath: string }; model: Uint8Array }> | null = null;
+/** Start (or join) the face-tracking download. Safe to call early: it is the only thing it fetches. */
+export function warmFace() {
+  if (!assetsP) {
+    assetsP = (async () => {
+      faceBytes = 0; faceDone = false;
+      const [loader, wasm, model] = await Promise.all(FACE_FILES.map(fetchKept));
+      faceDone = true; tellFace();
+      return {
+        fileset: { wasmLoaderPath: URL.createObjectURL(new Blob([loader], { type: "text/javascript" })), wasmBinaryPath: URL.createObjectURL(new Blob([wasm], { type: "application/wasm" })) },
+        model: new Uint8Array(model),
+      };
+    })().catch((e) => { assetsP = null; throw e; });
+  }
+  return assetsP;
 }
 
 /** Tolerant thresholds: the defaults (0.5) drop the face on a tilted phone or in dim light. */
@@ -35,9 +81,8 @@ const cache: Record<string, Promise<any>> = {};
 export function getVideoLandmarker(delegate: "GPU" | "CPU" = "GPU"): Promise<any> {
   if (!cache[delegate]) {
     cache[delegate] = (async () => {
-      const sdk: any = await (sdkP ?? (sdkP = import("@mediapipe/tasks-vision")));
-      const f = await files();
-      const make = (d: string) => sdk.FaceLandmarker.createFromOptions(f, { baseOptions: { modelAssetPath: MP_MODEL, delegate: d }, runningMode: "VIDEO", numFaces: 1, ...CONF });
+      const [sdk, a] = await Promise.all([sdkP ?? (sdkP = import("@mediapipe/tasks-vision")), warmFace()]);
+      const make = (d: string) => sdk.FaceLandmarker.createFromOptions(a.fileset, { baseOptions: { modelAssetBuffer: a.model.slice(), delegate: d }, runningMode: "VIDEO", numFaces: 1, ...CONF });
       if (delegate === "GPU") {
         try { return await make("GPU"); } catch { /* no GPU: fall through */ }
       }
@@ -52,9 +97,8 @@ let imageP: Promise<any> | null = null;
 export function getImageLandmarker(): Promise<any> {
   if (!imageP) {
     imageP = (async () => {
-      const sdk: any = await (sdkP ?? (sdkP = import("@mediapipe/tasks-vision")));
-      const f = await files();
-      return sdk.FaceLandmarker.createFromOptions(f, { baseOptions: { modelAssetPath: MP_MODEL, delegate: "CPU" }, runningMode: "IMAGE", numFaces: 1 });
+      const [sdk, a] = await Promise.all([sdkP ?? (sdkP = import("@mediapipe/tasks-vision")), warmFace()]);
+      return sdk.FaceLandmarker.createFromOptions(a.fileset, { baseOptions: { modelAssetBuffer: a.model.slice(), delegate: "CPU" }, runningMode: "IMAGE", numFaces: 1 });
     })().catch((e) => { imageP = null; throw e; });
   }
   return imageP;

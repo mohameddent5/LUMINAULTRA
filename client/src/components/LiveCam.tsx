@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { getVideoLandmarker, liveReadout, type LM, type LiveReadout } from "@/lib/liveFace";
+import { getVideoLandmarker, onFaceProgress, liveReadout, type LM, type LiveReadout } from "@/lib/liveFace";
 import { openCamera } from "@/lib/camera";
 
 /**
@@ -96,6 +96,8 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
   const [camErr, setCamErr] = useState(false);
   const [ro, setRo] = useState<LiveReadout | null>(null);
   const [face, setFace] = useState(false);
+  const [pct, setPct] = useState(0);
+  useEffect(() => onFaceProgress(setPct), []);
   useEffect(() => { flags.current = tog; }, [tog]);
 
   // camera
@@ -180,7 +182,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
         {loading && !camErr && (
           <div className="absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-3" role="status">
             <div className="h-9 w-9 animate-spin rounded-full border-4 border-white/70 border-t-transparent" />
-            <p className="rounded-full bg-black/55 px-4 py-1 text-sm">Loading face tracking...</p>
+            <p className="rounded-full bg-black/55 px-4 py-1 text-sm">Loading face tracking {pct < 100 ? `${pct}%` : "..."}</p>
           </div>
         )}
         {(camErr || error) && <p role="alert" className="absolute inset-x-4 top-1/2 rounded-xl bg-black/70 p-4 text-center">The camera could not start. Allow camera access in the browser and try again.</p>}
