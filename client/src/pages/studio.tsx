@@ -34,8 +34,9 @@ import { consensus, type Consensus, type FrameRes } from "@/lib/consensus";
 import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { RestDisplay } from "@/components/RestDisplay";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
-import { samTeethRobust, type SamTeeth } from "@/lib/samTeeth";
+import { samTeethRobust, preloadSam, type SamTeeth } from "@/lib/samTeeth";
 import { designExport } from "@/lib/designDraw";
+import { startLive, drawLive, type LM as LiveLM } from "@/lib/liveFace";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
 import { jpegToPdf } from "@/lib/pdf";
@@ -1259,28 +1260,43 @@ export default function Studio() {
   }, []);
 
   const [timing, setTiming] = useState<{ face: number; teeth: number } | null>(null);
+  const [refining, setRefining] = useState<{ text: string } | null>(null);
+  const [vDims, setVDims] = useState<[number, number]>([4, 3]);
+  const [fps, setFps] = useState(0);
+  const liveCv = useRef<HTMLCanvasElement>(null);
+  const liveRef = useRef<{ stop: () => void; last: () => LiveLM | null } | null>(null);
+  const quickCv = useRef<HTMLCanvasElement>(null);
+  const quickLm = useRef<LiveLM | null>(null);
   const process = useCallback(
-    async (c: HTMLCanvasElement) => {
-      setBusy(true);
+    async (c: HTMLCanvasElement, lm?: LiveLM | null) => {
+      setBusy(false);
       setSaved(false);
       setMsg("");
       const myRun = ++runRef.current;
+      // show the photo with the live-style overlay at once; the real tooth reading refines it in the background
+      originalRef.current = c;
+      quickLm.current = lm ?? null;
+      setHasPhoto(true);
+      setEngine(null); setRegion(null); setQuality(null); setAnalysis(null); setTiming(null);
+      designExport.canvas = null;
+      setRefining({ text: "Reading the face" });
+      setStep(2);
       try {
         const tA = performance.now();
+        if (!lm) { try { const L = await getLandmarker(); quickLm.current = L.detect(toCanvas(c, c.width, c.height, 640))?.faceLandmarks?.[0] ?? null; } catch { /* no quick overlay */ } }
         let g = await withTimeout(gradeFrame(c), GRADE_LIMIT_MS);
         const tB = performance.now();
         if (runRef.current !== myRun) return;
-        setMsg("Reading each tooth...");
+        setRefining({ text: "Reading each tooth" });
         let note = "";
         samEngineFailed = false;
         let live = true; // late progress from a run that timed out must not overwrite the notice
         try {
-          g = await withTimeout(refineWithSam(g, (f) => { if (live) setMsg(`Reading each tooth... ${Math.round(f * 100)}%`); }), SAM_LIMIT_MS);
+          g = await withTimeout(refineWithSam(g, (f) => { if (live && runRef.current === myRun) setRefining({ text: `Reading each tooth ${Math.round(f * 100)}%` }); }), SAM_LIMIT_MS);
           const tC = performance.now();
           setTiming({ face: (tB - tA) / 1000, teeth: (tC - tB) / 1000 });
         } catch {
           live = false;
-          // the detailed tooth reading took too long: keep the quick result, say so, and draw no design from it
           g = { ...g, sam: null };
           note = "The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.";
         }
@@ -1289,13 +1305,12 @@ export default function Studio() {
         if (samEngineFailed) note = "The tooth-reading engine could not start (check the connection and try again). This is not a problem with your photo, and no design is drawn.";
         apply(g);
         setMsg(note);
-        setStep(2);
+        setRefining(null);
       } catch {
         if (runRef.current !== myRun) return;
+        setRefining(null);
         setMsg("This photo could not be read. Retake it, or choose a different photo. If it keeps happening, reload the page.");
         setStep(1);
-      } finally {
-        if (runRef.current === myRun) setBusy(false);
       }
     },
     [apply],
@@ -1323,8 +1338,10 @@ export default function Studio() {
     sourceRef.current = "camera-single";
     setFrameStats(null); setAgree(null);
     const c = toCanvas(v, v.videoWidth, v.videoHeight, 1280);
+    const lm0 = liveRef.current?.last() ?? null;
+    liveRef.current?.stop();
     stopCamera();
-    await process(c);
+    await process(c, lm0);
   };
 
   const burst = async () => {
@@ -1458,76 +1475,52 @@ export default function Studio() {
   const trackRef = useRef<() => Promise<void>>(async () => {});
   trackRef.current = trackPeak;
 
-  /* live capture gate */
+  /* live tracking: face mesh on every video frame, overlay drawn live, auto-capture of a steady smile */
   useEffect(() => {
-    if (!cameraOn) {
-      setLive(null);
-      return;
+    if (!cameraOn) { setLive(null); liveRef.current = null; return; }
+    preloadSam();
+    void getLandmarker().catch(() => {});
+    let h: { stop: () => void; last: () => LiveLM | null } | null = null;
+    let cancelled = false;
+    const begin = () => {
+      const v = videoRef.current, cv = liveCv.current;
+      if (cancelled) return;
+      if (!v || !cv) { setTimeout(begin, 100); return; }
+      h = startLive(v, cv, {
+        onStatus: (text, ok, f) => { setLive({ ok, text }); setFps(Math.round(f)); },
+        onDims: (w, hh) => setVDims([w, hh]),
+        onFire: (lm) => {
+          const c = toCanvas(v, v.videoWidth, v.videoHeight, 1280);
+          sourceRef.current = "camera-single";
+          setFrameStats(null); setAgree(null);
+          stopCamera();
+          void process(c, lm);
+        },
+      });
+      liveRef.current = h;
+    };
+    begin();
+    return () => { cancelled = true; h?.stop(); };
+  }, [cameraOn, process, stopCamera]);
+
+  /* quick view: photo cropped to the mouth with the live-style overlay, shown while the tooth reading runs */
+  useEffect(() => {
+    if (!refining || step !== 2) return;
+    const c = originalRef.current, cv = quickCv.current, lm = quickLm.current;
+    if (!c || !cv) return;
+    let sx = 0, sy = 0, sw = c.width, sh = c.height;
+    if (lm && lm.length > 400) {
+      const xs = [61, 291, 78, 308].map((i) => lm[i].x * c.width), ys = [0, 17, 13, 14].map((i) => lm[i].y * c.height);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      sw = Math.min(c.width, (Math.max(...xs) - Math.min(...xs)) * 1.9); sh = Math.min(c.height, sw * 0.6);
+      sx = Math.max(0, Math.min(c.width - sw, cx - sw / 2)); sy = Math.max(0, Math.min(c.height - sh, cy - sh / 2));
     }
-    let stop = false;
-    let running = false;
-    let prev: Uint8Array | null = null;
-    let steady = 0;
-    const tick = async () => {
-      const v = videoRef.current;
-      if (stop || running || !v || !v.videoWidth) return;
-      running = true;
-      try {
-        const g = await gradeFrame(toCanvas(v, v.videoWidth, v.videoHeight, 640));
-        if (stop) return;
-        // the live check runs on a 640 px copy; judge resolution on the real video size instead
-        const resOk = Math.min(v.videoWidth, v.videoHeight) >= 480;
-        // the fast colour pass miscounts single teeth on live frames; trust the share of tooth-coloured pixels in the mouth instead
-        const teethSeen = !!g.region && g.region.toothShare >= (g.analysis.close ? 0.02 : 0.12);
-        const bad = g.quality.signals.find((x) => !x.ok && !(x.id === "resolution" && resOk) && !(x.id === "sharpness" && Number(x.value) >= 15) && !(x.id === "mouthVisibility" && teethSeen && x.value >= 0.08));
-        const text = !bad
-          ? t.live_ready
-          : bad.id === "sharpness"
-            ? t.live_blur
-            : bad.id === "exposure"
-              ? t.live_dark
-              : bad.id === "resolution"
-                ? t.live_closer
-                : g.engine && g.engine.teeth.length > 0
-                  ? t.live_closer
-                  : t.live_teeth;
-        if (localStorage.getItem("dbgLive")) console.info("[live]", g.quality.signals.map((x) => `${x.id}:${x.ok ? "ok" : "NO"}(${Number(x.value).toFixed(2)})`).join(" "), `teeth=${g.engine?.teeth.length ?? 0} share=${g.region?.toothShare.toFixed(3)}`);
-        // steadiness: mean brightness change on a tiny copy of two frames in a row
-        const sm = document.createElement("canvas");
-        sm.width = 48;
-        sm.height = 36;
-        sm.getContext("2d")!.drawImage(g.c, 0, 0, 48, 36);
-        const px = sm.getContext("2d")!.getImageData(0, 0, 48, 36).data;
-        const cur = new Uint8Array(48 * 36);
-        for (let i = 0; i < cur.length; i++) cur[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
-        let diff = 99;
-        if (prev) {
-          diff = 0;
-          for (let i = 0; i < cur.length; i++) diff += Math.abs(cur[i] - prev[i]);
-          diff /= cur.length;
-        }
-        prev = cur;
-        const still = diff < 5;
-        steady = !bad && still ? steady + 1 : 0;
-        setLive({ ok: !bad && still, text: !bad && !still ? "Hold still..." : text });
-        // good frame held steady for three checks in a row: capture by itself
-        if (steady >= 3) {
-          steady = 0;
-          stop = true;
-          void trackRef.current();
-        }
-      } catch {
-        /* keep last status */
-      } finally {
-        running = false;
-      }
-    };
-    const id = setInterval(tick, 900);
-    return () => {
-      stop = true;
-      clearInterval(id);
-    };
-  }, [cameraOn, t]);
+    const k = Math.min(2, 900 / sw);
+    cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
+    const g = cv.getContext("2d")!;
+    g.drawImage(c, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    if (lm) { g.save(); g.scale(k, k); g.translate(-sx, -sy); drawLive(g, lm, c.width, c.height, { noClear: true, lines: false, unit: Math.max(1, sw / 600) }); g.restore(); }
+  }, [refining, step]);
 
   /* redraw */
   useEffect(() => {
@@ -1979,7 +1972,7 @@ export default function Studio() {
   const Next = lang === "ar" ? ArrowLeft : ArrowRight;
   const Prev = lang === "ar" ? ArrowRight : ArrowLeft;
   const needRetake = step === 2 && !!quality && !quality.acceptable;
-  const canNext = step === 0 ? consent : step === 2 ? true : false;
+  const canNext = step === 0 ? consent : step === 2 ? !refining : false;
 
   return (
     <div className={`min-h-screen ${bg} ${fs}`} data-testid="studio">
@@ -2084,20 +2077,12 @@ export default function Studio() {
 
             {cameraOn ? (
               <div className="space-y-4">
-                <div className="relative rounded-3xl overflow-hidden bg-black lu-cam" dir="ltr">
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    className={`w-full max-h-[60vh] object-contain ${facing === "user" ? "-scale-x-100" : ""}`}
-                  />
-                  <div
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 flex items-center justify-center"
-                  >
-                    <div className="w-[48%] aspect-[3/4] rounded-[50%] border-4 border-dashed border-white/60" />
-                    <span className="lu-corner tl" /><span className="lu-corner tr" /><span className="lu-corner bl" /><span className="lu-corner br" />
+                <div className="relative mx-auto rounded-3xl overflow-hidden bg-black lu-cam" dir="ltr" style={{ aspectRatio: `${vDims[0]} / ${vDims[1]}`, width: `min(100%, calc(60vh * ${vDims[0] / vDims[1]}))` }}>
+                  <div className={`absolute inset-0 ${facing === "user" ? "-scale-x-100" : ""}`}>
+                    <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-fill" />
+                    <canvas ref={liveCv} aria-hidden className="pointer-events-none absolute inset-0 w-full h-full" data-testid="live-overlay" />
                   </div>
+                  <span className="pointer-events-none absolute top-2 end-3 text-xs text-white/70" data-testid="live-fps">{fps ? `${fps} fps` : ""}</span>
                 </div>
                 <p
                   role="status"
@@ -2106,21 +2091,18 @@ export default function Studio() {
                     live?.ok ? "bg-emerald-300 text-black" : "bg-amber-200 text-black"
                   }`}
                 >
-                  {burstMsg || live?.text || t.reading}
+                  {burstMsg || live?.text || "Starting face tracking..."}
                 </p>
                 <div className="flex gap-3 flex-wrap">
-                  <button className={`${primary} flex-1`} onClick={burst} disabled={!!burstMsg}>
+                  <button className={`${primary} flex-1`} onClick={snap}>
                     <Camera className="w-6 h-6" aria-hidden />
-                    {t.burstBtn}
-                  </button>
-                  <button className={ghost} onClick={snap} disabled={!!burstMsg}>
-                    {t.singleBtn}
+                    Take photo
                   </button>
                   <button className={ghost} onClick={() => startCamera(facing === "user" ? "environment" : "user")}>
                     <RefreshCw className="w-5 h-5" aria-hidden />
                     {t.flip}
                   </button>
-                  <button className={ghost} onClick={stopCamera}>
+                  <button className={ghost} onClick={() => { liveRef.current?.stop(); stopCamera(); }}>
                     {t.cancel}
                   </button>
                 </div>
@@ -2177,7 +2159,14 @@ export default function Studio() {
             {designNote && !designNote.ok && (
               <p role="status" className="text-base text-amber-200">{`No design drawn: ${designNote.text}`}</p>
             )}
-            {step === 2 && (
+            {step === 2 && refining && (
+              <section className={`${card} p-3`} data-testid="quick-look" role="status">
+                <canvas ref={quickCv} className="w-full h-auto rounded-xl" />
+                <p className="mt-2 font-semibold flex items-center gap-2"><span className="inline-block shrink-0 w-4 h-4 rounded-full border-2 border-sky-300 border-t-transparent animate-spin" aria-hidden />{refining.text}. The real design appears here when it is ready.</p>
+                <p className={`text-sm ${muted}`}>This quick view is a template fitted to the mouth, not a trace of the teeth.</p>
+              </section>
+            )}
+            {step === 2 && !refining && (
               <>
                 {quality && (
                   <div
@@ -2342,6 +2331,8 @@ export default function Studio() {
             onClick={() => {
               runRef.current++; // cancels any analysis still running
               setBusy(false);
+              setRefining(null);
+              liveRef.current?.stop();
               stopCamera(); // leaving the photo step must switch the camera off
               if (step === 2) {
                 setStep(1);

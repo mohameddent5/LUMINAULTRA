@@ -34,6 +34,9 @@ function load() {
   return sessions;
 }
 
+/** Start loading the models in the background (camera screen), so the tooth reading does not pay for it later. */
+export function preloadSam(): void { void load().catch(() => {}); }
+
 export interface SamBox { x: number; y: number; w: number; h: number }
 export interface SamTeeth {
   /** set by samTeethRobust when the result was found on a rescaled canvas: coordinates are in that scaled frame (canvas size times scale) */
