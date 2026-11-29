@@ -121,3 +121,10 @@ Nov 29 2:15: the traced-gum line was drawn on his degraded selfie (4+ teeth) and
 - Report opens in an in-app viewer with visible build errors (earlier silent failure and blocked programmatic download were the likely cause of "needed two tries"; not reproduced on a real phone).
 - Whitening removed from the product: level fixed at 0, never applied to exports.
 - Reading speed on phones is NOT improved yet. Needs the held-out regress table before changing the prompt grid or mask size.
+
+## 2026-11-29 (evening): reading failures, speed, adaptive design
+- v12 root cause: the model downloader compared bytes to Content-Length, but GitHub Pages gzips the onnx files (21.6 MB sent vs 28.2 MB real) and Range gave HTTP 416. Fixed (ignores length when content-encoding is set, restarts on 416).
+- v14 to v17 adaptive design: placement toward real tooth centres (max 0.25 width), zenith offsets fixed to central 1.1 mm distal, lateral 0.4, canine 0 (Chu 2009), per-tooth lean (max 7 deg, half way), report section "what each part is based on". Crown-height adaptation for wide-gum smiles is NOT built.
+- v18: a refused reading (fewer than 3 clear teeth in the row on every pass) used to show no message. It now shows the reason and per-pass timing. Tier C is the photo-level confidence from the capture checks, separate from the reading result.
+- Open: on a slow phone (first pass ~97 s) the 0.8x/1.25x retries are skipped by the 40 s budget, so a refused first pass ends the reading.
+- Speed (my box, 1 thread): int8 MobileSAM encoder (huggingface aletrn/sam-quantized) is a drop-in but not faster (4.2 s vs 3.8 s). Decoder is the cost: 349 ms/call at full size, ~180 ms at half or quarter size. Held-out table: half-size decode 114 -> 116 matched borders but ex5 4->3 and ex14 9->7 worse; 1.5x: ex5 4->3 worse. Grid 10 and 768 px: blocked earlier. So v19 ships a Fast mode (half-size decode, opt-in, labelled) and keeps Accurate as the default. Not verified on a phone: WebGPU.
