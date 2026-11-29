@@ -9,7 +9,7 @@ import { gingivalTop } from "./gingival";
  * incisal curve following the lower lip, fixed papilla depth, template tooth shapes.
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
-export interface DesignTooth { name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" }
+export interface DesignTooth { name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line"; gumReal?: P2; gumDeltaMm?: number }
 export interface AutoDesign {
   teeth: DesignTooth[];
   gum: P2[]; // zeniths left to right
@@ -90,6 +90,11 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const mid = at(0), side = (at(-xk) + at(xk)) / 2;
     if (Number.isFinite(mid) && Number.isFinite(side)) { sag = Math.max(0.03 * Hc, Math.min(0.1 * Hc, mid - side)); arcBasis = "follows the lower lip curve (clamped to 3 to 10% of a central height)"; }
   }
+  // traced real incisal edge: bottom of each detected tooth box in plane coordinates; the parabola is only the fallback, the residuals of the traced teeth are interpolated
+  const baseEdge = (a: number) => -sag * Math.pow(a / xk, 2);
+  const resPts = sel.map((t) => { const dx = x0 + t.cx - midX, dy = y0 + t.by + t.bh - edgeY; const a = dx * cs + dy * sn, b = -dx * sn + dy * cs; return { a, r: b - baseEdge(a) }; }).sort((p, q) => p.a - q.a);
+  const resAt = (a: number) => { if (!resPts.length) return 0; if (a <= resPts[0].a) return resPts[0].r; for (let i = 0; i < resPts.length - 1; i++) if (a <= resPts[i + 1].a) { const f = (a - resPts[i].a) / ((resPts[i + 1].a - resPts[i].a) || 1); return resPts[i].r + f * (resPts[i + 1].r - resPts[i].r); } return resPts[resPts.length - 1].r; };
+  const edgeAt = (a: number) => baseEdge(a) + resAt(a);
   const zenLat = Math.min(1 / mmPerPx, 0.12 * Hc); // 1 mm more incisal, capped
   const teeth: DesignTooth[] = [];
   const corrections: string[] = [];
@@ -104,14 +109,22 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const slot = 2 - i; // 0 central, 1 lateral, 2 canine
       const w = W[i], a0 = off, a1 = off + w; off = a1;
       const m = ((a0 + a1) / 2) * sgn, xc = (a0 + a1) / 2;
-      const edgeB = -sag * Math.pow(xc / xk, 2) * (i === 2 ? 1 : 1);
-      const topB = i === 1 ? -Hc + zenLat : -Hc;
-      const zen = ((i === 2 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
-      const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, (-2 * sag * xc) / (xk * xk));
-      const fdi = (side === "R" ? 10 : 20) + slot + 1;
-      const h = edgeB - topB;
-      teeth.push({ name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: to(m + zen, topB), edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)" });
+      const edgeB = edgeAt(m);
       const det = mine[slot];
+      const topB = i === 1 ? -Hc + zenLat : -Hc; let fitGum = false; let realGum: { p: P2; b: number } | null = null;
+      if (det && photo) {
+        const gy0 = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
+        if (gy0 !== null && gy0 >= y0 + det.by - 0.02 * det.bh && gy0 <= y0 + det.by + 0.4 * det.bh) {
+          const dx = x0 + det.cx - midX, bb0 = -dx * sn + (gy0 - edgeY) * cs; // real gum level in plane coordinates
+          const hh = edgeB - bb0;
+          if (hh >= 0.6 * Hc && hh <= 1.15 * Hc) { fitGum = true; realGum = { p: { x: x0 + det.cx, y: gy0 }, b: bb0 }; }
+        }
+      }
+      const zen = ((i === 2 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
+      const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, sgn * ((edgeAt(m + w * 0.25) - edgeAt(m - w * 0.25)) / (w * 0.5)));
+      const fdi = (side === "R" ? 10 : 20) + slot + 1;
+      const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
+      teeth.push({ name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: to(m + zen, topB), edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
@@ -122,7 +135,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (photo) {
         const gy = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
         if (gy !== null && gy >= y0 + det.by - 0.02 * det.bh && gy <= y0 + det.by + 0.4 * det.bh) {
-          const hm = (y0 + det.by + det.bh - gy) * mmPerPx, hi = h * mmPerPx;
+          const hm = (y0 + det.by + det.bh - gy) * mmPerPx, hi = hIdeal * mmPerPx;
           tr.hMm = hm; tr.wh = dw / hm;
           if (Math.abs(hi - hm) >= tolMm) corrections.push(`${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)`);
         }
