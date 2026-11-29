@@ -9,6 +9,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const d = useMemo(() => autoDesign(input, src, calMm, ratioSet), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet]); // eslint-disable-line react-hooks/exhaustive-deps
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
   const [showPhoto, setShowPhoto] = useState(false);
+  const [showReal, setShowReal] = useState(false);
   useEffect(() => {
     if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
     const bb = d.bbox, w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
@@ -22,7 +23,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
       if (!after) continue;
       g.save(); g.scale(scale, scale); g.translate(-sx, -sy);
-      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420));
+      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal);
       g.restore();
     }
     // full-size copy for the saved image and the report
@@ -30,7 +31,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
     drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420));
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
-  }, [d, src]);
+  }, [d, src, showReal]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>Fewer than 3 upper teeth were found, so no design is drawn. Retake with the upper front teeth in view.</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
@@ -43,6 +44,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         </div>
       </div>
       <canvas ref={b} className="w-full h-auto rounded-xl" hidden={showPhoto} data-testid="design-after" />
+      {d && !d.gumShown && d.teeth.some((t) => t.real) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={showReal} onChange={(e) => setShowReal(e.target.checked)} data-testid="show-real" />Show the tooth outlines as photographed (dashed)</label>}
       <canvas ref={a} className="w-full h-auto rounded-xl" hidden={!showPhoto} data-testid="design-before" />
       <p className={`${muted} text-sm`}>An idealized proposal from ratios, not a trace and not a result. Widths in mm are estimates. For the dentist to review.</p>
       <div data-testid="design-corrections">

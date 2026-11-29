@@ -11,7 +11,7 @@ export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: numbe
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
  */
-export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number) {
+export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false) {
   const halo = (draw: () => void, color: string, w: number, dash: number[] = []) => {
     g.save(); g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash);
     g.strokeStyle = "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * 1.6; draw(); g.stroke();
@@ -54,12 +54,17 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   for (const t of d.teeth) {
     if (!d.gumShown && t.real) {
       // as photographed: thin dashed contour of the real tooth; proposal: solid thin outline on the real incisal edge and measured widths
-      halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
+      if (showReal) halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
       // fit the proposal to the visible part: same top and bottom as the real tooth (the lip hides the neck), ideal widths and shape
       const pY = t.poly.map((q) => q.y), rY = t.real.map((q) => q.y);
       const p0 = Math.min(...pY), p1 = Math.max(...pY), r0 = Math.min(...rY), r1 = Math.max(...rY);
       const k = p1 - p0 > 1e-6 ? (r1 - r0) / (p1 - p0) : 1;
-      const fit = t.poly.map((q) => ({ x: q.x, y: r0 + (q.y - p0) * k }));
+      // keep the proposal from running wider than the real tooth by more than 10 %, so canines do not lean out
+      const pX = t.poly.map((q) => q.x), rX = t.real.map((q) => q.x);
+      const pc = (Math.min(...pX) + Math.max(...pX)) / 2, rc = (Math.min(...rX) + Math.max(...rX)) / 2;
+      const pw = Math.max(...pX) - Math.min(...pX), rw = Math.max(...rX) - Math.min(...rX);
+      const kx = pw > 1e-6 ? Math.min(1, (1.1 * rw) / pw) : 1;
+      const fit = t.poly.map((q) => ({ x: rc + (q.x - pc) * kx, y: r0 + (q.y - p0) * k }));
       halo(toothPath(fit), "rgba(255,255,255,0.97)", lw * 0.55);
     } else halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.7);
   }
