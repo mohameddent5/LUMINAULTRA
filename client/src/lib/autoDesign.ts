@@ -102,10 +102,13 @@ let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("design
 /** Design mode: "own" draws each tooth at its own detected width and position (shape still idealized); "ideal" uses the ratio ladder (papers) with a pull toward the real tooth. */
 export function getDesignFit(): "own" | "ideal" { return curFit; }
 export function setDesignFit(f: "own" | "ideal"): void { curFit = f; try { localStorage.setItem("designFit", f); } catch { /* private mode */ } }
+let lastRefusal = "";
+export function getDesignRefusal(): string { return lastRefusal; }
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
   const GOLD = RATIO_SETS[ratioSet].r;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
-  if (up.length < 3) return null;
+  lastRefusal = "";
+  if (up.length < 3) { lastRefusal = `Only ${up.length} upper teeth were found.`; return null; }
   const { lines: lines0 } = autoLines(inp);
   const lines = calMm && lines0.cw && calMm > 3 && calMm < 15 ? { ...lines0, pxPerMm: lines0.cw / calMm } : lines0;
   const x0 = inp.region.x0, y0 = inp.region.y0;
@@ -288,6 +291,15 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     }
   }
   if (nGumFound >= 4) corrections.push(...lenCorr); else nLenSkipped += lenCorr.length;
+  {
+    // Never draw teeth that were not found: with fewer than 4 detected teeth, or none detected on one side, the other side and the midline would be invented.
+    const fitR = teeth.filter((t) => t.source === "fit" && t.side === "R").length, fitL = teeth.filter((t) => t.source === "fit" && t.side === "L").length;
+    if (fitted < 4 || fitR < 1 || fitL < 1) {
+      lastRefusal = `Only ${fitted} upper front teeth were found${fitR === 0 || fitL === 0 ? ", all on one side of the smile" : ""}. A design would have to invent the rest, so none is drawn.`;
+      return null;
+    }
+    lastRefusal = "";
+  }
   teeth.sort((a, b) => a.edge.x - b.edge.x);
   const gum = teeth.map((t) => t.zenith);
   // smooth scallop: half-cosine between neighbouring zeniths, fixed papilla depth, no sharp valleys
