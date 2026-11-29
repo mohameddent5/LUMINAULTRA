@@ -32,10 +32,9 @@ import {
 } from "lucide-react";
 import { consensus, type Consensus, type FrameRes } from "@/lib/consensus";
 import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
-import { RestDisplay } from "@/components/RestDisplay";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
-import { samRead, preloadSam } from "@/lib/samClient";
+import { samRead, preloadSam, resetSam } from "@/lib/samClient";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, type LM as LiveLM } from "@/lib/liveFace";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
@@ -755,7 +754,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 const GRADE_LIMIT_MS = 25000;
-const SAM_LIMIT_MS = 100000;
+const SAM_LIMIT_MS = 60000;
 
 async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promise<Graded> {
   try {
@@ -1309,6 +1308,7 @@ export default function Studio() {
           setTiming({ face: (tB - tA) / 1000, teeth: (tC - tB) / 1000 });
         } catch {
           live = false;
+          resetSam();
           g = { ...g, sam: null };
           note = "The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.";
         }
@@ -2274,19 +2274,9 @@ export default function Studio() {
                     ]} />
                   </>
                 )}
-                <details className={`rounded-2xl p-3 ${card}`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Optional: second photo at rest</summary>
-                {engine && region && originalRef.current && (
-                  <RestDisplay muted={muted} card={card} analyze={async (f) => {
-                    const url = URL.createObjectURL(f);
-                    try {
-                      const im = await loadImage(url);
-                      const c = toCanvas(im, im.naturalWidth, im.naturalHeight, 1280);
-                      const g = await refineWithSam(await gradeFrame(c));
-                      return g.analysis.face ? { face: g.analysis.face, teeth: g.engine && g.region ? g.engine.teeth : [], region: g.region || { x0: 0, y0: 0 } } : null;
-                    } finally { URL.revokeObjectURL(url); }
-                  }} />
+                {!samOk && !refining && originalRef.current && (
+                  <button className={primary} data-testid="retry-reading" onClick={() => void process(originalRef.current!, quickLm.current)}>Try the tooth reading again</button>
                 )}
-                </details>
                 {!shapeOk && <p role="status" className="rounded-xl p-3 bg-amber-200 text-black font-semibold">{t.shapeRefused}</p>}
 
               </>

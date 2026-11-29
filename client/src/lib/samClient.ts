@@ -41,3 +41,6 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
     w.postMessage({ type: "run", id, bitmap, roi }, [bitmap]);
   });
 }
+
+/** Stop a reading that ran too long and start fresh next time. */
+export function resetSam(): void { try { worker?.terminate(); } catch { /* already gone */ } worker = undefined; }
