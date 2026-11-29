@@ -1,6 +1,6 @@
 import type { SamTeeth, SamBox } from "./samTeeth";
 import { ensureSamFiles } from "./modelStore";
-import { samTeethRobust, preloadSam as preloadMain, getSamStage } from "./samTeeth";
+import { samTeethRobust, preloadSam as preloadMain, getSamStage, getPerf } from "./samTeeth";
 
 let worker: Worker | null | undefined;
 let seq = 0;
@@ -25,7 +25,7 @@ export function preloadSam(): void {
 
 export interface SamAttempt { label: string; ok: boolean; stage?: string; error?: string; env?: string; ms: number }
 /** What each try did, so the screen can show the real stage and error instead of a generic notice. */
-export const samReport: { attempts: SamAttempt[] } = { attempts: [] };
+export const samReport: { attempts: SamAttempt[]; perf: string[] } = { attempts: [], perf: [] };
 
 const HARD_MS = 240000;
 interface Plan { label: string; threads?: number; side: number; worker: boolean; limitMs: number }
@@ -51,6 +51,7 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
       const d = e.data;
       if (d.id !== id) return;
       if (d.progress !== undefined) { onProgress?.(d.progress); return; }
+      if (d.perf) samReport.perf = d.perf;
       done();
       if (d.error) reject(Object.assign(new Error(d.error), { stage: d.stage, env: d.env })); else resolve(d.res);
     };
@@ -85,7 +86,7 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
   const dbg = typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamFail") : null;
   if (dbg === "fail") throw new Error("test: engine failed");
   if (dbg === "hang") return new Promise<SamTeeth | null>(() => {});
-  samReport.attempts = [];
+  samReport.attempts = []; samReport.perf = [];
   const ps = plans();
   const canWorker = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof createImageBitmap !== "undefined";
   let last: unknown = null;
@@ -102,6 +103,7 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
         const g = globalThis as { __samThreads?: number; __samSide?: number };
         g.__samSide = p.side; if (p.threads) g.__samThreads = p.threads;
         res = await withStall((touch) => samTeethRobust(canvas, roi, (f) => { touch(); onProgress?.(f); }), p.limitMs, 40000, HARD_MS);
+        samReport.perf = getPerf();
       }
       samReport.attempts.push({ label: p.label, ok: true, ms: Math.round(performance.now() - t0) });
       return res;

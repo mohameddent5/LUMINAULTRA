@@ -36,7 +36,7 @@ import { consensus, type Consensus, type FrameRes } from "@/lib/consensus";
 import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
-import { samRead, preloadSam, resetSam, samReportText } from "@/lib/samClient";
+import { samRead, preloadSam, resetSam, samReportText, samReport } from "@/lib/samClient";
 import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
@@ -2127,7 +2127,7 @@ export default function Studio() {
                 )}
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  {timing && <p className="text-xs opacity-60" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.</p>}
+                  {timing && <p className="text-xs opacity-60" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` Detail: ${samReport.perf.join("; ")}.` : ""}</p>}
                   <DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),

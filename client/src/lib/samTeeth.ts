@@ -147,6 +147,7 @@ export async function samTeeth(
   samStage = "finding teeth";
 
   console.info(`[sam] encoder ${Math.round(performance.now() - tEnc0)} ms, load+prep ${Math.round(tEnc0 - t0)} ms`);
+  perfLog(`pass ${sw}x${sh}: load+prep ${((tEnc0 - t0) / 1000).toFixed(1)} s, encoder ${((performance.now() - tEnc0) / 1000).toFixed(1)} s`);
   const lt0 = pct(lum, 50) * 0.95;
   const rt0 = pct(red, 70);
   let lastFrac = 0;
@@ -208,6 +209,7 @@ export async function samTeeth(
     }
   }
 
+  perfLog(`grid decode ${((performance.now() - tEnc0) / 1000).toFixed(1)} s after the encoder started, ${cands.length} candidates`);
   console.info(`[sam] decode done at ${Math.round(performance.now() - t0)} ms, ${cands.length} candidates`);
   // drop duplicates
   cands.sort((a, b) => b.iou - a.iou);
@@ -439,7 +441,10 @@ function autoToothRoi(canvas: Cvs): SamBox | null {
  * samTeeth with fallbacks for a refused frame: (1) retry at 0.8x and 1.25x (the finder is size-sensitive),
  * (2) with no face ROI, retry inside an automatic tooth-colour ROI, at those scales too.
  */
+export function perfLog(s: string): void { const g = globalThis as { __samPerf?: string[] }; (g.__samPerf ||= []).push(s); }
+export function getPerf(): string[] { return (globalThis as { __samPerf?: string[] }).__samPerf || []; }
 export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
+  (globalThis as { __samPerf?: string[] }).__samPerf = [];
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
