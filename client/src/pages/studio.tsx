@@ -34,7 +34,8 @@ import { consensus, type Consensus, type FrameRes } from "@/lib/consensus";
 import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { RestDisplay } from "@/components/RestDisplay";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
-import { samTeethRobust, preloadSam, type SamTeeth } from "@/lib/samTeeth";
+import type { SamTeeth } from "@/lib/samTeeth";
+import { samRead, preloadSam } from "@/lib/samClient";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, type LM as LiveLM } from "@/lib/liveFace";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
@@ -767,7 +768,7 @@ async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promi
       const mh = Math.max(...ys) - Math.min(...ys);
       roi = { x: Math.min(...xs) - mw * 0.1, y: Math.min(...ys) - mh * 0.3, w: mw * 1.2, h: mh * 1.6 };
     }
-    const sam = await samTeethRobust(sc, roi, onProgress);
+    const sam = await samRead(sc, roi, onProgress);
     const k = k0 * (sam?.scale ?? 1);
     if (!sam) return { ...g, sam: null };
     const region = buildRegion(c, g.analysis.polygon);

@@ -15,6 +15,10 @@ import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 
+type Cvs = HTMLCanvasElement | OffscreenCanvas;
+/** A scratch canvas that works on the page and inside a worker. */
+function mkCanvas(): any { return typeof document !== "undefined" ? document.createElement("canvas") : new OffscreenCanvas(1, 1); }
+
 const ENC_URL = `${import.meta.env.BASE_URL}models/mobilesam_encoder.onnx`;
 const DEC_URL = `${import.meta.env.BASE_URL}models/mobilesam_decoder.onnx`;
 
@@ -69,7 +73,7 @@ const SAT_LIMIT = 0.12;
 const SAT_SCALE = 0.65;
 
 export async function samTeeth(
-  canvas: HTMLCanvasElement,
+  canvas: Cvs,
   roi?: SamBox | null,
   onProgress?: (f: number) => void,
 ): Promise<SamTeeth | null> {
@@ -83,7 +87,7 @@ export async function samTeeth(
   const sc = 1024 / Math.max(rw, rh);
   const sw = Math.round(rw * sc);
   const sh = Math.round(rh * sc);
-  const c = document.createElement("canvas");
+  const c = mkCanvas();
   c.width = sw;
   c.height = sh;
   const cx = c.getContext("2d", { willReadFrequently: true })!;
@@ -109,7 +113,7 @@ export async function samTeeth(
   const Q = 0.5;
   const ow = Math.round(sw * Q), oh = Math.round(sh * Q);
   const n = ow * oh;
-  const hc = document.createElement("canvas");
+  const hc = mkCanvas();
   hc.width = ow; hc.height = oh;
   const hx = hc.getContext("2d", { willReadFrequently: true })!;
   hx.drawImage(c, 0, 0, ow, oh);
@@ -373,9 +377,9 @@ export async function samTeeth(
 const MIN_FALLBACK_TEETH = 5;
 
 /** Box around the biggest bright, low-red blob (tooth-like colour), padded. Used only when no face ROI is known. NEITHER-sourced thresholds. */
-function autoToothRoi(canvas: HTMLCanvasElement): SamBox | null {
+function autoToothRoi(canvas: Cvs): SamBox | null {
   const w = 160, h = Math.max(8, Math.round((canvas.height / canvas.width) * 160));
-  const c = document.createElement("canvas");
+  const c = mkCanvas();
   c.width = w; c.height = h;
   const cx = c.getContext("2d", { willReadFrequently: true })!;
   cx.drawImage(canvas, 0, 0, w, h);
@@ -415,14 +419,14 @@ function autoToothRoi(canvas: HTMLCanvasElement): SamBox | null {
  * samTeeth with fallbacks for a refused frame: (1) retry at 0.8x and 1.25x (the finder is size-sensitive),
  * (2) with no face ROI, retry inside an automatic tooth-colour ROI, at those scales too.
  */
-export async function samTeethRobust(canvas: HTMLCanvasElement, roi?: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
+export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
   const first = await samTeeth(canvas, roi, onProgress);
   if (first) return first;
   const scaled = (f: number) => {
-    const c2 = document.createElement("canvas");
+    const c2 = mkCanvas();
     c2.width = Math.round(canvas.width * f); c2.height = Math.round(canvas.height * f);
     c2.getContext("2d")!.drawImage(canvas, 0, 0, c2.width, c2.height);
     return c2;
