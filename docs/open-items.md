@@ -146,3 +146,9 @@ Nov 29 2:15: the traced-gum line was drawn on his degraded selfie (4+ teeth) and
 
 ## Oblique proxy set (Nov 29, 10:40)
 Generator: /tmp/obl (projective yaw-like squeeze of one side, 3 strengths, mirrored, plus a low-res and 6 degree rotated variant), 6 held-out sources x 4. Teeth found vs the unmodified photo, v25 finder: ex2 6/6/6/5, ex4 6/7/5/4, ex7 7/4/7/6, ex11 6/5/7/6 (base 8), ex13 10/9 (base 10). Old finder, ex2 only: 7/6/5. Weak cases: ex4 yawLow 4, ex7 yawS 4, ex11 yawS 5. ex7 yawS: the row found 4 teeth, the pool held 4 narrow masks (about 30 px wide vs a 62 px median) on the compressed side, which the sloped row did not take in. Next: width-ratio and spacing rule for a compressed side, gated on the held-out table.
+
+## Nov 30 (master spec adoption)
+- Mohamed's three spec docs adopted as the roadmap; merged working copy at docs/merged-spec.md. Binding order: M12 -> M14 -> M15 -> M13 -> M11 -> M7 -> M1 -> M16 -> M2 -> M10 -> M4 -> M3 -> M8 -> M9 -> M5, M17 continuous.
+- Subject-grouped split applied: dev 19 photos / locked 13 photos (locked never tuned on); recorded at /downloads/eval-split.private.json (private, not in git).
+- M12 box-level variant dataset (120 runs over 12 dev photos x 9 variants + orig) in progress.
+- Measured gaps to close: rot8 IoU 0.59, small-scale IoU 0.13 (diastema photo); run-to-run nondeterminism on 2 photos.
