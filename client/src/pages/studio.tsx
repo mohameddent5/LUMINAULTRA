@@ -8,7 +8,7 @@ import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
-import { bracesSuspected, tooth_hardware } from "@/lib/bracesCheck";
+import { bracesSuspected, tooth_hardware, bracketProxy } from "@/lib/bracesCheck";
 import { INTENDED_USE } from "@/lib/intendedUse";
 import { PeakTracker, measureFrame } from "@/lib/peakGum";
 import { estimatePose, type PoseEstimate } from "@/lib/poseDepth";
@@ -1749,7 +1749,7 @@ export default function Studio() {
     if (quality) for (const sg of quality.signals) if (!sg.ok && !sg.warnOnly) flags.push(`photo check "${sg.id}" did not pass, so tooth boxes may be off`);
     if (engine && bracesSuspected(engine)) {
       const nHw = engine.teeth.filter((t) => tooth_hardware(t) >= 0.12).length;
-      flags.push(`Braces or brackets look present on about ${nHw} of ${engine.teeth.length} teeth: outlines are less reliable there.`);
+      flags.push(`Braces or brackets look present on about ${nHw} of ${engine.teeth.length} teeth: outlines are less reliable there.${bracketProxy(engine).length ? ` Bracket-like marks (proxy, smoke test only, not validated localization) on ${bracketProxy(engine).length} teeth.` : ""}`);
     }
     else if (engine && lesionFlags(engine).length) flags.push(`Possible decay colour cue on ${lesionFlags(engine).length} tooth/teeth: possible, needs clinical exam (colour only, not a diagnosis; ~29% of non-decay dev photos also carry a flag). ${INVESTIGATIONAL.en}`);
     return renderDentistReport({
@@ -2123,7 +2123,7 @@ export default function Studio() {
                     )}
                     {/* Caries colour prompt is report-only (Mohamed, Nov 30): not shown on the live screen. */}
                     {bracesSuspected(engine) ? (
-                      <p className={`text-base ${muted}`} data-testid="flag-braces">Braces or brackets may be present. Check by eye. No decay flags are shown.</p>
+                      <p className={`text-base ${muted}`} data-testid="flag-braces">Braces or brackets may be present. Check by eye. No decay flags are shown.{bracketProxy(engine).length > 0 && ` Bracket-like marks found on ${bracketProxy(engine).length} of ${engine?.teeth.length} teeth (proxy from colour and edge cues, smoke-tested on 3 braces photos only, not validated localization).`}</p>
                     ) : quality.acceptable && tier === "C" && rowSuspect ? (
                       <p className={`text-base ${muted}`}>The tool may have found the lower front teeth instead of the upper ones, so no design is drawn. Retake with the upper front teeth fully visible, or check them by eye.</p>
                     ) : quality.acceptable ? null : (

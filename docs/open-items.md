@@ -307,3 +307,10 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
 - Six of 16 photos have a majority of 3/5 or less (ex12, ex19, ex8, ex14, 7c8be190, 9287a1df): the count itself is unstable on those. That disagreement is a usable low-confidence signal ("read changes under small photo changes"), not an accuracy measure.
 - Not shipped: an in-app consensus needs about 5x finder runtime per photo and I have no ground-truth count on the variants to show it is MORE correct than a single read. Honest status: an optional "stability check" is a candidate, accuracy gain unproven.
 - M16: complete (raw/refined/constrained stages measured, reported, flagged). M8 per-bracket masking/centres blocked: no labeled appliance examples (ex14, ex19, 9287a1df, 7c8be190 have no bracket labels).
+
+## Mohamed's five-item directive (Nov 30, 10:18 PM) - status
+1. M8 bracket PROXY (bracketProxy in bracesCheck.ts): largest compact blob of hardware-like pixels (edge step, blue cast, low-saturation metal glint) in the mid-crown band of each tooth, tooth pixels from the mask crop. Runs only when the existing braces call is true, so non-braces photos cannot change (unit test pins this). Smoke test only, NOT validated localization: viewed overlays on 3 braces photos (ex19, 9287a1df, 7c8be190). By eye most centres sit on or beside a bracket; some land on Mohamed's ink marks (the photos carry hand labels) and ex19 finds only 2 of 6 teeth. ex14 is not covered (the braces call misses it). Not an angulation landmark yet.
+2. M14 stability button: re-reads under dark, bright, blur, noise; reports agreement of the upper-tooth count (4 of 5 working bar from the M12 dev variants). Measures agreement between re-reads, not accuracy.
+3. Caries prompt: report-only, "possible, needs clinical exam"; removed from the live screen and from tiering (a decayed photo no longer drops to tier C or CHECK mode on colour alone).
+4. Subject grouping: split v3, UNVERIFIED (docs/eval-split-subjects.md): 3ec67f9a locked->dev, 4 uncertain photos quarantined, locked 8, dev 20.
+5. Second annotator skipped: limitation recorded in docs/annotation-protocol.md.

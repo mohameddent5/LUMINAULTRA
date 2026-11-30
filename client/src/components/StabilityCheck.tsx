@@ -15,7 +15,7 @@ export function StabilityCheck({ src, originalCount, read, caseKey, muted }: { s
   return (
     <div className="space-y-1" data-testid="stability">
       <button type="button" className="underline text-base min-h-[44px] disabled:opacity-50" onClick={go} disabled={!src || !!busy} data-testid="stability-run">
-        {busy ? `Checking stability ${busy.done} of ${busy.total}...` : "Stability check (slower, 4 extra reads)"}
+        {busy ? `Checking stability ${busy.done} of ${busy.total}...` : "Check agreement between re-reads (slower, 4 extra reads)"}
       </button>
       {res && (
         <p className={`text-base ${res.stable ? muted : "text-amber-600"}`} data-testid="stability-result">{stabilityNote(res)}</p>

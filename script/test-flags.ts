@@ -1,4 +1,5 @@
 /** lesionFlags and bracesCheck on synthetic teeth. Run with `npm run test:flags`. Behaviour pins only, not accuracy claims. */
+import { bracketProxy } from "../client/src/lib/bracesCheck";
 import { readFileSync } from "fs";
 import { lesionFlags, INVESTIGATIONAL } from "../client/src/lib/lesionFlags";
 import { bracesSuspected, tooth_hardware } from "../client/src/lib/bracesCheck";
@@ -31,6 +32,7 @@ check("braces: null engine false", bracesSuspected(null) === false);
 check("braces: clean row false", bracesSuspected(eng([1, 2, 3, 4, 5].map((i) => tooth(i, smooth)))) === false);
 check("braces: edge-heavy row true", bracesSuspected(eng([1, 2, 3, 4, 5].map((i) => tooth(i, checker)))) === true);
 check("braces: blue-cast row true", bracesSuspected(eng([1, 2, 3, 4, 5].map((i) => tooth(i, blue)))) === true);
+check("bracket proxy: null engine and non-braces row give none (cannot change non-braces output)", bracketProxy(null).length === 0 && bracketProxy(eng([1, 2, 3, 4, 5].map((i) => tooth(i, smooth)))).length === 0);
 check("braces: 1 of 5 edge-heavy false", bracesSuspected(eng([tooth(1, checker), ...[2, 3, 4, 5].map((i) => tooth(i, smooth))])) === false);
 check("investigational label present in English and Arabic", /Investigational/.test(INVESTIGATIONAL.en) && /dentist/.test(INVESTIGATIONAL.en) && /[\u0600-\u06FF]/.test(INVESTIGATIONAL.ar));
 check("detection unchanged by the label: same flags as before", JSON.stringify(lesionFlags(eng([tooth(1, white), tooth(2, dark)])).map((x) => x.id)) === "[2]");

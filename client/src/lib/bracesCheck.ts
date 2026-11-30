@@ -55,3 +55,71 @@ export function bracesSuspected(e: TeethEngine | null): boolean {
 export function bracesDiag(e: TeethEngine): { m1: number[]; m3: number[]; blue: number[] } {
   return { m1: e.teeth.map((t) => tooth_hardware(t, 1)), m3: e.teeth.map((t) => tooth_hardware(t, 3)), blue: e.teeth.map((t) => box_blue(e, t)) };
 }
+
+/**
+ * M8 bracket PROXY. Not a bracket detector and not validated localization. Per tooth it looks for one compact blob of
+ * "hardware-like" pixels (strong local luminance step, or a blue cast, or a bright low-saturation metal glint) in the
+ * middle band of the tooth box, and reports its centre. A smoke test on four braces photos only checked that centres
+ * mostly land on visible brackets by eye. It can fire on specular enamel, restorations and wire shadows, and it
+ * misses brackets the tooth mask cut away. Only used when braces are already suspected; never feeds a measurement.
+ */
+export type BracketProxy = { id: number; x: number; y: number; area: number };
+export function bracketProxy(e: TeethEngine | null): BracketProxy[] {
+  if (!e || !bracesSuspected(e)) return [];
+  const er = e.erased;
+  const out: BracketProxy[] = [];
+  for (const t of e.teeth) {
+    const W = t.bw, H = t.bh;
+    if (W < 12 || H < 12) continue;
+    // middle band: brackets sit mid-crown, away from the incisal edge and the gum
+    const x0 = Math.floor(W * 0.15), x1 = Math.ceil(W * 0.85), y0 = Math.floor(H * 0.25), y1 = Math.ceil(H * 0.8);
+    const w = x1 - x0, h = y1 - y0;
+    const lum = new Float32Array(w * h), mask = new Uint8Array(w * h);
+    // tooth pixels come from the tooth's own mask crop, the rest from the erased frame (the mask cuts brackets out)
+    const px = (X: number, Y: number) => {
+      const lx = X - t.bx, ly = Y - t.by;
+      if (lx >= 0 && ly >= 0 && lx < W && ly < H) {
+        const k = (ly * W + lx) * 4;
+        if (t.own.data[k + 3] > 0) return [t.own.data[k], t.own.data[k + 1], t.own.data[k + 2]] as const;
+      }
+      if (X < 0 || Y < 0 || X >= er.width || Y >= er.height) return null;
+      const i = (Y * er.width + X) * 4;
+      return [er.data[i], er.data[i + 1], er.data[i + 2]] as const;
+    };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = px(t.bx + x0 + x, t.by + y0 + y);
+      lum[y * w + x] = p ? 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2] : 0;
+    }
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const p = px(t.bx + x0 + x, t.by + y0 + y);
+      if (!p) continue;
+      const step = Math.abs(lum[y * w + x] - lum[y * w + x + 1]) + Math.abs(lum[y * w + x] - lum[(y + 1) * w + x]);
+      const mx = Math.max(...p), mn = Math.min(...p), sat = mx ? (mx - mn) / mx : 0;
+      const metal = sat < 0.15 && (lum[y * w + x] > 215 || lum[y * w + x] < 70) && step > 25;
+      if (step > 70 || (p[2] > p[0] + 30 && p[2] > p[1] + 10) || metal) mask[y * w + x] = 1;
+    }
+    // largest 4-connected blob
+    const seen = new Uint8Array(w * h);
+    let best: { n: number; sx: number; sy: number } | null = null;
+    for (let s = 0; s < w * h; s++) {
+      if (!mask[s] || seen[s]) continue;
+      const stack = [s]; seen[s] = 1;
+      let n = 0, sx = 0, sy = 0;
+      while (stack.length) {
+        const c = stack.pop()!, cx = c % w, cy = (c - cx) / w;
+        n++; sx += cx; sy += cy;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const ni = ny * w + nx;
+          if (mask[ni] && !seen[ni]) { seen[ni] = 1; stack.push(ni); }
+        }
+      }
+      if (!best || n > best.n) best = { n, sx, sy };
+    }
+    const frac = best ? best.n / (w * h) : 0;
+    // compact blob only: too small is noise, too large is a wire run or a dark gap
+    if (best && frac >= 0.02 && frac <= 0.3) out.push({ id: t.id, x: t.bx + x0 + best.sx / best.n, y: t.by + y0 + best.sy / best.n, area: best.n });
+  }
+  return out;
+}
