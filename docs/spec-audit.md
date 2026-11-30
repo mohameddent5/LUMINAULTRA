@@ -91,7 +91,7 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | M12.4 | CV or ICC per metric, Bland-Altman, subgroup breakdown | not done | - | Only spread (median, max) per metric and per photo; no ICC or Bland-Altman. |
 | M12.5 | Targets: angles +/-1.5 deg, ratios 5%, outline ~2 px, zero overlaps | not done | m12-baseline-full.private.json | Measured and not met: cant max spread 7.13 deg; 65% of labelled borders within 14 px. |
 | M12.6 | Photo-quality gate: poor photos get a warning, not a confident overlay | done and verified | captureQuality.ts, test:capture |  |
-| M12.7 | Automate before/after images; run the harness in CI | not done | - | No CI workflow in the repo; the harness is run by hand. |
+| M12.7 | Automate before/after images; run the harness in CI | done but limited | .github/workflows/ci.yml | CI runs tsc and npm test only. Not yet run on GitHub; the eval harness and before/after images are still manual. |
 | B7.1 | Run inference in a Web Worker; cache model files; lighter fallback | done but limited | samWorker.ts, modelStore.ts | SAM runs in a worker and models are cached. Face landmarking is on the main thread. No separate lighter fallback model. |
 | B7.2 | Check SAM licensing before shipping | done and verified | client/public/models/MOBILESAM_LICENSE.txt | MobileSAM licence file shipped; not a legal review. |
 | B7.3 | Treat outputs as measurements with calibrated uncertainty (conformal/TTA); abstain when high | done but limited | stability.ts, metricResult.ts | Abstain exists. Uncertainty is stated as spreads and notes; no conformal calibration. The stability check is an agreement test, not calibrated uncertainty. |
@@ -121,7 +121,7 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | S3.2 | Canonical normalised [0,1] coordinate space across module boundaries | not done | - | Modules pass canvas pixels and crop-local coordinates; no normalised canonical space. |
 | S3.3 | Cap segmentation resolution (1536 px long edge) and release sessions, tensors, bitmaps after each pass | done but limited | studio.tsx 1280 cap | Working resolution is capped at 1280 (stricter). The SAM session is kept for reuse rather than released after each pass. |
 | S3.4 | Zero third-party runtime requests; self-host model, wasm, task files | done but limited | client/public/models, mediapipe | Models and wasm are self-hosted. The Google Fonts links were removed in the follow-up commit (system sans-serif fallback). Not checked: a full network capture of the live page. |
-| S3.5 | Verify SHA-256 of model files before execution | not done | - | No hash verification at load. |
+| S3.5 | Verify SHA-256 of model files before execution | done but limited | client/public/models/SHA256SUMS, script/test-model-hashes.mjs | Hashes are checked in npm test (build time), not in the browser at load. |
 | S4.1 | Geometric augmentation allowed; no pseudo-labels or generative edits as truth | done and verified | docs/annotation-protocol.md |  |
 | S4.2 | Immutable edit audit trail: keep automated and adjusted polygons in state and export, with maxShiftPx/meanShiftPx | done but limited | f8481ef | Session log with max/mean shift for reference lines. Not stored in the export payload; contour polygons are not editable. |
 | S4.3 | MetricResult<T> locked in schema.ts before M12 | done but limited | client/src/lib/metricResult.ts | Interface matches the spec fields exactly but lives in metricResult.ts, not shared/schema.ts, and was added after the harness started. |
