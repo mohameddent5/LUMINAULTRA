@@ -152,3 +152,15 @@ Generator: /tmp/obl (projective yaw-like squeeze of one side, 3 strengths, mirro
 - Subject-grouped split applied: dev 19 photos / locked 13 photos (locked never tuned on); recorded at /downloads/eval-split.private.json (private, not in git).
 - M12 box-level variant dataset (120 runs over 12 dev photos x 9 variants + orig) in progress.
 - Measured gaps to close: rot8 IoU 0.59, small-scale IoU 0.13 (diastema photo); run-to-run nondeterminism on 2 photos.
+
+## Nov 30 - M12 first numbers (120-run variant dataset, 12 dev photos, v40 finder)
+
+Photometric reproducibility (orig + blur/bright/dark/noise, 11 photos):
+- tooth-count range: median 1, max 3 (target: identical)
+- row-cant range: median 1.97 deg, max 9.91 deg (target +/-1.5)
+- midline spread: median 30 px @1280, max 105 px
+- width-ratio relative spread: median 22%, max 71% (target 5%)
+Box IoU vs orig: dark 0.94, noise 0.85, blur 0.85, bright 0.75; geometric uncorrected: small 0.62, persp 0.37, rot8 0.34, rotm12 0.26, offcrop 0.24.
+Refusals: ex12 (blur, rotm12); ex14 braces reads only 4/10 conditions (refuses dark, bright, noise, small, rot8, offcrop, rotm12).
+Read rates per class: persp 12/12, blur/dark/noise/bright/offcrop/rot8/small 11/12, rotm12 10/12.
+Conclusion: photometric changes alone move counts, cant, midline and widths well beyond spec targets; geometric transforms are uncorrected (M11 work). Raw data /tmp/hc/res3.jsonl, analysis /downloads/m12-stability-v40.private.txt.
