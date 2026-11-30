@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
 import type { ScreenInput } from "@/lib/screening";
-import { drawDesignOverlay, designExport } from "@/lib/designDraw";
+import { drawDesignOverlay, designExport, cleanOpts } from "@/lib/designDraw";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
@@ -12,6 +12,9 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [showPhoto, setShowPhoto] = useState(false);
   const [showReal, setShowReal] = useState(false);
   const [markers, setMarkers] = useState(false);
+  const [cBoxes, setCBoxes] = useState(false);
+  const [cGrid, setCGrid] = useState(false);
+  cleanOpts.boxes = cBoxes; cleanOpts.grid = cGrid;
   const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("proposal");
   useEffect(() => {
     if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
@@ -34,7 +37,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
     drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
-  }, [d, src, showReal, layer, markers]);
+  }, [d, src, showReal, layer, markers, cBoxes, cGrid]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
@@ -56,6 +59,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         <button type="button" className={btn(fit === "own")} aria-pressed={fit === "own"} data-testid="fit-own" onClick={() => { setDesignFit("own"); setFit("own"); }}>Fitted to each tooth</button>
         <button type="button" className={btn(fit === "ideal")} aria-pressed={fit === "ideal"} data-testid="fit-ideal" onClick={() => { setDesignFit("ideal"); setFit("ideal"); }}>Ideal proportions</button>
       </div>
+      {layer === "clean" && <div className="flex gap-4 text-sm"><label className="flex items-center gap-2 min-h-[40px]"><input type="checkbox" checked={cBoxes} onChange={(e) => setCBoxes(e.target.checked)} data-testid="clean-boxes" />Tooth boxes</label><label className="flex items-center gap-2 min-h-[40px]"><input type="checkbox" checked={cGrid} onChange={(e) => setCGrid(e.target.checked)} data-testid="clean-grid" />Proportion grid</label></div>}
       {layer === "traced" && <label className="flex items-center gap-2 min-h-[40px] text-sm"><input type="checkbox" checked={markers} onChange={(e) => setMarkers(e.target.checked)} data-testid="show-contacts" />Show markers: contact points (cyan, from the outlines) and the estimated gum edge (pink, only where found, can sit inside the crown)</label>}
       <canvas ref={b} className="w-full h-auto rounded-xl" hidden={showPhoto} data-testid="design-after" />
       {d && !d.gumShown && d.teeth.some((t) => t.real) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={showReal} onChange={(e) => setShowReal(e.target.checked)} data-testid="show-real" />Show the tooth outlines as photographed (dashed)</label>}

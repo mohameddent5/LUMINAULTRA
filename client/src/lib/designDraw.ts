@@ -190,6 +190,7 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
   for (const t of d.teeth) halo(toothPath(t.poly), "rgba(255,255,255,0.95)", lw * 0.5, [lw * 2, lw * 1.5]);
 }
 
+export const cleanOpts = { boxes: false, grid: false };
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
   const tc = tracedContours(d);
@@ -199,6 +200,13 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     const big = sm.map((q) => ({ x: cx + (q.x - cx) * 1.03, y: cy + (q.y - cy) * 1.03 }));
     halo(toothPath(big), "rgba(255,255,255,0.95)", lw * 0.45);
   }
+  if (cleanOpts.boxes) for (const t of tc) { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); halo(() => { g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); }, "rgba(255,255,255,0.55)", lw * 0.3); }
+  if (cleanOpts.grid && tc.length) {
+    const ys = tc.flatMap((t) => t.pts.map((q) => q.y)), gy0 = Math.min(...ys) - 6 * lw, gy1 = Math.max(...ys) + 6 * lw;
+    const xsB = Array.from(new Set(tc.flatMap((t) => { const xs = t.pts.map((q) => q.x); return [Math.min(...xs), Math.max(...xs)]; }).map((x) => Math.round(x))));
+    for (const x of xsB) halo(() => { g.beginPath(); g.moveTo(x, gy0); g.lineTo(x, gy1); }, "rgba(255,255,255,0.4)", lw * 0.25, [lw * 2, lw * 1.5]);
+  }
+  { const pl = d.plane; halo(() => { g.beginPath(); g.moveTo(pl[0].x, pl[0].y); g.lineTo(pl[1].x, pl[1].y); }, "rgba(255,255,255,0.6)", lw * 0.35); }
   halo(() => { g.beginPath(); g.moveTo(d.midline[0].x, d.midline[0].y); g.lineTo(d.midline[1].x, d.midline[1].y); }, "rgba(252,211,77,0.95)", lw * 0.6);
   const ec = d.edgeCurve;
   if (ec && ec.length > 2) halo(() => { g.beginPath(); g.moveTo(ec[0].x, ec[0].y); for (let i = 1; i < ec.length; i++) g.lineTo(ec[i].x, ec[i].y); }, "rgba(252,211,77,0.95)", lw * 0.6);
