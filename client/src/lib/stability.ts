@@ -75,6 +75,6 @@ export async function runStability(
 
 export function stabilityNote(r: StabilityResult): string {
   const shown = r.counts.map((c) => (c === null ? "refused" : String(c))).join(", ");
-  if (r.stable) return `Stable: ${r.agree} of ${r.of} reads found ${r.majority} upper teeth (${shown}). This checks consistency only, not correctness.`;
-  return `Unstable: only ${r.agree} of ${r.of} reads agree${r.majority !== null ? ` on ${r.majority} upper teeth` : ""} (reads: ${shown}). The tooth count changes under small photo changes, so check the outlines and numbers by eye. The 4-of-5 bar is a working threshold from 16 dev photos, not validated.`;
+  if (r.stable) return `Stable: ${r.agree} of ${r.of} reads found ${r.majority} upper teeth (${shown}). This measures agreement between re-reads, not accuracy: a stable count can still be wrong.`;
+  return `Unstable: only ${r.agree} of ${r.of} reads agree${r.majority !== null ? ` on ${r.majority} upper teeth` : ""} (reads: ${shown}). The re-reads disagree, so the tooth count is not stable under small photo changes. This is agreement between reads, not accuracy. Check the outlines and numbers by eye. The 4-of-5 bar is a working threshold from 16 dev photos, not validated.`;
 }

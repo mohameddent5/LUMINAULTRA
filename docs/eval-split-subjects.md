@@ -1,4 +1,4 @@
-# Subject grouping for the dev / locked split (decided Nov 30, version 2)
+# Subject grouping for the dev / locked split (Nov 30, version 3) - UNVERIFIED
 
 Decided by the build agent by looking at the photos side by side (Mohamed delegated this; he does not need to confirm). It is a visual judgment, NOT identity data. Wrong groupings are possible; the safe direction was chosen: when two photos plausibly share a subject, both go to dev.
 
@@ -9,3 +9,6 @@ Groups (photo ids as in the private split file):
 - Checked and kept apart: aa3fa16b vs ex12 and ex2/ex10 (different beard and dentition), f287be54 and 5ac0b880 vs ex11/ex15/ex17 (different arches), ex16, ex26, ex27 (distinct).
 - Rule going forward: any new photo whose subject is the same as a dev photo goes to dev; locked stays subject-disjoint from dev. Split file is versioned with a changelog, never silently edited.
 - Limitation: single annotator, subject grouping unverified by the subjects themselves.
+
+## Quarantine (version 3, after review)
+Visual comparison can keep obvious duplicates together but cannot prove two crops are different people. The split is therefore labeled UNVERIFIED. Uncertain photos are quarantined out of the locked set (not scored, not tuned on): ex16, image-aa3fa16b, image-f287be54, image-5ac0b880 (intraoral close-ups or beard-and-mouth crops that cannot be told apart from dev photos by eye). Locked is now 8 face portraits (ex20 to ex27), distinct from the dev faces by eye only. Dev 20, locked 8, quarantine 4. Any claim from the locked set carries the word "unverified subject split".

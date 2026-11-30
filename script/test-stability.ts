@@ -12,6 +12,6 @@ check("a refused read makes it unstable", !d.stable && d.agree === 4);
 const e = summarizeStability([6, 6, 4, 4, 5]);
 check("2 of 5 unstable", !e.stable && e.majority === 6 || !e.stable);
 check("note says unstable and names the limit", /Unstable/.test(stabilityNote(c)) && /not validated/.test(stabilityNote(c)));
-check("stable note says consistency only", /consistency only/.test(stabilityNote(a)));
+check("stable note says consistency only", /agreement between re-reads, not accuracy/.test(stabilityNote(a)));
 check("empty input is unstable", !summarizeStability([]).stable);
 if (f) { console.log(`stability: ${f} FAILED`); process.exit(1); } else console.log("stability: all checks passed");
