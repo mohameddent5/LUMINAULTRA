@@ -47,7 +47,7 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean, scal
 <div class="meta"><span>Patient ID: ________</span><span>Date: ${esc(new Date().toLocaleString())}</span><span>Scale: ${esc(scaleText)}</span><span>Mode: single photo, no depth</span></div>
 <h2>KEY FINDINGS (${key.length})</h2>${key.length ? key.map(card).join("") : "<div class='card'>No measured parameter is outside its goal on this photo. Still verify clinically.</div>"}
 <h2>OTHER PARAMETERS (the rest are in the key findings above)</h2><table><tr><th>Measure</th><th>Value</th><th>Goal</th><th>Flag</th></tr>${snap}</table>
-<h2>ADDITIONAL OBSERVATIONS</h2><div class="card">Heights in the design are derived (width / 0.78), not measured; 8.5 mm and 12.2 mm are population averages. Numbers come from a face mesh and rough tooth boxes (about 5 to 15% error); gum show and mm values are estimates (about 1 mm). Decay flags are investigational.</div>
+<h2>ADDITIONAL OBSERVATIONS</h2><div class="card">Heights in the design are derived (width / 0.78), not measured. Numbers come from a face mesh and rough tooth boxes (about 5 to 15% error); gum show and mm values are estimates (about 1 mm). Decay flags are investigational.</div>
 <h2>PRE-SESSION CONSIDERATIONS</h2><ul style="padding:0">${list.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></body></html>`);
   w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
 }

@@ -39,14 +39,10 @@ export const CENTRAL_WIDTH_MM = 8.5;
 /** horizontal visible iris diameter used as the scale: 12.2 mm, the constant of Sci Rep 2023 (https://www.nature.com/articles/s41598-023-40839-6; 94 subjects, mean absolute error 2.9% horizontal and 4.3% vertical on facial distances, not teeth). Corneal diameter studies give SD about 0.4 to 0.5 mm (about 4%). */
 export const IRIS_MM = 12.2;
 
-/** Which scale to use for mm: the dentist's own width, else the iris (if the implied central width is plausible), else the assumed width. */
-export function scaleOf(L: RefLines): { ppm: number; tag: "calibrated" | "iris" | "assumed"; errPct: number; text: string } {
+/** Scale for mm: only the dentist's caliper entry. Otherwise tag "assumed" is internal only and every mm output is gated off (Supplement M11: no assumed iris or central width). */
+export function scaleOf(L: RefLines): { ppm: number; tag: "calibrated" | "assumed"; errPct: number; text: string } {
   if (L.pxPerMm) return { ppm: L.pxPerMm, tag: "calibrated", errPct: 5, text: "calibrated on the entered central width" };
-  if (L.irisPx && L.cw) {
-    const ppm = L.irisPx / IRIS_MM, cwMm = L.cw / ppm;
-    if (cwMm >= 6.5 && cwMm <= 11) return { ppm, tag: "iris", errPct: 4, text: `scaled from the iris (${IRIS_MM} mm, published error about 4% at the eye plane, not validated on teeth; the eye-to-tooth distance adds an unquantified error)` };
-  }
-  return { ppm: (L.cw || 1) / CENTRAL_WIDTH_MM, tag: "assumed", errPct: 20, text: `scaled by assuming a ${CENTRAL_WIDTH_MM} mm central incisor (about 20% error)` };
+  return { ppm: (L.cw || 1) / CENTRAL_WIDTH_MM, tag: "assumed", errPct: 20, text: "no caliper calibration: millimetres are not shown (ratios and pixels only)" };
 }
 
 const ang = (a: P2, b: P2) => (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
