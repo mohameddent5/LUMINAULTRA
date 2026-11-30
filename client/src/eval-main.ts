@@ -7,6 +7,17 @@
 import { samTeethRobust, type SamBox, type SamTeeth } from "./lib/samTeeth";
 import { gradeFrame, refineWithSam } from "./pages/studio";
 import { autoLines, measureLines } from "./lib/screening";
+import { lesionFlags } from "./lib/lesionFlags";
+import { bracesSuspected } from "./lib/bracesCheck";
+import type { TeethEngine } from "./lib/smileEngine";
+
+let lastEngine: TeethEngine | null = null;
+
+/** M9 harness: lesion flags + braces call on the last engine __metrics produced. */
+(globalThis as { __lesions?: () => unknown }).__lesions = () => {
+  if (!lastEngine) return null;
+  return { lesions: lesionFlags(lastEngine), braces: bracesSuspected(lastEngine), nTeeth: lastEngine.teeth.length };
+};
 
 (globalThis as { __sam?: (c: HTMLCanvasElement, roi: SamBox | null) => Promise<SamTeeth | null> }).__sam = (
   canvas: HTMLCanvasElement,
@@ -22,7 +33,8 @@ import { autoLines, measureLines } from "./lib/screening";
 (globalThis as { __metrics?: (c: HTMLCanvasElement) => Promise<unknown> }).__metrics = async (canvas: HTMLCanvasElement) => {
   const g0 = await gradeFrame(canvas);
   const g = await refineWithSam(g0);
-  if (!g.engine || !g.region) return null;
+  if (!g.engine || !g.region) { lastEngine = null; return null; }
+  lastEngine = g.engine;
   const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
   const a = autoLines(inp);
   const rows = measureLines(a.lines);

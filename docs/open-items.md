@@ -278,3 +278,22 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
   per-bracket masking and bracket centres as angulation landmarks (needs
   labeled appliance examples; ex14/ex19/9287a1df/7c8be190 unlabeled for that).
 - M9/M5/M16-design-constraint-measure/M14-consensus remain.
+
+## M9 lesion/brace flag measurement (Nov 30) - honest numbers
+- Ran the deployed caries flag (lesionFlags) and braces call (bracesSuspected)
+  over the 18 dev photos via the eval harness (m9lesions.mjs, __lesions hook
+  in eval-main). Full data /downloads/m9-lesion-fp.private.json.
+- Caries flag: 2/4 decay-class photos flagged (ex11, ex17; ex6 and ex8 NOT
+  flagged - the purple-marked spots there did not trip the colour test).
+  4/14 non-decay-class photos carry at least one flag (ex4, ex15, ex18,
+  image-9287a1df - the braces one's flags are likely bracket shadows).
+  All flags are the lowest "possible" tier except one "marked" on decay-class
+  ex17. Classes are single-annotator photo-level, so a non-decay class does
+  not prove no decay; treat as an upper-bound FP estimate (~29% photo-level).
+- Braces call: 2/3 braces-class photos detected (ex14 missed, image pair
+  caught) plus one false positive on clean ex19.
+- Conclusion: the flags are honestly weak prompts, as their wording already
+  says. The "FP rate on healthy teeth before release" requirement now has a
+  number: ~29% photo-level on this set - too high to ever raise the tier, and
+  worth Mohamed knowing. No threshold tuned on these numbers (they ARE the
+  dev measurement, not a tuning target).

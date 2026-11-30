@@ -34,3 +34,4 @@ gain.
   versioned criteria (current: only ex9, reason recorded in
   annotation-protocol.md).
 | Nov 30 | M12 full baseline (no code change; measurement only) | none | 18 dev photos x 5 variants | count spread median 1 max 5; cant median 0.97 deg max 7.13; midline/gum only on 2 wide photos | BASELINE RECORDED |
+| Nov 30 | M9 lesion/brace flag measurement (no code change) | none | per-photo flag counts vs single-annotator classes | caries flag 2/4 decay-class, 4/14 non-decay-class; braces 2/3 + 1 FP | MEASURED, reported |
