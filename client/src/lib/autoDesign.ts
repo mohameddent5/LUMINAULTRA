@@ -9,7 +9,7 @@ import { gingivalTop } from "./gingival";
  * incisal curve following the lower lip, fixed papilla depth, template tooth shapes.
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
-export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line"; gumReal?: P2; gumDeltaMm?: number }
+export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: centroid shift of the proposed outline vs the traced tooth, px */ modShiftPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line"; gumReal?: P2; gumDeltaMm?: number }
 export interface AutoDesign {
   teeth: DesignTooth[];
   gum: P2[]; // zeniths left to right
@@ -37,6 +37,8 @@ export interface AutoDesign {
   bbox: { x0: number; y0: number; x1: number; y1: number };
   /** outlines of further detected upper teeth (premolars and others beyond the front six), drawn only in the Clean view; each is a detected tooth, none is invented */
   extra: P2[][];
+  /** M16: how far the proposed outlines moved from the traced teeth. The preview proposes; it never measures. null when no traced tooth could be compared. */
+  modification: { compared: number; meanShiftPx: number; maxShiftPx: number; maxWidthPct: number; flagged: number; flagPx: number } | null;
 }
 
 /**
@@ -274,7 +276,15 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       const realPoly = det ? maskContour((det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by) : null;
-      teeth.push({ real: realPoly ?? undefined, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      let modShiftPx: number | undefined, modWidthPct: number | undefined;
+      if (realPoly && realPoly.length > 12) {
+        const cen = (pp: P2[]) => ({ x: pp.reduce((a, q) => a + q.x, 0) / pp.length, y: pp.reduce((a, q) => a + q.y, 0) / pp.length });
+        const bbw = (pp: P2[]) => Math.max(...pp.map((q) => q.x)) - Math.min(...pp.map((q) => q.x));
+        const rc = cen(realPoly), pc = cen(poly);
+        modShiftPx = Math.round(Math.hypot(rc.x - pc.x, rc.y - pc.y) * 10) / 10;
+        modWidthPct = Math.round((bbw(poly) / Math.max(1, bbw(realPoly)) - 1) * 1000) / 10;
+      }
+      teeth.push({ real: realPoly ?? undefined, modShiftPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
@@ -321,9 +331,23 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const all = teeth.flatMap((t) => t.poly);
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
   const half = S * 0.62;
+  // M16 aggregate: how far the proposed outlines moved from the traced teeth.
+  // Flag threshold = the design's own measurement tolerance in px (tolMm), so
+  // 'flagged' means 'changed by more than the measurement error', labeled as
+  // our own criterion, not a clinical one.
+  const flagPx = tolMm / mmPerPx;
+  const mods = teeth.filter((t) => t.modShiftPx !== undefined);
+  const modification = mods.length ? {
+    compared: mods.length,
+    meanShiftPx: Math.round(mods.reduce((a, t) => a + t.modShiftPx!, 0) / mods.length * 10) / 10,
+    maxShiftPx: Math.max(...mods.map((t) => t.modShiftPx!)),
+    maxWidthPct: Math.max(...mods.map((t) => Math.abs(t.modWidthPct ?? 0))),
+    flagged: mods.filter((t) => t.modShiftPx! > flagPx).length,
+    flagPx: Math.round(flagPx * 10) / 10,
+  } : null;
   return {
     extra: up.filter((t) => !sel.includes(t)).map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6),
-    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
+    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
