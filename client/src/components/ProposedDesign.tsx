@@ -15,7 +15,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [cBoxes, setCBoxes] = useState(false);
   const [cGrid, setCGrid] = useState(false);
   cleanOpts.boxes = cBoxes; cleanOpts.grid = cGrid;
-  const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("proposal");
+  const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("clean");
   useEffect(() => {
     if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
     const bb = d.bbox, w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
@@ -42,25 +42,27 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
     <section className={card} data-testid="proposed-design">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xl font-semibold">Proposed design</h3>
+      <div className="flex items-center justify-between gap-2"><h3 className="text-xl font-semibold">Proposed design</h3>
+        <div className="flex gap-1" role="group" aria-label="View" data-testid="layer-mode">
+        <button type="button" className={btn(layer === "clean")} aria-pressed={layer === "clean"} data-testid="layer-clean" onClick={() => setLayer("clean")}>Outline</button>
+        <button type="button" className={btn(layer === "proposal")} aria-pressed={layer === "proposal"} data-testid="layer-proposal" onClick={() => setLayer("proposal")}>Proposed</button>
+        </div></div>
+      <details data-testid="more-menu"><summary className="cursor-pointer min-h-[40px] flex items-center text-sm text-white/70">More</summary><div className="flex flex-col gap-2 pt-1">
         <div className="flex gap-1" role="group" aria-label="Photo or design">
           <button type="button" className={btn(!showPhoto)} aria-pressed={!showPhoto} onClick={() => setShowPhoto(false)}>Design</button>
           <button type="button" className={btn(showPhoto)} aria-pressed={showPhoto} onClick={() => setShowPhoto(true)}>Photo</button>
         </div>
-      </div>
-      <div className="flex gap-1" role="group" aria-label="Layer" data-testid="layer-mode">
-        <button type="button" className={btn(layer === "proposal")} aria-pressed={layer === "proposal"} data-testid="layer-proposal" onClick={() => setLayer("proposal")}>Proposed design</button>
+        <div className="flex gap-1">
         <button type="button" className={btn(layer === "traced")} aria-pressed={layer === "traced"} data-testid="layer-traced" onClick={() => setLayer("traced")}>Traced outline</button>
         <button type="button" className={btn(layer === "map")} aria-pressed={layer === "map"} data-testid="layer-map" onClick={() => setLayer("map")}>Add / reduce</button>
-        <button type="button" className={btn(layer === "clean")} aria-pressed={layer === "clean"} data-testid="layer-clean" onClick={() => setLayer("clean")}>Clean</button>
-      </div>
+        </div>
       <div className="flex gap-1" role="group" aria-label="Design mode" data-testid="fit-mode">
         <button type="button" className={btn(fit === "own")} aria-pressed={fit === "own"} data-testid="fit-own" onClick={() => { setDesignFit("own"); setFit("own"); }}>Fitted to each tooth</button>
         <button type="button" className={btn(fit === "ideal")} aria-pressed={fit === "ideal"} data-testid="fit-ideal" onClick={() => { setDesignFit("ideal"); setFit("ideal"); }}>Ideal proportions</button>
       </div>
       {layer === "clean" && <div className="flex gap-4 text-sm"><label className="flex items-center gap-2 min-h-[40px]"><input type="checkbox" checked={cBoxes} onChange={(e) => setCBoxes(e.target.checked)} data-testid="clean-boxes" />Tooth boxes</label><label className="flex items-center gap-2 min-h-[40px]"><input type="checkbox" checked={cGrid} onChange={(e) => setCGrid(e.target.checked)} data-testid="clean-grid" />Proportion grid</label></div>}
       {layer === "traced" && <label className="flex items-center gap-2 min-h-[40px] text-sm"><input type="checkbox" checked={markers} onChange={(e) => setMarkers(e.target.checked)} data-testid="show-contacts" />Show markers: contact points (cyan, from the outlines) and the estimated gum edge (pink, only where found, can sit inside the crown)</label>}
+      </div></details>
       <canvas ref={b} className="w-full h-auto rounded-xl" hidden={showPhoto} data-testid="design-after" />
       {d && !d.gumShown && d.teeth.some((t) => t.real) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={showReal} onChange={(e) => setShowReal(e.target.checked)} data-testid="show-real" />Show the tooth outlines as photographed (dashed)</label>}
       <canvas ref={a} className="w-full h-auto rounded-xl" hidden={!showPhoto} data-testid="design-before" />
