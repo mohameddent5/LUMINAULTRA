@@ -18,3 +18,4 @@ vite.config.ts.*
 landmarks-*.json
 tooth-masks-*.json
 *.teeth.json
+dist-eval/
