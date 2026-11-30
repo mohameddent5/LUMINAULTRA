@@ -5,7 +5,7 @@ const man = JSON.parse(fs.readFileSync("/downloads/border-manifest.private.json"
 fs.mkdirSync(`/tmp/reg_${tag}`, { recursive: true });
 const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
 const p = await b.newPage();
-await p.goto("http://localhost:5058/", { waitUntil: "networkidle2" });
+await p.goto("http://localhost:5058/eval.html", { waitUntil: "networkidle2" });
 for (const it of man.filter(x => names.includes(x.name))) {
   const data = fs.readFileSync(it.photo).toString("base64");
   const mime = it.photo.endsWith(".png") ? "image/png" : "image/jpeg";
