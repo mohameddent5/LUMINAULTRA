@@ -5,8 +5,10 @@
  * Thresholds are the usual DSD expectations (reference lines parallel, midlines coincident); the cut-offs
  * between "ok", "note" and "check" are NEITHER-sourced and not clinically validated. A prompt to look, not a finding.
  */
+import { buildInventory, inventoryFinding, type FdiInventory } from "./fdiInventory";
+
 export type P2 = { x: number; y: number };
-export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean }
+export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number }
 export interface ScreenInput {
   face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 }; pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean } } | null;
   /** tooth boxes in region coordinates; region.x0 and y0 convert them to canvas pixels */
@@ -230,9 +232,23 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
   return { lines: L, trusted, asym, enough: true, centrals: [A, B] };
 }
 
+/** M7 inventory for this photo: the midline reference is the facial midline when a face was found, else the mean tooth centre (labeled tentative inside the inventory). */
+export function inventoryOf(inp: ScreenInput): FdiInventory {
+  const up = inp.teeth.filter((t) => t.incisalDown);
+  const refX = inp.face?.mid
+    ? (inp.face.mid[0].x + inp.face.mid[1].x) / 2 - inp.region.x0
+    : up.length
+      ? up.reduce((s, t) => s + t.cx, 0) / up.length
+      : 0;
+  return buildInventory(inp.teeth, refX);
+}
+
 export function screen(inp: ScreenInput): Finding[] {
   const { lines, trusted, asym, enough } = autoLines(inp);
   const out = measureLines(lines);
+  const inv = inventoryOf(inp);
+  const invRow = inventoryFinding(inv);
+  out.push({ id: "fdi-inventory", label: "Tooth inventory (FDI slots)", value: invRow.value, level: invRow.level, note: invRow.note });
   if (!enough) {
     out.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so no dental measurements were made." });
     return out;

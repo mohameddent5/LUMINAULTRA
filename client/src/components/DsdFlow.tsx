@@ -3,7 +3,8 @@ import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
 import type { Consensus } from "@/lib/consensus";
-import { smileArcFindings } from "@/lib/screening";
+import { smileArcFindings, inventoryOf } from "@/lib/screening";
+import { inventoryFinding } from "@/lib/fdiInventory";
 import { type RatioSetId } from "@/lib/autoDesign";
 import { autoDesign } from "@/lib/autoDesign";
 import { metricCoverage, metricStates } from "@/lib/metricStates";
@@ -57,6 +58,11 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
     const f: Finding[] = [...measureLines(a.lines)];
     if (a.asym) f.push(a.asym);
+    {
+      // M7: per-FDI-slot inventory row (present / unclear outline / not visible, never "missing").
+      const invRow = inventoryFinding(inventoryOf(input));
+      f.push({ id: "fdi-inventory", label: "Tooth inventory (FDI slots)", value: invRow.value, level: invRow.level, note: invRow.note });
+    }
     const nUp = input.teeth.filter((t) => t.incisalDown).length;
     // an odd count only makes the midline doubtful when the chosen pair is not clearly the two widest, similar teeth in the middle (centrals are wider than their neighbours and close to each other in width)
     const upS = input.teeth.filter((t) => t.incisalDown).sort((p, q) => p.cx - q.cx);
@@ -133,7 +139,8 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     }
     {
       // M13 observability row: every core metric is measured or explicitly not measurable, nothing imputed.
-      const states = metricStates(f, d);
+      // M7: slot occupancy from the FDI inventory demotes metrics whose slots are not occupied.
+      const states = metricStates(f, d, "posed", inventoryOf(input));
       const cov = metricCoverage(states);
       f.push({
         id: "metric-coverage",

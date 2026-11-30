@@ -14,6 +14,7 @@
  * therefore inert until a classifier exists (tracked in docs/open-items.md).
  */
 import { METRIC_REGISTRY, TOTAL_WEIGHT } from "./confidenceTiers";
+import type { FdiInventory } from "./fdiInventory";
 
 export interface FindingLike {
   id: string;
@@ -37,7 +38,13 @@ export interface DesignLike {
   traced: { wh: number | null }[];
 }
 
-export function metricStates(rows: FindingLike[], design: DesignLike | null, captureType = "posed"): MetricState[] {
+export function metricStates(rows: FindingLike[], design: DesignLike | null, captureType = "posed", inventory?: FdiInventory | null): MetricState[] {
+  // M7: a metric also abstains when the FDI slots it reads are not clearly occupied.
+  const occupied = (fdi: number) => {
+    const s = inventory?.slots.find((x) => x.fdi === fdi);
+    return !!s && (s.state === "present" || s.state === "indistinct");
+  };
+  const anterior = [11, 12, 13, 21, 22, 23].filter(occupied).length;
   const row = (id: string) => rows.find((r) => r.id === id);
   const has = (id: string) => { const r = row(id); return !!r && !r.unreliable; };
   const out: MetricState[] = [];
@@ -51,7 +58,7 @@ export function metricStates(rows: FindingLike[], design: DesignLike | null, cap
       out.push({ key, label: spec.label, weight: spec.weight, state: "measured", value, reasons: [] });
     }
   };
-  push("smileArc", has("smile-arc"), row("smile-arc")?.value, ["lower lip curve or incisal edges not visible (no smile-arc row)"]);
+  push("smileArc", has("smile-arc") && (!inventory || anterior >= 5), row("smile-arc")?.value, [inventory && anterior < 5 ? `only ${anterior} of the 6 anterior FDI slots are occupied (inventory row); the arc needs at least 5` : "lower lip curve or incisal edges not visible (no smile-arc row)"]);
   push("zenith", !!design?.gumShown, design?.gumShown ? "from the traced gum line" : undefined, ["cervical margin not visible: the lip covers it or no gum line was found on 4+ teeth"]);
   push("incisalDisplay", has("gum-show"), row("gum-show")?.value, ["lip-tooth relationship not visible (no gum-show row)"]);
   push("gingivalDisplay", has("gum-show"), row("gum-show")?.value, ["lip-tooth relationship not visible (no gum-show row)"]);
@@ -59,8 +66,8 @@ export function metricStates(rows: FindingLike[], design: DesignLike | null, cap
   const poseOver = row("head-pose")?.level === "check";
   push("wlRatio", whs.length >= 4 && !poseOver, whs.length >= 4 && !poseOver ? `from ${whs.length} traced teeth` : undefined, [poseOver ? "head turned or tilted over 10° without correction (head-pose row): widths foreshorten on the turned side" : "fewer than 4 traced tooth proportions available"]);
   const mu = row("midline-unreliable") as (FindingLike & { note?: string }) | undefined;
-  push("midline", has("midline"), row("midline")?.value, [mu ? (mu.note || mu.value) : "no facial midline (no midline row)"]);
-  push("cant", has("incisal-plane"), row("incisal-plane")?.value, ["incisal plane not defined by enough teeth (no incisal-plane row)"]);
+  push("midline", has("midline") && (!inventory || (occupied(11) && occupied(21))), row("midline")?.value, [inventory && !(occupied(11) && occupied(21)) ? "one or both central slots (11/21) are not occupied in the inventory" : mu ? (mu.note || mu.value) : "no facial midline (no midline row)"]);
+  push("cant", has("incisal-plane") && (!inventory || ((occupied(11) || occupied(12)) && (occupied(21) || occupied(22)))), row("incisal-plane")?.value, [inventory && !((occupied(11) || occupied(12)) && (occupied(21) || occupied(22))) ? "the incisal plane needs occupied slots on both sides of the midline (inventory row)" : "incisal plane not defined by enough teeth (no incisal-plane row)"]);
   push("lowerThird", has("lower-third"), row("lower-third")?.value, ["face not fully in frame (no lower-third row)"]);
   return out;
 }
