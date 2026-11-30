@@ -35,6 +35,8 @@ export interface AutoDesign {
   traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
   bbox: { x0: number; y0: number; x1: number; y1: number };
+  /** outlines of further detected upper teeth (premolars and others beyond the front six), drawn only in the Clean view; each is a detected tooth, none is invented */
+  extra: P2[][];
 }
 
 /**
@@ -317,6 +319,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
   const half = S * 0.62;
   return {
+    extra: up.filter((t) => !sel.includes(t)).map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6),
     teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],

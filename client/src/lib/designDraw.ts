@@ -193,7 +193,7 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
 export const cleanOpts = { boxes: false, grid: false };
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
-  const tc = tracedContours(d);
+  const tc = [...tracedContours(d).map((t) => ({ pts: t.pts })), ...d.extra.map((pts) => ({ pts }))];
   for (const t of tc) {
     const n = t.pts.length, cx = t.pts.reduce((a, q) => a + q.x, 0) / n, cy = t.pts.reduce((a, q) => a + q.y, 0) / n;
     const sm = t.pts.map((q, i) => { const a = t.pts[(i + n - 1) % n], b = t.pts[(i + 1) % n]; return { x: (a.x + 2 * q.x + b.x) / 4, y: (a.y + 2 * q.y + b.y) / 4 }; });
