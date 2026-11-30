@@ -63,6 +63,19 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       const invRow = inventoryFinding(inventoryOf(input));
       f.push({ id: "fdi-inventory", label: "Tooth inventory (FDI slots)", value: invRow.value, level: invRow.level, note: invRow.note });
     }
+    {
+      // M16: how far the careful (SAM) reading moved the first reading's outlines. Reported, never hidden.
+      const rs = input.refineShift;
+      if (rs && rs.matched > 0) {
+        f.push({
+          id: "refine-shift",
+          label: "Tooth outline refinement (second reading)",
+          value: `outlines moved a mean ${rs.meanShiftPx} px, max ${rs.maxShiftPx} px`,
+          level: rs.flagged > 0 ? "note" : "ok",
+          note: `The careful second reading adjusted the first reading's tooth outlines on ${rs.matched} teeth. ${rs.flagged} tooth/teeth moved more than ${rs.flagPx} px and are treated as less certain.${rs.added || rs.removed ? ` ${rs.added} tooth/teeth appear only in the careful read, ${rs.removed} only in the first.` : ""} The ${rs.flagPx} px threshold is our own choice, not validated.`,
+        });
+      }
+    }
     const nUp = input.teeth.filter((t) => t.incisalDown).length;
     // an odd count only makes the midline doubtful when the chosen pair is not clearly the two widest, similar teeth in the middle (centrals are wider than their neighbours and close to each other in width)
     const upS = input.teeth.filter((t) => t.incisalDown).sort((p, q) => p.cx - q.cx);

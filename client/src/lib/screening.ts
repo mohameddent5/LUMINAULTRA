@@ -14,6 +14,8 @@ export interface ScreenInput {
   /** tooth boxes in region coordinates; region.x0 and y0 convert them to canvas pixels */
   teeth: ScreenTooth[];
   region: { x0: number; y0: number };
+  /** M16: how far the SAM refinement moved the classical tooth outlines, when both reads ran */
+  refineShift?: import("./refineShift").RefineShift;
 }
 export type Level = "ok" | "note" | "check";
 export interface Finding {

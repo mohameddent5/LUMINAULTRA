@@ -1745,7 +1745,7 @@ export default function Studio() {
     if (!o0 || !a0) throw new Error("the design image is not ready yet (the tooth reading has not finished)");
     if (!engine || !region) throw new Error("no tooth reading to report on");
     const { o, a } = cropBoth(o0, a0);
-    const input = { face: analysis?.face || null, teeth: engine.teeth, region };
+    const input = { face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift };
     const rows = reportRows(input, o0, undefined, agree, frameStats);
     let d3: AutoDesign | null = null;
     try { d3 = autoDesign(input, o0, undefined); } catch { d3 = null; }
@@ -2181,7 +2181,7 @@ export default function Studio() {
                 {samOk && engine && region && originalRef.current && (
                   <>
                   {timing && <p className="text-xs opacity-60" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` Detail: ${samReport.perf.join("; ")}.` : ""}</p>}
-                  <DesignGuard><DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                  <DesignGuard><DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches (possible decay). ${INVESTIGATIONAL.en}`] : []),
