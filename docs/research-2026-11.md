@@ -36,3 +36,14 @@ Sources were read by the build agent (abstract or full text as noted). Nothing h
 ## Result: box-prompted second SAM pass (tried, NOT shipped)
 Each accepted tooth was re-decoded from its own mask box (SAM box prompt, corners labelled 2 and 3), and the new mask kept only if it overlapped the first at IoU >= 0.6 and passed the shape gate. Scored with the border harness on his labelled borders, same build, 14 dev photos that returned a result (ex8 and ex16 are refused in both; ex18 and ex19 timed out in the harness and are not in the table), 1280 px frame, 14 px tolerance.
 Pooled hits 98 -> 99 of 160 labelled borders. Per photo: unchanged on 8, better on ex9 (recall 0.33 -> 0.44, precision 0.33 -> 0.50, median error 23 -> 18 px), ex3 (precision 0.67 -> 0.75), ex12 (error 10 -> 8), ex6 (13 -> 12), ex14 (precision 0.90 -> 1.00); WORSE on ex4 (precision 1.00 -> 0.88, 1 added border off), ex10 (median error 5 -> 8 px; precision 0.78 -> 0.88), ex7 (5 -> 6), ex13 (8 -> 9), ex14 (error 13 -> 14). Rule: any photo that gets worse blocks the change, so it is not shipped and the code was reverted. Cost was about +2 s per photo. Takeaway: our rough boxes (gum and shadow included) do not give the box-prompt gain Chen 2026 saw with a trained detector's boxes; recall is limited by teeth we never find, not by mask shape.
+
+## Nov 30 experiments (17 held-out photos, 122 matched borders at 14 px is the baseline; none shipped)
+| Idea | Matched borders | Photos worse | Verdict |
+|------|-----------------|--------------|---------|
+| Symmetry re-ask (re-run the segmenter at the mirror position of a tooth with no partner) | 122 vs 122 | 0 | No gain, reverted |
+| Exposure normalisation before detection (linear stretch of dark or flat crops) | 121 vs 122 | 1 (ex15 11 to 10) | Blocked by the no-worse rule. At brightness 0.5 the baseline still matches 119, so exposure is not where recall is lost |
+| Snap borders to gradient / interproximal minimum (several radii) | 111 to 121 | 1 to 8 | Worse. His labels are tooth edges, not the darkest gap |
+| Split masks wider than 1.4 / 1.6 / 1.8 x the median tooth width | 123 / 123 / 122 | 0 | +1 of 122 is noise, and an edit to a tooth is risky |
+Tolerance view (no code change): truth borders with any detected border within 14 / 20 / 30 px: 143 / 157 / 168 of 191. Detected boxes with both edges on a labelled border: 74 / 88 / 93 of 113. Labels are noisy (3 to 4 labels 10 to 15 px apart on one edge in ex12), so the strict score undercounts.
+Public models: SegmentAnyTooth weights are non-commercial and given by email on a signed agreement; IOP-Compass dataset and weights by email; TLNM is a Docker Mask R-CNN API (too heavy for a phone). Nothing requested.
+UI, Nov 30: the Design card shows only the Outline; the box, grid and mm toggles were removed (v38).
