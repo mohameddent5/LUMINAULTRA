@@ -45,7 +45,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   fit(x, i.before, M, y, iw, ih); fit(x, i.design, M + iw + 24, y, iw, ih);
   x.font = "bold 22px sans-serif"; x.fillStyle = "#fff";
   x.fillRect(M + 10, y + ih - 44, 100, 34); x.fillRect(M + iw + 34, y + ih - 44, 190, 34);
-  x.fillStyle = INK; x.fillText("Photo", M + 24, y + ih - 19); x.fillText("Design proposal", M + iw + 44, y + ih - 19);
+  x.fillStyle = INK; x.fillText("Photo", M + 24, y + ih - 19); x.fillText("Outline", M + iw + 44, y + ih - 19);
   y += ih + 40;
 
   const head = (t: string) => { x.fillStyle = INK; x.font = "bold 30px sans-serif"; x.fillText(t, M, y); y += 10; x.fillStyle = RULE; x.fillRect(M, y, W - 2 * M, 2); y += 30; };
@@ -96,17 +96,17 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   }
 
   if (d) {
-    head("What each part of the design is based on");
+    head("What each part of the outline is based on");
     x.font = "22px sans-serif"; x.fillStyle = INK;
     const b = d.basis;
+    const nOut = d.traced.length + d.extra.length;
     const lines = [
+      `Tooth outlines: each thin outline is the outline of one tooth detected in the photo (smoothed, small contact gaps closed, drawn 3% larger). ${nOut} upper teeth were outlined (${d.traced.length} of the front six plus ${d.extra.length} further teeth). A tooth that was not detected has no outline; none is drawn from a template.`,
       `Midline: ${b.midline}`,
-      `Incisal plane and tilt: ${b.plane}`,
       `Incisal curve: ${d.incBasis}`,
-      `Tooth widths: ${b.width}; span: ${b.span}`,
-      `Tooth positions: ${b.fitted} of 6 teeth were read from the photo and centred where the real tooth is (pulled 60% of the way, at most a quarter tooth width, no overlap); ${b.ratio} come from ratios.`,
-      `Apex (gingival zenith): central 1.1 mm distal, lateral 0.4 mm, canine 0 (Chu 2009 gingival zenith offsets).`,
-      d.gumShown ? "Gum line: gum margin found on at least 4 teeth, so the gum scallop and crown heights come from it." : "Gum line: not found on enough teeth, so no gum line is drawn and no crown-length change is suggested.",
+      `Horizontal line: ${b.plane}`,
+      `Widths in the table: traced from the detected tooth edges and the photo scale; the outline is an estimate, not a measurement of the tooth.`,
+      d.gumShown ? "Gum line: gum margin found on at least 4 teeth." : "Gum line: not found on enough teeth, so no gum line is drawn and no crown-length change is suggested.",
     ];
     for (const t of lines) y = wrap(x, "• " + t, M, y, W - 2 * M, 30);
     y += 20;
