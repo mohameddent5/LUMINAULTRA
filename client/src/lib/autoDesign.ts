@@ -31,8 +31,8 @@ export interface AutoDesign {
   gumShown: boolean;
   /** teeth whose crown height was not measurable (implausible width/height), so no length correction is listed */
   lenSkipped: number;
-  /** per detected tooth, as traced (not idealized) */
-  traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null }[];
+  /** per detected tooth, as traced (not idealized). axisDeg: long axis vs the facial-midline direction after roll correction (+ = incisal end leans toward the image right); null when the mask is too round to tell. */
+  traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null; axisDeg: number | null }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
   bbox: { x0: number; y0: number; x1: number; y1: number };
   /** outlines of further detected upper teeth (premolars and others beyond the front six), drawn only in the Clean view; each is a detected tooth, none is invented */
@@ -276,6 +276,19 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       const realPoly = det ? maskContour((det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by) : null;
+      // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
+      let axisDeg: number | null = null;
+      if (realPoly && realPoly.length > 12) {
+        const n = realPoly.length, mx = realPoly.reduce((u, q) => u + q.x, 0) / n, my = realPoly.reduce((u, q) => u + q.y, 0) / n;
+        let sxx = 0, syy = 0, sxy = 0; for (const q of realPoly) { sxx += (q.x - mx) ** 2; syy += (q.y - my) ** 2; sxy += (q.x - mx) * (q.y - my); }
+        const common = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy), l1 = (sxx + syy) / 2 + common, l2 = (sxx + syy) / 2 - common;
+        if (l2 > 0 && l1 / l2 > 1.3) {
+          const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+          let ax = Math.cos(th), ay = Math.sin(th); if (ay > 0) { ax = -ax; ay = -ay; } // point up
+          const aa = ax * cs + ay * sn, ab = -ax * sn + ay * cs; // canvas -> plane frame
+          axisDeg = Math.round(Math.atan2(aa, -ab) * 1800 / Math.PI) / 10;
+        }
+      }
       let modShiftPx: number | undefined, modWidthPct: number | undefined;
       if (realPoly && realPoly.length > 12) {
         const cen = (pp: P2[]) => ({ x: pp.reduce((a, q) => a + q.x, 0) / pp.length, y: pp.reduce((a, q) => a + q.y, 0) / pp.length });
@@ -288,7 +301,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
-      const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null };
+      const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg };
       traced.push(tr);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
       if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`);
