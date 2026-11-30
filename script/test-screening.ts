@@ -72,6 +72,14 @@ void row;
   const fr = summarizeFrames([0.1, -0.2, 0.0, 0.2, -0.1, 0.1, 25, 0.0, -0.1, 0.2].map(mk));
   check("frame consensus: one 25 degree spike frame does not move the median or the spread", !!fr && Math.abs(fr.eye.med) < 0.15 && fr.eye.sd < 0.5);
   check("frame consensus: fewer than 5 frames gives no statistics", summarizeFrames([mk(0), mk(1)]) === null);
+  const steady8 = Array.from({ length: 8 }, () => ({ ...mk(0), conf: 1 }));
+  const moving9 = Array.from({ length: 9 }, (_, k) => ({ ...mk(1.1 + 0.1 * (k % 3)), conf: 0.05 }));
+  const mixed = [...steady8, ...moving9];
+  const unweighted = summarizeFrames(mixed.map(({ conf, ...rest }) => rest))!;
+  check("frame consensus: plain median follows the moving majority", Math.abs(unweighted.eye.med - 1.1) < 1e-9);
+  const weighted = summarizeFrames(mixed)!;
+  check("frame consensus: measured confidence weighting keeps the steady frames' reading", Math.abs(weighted.eye.med - 0) < 1e-9);
+  check("frame consensus: weighted spread is tighter than the plain one", weighted.eye.sd < unweighted.eye.sd);
 }
 {
   const xs = [-130, -86, -43, 43, 86, 130];
@@ -122,6 +130,12 @@ void row;
   check("consensus: an 8.3 mm spike frame with 7 teeth does not move the midline", Math.abs(consensus([...runs, R(7, 8.3, 4.4, "flat")])!.mid!.med - c.mid!.med) < 1e-9);
   check("consensus: a 3 to 3 tie on tooth count gives no count and no numbers", (() => { const t2 = consensus([R(6, 1, 4, "a"), R(6, 1, 4, "a"), R(6, 1, 4, "a"), R(7, 1, 4, "a"), R(7, 1, 4, "a"), R(7, 1, 4, "a")])!; return t2.count === null && t2.mid === null; })());
   check("consensus: fewer than 3 frames gives nothing", consensus(runs.slice(0, 2)) === null);
+  const W = (midMm: number, conf: number) => ({ nUp: 6, midMm, gumMm: 4, arc: "consonant", flagged: false, conf });
+  const wc = consensus([W(0.2, 1), W(0.3, 1), W(4.0, 0.1), W(4.1, 0.1), W(4.2, 0.1)])!;
+  check("consensus: quality-weighted median follows the sharp frames, not the blurry majority", !!wc.mid && Math.abs(wc.mid.med - 0.3) < 1e-9);
+  const uc = consensus([W(0.2, 1), W(0.3, 1), W(4.0, 0.1), W(4.1, 0.1), W(4.2, 0.1)].map(({ conf, ...rest }) => rest))!;
+  check("consensus: without weights the same frames give the plain median", !!uc.mid && Math.abs(uc.mid.med - 4.0) < 1e-9);
+  check("consensus: a single missing weight falls back to the plain median", (() => { const m = consensus([W(0.2, 1), W(0.3, 1), { nUp: 6, midMm: 4.0, gumMm: 4, arc: "consonant", flagged: false }, W(4.1, 0.1), W(4.2, 0.1)])!; return !!m.mid && Math.abs(m.mid.med - 4.0) < 1e-9; })());
 }
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));
 console.log(failed ? `screening: ${failed} FAILED` : "screening: all checks passed");

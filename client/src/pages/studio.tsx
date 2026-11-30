@@ -1463,7 +1463,7 @@ export default function Studio() {
         if (f && f.length > 400) {
           const r = measureFrame(small, f, prev);
           prev = r.small;
-          try { const g = faceGuides(f, small.width, small.height); samples.push({ eyeDeg: (Math.atan2(g.ipl[1].y - g.ipl[0].y, g.ipl[1].x - g.ipl[0].x) * 180) / Math.PI, comDeg: g.comCantDeg, midPct: g.midOffsetPct, irisRel: (g.irisPx || NaN) / small.width }); } catch { /* frame skipped */ }
+          try { const g = faceGuides(f, small.width, small.height); samples.push({ eyeDeg: (Math.atan2(g.ipl[1].y - g.ipl[0].y, g.ipl[1].x - g.ipl[0].x) * 180) / Math.PI, comDeg: g.comCantDeg, midPct: g.midOffsetPct, irisRel: (g.irisPx || NaN) / small.width, conf: Number.isFinite(r.m.move) ? 1 / (1 + r.m.move) : undefined }); } catch { /* frame skipped */ }
           tr.add(r.m, () => toCanvas(v, v.videoWidth, v.videoHeight, 1280));
           if (r.m.ok && fn++ % 8 === 0) { extras.push(toCanvas(v, v.videoWidth, v.videoHeight, 1280)); if (extras.length > 4) extras.splice(1, 1); }
         }
@@ -1498,7 +1498,7 @@ export default function Studio() {
       const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
       const a = autoLines(inp), fs2 = measureLines(a.lines);
       const arc = smileArcFindings(inp).find((x) => x.id === "smile-arc")?.value.split(" ")[0] ?? null;
-      return { nUp: g.engine.teeth.filter((t) => t.incisalDown).length, midMm: a.trusted ? fs2.find((x) => x.id === "midline")?.num ?? null : null, gumMm: fs2.find((x) => x.id === "gum-show")?.num ?? null, arc, flagged: checkTeeth(g.engine).length > 0 };
+      return { nUp: g.engine.teeth.filter((t) => t.incisalDown).length, midMm: a.trusted ? fs2.find((x) => x.id === "midline")?.num ?? null : null, gumMm: fs2.find((x) => x.id === "gum-show")?.num ?? null, arc, flagged: checkTeeth(g.engine).length > 0, conf: g.quality ? g.quality.score : null };
     };
     const first = toRes(withSam);
     if (first && extras.length >= 2) {
