@@ -297,3 +297,6 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
   number: ~29% photo-level on this set - too high to ever raise the tier, and
   worth Mohamed knowing. No threshold tuned on these numbers (they ARE the
   dev measurement, not a tuning target).
+
+## M5 manual correction (Nov 30, deployed f8481ef)
+- Tracing editor: undo/redo, Reset logged, "Adjusted by hand" badge with max/mean px shift from the automatic lines, append-only per-session edit log. Shift is in px (no assumed scale). Not persisted across sessions; no per-tooth contour editing yet.
