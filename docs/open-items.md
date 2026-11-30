@@ -300,3 +300,10 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
 
 ## M5 manual correction (Nov 30, deployed f8481ef)
 - Tracing editor: undo/redo, Reset logged, "Adjusted by hand" badge with max/mean px shift from the automatic lines, append-only per-session edit log. Shift is in px (no assumed scale). Not persisted across sessions; no per-tooth contour editing yet.
+
+## M14 consensus analysis from the M12 data (Nov 30, no code change)
+- Source: /downloads/m12-v48full.private (16 photos x 5 photometric variants; counts only, no boxes, so no accuracy scoring here).
+- Variant-majority upper-tooth count equals the original-photo count on 13/16 photos. Differs on ex14 (6 vs 5), ex18 (7 vs 8), image-7c8be190 (4 vs 6).
+- Six of 16 photos have a majority of 3/5 or less (ex12, ex19, ex8, ex14, 7c8be190, 9287a1df): the count itself is unstable on those. That disagreement is a usable low-confidence signal ("read changes under small photo changes"), not an accuracy measure.
+- Not shipped: an in-app consensus needs about 5x finder runtime per photo and I have no ground-truth count on the variants to show it is MORE correct than a single read. Honest status: an optional "stability check" is a candidate, accuracy gain unproven.
+- M16: complete (raw/refined/constrained stages measured, reported, flagged). M8 per-bracket masking/centres blocked: no labeled appliance examples (ex14, ex19, 9287a1df, 7c8be190 have no bracket labels).
