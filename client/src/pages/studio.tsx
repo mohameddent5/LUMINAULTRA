@@ -1321,7 +1321,7 @@ export default function Studio() {
         setRefining({ text: "Reading each tooth" });
         try {
           if (dlErr) throw new Error("download");
-          g = await withTimeout(refineWithSam(g, (f) => { if (live && runRef.current === myRun) setRefining({ text: `Reading each tooth ${Math.round(f * 100)}%`, pct: Math.round(f * 100) }); }), SAM_LIMIT_MS);
+          g = await withTimeout(refineWithSam(g, (f) => { if (live && runRef.current === myRun) setRefining(f > 1 ? { text: "Looking again at a closer crop of the mouth", pct: 100 } : { text: `Reading each tooth ${Math.round(f * 100)}%`, pct: Math.round(f * 100) }); }), SAM_LIMIT_MS);
           const tC = performance.now();
           setTiming({ face: (tB - tA) / 1000, teeth: (tC - tB) / 1000 });
         } catch {
@@ -1332,6 +1332,10 @@ export default function Studio() {
         }
         if (runRef.current !== myRun) return; // user went Back or started another photo: drop this result
         setEngineDown(samEngineFailed);
+        if (!g.sam && !note && !samEngineFailed) {
+          const pg = g.analysis.polygon, pxs = pg.map((q) => q.x), pys = pg.map((q) => q.y), mw = Math.max(...pxs) - Math.min(...pxs), mh = Math.max(...pys) - Math.min(...pys);
+          if (mw / g.c.width < 0.16 || mh / Math.max(1, mw) < 0.09) { note = "Smile too narrow to read. Only a thin strip of teeth shows. Try a wider smile with the lips apart, closer to the camera, and tap to try again. No design is drawn."; perfLog("refused: mouth too small or too thin"); }
+        }
         if (!g.sam && !note && !samEngineFailed) note = `The reading finished (${((performance.now() - tB) / 1000).toFixed(0)} s) but no design is drawn.${getSamMode() === "fast" ? " You are in Fast mode: scroll down, tap Accurate and re-run." : ""} Reason: ${[...samReport.perf, ...getPerf()].filter((x) => /refused|reading ended|region|rejected|exception/.test(x)).join("; ") || "unknown"}.\nDetail: ${[...samReport.perf, ...getPerf()].join("; ")}`;
         if (samEngineFailed) note = `The tooth-reading engine failed on this device. This is not a problem with your photo, and no design is drawn. All three tries failed (worker, smaller input, page):\n${samReportText()}`;
         apply(g);
@@ -1404,7 +1408,7 @@ export default function Studio() {
     let bestSam: Graded = best;
     let note = "";
     try {
-      bestSam = await withTimeout(refineWithSam(best, (f) => { if (live) setMsg(`Reading each tooth... ${Math.round(f * 100)}%`); }), SAM_LIMIT_MS);
+      bestSam = await withTimeout(refineWithSam(best, (f) => { if (live) setMsg(f > 1 ? "Looking again at a closer crop of the mouth..." : `Reading each tooth... ${Math.round(f * 100)}%`); }), SAM_LIMIT_MS);
     } catch {
       live = false;
       bestSam = { ...best, sam: null };
@@ -1478,7 +1482,7 @@ export default function Studio() {
     setSaved(false);
     setMsg("Reading each tooth...");
     const g = await gradeFrame(pick.frame);
-    const withSam = await refineWithSam(g, (x) => setMsg(`Reading each tooth... ${Math.round(x * 100)}%`));
+    const withSam = await refineWithSam(g, (x) => setMsg(x > 1 ? "Looking again at a closer crop of the mouth..." : `Reading each tooth... ${Math.round(x * 100)}%`));
     const rg = tr.range;
     setMsg("");
     apply(withSam);

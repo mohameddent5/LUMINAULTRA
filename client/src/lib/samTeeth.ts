@@ -497,6 +497,7 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
   };
   for (const f of [0.8, 1.25]) {
     if (!underBudget()) break;
+    onProgress?.(1.5); // sentinel: the first pass is over and a retry has started (the screen says so instead of sitting on 100%)
     const r = await samTeeth(scaled(f), roi ? { x: roi.x * f, y: roi.y * f, w: roi.w * f, h: roi.h * f } : null);
     if (r && r.count >= MIN_FALLBACK_TEETH) return { ...r, scale: f };
   }
