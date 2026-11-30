@@ -122,6 +122,19 @@ export async function samTeeth(
       console.log("[sam] exposure guard, clipped share", frac.toFixed(3));
     }
   }
+  if ((globalThis as { __sharpen?: boolean }).__sharpen === true) {
+    // retry-only pre-step: used after a first pass found no usable tooth row. A soft crop gets an unsharp mask (3x3 box blur, gain 1.2). Never runs on a photo that already read.
+    const o = new Float32Array(px.length);
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) for (let c3 = 0; c3 < 3; c3++) {
+      let sum = 0, cnt = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= sh || xx >= sw) continue; sum += px[(yy * sw + xx) * 4 + c3]; cnt++; }
+      const v = px[(y * sw + x) * 4 + c3];
+      o[(y * sw + x) * 4 + c3] = v + 1.2 * (v - sum / cnt);
+    }
+    for (let i = 0; i < sw * sh; i++) for (let c3 = 0; c3 < 3; c3++) px[i * 4 + c3] = Math.max(0, Math.min(255, o[i * 4 + c3]));
+    cx.putImageData(idat, 0, 0);
+    perfLog("sharpened retry");
+  }
   const img = new Float32Array(sw * sh * 3);
   for (let i = 0; i < sw * sh; i++) {
     img[i * 3] = px[i * 4]; img[i * 3 + 1] = px[i * 4 + 1]; img[i * 3 + 2] = px[i * 4 + 2];
@@ -489,6 +502,11 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
   const underBudget = () => performance.now() - tStart < 40000;
   const first = await samTeeth(canvas, roi, onProgress);
   if (first) return first;
+  if (underBudget()) {
+    onProgress?.(1.5);
+    const g = globalThis as { __sharpen?: boolean }; g.__sharpen = true;
+    try { const sh = await samTeeth(canvas, roi); if (sh && sh.count >= MIN_FALLBACK_TEETH) return sh; } finally { g.__sharpen = false; }
+  }
   const scaled = (f: number) => {
     const c2 = mkCanvas();
     c2.width = Math.round(canvas.width * f); c2.height = Math.round(canvas.height * f);

@@ -59,3 +59,6 @@ UI, Nov 30: the Design card shows only the Outline; the box, grid and mm toggles
 | perspective | 6 | n/a | 2 | 2 | 0 |
 | small | 6 | n/a | 2 | 2 | 0 |
 The regression set has been inspected repeatedly to choose fixes, so it is not independent validation. Worst cases: blur (two of six refused, both already the harder photos), noise and perspective. Not yet tried: unsharp or denoise before reading, gated.
+
+## Blur rescue (Nov 30, shipped v39)
+Always-on adaptive sharpen (sharp < 1.5) fixed both blur refusals but changed one original: ex14 9 to 8 matched (122 to 121), so blocked. A denoise leg (3x3 blur when noise > 4.5) made noise variants worse (ex10 IoU 0.97 to 0.01, ex15 0.73 to 0.41) and was dropped. Shipped instead: a retry-only unsharp pass that runs only when the first pass returns no usable tooth row, so any photo that already reads is byte-identical. Blur variants, previously refused: ex10 now reads (5 teeth, box IoU 0.90 vs its original); ex12 is still refused. Originals ex6/ex10/ex12 unchanged. 1 of 2 refusals rescued; 6 sources is a small sample.
