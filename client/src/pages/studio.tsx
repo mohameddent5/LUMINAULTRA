@@ -2125,6 +2125,20 @@ export default function Studio() {
                         </ul>
                       </>
                     )}
+                    {quality.acceptable && lang === "en" && (() => {
+                      // shown only when the read is weak: few upper teeth read, or a head or phone tilt that shifts tooth widths. English only (Arabic wording is not natively reviewed).
+                      const nUp = engine?.teeth.length ?? 0, tips: string[] = [];
+                      const tilt = frameStats?.tiltDeg;
+                      if (nUp > 0 && nUp < 6) tips.push(`Only ${nUp} upper teeth were read. Smile wider with the lips apart and hold the phone about an arm's length away, so the whole upper row shows.`);
+                      if (tilt != null && Math.abs(tilt) > 8) tips.push(`The phone was tilted about ${Math.abs(Math.round(tilt))} degrees. Hold it level; a tilt shifts tooth widths and the midline.`);
+                      if (!tips.length) return null;
+                      return (
+                        <div className={`mt-3 text-base ${muted}`} data-testid="capture-tips">
+                          <p className="font-semibold">For a steadier read</p>
+                          <ul className="list-disc ps-6">{tips.map((x) => <li key={x}>{x}</li>)}<li>Face the camera straight on, in even light. An angled view changes the tooth widths that the outline shows.</li></ul>
+                        </div>
+                      );
+                    })()}
                     <details className="mt-3">
                       <summary className="cursor-pointer font-semibold min-h-[44px] flex items-center">{t.clinician}</summary>
                       <ul className={`mt-2 space-y-1 text-base ${muted}`}>
