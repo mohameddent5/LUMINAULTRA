@@ -98,10 +98,10 @@ export const RATIO_SETS: Record<RatioSetId, { label: string; r: [number, number,
 };
 const NAMES = ["Canine", "Lateral", "Central"];
 
-let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit") === "own" ? "own" : "ideal"; } catch { return "ideal"; } })();
+let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit2") === "ideal" ? "ideal" : "own"; } catch { return "own"; } })();
 /** Design mode: "own" draws each tooth at its own detected width and position (shape still idealized); "ideal" uses the ratio ladder (papers) with a pull toward the real tooth. */
 export function getDesignFit(): "own" | "ideal" { return curFit; }
-export function setDesignFit(f: "own" | "ideal"): void { curFit = f; try { localStorage.setItem("designFit", f); } catch { /* private mode */ } }
+export function setDesignFit(f: "own" | "ideal"): void { curFit = f; try { localStorage.setItem("designFit2", f); } catch { /* private mode */ } }
 let lastRefusal = "";
 export function getDesignRefusal(): string { return lastRefusal; }
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
@@ -238,6 +238,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (det && !fitGum) {
         const dxv = x0 + det.cx - midX, vTop = -dxv * sn + (y0 + det.by - edgeY) * cs;
         if (vTop > topB && vTop < edgeB - 0.25 * Hc) topB = vTop;
+      }
+      // Never taller than the real tooth: the crown top is limited to the detected top of this tooth plus 12% of its visible height (the lip or gum hides the rest), so the proposal sits on the real crown instead of towering over it.
+      if (det) {
+        const dxc = x0 + det.cx - midX, vTopC = -dxc * sn + (y0 + det.by - edgeY) * cs;
+        const lim = vTopC - 0.12 * det.bh;
+        if (topB < lim && lim < edgeB - 0.2 * det.bh) topB = lim;
       }
       if (fitGum) nGumFound++;
       const zen = ((i === 0 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; /* i: 0 canine, 1 lateral, 2 central. Was reversed (central 0, canine 1.1), which hooked the canine apex to its outer corner. */ // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
