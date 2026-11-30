@@ -7,6 +7,7 @@ import { Strategy as LocalStrategy } from "passport-local";
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import pg from "pg";
+import { poolConfig } from "./dbConfig";
 import { credentialsSchema, type User } from "@shared/schema";
 import { storage } from "./storage";
 
@@ -44,7 +45,7 @@ export function setupAuth(app: Express) {
   if (process.env.DATABASE_URL) {
     const PgStore = connectPgSimple(session);
     store = new PgStore({
-      pool: new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3 }),
+      pool: new pg.Pool({ ...poolConfig(process.env.DATABASE_URL), max: 3 }),
       createTableIfMissing: true,
     });
   } else {

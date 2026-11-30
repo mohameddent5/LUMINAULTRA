@@ -59,6 +59,18 @@ async function buildAll() {
     external: externals,
     logLevel: "info",
   });
+
+  // migration runner for production images (no tsx there): node dist/migrate.cjs
+  await esbuild({
+    entryPoints: ["server/migrate.ts"],
+    platform: "node",
+    bundle: true,
+    format: "cjs",
+    outfile: "dist/migrate.cjs",
+    minify: true,
+    external: externals,
+    logLevel: "info",
+  });
 }
 
 buildAll().catch((err) => {

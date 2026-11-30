@@ -2,6 +2,8 @@ import { randomUUID } from "crypto";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
+import type { PgDatabase } from "drizzle-orm/pg-core";
+import { databaseConfigured, poolConfig } from "./dbConfig";
 import { users, userData, type User, type InsertUser } from "@shared/schema";
 
 export interface IStorage {
@@ -14,10 +16,15 @@ export interface IStorage {
 }
 
 /** Postgres storage. Every query is scoped by userId. */
+// Any drizzle Postgres database (node-postgres in production, PGlite in tests). Queries only use the shared API.
+type PgDb = PgDatabase<any, any, any>;
+
 export class PgStorage implements IStorage {
-  private db;
-  constructor(url: string) {
-    this.db = drizzle(new pg.Pool({ connectionString: url, max: 10 }));
+  private db: PgDb;
+  constructor(dbOrUrl: string | PgDb) {
+    this.db = typeof dbOrUrl === "string"
+      ? drizzle(new pg.Pool(poolConfig(dbOrUrl)))
+      : dbOrUrl;
   }
   async getUser(id: string) { return (await this.db.select().from(users).where(eq(users.id, id)))[0]; }
   async getUserByUsername(name: string) { return (await this.db.select().from(users).where(eq(users.username, name)))[0]; }
@@ -51,4 +58,4 @@ export class MemStorage implements IStorage {
 }
 
 export const storage: IStorage = process.env.DATABASE_URL ? new PgStorage(process.env.DATABASE_URL) : new MemStorage();
-export const usingDatabase = Boolean(process.env.DATABASE_URL);
+export const usingDatabase = databaseConfigured();

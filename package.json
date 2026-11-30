@@ -9,7 +9,7 @@
     "build": "tsx script/build.ts",
     "start": "NODE_ENV=production node dist/index.cjs",
     "check": "tsc",
-    "test": "npm run test:refineshift && npm run test:fdi && npm run test:framestats && npm run test:dsd && npm run test:fusion && npm run test:protocol && npm run test:care && npm run test:plausibility && npm run test:integrity && npm run test:capture && npm run test:spacing && npm run test:rowguard && npm run test:flags && npm run test:metric && npm run test:coverage && npm run test:screen && npm run test:stability",
+    "test": "npm run test:refineshift && npm run test:fdi && npm run test:framestats && npm run test:dsd && npm run test:fusion && npm run test:protocol && npm run test:care && npm run test:plausibility && npm run test:integrity && npm run test:capture && npm run test:spacing && npm run test:rowguard && npm run test:flags && npm run test:metric && npm run test:coverage && npm run test:screen && npm run test:stability && npm run test:db",
     "test:framestats": "tsx script/test-framestats.ts",
     "test:dsd": "tsx script/test-dsd.ts",
     "test:fusion": "tsx script/test-fusion.ts",
@@ -27,7 +27,11 @@
     "test:coverage": "tsx script/test-coverage.ts",
     "test:fdi": "tsx script/test-fdi.ts",
     "test:refineshift": "tsx script/test-refineshift.ts",
-    "test:stability": "tsx script/test-stability.ts"
+    "test:stability": "tsx script/test-stability.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx server/migrate.ts",
+    "test:db": "tsx script/test-db.ts",
+    "db:migrate:prod": "node dist/migrate.cjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -98,6 +102,7 @@
     "zod-validation-error": "^5.0.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@replit/vite-plugin-cartographer": "^0.4.4",
     "@replit/vite-plugin-dev-banner": "^0.1.1",
     "@replit/vite-plugin-runtime-error-modal": "^0.0.4",

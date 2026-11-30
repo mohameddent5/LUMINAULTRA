@@ -10,6 +10,8 @@ The app is one Node process (Express API + built React client). It needs a Postg
 | Name | Value |
 |---|---|
 | `DATABASE_URL` | the Postgres connection string from step 1 (a NEW database, not the one that leaked in the old `.env`) |
+| `DATABASE_SSL` | optional: `require` for hosted databases that need TLS, `no-verify` for a self-signed certificate |
+| `DATABASE_POOL_MAX` | optional: max connections (default 10) |
 | `SESSION_SECRET` | a long random string, for example from `openssl rand -hex 32` |
 | `NODE_ENV` | `production` |
 | `ALLOW_REGISTRATION` | leave unset for the first run; set to `false` after you create your own account so nobody else can sign up |
@@ -19,7 +21,7 @@ Never commit these. `.env` is git-ignored; `.env.example` shows the names.
 ## 3. First run
 ```
 npm install
-npm run db:push      # creates the users and user_data tables
+npm run db:migrate   # applies migrations/ (creates users and user_data); safe to re-run
 npm run build
 npm start            # serves on $PORT (default 5000)
 ```
@@ -39,3 +41,9 @@ Open the site, choose "New clinic? Create an account", then set `ALLOW_REGISTRAT
 
 ## Static test build (GitHub Pages, no server)
 `sh script/build-pages.sh` builds a client-only copy (no login, no server, no database, no env vars; cases stay in the browser only; no service worker; hash routes). It is for testing the camera and the analysis on a phone, not for patient records. Push the output folder to a `gh-pages` branch. The face model files come from jsdelivr and Google storage (public CDNs), the tooth models are in the build.
+
+## Database layer (tested without a live database)
+- Schema: `shared/schema.ts`. SQL migrations: `migrations/` (generate new ones with `npm run db:generate` after a schema change; commit them). Use `npm run db:migrate` (or `node dist/migrate.cjs` inside the production image) instead of `db:push`.
+- `npm run test:db` applies the real migrations to an in-process Postgres (PGlite) and runs the real storage code: user create and unique name, per-user scoping, upsert, delete, cascade on user delete, env config, and a check that no credential is committed. This is not a test against your provider's Postgres version or network: run `/api/health` and a save-reload after the first real deploy.
+- The session table is created by `connect-pg-simple` on first start (`createTableIfMissing`), so it is not in the migrations and is not covered by `test:db`.
+- With no `DATABASE_URL` the server uses in-memory storage (data lost on restart; fine for local trials, not for patients). The static Pages build never uses a server or a database.

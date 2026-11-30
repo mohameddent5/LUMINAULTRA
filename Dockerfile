@@ -30,6 +30,8 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 
 # Built client (dist/public) and bundled Express server (dist/index.cjs)
 COPY --from=build /app/dist ./dist
+# SQL migrations; apply with: node dist/migrate.cjs (needs DATABASE_URL)
+COPY --from=build /app/migrations ./migrations
 
 RUN addgroup -S -g 10001 appuser \
  && adduser -S -u 10001 -G appuser appuser \
