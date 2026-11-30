@@ -187,3 +187,37 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
 - Classical bright/tooth-coloured connected components (half-res flood fill, area 0.004-0.2 of the crop, aspect 0.35-2.8) prompted the decoder before the blind grid. Dev gate: ex2-ex12 identical to baseline, ex13 +1 hit (10->11), ex14 REFUSED (was 9 hits, deterministic across two runs) - the centroid candidates displace grid candidates in IoU dedup and the braces photo falls under the row gate. Net -8 hits. Reverted.
 - Lesson for the next attempt: add centroid decodes AFTER the grid (dedup keeps grid winners), or restrict centroid prompts to components whose centroid no grid point lands within half a tooth width of, so the pre-pass cannot displace grid candidates.
 - M1 remaining unchanged: incisal-envelope clamp (needs the M12 reproducibility gate), classical fallback when SAM fails.
+
+## M1 bottom-trim experiment (Nov 30) - NEGATIVE, reverted
+- Bottom-row dark-leak trim (lip/shadow dripping below the incisal edge, same
+  0.72x-median-luma rule as the existing column trim, capped at 20% height),
+  behind flag __samBotTrim. Gate (M12 metric spreads, ON vs OFF, dev close-ups):
+  ex3 cant range 0.13 deg vs 0.10 (no gain); ex10 IDENTICAL (bright-variant
+  cant jump -6.76 deg persists - the drip there is not darker than tooth median
+  under brightening); ex13 count range 4->4, cant range 6.53->6.53 with shifted
+  values. Neutral on every photo -> reverted.
+- Lesson: photometric-variant instability (bright/noise) comes from SAM's
+  decoder changing which regions it masks (different tooth count, different box
+  bottoms), not from removable post-hoc drips. Classical cleanup after the
+  decoder cannot stabilize it. M1 classical-tweak avenues are now exhausted
+  with three documented negatives; remaining M1 value is prompt-level
+  (centroid-after-grid, needs care not to displace grid candidates) and the
+  classical fallback when SAM refuses, both deferred - M14 consensus work
+  attacks the same instability from a better angle.
+
+## M12 infrastructure and v48 snapshot (Nov 30)
+- client/eval.html + client/src/eval-main.ts: headless eval page exposing
+  window.__sam (samTeethRobust) and window.__metrics (gradeFrame ->
+  refineWithSam -> autoLines -> measureLines rows) for harness probing,
+  bundled by vite.eval.config.ts into gitignored dist-eval/. eval-main also
+  carries M1 debugging hooks (__samDecodeAt, __samFloodPoint, __samAt).
+- Harness ~/e2e/m12gate.mjs (private): photometric variants
+  orig/dark/bright/blur/noise (brightness +/-22%, blur 1.5px, noise sigma 12)
+  -> per-variant tooth count, trusted flag, midline, cant, gum.
+- Snapshot v48 (3 dev close-ups, /downloads/m12-baseline-v48.private.json):
+  ex3 count 0 spread / cant 0.10 deg (stable); ex10 count 0 / cant 3.01 deg
+  (bright variant jumps); ex13 count 4 / cant 6.53 deg (retractor photo,
+  consistent with v40 picture). Close-ups have no face -> midline/gum null.
+- screening.ts incisal-plane row now carries num (degrees, + = patient's left
+  lower) for harness readability.
+- Full 16-photo dev M12 baseline next; locked set untouched.
