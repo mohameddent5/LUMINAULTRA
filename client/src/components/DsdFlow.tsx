@@ -13,13 +13,13 @@ import { ProposedDesign } from "./ProposedDesign";
 export const GOAL: Record<string, string> = {
   "eye-line": "0 to 2° (level)", commissure: "parallel to eye line, within 2°", thirds: "about 100% (middle = lower third)", "lower-third": "about 1 : 2",
   midline: "dental on facial midline, under about 2 mm", "midline-angle": "parallel to facial midline, within 2°", "incisal-plane": "parallel to eye line, within 2°",
-  "gum-show": "0 to 2 ok, 2 to 3 borderline, over 3 gummy (mm)", "scale-check": "about 8 to 9.5 mm", "gum-box": "0 to 2 ok, 2 to 3 borderline, over 3 gummy (mm)", "gum-colour": "0 to 2 ok, 2 to 3 borderline, over 3 gummy (mm)", "incisal-asym": "under 6% of central length",
+  "gum-show": "0 to 2 ok, 2 to 3 borderline, over 3 gummy (mm, needs caliper calibration)", "gum-box": "same (mm, needs caliper calibration)", "gum-colour": "same (mm, needs caliper calibration)", "incisal-asym": "under 6% of central length",
 };
 export const SRC: Record<string, [string, string]> = {
   "eye-line": ["teaching norm", "DSD protocol (PMID 28196157)"], commissure: ["teaching norm", "PMC3010027"], thirds: ["teaching norm", "PMC3010027"], "lower-third": ["teaching norm", "PMC3010027"],
   midline: ["teaching norm", "over 2 mm is often tolerated if parallel to the facial midline (PMC6112329)"], "midline-angle": ["evidence", "cant noticed by over 90% of raters at 4 degrees (PMC3668882); our 2 degree note is a screening choice"],
   "incisal-plane": ["evidence", "cant noticed by over 90% of raters at 4 degrees (PMC3668882); our 2 degree note is a screening choice"],
-  "gum-show": ["evidence", "up to about 3 mm accepted (doi 10.1038/s41598-023-45641-y); 0 to 2 ideal is a teaching norm"], "gum-box": ["evidence", "same thresholds; box top tends to read high"], "gum-colour": ["evidence", "same gum display thresholds; estimate checked on one labelled photo only"], "scale-check": ["assumption", "iris 12.2 mm and central 8.5 mm are population averages"], "incisal-asym": ["teaching norm", "PMC6112329"],
+  "gum-show": ["evidence", "up to about 3 mm accepted (doi 10.1038/s41598-023-45641-y); 0 to 2 ideal is a teaching norm"], "gum-box": ["evidence", "same thresholds; box top tends to read high"], "gum-colour": ["evidence", "same gum display thresholds; estimate checked on one labelled photo only"], "incisal-asym": ["teaching norm", "PMC6112329"],
 };
 const VERIFY: Record<string, string> = {
   "eye-line": "Retake level or confirm head position before trusting the other angles.",
@@ -73,20 +73,25 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       try {
         const tops = a.centrals.map((t) => gingivalTop(src, input.region.x0 + t.bx, t.bw, input.region.y0 + t.by, t.bh)).filter((v): v is number => v !== null);
         if (tops.length === 2) {
-          const sc = scaleOf(a.lines), top = (tops[0] + tops[1]) / 2, g2 = (top - a.lines.marks.upperLip.y) / sc.ppm;
+          const sc = scaleOf(a.lines), calibrated = sc.tag === "calibrated", cw = Math.max(1, a.lines.cw);
+          const conv = (px: number) => (calibrated ? px / sc.ppm : (px / cw) * 100);
+          const unit = calibrated ? "mm" : "% of a central width";
+          const top = (tops[0] + tops[1]) / 2, g2 = conv(top - a.lines.marks.upperLip.y);
           const box = f.find((x) => x.id === "gum-show");
-          const g1 = box && a.lines.ctop !== undefined ? (a.lines.ctop - a.lines.marks.upperLip.y) / sc.ppm : null;
+          const g1 = box && a.lines.ctop !== undefined ? conv(a.lines.ctop - a.lines.marks.upperLip.y) : null;
+          const tooBig = (d: number) => (calibrated ? d > 1.5 : d > 20); // 1.5 mm when calibrated; 20% of a central width otherwise (our own screening choice, not a published norm)
           const diff = g1 === null ? null : Math.abs(g1 - g2);
           const r1 = (v: number) => Math.round(v * 10) / 10;
           const ok = g1 !== null && a.centrals.every((t, k) => tops[k] >= input.region.y0 + t.by - 1 && tops[k] <= input.region.y0 + t.by + 0.4 * t.bh);
-          const lvl = (g: number): "ok" | "note" | "check" => (g > 3 ? "check" : g > 2 ? "note" : "ok");
-          const show = (g: number) => (g <= 0 ? "none" : `${r1(g)} mm`);
+          const lvl = (g: number): "ok" | "note" | "check" => (calibrated ? (g > 3 ? "check" : g > 2 ? "note" : "ok") : "note");
+          const show = (g: number) => (g <= 0 ? "none" : calibrated ? `${r1(g)} mm` : `about ${r1(g)} ${unit}`);
+          const scaleNote = calibrated ? sc.text : "shown as a share of a central incisor's width; millimetres only after caliper calibration";
           if (box && ok && g1 !== null) {
             f.push({ id: "gum-box", label: "Gum show, tooth-box-top estimate (cross-check)", value: show(g1), level: lvl(g1), note: "Uses the top of the tooth box as the gingival margin. On the labelled photo (ex6) this sat about 16% of the box height too high, so it tends to read high." });
             box.label = "Gum show at this smile (lip edge to gingival margin, colour-step estimate)";
             box.value = show(g2); box.level = lvl(g2);
-            box.note = `Estimated. The gingival margin is where the gum colour changes to tooth down the middle of each central; on the one hand-labelled photo (ex6, 7 teeth) it was off by a median 8% of tooth height versus 16% for the box top (tuned on that same photo, no leave-one-out possible). Lip edge from the face mesh; ${sc.text}. Box-top estimate: ${show(g1)}${diff !== null && diff > 1.5 ? `. The two differ by ${r1(diff)} mm: check by eye.` : "."} Valid only for a natural posed smile.`;
-            if (diff !== null && diff > 1.5 && box.level === "ok") box.level = "note";
+            box.note = `Estimated. The gingival margin is where the gum colour changes to tooth down the middle of each central; on the one hand-labelled photo (ex6, 7 teeth) it was off by a median 8% of tooth height versus 16% for the box top (tuned on that same photo, no leave-one-out possible). Lip edge from the face mesh; ${scaleNote}. Box-top estimate: ${show(g1)}${diff !== null && tooBig(diff) ? `. The two differ by ${r1(diff)} ${unit}: check by eye.` : "."} Valid only for a natural posed smile.`;
+            if (diff !== null && tooBig(diff) && box.level === "ok") box.level = "note";
           } else {
             f.push({ id: "gum-colour", label: "Gum show, colour-step estimate (cross-check)", value: show(g2), level: lvl(g2), note: "The colour step fell outside the tooth box range, so the box-top figure stays as the headline." });
           }
@@ -100,7 +105,8 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       else if (!c) f.push({ id: "agree", label: "Tooth analysis across extra frames", value: "not enough frames agreed to report", level: "note", note: "Fewer than 3 frames could be read, or the upper-tooth count tied between frames. Treat the single-frame numbers with care." });
       else {
         const r1b = (v: number) => Math.round(v * 10) / 10;
-        f.push({ id: "agree", label: `Tooth analysis across ${c.nTotal} frames`, value: `${c.count ? `${c.count.mode} upper teeth in ${c.count.agree} of ${c.nTotal} frames` : "tooth count not agreed"}${c.mid ? `; dental midline ${r1b(c.mid.med)} mm off (spread ${r1b(c.mid.mad)}, ${c.mid.n} frames)` : "; midline not agreed"}${c.gum ? `; gum show (box top) ${r1b(c.gum.med)} mm (spread ${r1b(c.gum.mad)})` : ""}${c.arc ? `; smile arc ${c.arc.mode} in ${c.arc.agree} of ${c.nTotal}` : ""}`, level: c.count ? "ok" : "note", note: `Frames whose tooth count differed from the most common count were dropped (${c.nTotal - c.nUsed} of ${c.nTotal}). Plain majority and median, no tuned thresholds. On a test with one held-out photo copied 9 times (re-encoded and nudged) the single-frame midline error ranged from 0.2 to 8.3 mm and the tooth count from 6 to 7, which is why this row exists. Spread shows repeatability, not accuracy. Untested on a real camera.${c.flagged.yes > 0 && c.flagged.yes < c.flagged.of ? ` The braces or decay flag was raised in ${c.flagged.yes} of ${c.flagged.of} frames, so it is not stable.` : ""}` });
+        const uu = a.lines.pxPerMm ? "mm" : "% of a central width";
+        f.push({ id: "agree", label: `Tooth analysis across ${c.nTotal} frames`, value: `${c.count ? `${c.count.mode} upper teeth in ${c.count.agree} of ${c.nTotal} frames` : "tooth count not agreed"}${c.mid ? `; dental midline ${r1b(c.mid.med)} ${uu} off (spread ${r1b(c.mid.mad)}, ${c.mid.n} frames)` : "; midline not agreed"}${c.gum ? `; gum show (box top) ${r1b(c.gum.med)} ${uu} (spread ${r1b(c.gum.mad)})` : ""}${c.arc ? `; smile arc ${c.arc.mode} in ${c.arc.agree} of ${c.nTotal}` : ""}`, level: c.count ? "ok" : "note", note: `Frames whose tooth count differed from the most common count were dropped (${c.nTotal - c.nUsed} of ${c.nTotal}). Plain majority and median, no tuned thresholds. On a test with one held-out photo copied 9 times (re-encoded and nudged) the single-frame midline error ranged from 0.2 to 8.3 mm and the tooth count from 6 to 7, which is why this row exists. Spread shows repeatability, not accuracy. Untested on a real camera.${c.flagged.yes > 0 && c.flagged.yes < c.flagged.of ? ` The braces or decay flag was raised in ${c.flagged.yes} of ${c.flagged.of} frames, so it is not stable.` : ""}` });
       }
     }
     if (fs && typeof fs.tiltDeg === "number") {
@@ -118,7 +124,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       f.push({ id: "teeth-found", label: "Upper teeth found", value: `${w.length}`, level: w.length >= 6 ? "ok" : "note", note: "Teeth the automatic outline found; design uses the 6 nearest the midline." });
     }
     const sc0 = scaleOf(a.lines);
-    if (sc0.tag !== "calibrated") {
+    if (sc0.tag === "calibrated") {
       const e = sc0.errPct / 100, q = (v: number) => Math.round(v * 10) / 10;
       for (const x of f) if (x.num !== undefined && !x.unreliable && (x.id === "gum-show" || x.id === "midline")) {
         const m0 = /^(-?[\d.]+) mm/.exec(x.value); if (!m0) continue; const v = Math.abs(parseFloat(m0[1])), lo = q(v * (1 - e)), hi = q(v * (1 + e));
@@ -147,7 +153,7 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
   const shown = showAll ? rows : needLook;
   const gum = rows.find((r) => r.id === "gum-show");
   const scTag = useMemo(() => { const a = autoLines(input); if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm; return scaleOf(a.lines); }, [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
-  const basis = scTag.tag === "iris" ? `Range from the published iris-scale error (±${scTag.errPct}%, Sci Rep 2023), not validated on teeth. The eye-to-tooth gap and the rough tooth boxes add error that is not quantified.` : scTag.tag === "assumed" ? `Range from an assumed 8.5 mm central incisor (±${scTag.errPct}%, our own estimate). Enter a caliper width to calibrate.` : "Scale from your caliper width; the rough tooth boxes still add about 15%.";
+  const basis = scTag.tag === "calibrated" ? "Scale from your caliper width; the rough tooth boxes still add about 15%." : "Measured in percent of a central width or in pixels. Millimetres need one caliper entry (a measured central width); no assumed iris or tooth width is used.";
   const calibrated = !!(calMm && calMm > 3 && calMm < 15);
   return (
     <section className={`${card} w-full`} data-testid="dsd-report">

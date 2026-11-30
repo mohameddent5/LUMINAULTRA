@@ -50,18 +50,18 @@ void row;
 {
   const L: any = { ipl: [{ x: 0, y: 0 }, { x: 100, y: 0 }], mid: [{ x: 50, y: -50 }, { x: 50, y: 50 }], dmid: [{ x: 60, y: -10 }, { x: 60, y: 10 }], cw: 20 };
   const a = get(measureLines(L), "midline");
-  check("midline: 10 px at central width 20 px is 50% and about 4.3 mm uncalibrated", /50% of central width \(about 4\.3 mm/.test(a.value) && a.level === "check");
+  check("midline: 10 px at central width 20 px is 50%, no mm without calibration", /50% of central width toward/.test(a.value) && !/\d mm/.test(a.value) && a.level === "check");
   const b = get(measureLines({ ...L, pxPerMm: 2 }), "midline");
-  check("calibrated: 10 px at 2 px/mm is 5 mm and is marked calibrated", /5 mm, calibrated/.test(b.value));
+  check("calibrated: 10 px at 2 px/mm is 5 mm (50% of central width)", /^5 mm \(50% of central width\)/.test(b.value));
   check("a dragged eye line changes the angle", get(measureLines({ ...L, ipl: [{ x: 0, y: 0 }, { x: 100, y: 10 }] }), "eye-line").value === "5.7°");
 }
 {
   const L: any = { ipl: [{ x: 0, y: 0 }, { x: 100, y: 0 }], mid: [{ x: 50, y: -50 }, { x: 50, y: 50 }], dmid: [{ x: 60, y: -10 }, { x: 60, y: 10 }], cw: 20, irisPx: 24.4 };
   const a = measureLines(L);
-  check("iris scale: 12.2 mm iris at 24.4 px gives 2 px/mm, midline 5 mm marked iris", /5 mm, iris/.test(get(a, "midline").value));
-  check("iris scale: implied central width 10 mm is reported", /^10 mm/.test(get(a, "scale-check").value));
+  check("no calibration: midline reports percent of central width, no mm from the iris", /50% of central width/.test(get(a, "midline").value) && !/\d mm/.test(get(a, "midline").value));
+  check("no calibration: no iris scale cross-check row (mm come only from caliper calibration)", !get(a, "scale-check"));
   const b = measureLines({ ...L, cw: 60 });
-  check("iris scale: implausible central width (30 mm) is not used and is flagged", /assumed/.test(get(b, "midline").value) && get(b, "scale-check").level === "check");
+  check("implausible tooth box: still no mm, no scale row", !/\d mm/.test(get(b, "midline").value) && !get(b, "scale-check"));
   const c = measureLines({ ...L, marks: { glabella: { x: 50, y: -40 }, subnasale: { x: 70, y: 0 }, stomion: { x: 70, y: 30 }, menton: { x: 50, y: 50 }, upperLip: { x: 60, y: 28 } }, ctop: 25 });
   check("two facial midline estimates disagreeing: midline is marked not reliable", !!get(c, "midline").unreliable && !!get(c, "midline-angle").unreliable);
   const d = measureLines({ ...L, marks: { glabella: { x: 50, y: -40 }, subnasale: { x: 50, y: 0 }, stomion: { x: 50, y: 30 }, menton: { x: 50, y: 50 }, upperLip: { x: 50, y: 28 } }, ctop: 25 });
@@ -97,9 +97,11 @@ void row;
 }
 {
   const f: any = { ...face(), irisPx: 40, marks: { glabella: { x: 300, y: 60 }, subnasale: { x: 300, y: 150 }, stomion: { x: 300, y: 190 }, menton: { x: 300, y: 330 }, upperLip: { x: 300, y: 180 } } };
-  const r = restDisplay({ face: f, teeth: teeth(), region })!; // central bottoms at y=200, lip edge y=180, iris 40 px = 12.2 mm
-  check("rest display: 20 px below the lip with a 40 px iris is about 6.1 mm", !!r && r.mm !== null && Math.abs(r.mm - 6.1) < 0.1);
-  check("rest display: no iris gives no mm", restDisplay({ face: { ...f, irisPx: undefined }, teeth: teeth(), region })!.mm === null);
+  const r0 = restDisplay({ face: f, teeth: teeth(), region })!; // central bottoms at y=200, lip edge y=180, no calibration
+  check("rest display: without calibration, 20 px in pixels and no mm", !!r0 && r0.mm === null && r0.px === 20 && /px/.test(r0.text));
+  const r = restDisplay({ face: f, teeth: teeth(), region }, 40 / 12.2)!; // calibrated at 40 px per 12.2 mm
+  check("rest display: calibrated, 20 px is about 6.1 mm", !!r && r.mm !== null && Math.abs(r.mm - 6.1) < 0.1);
+  check("rest display: no calibration and no iris still gives px, never mm", restDisplay({ face: { ...f, irisPx: undefined }, teeth: teeth(), region })!.mm === null);
   const lips = (gapIris: number): any => ({ ...f, lowerLip: [0, 1, 2, 3, 4].map(() => ({ x: 0, y: 0 })).concat([{ x: 300, y: 180 + gapIris * 40 }]) });
   const rc = restDisplay({ face: lips(0.05), teeth: [], region })!;
   check("rest display: closed lips and no teeth says no incisor visible, 0 mm", rc.mm === 0 && /closed/.test(rc.text));

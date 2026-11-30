@@ -126,13 +126,14 @@ export function measureLines(L: RefLines): Finding[] {
     const dx = mx - (p.x + t * (q.x - p.x));
     const ratio = Math.abs(dx) / Math.max(1, L.cw);
     const sc = scaleOf(L);
+    const calibrated = sc.tag === "calibrated";
     const mm = Math.abs(dx) / sc.ppm;
     out.push({
-      num: dx > 0 ? mm : -mm,
+      num: (dx > 0 ? 1 : -1) * (calibrated ? mm : ratio * 100),
       id: "midline", label: "Dental midline vs facial midline",
-      value: `${r1(ratio * 100)}% of central width (${sc.tag === "calibrated" ? "" : "about "}${r1(mm)} mm, ${sc.tag}) toward ${side(dx)}`,
+      value: calibrated ? `${r1(mm)} mm (${r1(ratio * 100)}% of central width) toward ${side(dx)}` : `${r1(ratio * 100)}% of central width toward ${side(dx)}`,
       level: ratio > 0.35 ? "check" : ratio > 0.2 ? "note" : "ok",
-      note: "Tolerance rule (teaching norm, PMC3010027 and PMC6112329): a shift of more than about 2 mm is tolerated when the dental midline is parallel to the facial midline and perpendicular to the eye line, so the shift alone is not a fault; the direction of the dental midline is not measured here (it is drawn vertical), so check its tilt by eye before acting on this row. Dental midline is the gap found between the two central teeth boxes; facial midline is the nose-bridge to chin line. Box edges are rough (about 5 to 10% of a central width); the mm figure is an estimate unless calibrated.",
+      note: "Tolerance rule (teaching norm, PMC3010027 and PMC6112329): a shift of more than about 2 mm is tolerated when the dental midline is parallel to the facial midline and perpendicular to the eye line, so the shift alone is not a fault; the direction of the dental midline is not measured here (it is drawn vertical), so check its tilt by eye before acting on this row. Dental midline is the gap found between the two central teeth boxes; facial midline is the nose-bridge to chin line. Box edges are rough (about 5 to 10% of a central width). Measured in percent of a central width; millimetres only after caliper calibration, never from an assumed iris or tooth width.",
     });
     if (L.dmid) {
       const tilt = wrap90(ang(L.dmid[0], L.dmid[1]) - 90);
@@ -150,25 +151,27 @@ export function measureLines(L: RefLines): Finding[] {
       note: "Line through the incisal edge points of the front upper teeth. Edge points come from the tooth boxes and a curved arch tilts the fit a little, so about 2 to 3° error. The occlusal plane itself needs a profile or an intraoral view.",
     });
   }
-  if (L.irisPx && L.cw && !L.pxPerMm) {
-    const cwMm = L.cw / (L.irisPx / IRIS_MM);
-    const bad = cwMm < 6.5 || cwMm > 11;
-    out.push({
-      id: "scale-check", label: "Scale cross-check: central width implied by the iris", value: bad ? `${r1(cwMm)} mm (not plausible, mm values use the assumed width)` : `${r1(cwMm)} mm`,
-      level: bad ? "check" : cwMm < 7.5 || cwMm > 10 ? "note" : "ok",
-      note: "Independent of the tooth boxes: the iris (12.2 mm) gives a scale, and an upper central is normally about 8 to 9.5 mm wide. A value far outside means the tooth box or the iris reading is off, so mm figures are unreliable.",
-    });
-  }
   if (L.marks?.upperLip && L.ctop !== undefined && L.cw) {
-    const sc = scaleOf(L), ppm = sc.ppm;
-    const gum = (L.ctop - L.marks.upperLip.y) / ppm;
-    const cal = sc.text;
-    out.push({
-      num: gum,
-      id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: gum <= 0 ? `none (lip covers about ${r1(-gum)} mm of crown)` : `${r1(gum)} mm`,
-      level: gum > 3 ? "check" : gum > 2 ? "note" : "ok",
-      note: `Goal: 0 to 2 mm ok, 2 to 3 mm borderline, above 3 mm gummy. Sources disagree on the limit (about 1 to 2 mm is normal, "excessive" is above 2 mm for some authors and 3 to 4 mm for others, and one video study found tolerance differs by sex, up to about 3 mm for female and 1.5 mm for male smiles), so read the band as a guide. Only valid if the photo is a natural posed smile. The top of the tooth box stands in for the gingival margin; on the one photo with hand-marked cervical margins it sat 7 to 21% of the box height above them (median 16%, 7 teeth), so this number is probably too high by 1 to 2 mm, and the lip edge comes from the face mesh; ${cal}.`,
-    });
+    const sc = scaleOf(L);
+    const gumPx = L.ctop - L.marks.upperLip.y;
+    const goal = "Goal: 0 to 2 mm ok, 2 to 3 mm borderline, above 3 mm gummy. Sources disagree on the limit (about 1 to 2 mm is normal, \"excessive\" is above 2 mm for some authors and 3 to 4 mm for others, and one video study found tolerance differs by sex, up to about 3 mm for female and 1.5 mm for male smiles), so read the band as a guide. Only valid if the photo is a natural posed smile. The top of the tooth box stands in for the gingival margin; on the one photo with hand-marked cervical margins it sat 7 to 21% of the box height above them (median 16%, 7 teeth), so this number is probably too high by 1 to 2 mm, and the lip edge comes from the face mesh";
+    if (sc.tag === "calibrated") {
+      const gum = gumPx / sc.ppm;
+      out.push({
+        num: gum,
+        id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: gum <= 0 ? `none (lip covers about ${r1(-gum)} mm of crown)` : `${r1(gum)} mm`,
+        level: gum > 3 ? "check" : gum > 2 ? "note" : "ok",
+        note: `${goal}; ${sc.text}.`,
+      });
+    } else {
+      const pct = (gumPx / Math.max(1, L.cw)) * 100;
+      out.push({
+        num: pct,
+        id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: gumPx <= 0 ? `none (lip covers about ${r1(-pct)}% of a central width of crown)` : `about ${r1(pct)}% of a central width`,
+        level: "note",
+        note: `${goal}. Measured as a share of a central incisor's width, so the mm band cannot be applied: millimetres only after caliper calibration (enter a measured central width), never from an assumed iris or tooth width.`,
+      });
+    }
   }
   // cross-checks between independent estimates: a number that fails one is shown as not reliable
   if (L.marks && L.mid && L.cw) {
@@ -181,8 +184,6 @@ export function measureLines(L: RefLines): Finding[] {
     const d = Math.abs(altX - mainX) / L.cw;
     if (d > 0.5) for (const f of out) if (f.id === "midline" || f.id === "midline-angle") f.unreliable = `two facial midline estimates (glabella to subnasale vs bridge to chin) differ by ${r1(d * 100)}% of a central width at the mouth (face turned or asymmetric)`;
   }
-  const sc = out.find((f) => f.id === "scale-check");
-  if (sc && sc.level === "check") for (const f of out) if (f.id === "gum-show") f.unreliable = "iris scale and tooth box disagree, so mm are not trustworthy";
   return out;
 }
 
@@ -285,10 +286,11 @@ export function smileArcFindings(inp: ScreenInput): Finding[] {
 }
 
 /** Maxillary incisor display at rest: from the lower edge of the upper lip (inner lip, face mesh) to the lower edge of the two central tooth boxes,
- * measured on a separate relaxed-lip photo. Scale from the iris only (no tooth-width assumption, because the teeth are barely visible).
+ * measured on a separate relaxed-lip photo. Millimetres only with a caliper calibration (pxPerMm); otherwise pixels (Supplement M11:
+ * no assumed iris or tooth width as a scale reference). The iris is still used for dimensionless lip-gap ratios only.
  * Informational: average 1.91 mm in men and 3.40 mm in women, falling with age (Vig and Brundo, summarised at
  * https://www.jco-online.com/archive/2005/03/155-overview-the-eight-components-of-a-balanced-smile/). No flag is raised. */
-export function restDisplay(inp: ScreenInput): { mm: number | null; px: number; errPct: number; text: string } | null {
+export function restDisplay(inp: ScreenInput, pxPerMm?: number): { mm: number | null; px: number; errPct: number; text: string } | null {
   const f = inp.face;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (!f || !f.marks?.upperLip) return null;
@@ -310,9 +312,9 @@ export function restDisplay(inp: ScreenInput): { mm: number | null; px: number; 
   const lo = f.lowerLip && f.lowerLip.length > 5 && f.irisPx ? f.lowerLip[5] : null;
   if (lo && f.irisPx) {
     const gapPx = ry(lo) - lipY;
-    if (px > gapPx + 0.1 * f.irisPx) return { mm: null, px, errPct: 0, text: `The tooth box reaches below the lower lip, so it includes more than the visible tooth. The incisor display can be at most the lip opening, about ${Math.max(0, gapPx / (f.irisPx / IRIS_MM)).toFixed(1)} mm here; not measured` };
+    if (px > gapPx + 0.1 * f.irisPx) return { mm: null, px, errPct: 0, text: `The tooth box reaches below the lower lip, so it includes more than the visible tooth. The incisor display can be at most the lip opening, about ${pxPerMm ? `${Math.max(0, gapPx / pxPerMm).toFixed(1)} mm` : `${Math.max(0, Math.round(gapPx))} px`} here; not measured` };
   }
-  if (!f.irisPx) return { mm: null, px, errPct: 0, text: "no iris found, so no mm value" };
-  const mm = px / (f.irisPx / IRIS_MM);
-  return { mm: Math.max(0, mm), px, errPct: 12, text: mm <= 0 ? "central edges are not below the upper lip" : mm > 8 ? "Over 8 mm is more than a relaxed lip shows, so this photo is probably a smile, not a rest photo. Retake with the lips relaxed" : "" };
+  if (!pxPerMm) return { mm: null, px, errPct: 0, text: `${Math.max(0, Math.round(px))} px; millimetres need caliper calibration (enter a measured central width)` };
+  const mm = px / pxPerMm;
+  return { mm: Math.max(0, mm), px, errPct: 15, text: mm <= 0 ? "central edges are not below the upper lip" : mm > 8 ? "Over 8 mm is more than a relaxed lip shows, so this photo is probably a smile, not a rest photo. Retake with the lips relaxed" : "" };
 }
