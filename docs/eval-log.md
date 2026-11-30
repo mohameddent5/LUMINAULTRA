@@ -33,3 +33,4 @@ gain.
 - Hard photos are never excluded from reported numbers without documented,
   versioned criteria (current: only ex9, reason recorded in
   annotation-protocol.md).
+| Nov 30 | M12 full baseline (no code change; measurement only) | none | 18 dev photos x 5 variants | count spread median 1 max 5; cant median 0.97 deg max 7.13; midline/gum only on 2 wide photos | BASELINE RECORDED |

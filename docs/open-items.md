@@ -235,3 +235,29 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
 - M14: docs/annotation-protocol.md v1 (single annotator, versioning rules,
   no-silent-edit, tolerances). M15: docs/eval-log.md created with the three
   reverted experiments and shipped changes logged.
+
+## M12 full dev-set photometric baseline (v48full, Nov 30) - MILESTONE
+- 18 dev photos x 5 photometric variants (orig, dark 0.6, bright 1.45, blur
+  2px, noise sigma~8) through the full metric path. ex9 excluded: discovered
+  it is the SAME photo file as ex3 (image-a7ed2836.jpg) with a second,
+  offset annotation set - that is why its border labels were 20-40 px off.
+  Full data /downloads/m12-baseline-full.private.json, per-variant JSON
+  /downloads/m12-v48full.private/.
+- Tooth count spread across variants: median 1, max 5 (ex14, braces). Bright
+  and noise variants are the main destabilizers (ex5 bright 5->3, ex19 bright
+  6->4, image-9287a1df noise 6->3).
+- Incisal-plane cant spread: median 0.97 deg, max 7.13 deg (ex15, noise
+  variant -1.6 -> -8.7). 11 of 18 photos within +/-1 deg; the failures are
+  braces/retractor/low-count photos where a single tooth change swings the
+  fitted line. Spec target +/-1.5 deg is met on 13 of 18.
+- Midline/gum spreads: only measurable on the 2 wide braces photos (other
+  16 are close-ups without a face): midline 134 px, gum 44-199% of a central
+  width - unstable there; the unlabeled-set runs (ae1d7113, bfb2f7ae) showed
+  sane values on normal portraits.
+- Zero refusals across all 90 runs; untrusted (abstain) flags concentrated on
+  the known-hard photos (ex3/ex5/ex10/ex13, braces pair).
+- Conclusion for M12: photometric stability is photo-quality dependent, not
+  uniform; the honest statement is per-photo-class spreads, and the
+  +/-1.5 deg target holds for normal smile close-ups but not for
+  braces/retractor edge cases. No finder change gated in - this is the
+  baseline future M14 consensus work must beat.
