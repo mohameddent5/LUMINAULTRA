@@ -92,6 +92,10 @@ void row;
   check("smile arc: centrals higher than canines is reverse", /^reverse/.test(cls([205, 200, 190, 190, 200, 205])));
   check("buccal corridor row is informational (ok)", get(screen({ face: f, teeth: mkT([190, 196, 200, 200, 196, 190]), region }), "buccal")?.level === "ok");
   check("no lip points: no smile arc row", !get(screen({ face: face(), teeth: teeth(), region }), "smile-arc"));
+  // M4 residual: a smooth parabola has a near-zero quadratic residual; a zigzag edge row has a large one
+  const resid = (ys: number[]) => { const m = cls(ys).match(/residual ([0-9.]+)%/); return m ? parseFloat(m[1]) : NaN; };
+  check("smile arc: smooth parabola residual under 1%", resid([190, 196, 200, 200, 196, 190]) < 1);
+  check("smile arc: zigzag edges residual above 5%", resid([190, 210, 185, 215, 188, 205]) > 5);
 }
 {
   const inp: any = { face: face(), teeth: teeth(), region };

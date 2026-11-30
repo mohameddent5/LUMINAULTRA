@@ -287,14 +287,31 @@ export function smileArcFindings(inp: ScreenInput): Finding[] {
   const lo = (at(e[0].x) + at(e[n - 1].x)) / 2;
   const sl = lm - lo;
   const out: Finding[] = [];
+  // M4: quadratic fit through the incisal edge points (roll-corrected), RMS residual as a share of a central width.
+  // Large residual = the edges do not form a smooth arc at all (broken/worn edges or a rough read), so the class means less.
+  let residPct: number | null = null;
+  if (n >= 4) {
+    const mx = e.reduce((a2, p) => a2 + p.x, 0) / n;
+    const xs = e.map((p) => p.x - mx), ys = e.map((p) => p.y);
+    const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];
+    for (let k = 0; k < n; k++) { const rr = [1, xs[k], xs[k] * xs[k]]; for (let i = 0; i < 3; i++) { v[i] += rr[i] * ys[k]; for (let j = 0; j < 3; j++) M[i][j] += rr[i] * rr[j]; } }
+    const det3 = (mm: number[][]) => mm[0][0] * (mm[1][1] * mm[2][2] - mm[1][2] * mm[2][1]) - mm[0][1] * (mm[1][0] * mm[2][2] - mm[1][2] * mm[2][0]) + mm[0][2] * (mm[1][0] * mm[2][1] - mm[1][1] * mm[2][0]);
+    const D = det3(M);
+    if (Math.abs(D) > 1e-9) {
+      const sol = [0, 1, 2].map((cc) => det3(M.map((row2, i) => row2.map((x2, j) => (j === cc ? v[i] : x2)))) / D);
+      let se = 0;
+      for (let k = 0; k < n; k++) { const dd = ys[k] - (sol[0] + sol[1] * xs[k] + sol[2] * xs[k] * xs[k]); se += dd * dd; }
+      residPct = Math.round(Math.sqrt(se / n) / cw * 1000) / 10;
+    }
+  }
   if (Number.isFinite(sl)) {
     const flatTol = 0.04 * cw;
     let cls: string, why = "";
     if (si < -flatTol) cls = "reverse";
     else if (Math.abs(si) <= flatTol || (sl > flatTol && si / sl < 0.5)) cls = "flat";
     else cls = "consonant";
-    why = `incisal curve sag ${r1((si / cw) * 100)}% of a central width, lower lip curve sag ${r1((sl / cw) * 100)}%`;
-    out.push({ id: "smile-arc", label: "Smile arc (estimated class)", value: `${cls} (${why})`, level: cls === "consonant" ? "ok" : "note", note: "Consonant = incisal edges follow the lower lip curve, flat = less curved than the lip, reverse = centrals higher than the canines (concept: PMC8279119). The class boundaries (flat when the curve sags under 4% of a central width or under half of the lip curve) are our own screening choice, not published cut-offs. Tooth box bottoms are rough, so confirm by eye." });
+    why = `incisal curve sag ${r1((si / cw) * 100)}% of a central width, lower lip curve sag ${r1((sl / cw) * 100)}%${residPct !== null ? `, quadratic fit residual ${residPct}%` : ""}`;
+    out.push({ id: "smile-arc", label: "Smile arc (estimated class)", value: `${cls} (${why})`, level: cls === "consonant" ? "ok" : "note", note: `Consonant = incisal edges follow the lower lip curve, flat = less curved than the lip, reverse = centrals higher than the canines (concept: PMC8279119). The class boundaries (flat when the curve sags under 4% of a central width or under half of the lip curve) are our own screening choice, not published cut-offs.${residPct !== null ? ` The residual is the RMS distance of the edge points from a fitted quadratic as a share of a central width: under about 5% the edges form a smooth arc, above that the class rests on jagged edges or a rough read.` : ""} Tooth box bottoms are rough, so confirm by eye.` });
   }
   if (f.mouthInner) {
     const mw = Math.abs(rot(f.mouthInner[1]).x - rot(f.mouthInner[0]).x);
