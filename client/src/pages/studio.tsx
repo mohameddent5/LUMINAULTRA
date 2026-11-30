@@ -1104,9 +1104,7 @@ function tierOf(q: CaptureQuality | null, e: TeethEngine | null, closeUp = false
   if (bracesSuspected(e)) return "C";
   if (!q || !q.acceptable) return "C";
   // visible decay or fracture-like dark patches: the shape tools assume sound crowns, so refuse them
-  const fl = lesionFlags(e);
-  if (fl.length >= 3 || fl.some((f) => f.level === "marked")) return "C";
-  if (fl.length) return "B";
+  // caries colour prompt is report-only: it no longer changes the tier
   // a mouth-only crop has no face to check viewing angle, midline or age of dentition against: never A
   if (!closeUp && e && e.teeth.length >= 6 && e.medianSolidity >= 0.92) return "A";
   return "B";
@@ -1117,18 +1115,14 @@ function tierOf(q: CaptureQuality | null, e: TeethEngine | null, closeUp = false
 function checkCue(e: TeethEngine | null): string {
   if (!e) return "";
   const br = bracesSuspected(e);
-  const dec = lesionFlags(e).length > 0;
-  if (br && dec) return "braces-like edges (hardware cue) and a decay colour cue";
   if (br) return "braces-like edges (hardware cue; a screening guess that also fires on some natural edges, check by eye)";
-  if (dec) return "a decay colour cue (investigational)";
   return "";
 }
 
 function checkTeeth(e: TeethEngine | null): number[] {
   if (!e) return [];
   if (bracesSuspected(e)) return e.teeth.map((t) => t.id);
-  const fl = lesionFlags(e);
-  return fl.length >= 3 || fl.some((f) => f.level === "marked") ? fl.map((f) => f.id) : [];
+  return [];
 }
 /** Photo checks passed (sharp, lit, teeth visible) but braces or decay flags made it tier C: draw the design with a CHECK banner instead of refusing. */
 function checkMode(q: CaptureQuality | null, e: TeethEngine | null): boolean {
@@ -1756,7 +1750,7 @@ export default function Studio() {
       const nHw = engine.teeth.filter((t) => tooth_hardware(t) >= 0.12).length;
       flags.push(`Braces or brackets look present on about ${nHw} of ${engine.teeth.length} teeth: outlines are less reliable there.`);
     }
-    else if (engine && lesionFlags(engine).length) flags.push(`Colour prompt on ${lesionFlags(engine).length} tooth/teeth (possible decay or stain), not a diagnosis. ${INVESTIGATIONAL.en}`);
+    else if (engine && lesionFlags(engine).length) flags.push(`Possible decay colour cue on ${lesionFlags(engine).length} tooth/teeth: possible, needs clinical exam (colour only, not a diagnosis; ~29% of non-decay dev photos also carry a flag). ${INVESTIGATIONAL.en}`);
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
@@ -2124,17 +2118,11 @@ export default function Studio() {
                         Possible crowding or rotation between two teeth (their outlines overlap more than their neighbours'). Geometry only, not validated. Verify clinically.
                       </p>
                     )}
-                    {!bracesSuspected(engine) && quality.acceptable && lesionFlags(engine).length > 0 && (
-                      <p className={`text-base ${muted}`} data-testid="flag-caries">
-                        Possible caries on {lesionFlags(engine).length} {lesionFlags(engine).length > 1 ? "teeth" : "tooth"} (dark or brown patches). Not a diagnosis. Verify clinically. Colour only: stain, calculus or a dark filling look the same. <strong data-testid="flag-investigational">{INVESTIGATIONAL.en}</strong> <span dir="rtl" lang="ar">{INVESTIGATIONAL.ar}</span>
-                      </p>
-                    )}
+                    {/* Caries colour prompt is report-only (Mohamed, Nov 30): not shown on the live screen. */}
                     {bracesSuspected(engine) ? (
                       <p className={`text-base ${muted}`} data-testid="flag-braces">Braces or brackets may be present. Check by eye. No decay flags are shown.</p>
                     ) : quality.acceptable && tier === "C" && rowSuspect ? (
                       <p className={`text-base ${muted}`}>The tool may have found the lower front teeth instead of the upper ones, so no design is drawn. Retake with the upper front teeth fully visible, or check them by eye.</p>
-                    ) : quality.acceptable && tier === "C" ? (
-                      <p className={`text-base ${muted}`}>The photo itself is fine, but dark patches suggest decay or damage. Any design is marked CHECK on those teeth because the shape tools assume sound crowns. <strong>{INVESTIGATIONAL.en}</strong> <span dir="rtl" lang="ar">{INVESTIGATIONAL.ar}</span></p>
                     ) : quality.acceptable ? null : (
                       <>
                         <p className={`text-base ${muted}`}>{t.relLowWhy}</p>
@@ -2192,7 +2180,7 @@ export default function Studio() {
                   <DesignGuard><DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
-                      ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches (possible decay). ${INVESTIGATIONAL.en}`] : []),
+                      ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
                       ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
                     ]} /></DesignGuard>
                   </>

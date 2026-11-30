@@ -55,3 +55,6 @@ as absent.
 - Subject identities of several photos are unconfirmed (listed in
   open-items.md), which weakens the subject-level split guarantee.
 - No contour-level annotations yet; border points only.
+
+## Limitation: single annotator (decision recorded Nov 30)
+Mohamed decided to skip a second annotator. All labels remain single-annotator hand marks (about +/-10 to 30 px). No inter-annotator agreement exists, so tolerances and pass bars are not backed by agreement data and every score is an agreement with ONE person's marks, not with a clinical ground truth. Do not describe any number as validated accuracy.

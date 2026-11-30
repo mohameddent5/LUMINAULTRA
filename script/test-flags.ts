@@ -36,7 +36,7 @@ check("investigational label present in English and Arabic", /Investigational/.t
 check("detection unchanged by the label: same flags as before", JSON.stringify(lesionFlags(eng([tooth(1, white), tooth(2, dark)])).map((x) => x.id)) === "[2]");
 {
   const src = readFileSync("client/src/pages/studio.tsx", "utf8");
-  check("every decay flag surface uses the label (screen, report, CHECK note, tier-C text)", (src.match(/INVESTIGATIONAL\./g) || []).length >= 8);
+  check("every remaining decay flag surface (report, CHECK note) uses the label; live-screen prompt removed (report-only)", (src.match(/INVESTIGATIONAL\./g) || []).length >= 3 && !/data-testid="flag-caries"/.test(src));
 }
 {
   const src2 = readFileSync("client/src/pages/studio.tsx", "utf8");
