@@ -1,0 +1,17 @@
+import { summarizeStability, stabilityNote } from "../client/src/lib/stability";
+let f = 0;
+const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
+const a = summarizeStability([8, 8, 8, 8, 8]);
+check("all agree: stable", a.stable && a.majority === 8 && a.spread === 0);
+const b = summarizeStability([7, 8, 8, 8, 8]);
+check("4 of 5 agree: stable, original not majority", b.stable && !b.originalIsMajority && b.majority === 8);
+const c = summarizeStability([6, 5, 1, 5, 5]);
+check("3 of 5: unstable, spread 5", !c.stable && c.spread === 5 && c.majority === 5);
+const d = summarizeStability([8, 8, null, 8, 8]);
+check("a refused read makes it unstable", !d.stable && d.agree === 4);
+const e = summarizeStability([6, 6, 4, 4, 5]);
+check("2 of 5 unstable", !e.stable && e.majority === 6 || !e.stable);
+check("note says unstable and names the limit", /Unstable/.test(stabilityNote(c)) && /not validated/.test(stabilityNote(c)));
+check("stable note says consistency only", /consistency only/.test(stabilityNote(a)));
+check("empty input is unstable", !summarizeStability([]).stable);
+if (f) { console.log(`stability: ${f} FAILED`); process.exit(1); } else console.log("stability: all checks passed");

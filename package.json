@@ -9,7 +9,7 @@
     "build": "tsx script/build.ts",
     "start": "NODE_ENV=production node dist/index.cjs",
     "check": "tsc",
-    "test": "npm run test:refineshift && npm run test:fdi && npm run test:framestats && npm run test:dsd && npm run test:fusion && npm run test:protocol && npm run test:care && npm run test:plausibility && npm run test:integrity && npm run test:capture && npm run test:spacing && npm run test:rowguard && npm run test:flags && npm run test:metric && npm run test:coverage && npm run test:screen",
+    "test": "npm run test:refineshift && npm run test:fdi && npm run test:framestats && npm run test:dsd && npm run test:fusion && npm run test:protocol && npm run test:care && npm run test:plausibility && npm run test:integrity && npm run test:capture && npm run test:spacing && npm run test:rowguard && npm run test:flags && npm run test:metric && npm run test:coverage && npm run test:screen && npm run test:stability",
     "test:framestats": "tsx script/test-framestats.ts",
     "test:dsd": "tsx script/test-dsd.ts",
     "test:fusion": "tsx script/test-fusion.ts",
@@ -26,7 +26,8 @@
     "db:push": "drizzle-kit push",
     "test:coverage": "tsx script/test-coverage.ts",
     "test:fdi": "tsx script/test-fdi.ts",
-    "test:refineshift": "tsx script/test-refineshift.ts"
+    "test:refineshift": "tsx script/test-refineshift.ts",
+    "test:stability": "tsx script/test-stability.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

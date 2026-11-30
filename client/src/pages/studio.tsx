@@ -1,6 +1,7 @@
 import { LogoMark, Wordmark } from "@/components/Logo";
 import Hero from "@/components/Hero";
 import { lesionFlags, INVESTIGATIONAL } from "@/lib/lesionFlags";
+import { StabilityCheck } from "@/components/StabilityCheck";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
@@ -2107,6 +2108,8 @@ export default function Studio() {
                       </span>
                     </p>
                     <p className={`text-base ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</p>
+                    <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted}
+                      read={async (cv) => { const gg = await refineWithSam(await gradeFrame(cv)); return gg.engine ? gg.engine.teeth.filter((x) => x.incisalDown).length : null; }} />
                     {!bracesSuspected(engine) && quality.acceptable && spacingNotes(engine).length > 0 && (
                       <p className={`text-base ${muted}`} data-testid="flag-spacing">
                         {spacingNotes(engine).some((n) => n.kind === "missing") ? "Possible missing tooth or a wide gap between two teeth. " : "Possible spacing between two teeth. "}
