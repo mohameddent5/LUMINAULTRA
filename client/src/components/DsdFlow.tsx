@@ -75,7 +75,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
         if (tops.length === 2) {
           const sc = scaleOf(a.lines), calibrated = sc.tag === "calibrated", cw = Math.max(1, a.lines.cw);
           const conv = (px: number) => (calibrated ? px / sc.ppm : (px / cw) * 100);
-          const unit = calibrated ? "mm" : "% of a central width";
+          const unit = calibrated ? " mm" : "% of a central width";
           const top = (tops[0] + tops[1]) / 2, g2 = conv(top - a.lines.marks.upperLip.y);
           const box = f.find((x) => x.id === "gum-show");
           const g1 = box && a.lines.ctop !== undefined ? conv(a.lines.ctop - a.lines.marks.upperLip.y) : null;
@@ -84,13 +84,13 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
           const r1 = (v: number) => Math.round(v * 10) / 10;
           const ok = g1 !== null && a.centrals.every((t, k) => tops[k] >= input.region.y0 + t.by - 1 && tops[k] <= input.region.y0 + t.by + 0.4 * t.bh);
           const lvl = (g: number): "ok" | "note" | "check" => (calibrated ? (g > 3 ? "check" : g > 2 ? "note" : "ok") : "note");
-          const show = (g: number) => (g <= 0 ? "none" : calibrated ? `${r1(g)} mm` : `about ${r1(g)} ${unit}`);
+          const show = (g: number) => (g <= 0 ? "none" : calibrated ? `${r1(g)} mm` : `about ${r1(g)}${unit}`);
           const scaleNote = calibrated ? sc.text : "shown as a share of a central incisor's width; millimetres only after caliper calibration";
           if (box && ok && g1 !== null) {
             f.push({ id: "gum-box", label: "Gum show, tooth-box-top estimate (cross-check)", value: show(g1), level: lvl(g1), note: "Uses the top of the tooth box as the gingival margin. On the labelled photo (ex6) this sat about 16% of the box height too high, so it tends to read high." });
             box.label = "Gum show at this smile (lip edge to gingival margin, colour-step estimate)";
             box.value = show(g2); box.level = lvl(g2);
-            box.note = `Estimated. The gingival margin is where the gum colour changes to tooth down the middle of each central; on the one hand-labelled photo (ex6, 7 teeth) it was off by a median 8% of tooth height versus 16% for the box top (tuned on that same photo, no leave-one-out possible). Lip edge from the face mesh; ${scaleNote}. Box-top estimate: ${show(g1)}${diff !== null && tooBig(diff) ? `. The two differ by ${r1(diff)} ${unit}: check by eye.` : "."} Valid only for a natural posed smile.`;
+            box.note = `Estimated. The gingival margin is where the gum colour changes to tooth down the middle of each central; on the one hand-labelled photo (ex6, 7 teeth) it was off by a median 8% of tooth height versus 16% for the box top (tuned on that same photo, no leave-one-out possible). Lip edge from the face mesh; ${scaleNote}. Box-top estimate: ${show(g1)}${diff !== null && tooBig(diff) ? `. The two differ by ${r1(diff)}${unit}: check by eye.` : "."} Valid only for a natural posed smile.`;
             if (diff !== null && tooBig(diff) && box.level === "ok") box.level = "note";
           } else {
             f.push({ id: "gum-colour", label: "Gum show, colour-step estimate (cross-check)", value: show(g2), level: lvl(g2), note: "The colour step fell outside the tooth box range, so the box-top figure stays as the headline." });
