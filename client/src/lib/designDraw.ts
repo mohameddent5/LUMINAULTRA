@@ -193,12 +193,16 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
 export const cleanOpts = { boxes: false, grid: false };
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
-  const tc = [...tracedContours(d).map((t) => ({ pts: t.pts })), ...d.extra.map((pts) => ({ pts }))];
+  const tr0 = tracedContours(d);
+  // two centrals that differ by more than 15% in width usually mean one mask is merged with a neighbour or clipped: the wider outline is drawn dashed (uncertain), nothing else changes
+  const c1 = tr0.find((t) => t.fdi === 11), c2 = tr0.find((t) => t.fdi === 21);
+  const uncertain = c1 && c2 && Math.max(c1.wPx, c2.wPx) / Math.max(1, Math.min(c1.wPx, c2.wPx)) > 1.15 ? (c1.wPx > c2.wPx ? c1 : c2) : null;
+  const tc = [...tr0.map((t) => ({ pts: t.pts, dash: t === uncertain })), ...d.extra.map((pts) => ({ pts, dash: false }))];
   for (const t of tc) {
     const n = t.pts.length, cx = t.pts.reduce((a, q) => a + q.x, 0) / n, cy = t.pts.reduce((a, q) => a + q.y, 0) / n;
     const sm = t.pts.map((q, i) => { const a = t.pts[(i + n - 1) % n], b = t.pts[(i + 1) % n]; return { x: (a.x + 2 * q.x + b.x) / 4, y: (a.y + 2 * q.y + b.y) / 4 }; });
     const big = sm.map((q) => ({ x: cx + (q.x - cx) * 1.03, y: cy + (q.y - cy) * 1.03 }));
-    halo(toothPath(big), "rgba(255,255,255,0.95)", lw * 0.45);
+    halo(toothPath(big), "rgba(255,255,255,0.95)", lw * 0.45, t.dash ? [lw * 2, lw * 1.6] : []);
   }
   if (cleanOpts.boxes) for (const t of tc) { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); halo(() => { g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); }, "rgba(255,255,255,0.55)", lw * 0.3); }
   if (cleanOpts.grid && tc.length) {
