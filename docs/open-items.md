@@ -221,3 +221,17 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
 - screening.ts incisal-plane row now carries num (degrees, + = patient's left
   lower) for harness readability.
 - Full 16-photo dev M12 baseline next; locked set untouched.
+
+## M16 refinement-shift measurement (Nov 30, commit c287c83)
+- refineShift.ts: measureRefineShift matches classical vs SAM-refined teeth by
+  centre-x (tolerance max(10px, 0.75*width)), records matched/added/removed,
+  mean/max bbox-corner displacement, and flags teeth beyond REFINE_FLAG_PX=8
+  (own threshold, labeled, not validated). refineWithSam stores it on
+  engine.refineShift only when both reads share the same region space; the
+  classical read stays on the pre-refinement Graded. 11 pinned tests.
+- Remaining M16: surface refineShift in the report (observability row), and
+  the raw/refined/constrained separation for DESIGN contours (autoDesign
+  transforms are the "constrained" stage; not yet measured/reported).
+- M14: docs/annotation-protocol.md v1 (single annotator, versioning rules,
+  no-silent-edit, tolerances). M15: docs/eval-log.md created with the three
+  reverted experiments and shipped changes logged.
