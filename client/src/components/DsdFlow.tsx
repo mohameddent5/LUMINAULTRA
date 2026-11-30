@@ -133,7 +133,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
         id: "metric-coverage",
         label: "Core metric coverage",
         value: `${cov.measuredCount} of ${cov.total} core metrics measured (${cov.observedWeightPct}% of the weighted set)${cov.compositeWithheld ? "; too much missing for any overall summary" : ""}`,
-        level: cov.compositeWithheld ? "check" : cov.measuredCount < cov.total ? "note" : "ok",
+        level: cov.measuredCount < cov.total ? "note" : "ok",
         note: (cov.withheld.length ? `Not measurable on this photo: ${cov.withheld.map((w2) => `${w2.label} (${w2.reasons[0]})`).join("; ")}. ` : "") + "Each core metric is either measured or explicitly not measurable with its reason; nothing is filled in by assumption. No single score is given on purpose. Capture type is assumed to be a posed smile (no retracted-view classifier yet).",
       });
     }
