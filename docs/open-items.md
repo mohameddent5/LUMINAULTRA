@@ -261,3 +261,20 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
   +/-1.5 deg target holds for normal smile close-ups but not for
   braces/retractor edge cases. No finder change gated in - this is the
   baseline future M14 consensus work must beat.
+
+## M2/M3/M4/M8/M10 increments (Nov 30, deployed 64ac5be)
+- M2: design placement enforces a 2 px contact gap (was 4%-width overlap);
+  crowding proxy flag (pair overlapping the row median gap by >30% width, own
+  untested threshold) shown next to the spacing flag. 6 pinned tests.
+- M10: per-tooth long-axis tilt vs the facial-midline direction after roll
+  correction (mask shape moments, null when too round), new column in the
+  report's traced table.
+- M4: smile-arc finding carries the quadratic-fit residual (% of a central
+  width); smooth parabola <1%, zigzag >5% pinned in tests.
+- M3 verified already covered: facial midline from face mesh with labeled
+  dental/centre fallbacks, horizontal from the eye line with labeled image
+  fallback, offsets and cant in degrees (no-face row says so explicitly).
+- M8: report flag names the count of teeth with suspected hardware. Remaining:
+  per-bracket masking and bracket centres as angulation landmarks (needs
+  labeled appliance examples; ex14/ex19/9287a1df/7c8be190 unlabeled for that).
+- M9/M5/M16-design-constraint-measure/M14-consensus remain.
