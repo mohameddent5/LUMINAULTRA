@@ -190,7 +190,7 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
   for (const t of d.teeth) halo(toothPath(t.poly), "rgba(255,255,255,0.95)", lw * 0.5, [lw * 2, lw * 1.5]);
 }
 
-export const cleanOpts = { boxes: false, grid: false };
+export const cleanOpts = { boxes: false, grid: false, mm: false };
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
   const tr0 = tracedContours(d);
@@ -209,6 +209,13 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     halo(toothPath(big), "rgba(255,255,255,0.95)", lw * 0.5, t.dash ? [lw * 2, lw * 1.6] : []);
   }
   if (cleanOpts.boxes) for (const t of tc) { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); halo(() => { g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); }, "rgba(255,255,255,0.55)", lw * 0.3); }
+  if (cleanOpts.mm) {
+    // width in mm per traced tooth: an estimate, shown with the scale source and its error; never a measurement
+    const lf = lw * 4.5; g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "top"; g.lineJoin = "round";
+    for (const t of tr0) { const ys = t.pts.map((q) => q.y), xs = t.pts.map((q) => q.x); const cx = (Math.min(...xs) + Math.max(...xs)) / 2, by = Math.max(...ys) + lw; const txt = `~${(t.wPx * d.mmPerPx).toFixed(1)}`; g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(txt, cx, by); g.fillStyle = "#fff"; g.fillText(txt, cx, by); }
+    if (tr0.length) { const ys = tr0.flatMap((t) => t.pts.map((q) => q.y)), xs = tr0.flatMap((t) => t.pts.map((q) => q.x)); const txt = `mm estimate, ${d.scaleTag}, scale error ±${Math.round(d.scaleErrPct)}%`; const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = Math.min(...ys) - lf * 1.6; g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(txt, x, y); g.fillStyle = "#fff"; g.fillText(txt, x, y); }
+    g.restore();
+  }
   if (cleanOpts.grid && tc.length) {
     const ys = tc.flatMap((t) => t.pts.map((q) => q.y)), gy0 = Math.min(...ys) - 6 * lw, gy1 = Math.max(...ys) + 6 * lw;
     const xsB = Array.from(new Set(tc.flatMap((t) => { const xs = t.pts.map((q) => q.x); return [Math.min(...xs), Math.max(...xs)]; }).map((x) => Math.round(x))));
