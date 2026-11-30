@@ -57,7 +57,15 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     const f: Finding[] = [...measureLines(a.lines)];
     if (a.asym) f.push(a.asym);
     const nUp = input.teeth.filter((t) => t.incisalDown).length;
-    if (nUp % 2 === 1) for (const x of f) if (x.id === "midline" || x.id === "midline-angle") x.unreliable = `an odd number of upper teeth (${nUp}) was found, so the gap taken as the dental midline may be one tooth off`;
+    // an odd count only makes the midline doubtful when the chosen pair is not clearly the two widest, similar teeth in the middle (centrals are wider than their neighbours and close to each other in width)
+    const upS = input.teeth.filter((t) => t.incisalDown).sort((p, q) => p.cx - q.cx);
+    const ia = a.centrals ? upS.indexOf(a.centrals[0]) : -1;
+    const clearCentrals = (() => {
+      if (ia < 0 || ia + 1 >= upS.length) return false;
+      const wA = upS[ia].bw, wB = upS[ia + 1].bw, wL = ia > 0 ? upS[ia - 1].bw : 0, wR = ia + 2 < upS.length ? upS[ia + 2].bw : 0;
+      return Math.abs(wA - wB) / Math.max(wA, wB) <= 0.25 && Math.min(wA, wB) >= 1.05 * Math.max(wL, wR) && (wL > 0 || wR > 0);
+    })();
+    if (nUp % 2 === 1 && !clearCentrals) for (const x of f) if (x.id === "midline" || x.id === "midline-angle") x.unreliable = `an odd number of upper teeth (${nUp}) was found, so the gap taken as the dental midline may be one tooth off`;
     if (!a.enough) f.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so tooth-based numbers are not available." });
     else if (!a.trusted) f.push({ id: "midline-unreliable", label: "Dental midline", value: "n/a", level: "note", note: "The row found is not symmetric enough (missing, broken or merged tooth): mark by eye." });
     if (a.centrals && a.lines.marks?.upperLip && a.lines.cw) {

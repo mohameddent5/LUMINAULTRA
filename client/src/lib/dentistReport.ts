@@ -91,7 +91,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
     }
     y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
-    y = wrap(x, `The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). Width vs central needs no scale. W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, ideal about 0.75 to 0.80.`, M, y, W - 2 * M, 26);
+    y = wrap(x, `The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). Width vs central needs no scale. W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line.`, M, y, W - 2 * M, 26);
     y += 24;
   }
 
@@ -116,12 +116,11 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   head("Could not be measured or not reliable");
   x.font = "22px sans-serif"; x.fillStyle = INK;
   const items: string[] = [];
-  for (const r of bad) items.push(`${r.label}: ${r.unreliable ? "not reliable, " + r.unreliable : r.note}`);
-  if (d && d.lenSkipped) items.push(`Crown length: gum margin not found on ${d.lenSkipped} tooth${d.lenSkipped > 1 ? "s" : ""}, so no crown-length figure is given for them.`);
-  if (d && !d.gumShown) items.push("Gum line and papillae: not visible on enough teeth, so they are not drawn.");
+  for (const r of bad) items.push(`${r.label}${r.unreliable ? " (not reliable)" : " (not measured)"}`);
+  if (d && d.lenSkipped) items.push(`crown length on ${d.lenSkipped} tooth${d.lenSkipped > 1 ? "s" : ""} (gum margin not found)`);
+  if (d && !d.gumShown) items.push("gum line (not visible on enough teeth)");
   for (const f of i.flags) items.push(f);
-  if (!items.length) items.push("Nothing flagged. Everything the tool attempts was measured.");
-  for (const t of items) y = wrap(x, "• " + t, M, y, W - 2 * M, 30);
+  y = wrap(x, items.length ? "Not shown because the evidence is too weak: " + items.join("; ") + ". Every other number above stands on its own." : "Nothing flagged. Everything the tool attempts was measured.", M, y, W - 2 * M, 30);
   y += 20;
 
   head("Capture and consistency");
