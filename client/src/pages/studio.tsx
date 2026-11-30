@@ -6,7 +6,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
-import { spacingNotes } from "@/lib/spacingGeometry";
+import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
 import { bracesSuspected } from "@/lib/bracesCheck";
 import { INTENDED_USE } from "@/lib/intendedUse";
 import { PeakTracker, measureFrame } from "@/lib/peakGum";
@@ -2114,6 +2114,11 @@ export default function Studio() {
                       <p className={`text-base ${muted}`} data-testid="flag-spacing">
                         {spacingNotes(engine).some((n) => n.kind === "missing") ? "Possible missing tooth or a wide gap between two teeth. " : "Possible spacing between two teeth. "}
                         Geometry only, not validated. Verify clinically.
+                      </p>
+                    )}
+                    {!bracesSuspected(engine) && quality.acceptable && crowdingNotes(engine).length > 0 && (
+                      <p className={`text-base ${muted}`} data-testid="flag-crowding">
+                        Possible crowding or rotation between two teeth (their outlines overlap more than their neighbours'). Geometry only, not validated. Verify clinically.
                       </p>
                     )}
                     {!bracesSuspected(engine) && quality.acceptable && lesionFlags(engine).length > 0 && (

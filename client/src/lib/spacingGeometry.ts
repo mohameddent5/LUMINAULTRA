@@ -21,6 +21,24 @@ export function upperGaps(e: TeethEngine | null): GapReading[] {
 
 export type SpacingNote = { kind: "space" | "missing"; between: [number, number]; extra: number };
 
+export type CrowdingNote = { kind: "crowding"; between: [number, number]; extra: number };
+
+/**
+ * M2 crowding proxy: a pair whose boxes overlap the row's own median gap by more than 30% of a tooth
+ * width (mirror of the spacing rule). Boxes of a curved arch already overlap, so this only fires when
+ * one pair overlaps much more than its neighbours - rotation or crowding makes boxes overlap extra.
+ * Own threshold, untested (no labeled crowding photo in the set), never a diagnosis.
+ */
+export function crowdingNotes(e: TeethEngine | null): CrowdingNote[] {
+  const g = upperGaps(e);
+  if (g.length < 3) return [];
+  const m = [...g.map((x) => x.gap)].sort((a, b) => a - b)[Math.floor(g.length / 2)];
+  return g
+    .map((x) => ({ between: x.between, extra: x.gap - m }))
+    .filter((x) => x.extra < -0.3)
+    .map((x) => ({ kind: "crowding" as const, between: x.between, extra: x.extra }));
+}
+
 /**
  * Spacing is read against the row's own median gap (boxes of a curved arch overlap, so absolute gaps are negative:
  * -6 to -29% of tooth width on his 5 plain photos ex2, ex26, ex27, be3c1457 and the median offset stayed within 12%).

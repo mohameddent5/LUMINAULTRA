@@ -30,5 +30,17 @@ check("fewer than 4 teeth gives nothing", upperGaps(row([0.5, 0.5])).length === 
 check("null engine gives nothing", spacingNotes(null).length === 0);
 const lower = { teeth: [...plain.teeth, { id: 99, bx: 20, by: 200, bw: 50, bh: 60 }] } as any;
 check("a lower-row box is ignored", upperGaps(lower).length === 5);
+// failure tally printed at the very end (more tests are appended below)
+
+// M2 crowding proxy
+import { crowdingNotes } from "../client/src/lib/spacingGeometry";
+check("plain row gives no crowding note", crowdingNotes(plain).length === 0);
+check("12% jitter gives no crowding note", crowdingNotes(noisy).length === 0);
+const crowded = row([-0.2, -0.2, -0.75, -0.2, -0.2]);
+const cn = crowdingNotes(crowded);
+check("extra-overlapping pair fires as crowding", cn.length === 1 && cn[0].kind === "crowding" && cn[0].between[0] === 3);
+check("diastema row gives no crowding note", crowdingNotes(diastema).length === 0);
+check("null engine gives no crowding note", crowdingNotes(null).length === 0);
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log("spacing: all checks passed");

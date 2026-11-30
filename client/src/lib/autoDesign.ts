@@ -225,7 +225,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       }
       {
         const out = Math.abs(m) + w / 2;
-        const minM = lastOut + w / 2 - 0.04 * w; // allow a sliver of overlap only
+        const minM = lastOut + w / 2 + 2; // M2: no overlap by default - a 2 px contact gap between neighbours
         if (Math.abs(m) < minM) m = sgn * minM;
         lastOut = Math.abs(m) + w / 2;
       }
