@@ -16,7 +16,29 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
     const [showW, setShowW] = useState(true);
   const cv = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ k: Key; i: number | "move" } | null>(null);
-  useEffect(() => { setLines(auto.lines); }, [auto, caseKey]);
+  // M5: undo/redo stacks, an append-only audit trail (entries are never edited or removed),
+  // and the adjusted-by-hand flag. Shift is measured against the automatic lines.
+  const undoStack = useRef<RefLines[]>([]);
+  const redoStack = useRef<RefLines[]>([]);
+  const audit = useRef<{ at: string; action: string; maxShiftPx: number; meanShiftPx: number }[]>([]);
+  const [adjusted, setAdjusted] = useState<{ maxShiftPx: number; meanShiftPx: number; edits: number } | null>(null);
+  const [, bump] = useState(0);
+  const shiftVs = (a: RefLines, b: RefLines) => {
+    let max = 0, sum = 0, n = 0;
+    for (const k of ["ipl", "mid", "com", "dmid", "inc"] as Key[]) {
+      const la = a[k], lb = b[k];
+      if (!la || !lb) continue;
+      for (let i = 0; i < 2; i++) { const dd = Math.hypot(la[i].x - lb[i].x, la[i].y - lb[i].y); max = Math.max(max, dd); sum += dd; n++; }
+    }
+    return { maxShiftPx: Math.round(max * 10) / 10, meanShiftPx: n ? Math.round((sum / n) * 10) / 10 : 0 };
+  };
+  const logEdit = (action: string, cur: RefLines) => {
+    const s = shiftVs(cur, auto.lines);
+    audit.current.push({ at: new Date().toISOString(), action, ...s });
+    setAdjusted(s.maxShiftPx > 0.5 ? { ...s, edits: audit.current.length } : null);
+    bump((x) => x + 1);
+  };
+  useEffect(() => { setLines(auto.lines); undoStack.current = []; redoStack.current = []; audit.current = []; setAdjusted(null); }, [auto, caseKey]);
   const mm = calMm ?? NaN;
   const pxPerMm = lines.cw && mm > 3 && mm < 15 ? lines.cw / mm : undefined;
   const L2: RefLines = { ...lines, pxPerMm };
@@ -104,6 +126,8 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
     const h = pick(toCanvas(e));
     if (!h) return;
     drag.current = h;
+    undoStack.current.push(structuredClone(lines));
+    redoStack.current = [];
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     e.preventDefault();
   };
@@ -120,7 +144,27 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
       return { ...cur, [d.k]: n };
     });
   };
-  const up = () => { drag.current = null; };
+  const up = () => { if (drag.current) logEdit(`moved ${NAME[drag.current.k]}`, lines); drag.current = null; };
+  const undo = () => {
+    const prev = undoStack.current.pop();
+    if (!prev) return;
+    redoStack.current.push(structuredClone(lines));
+    setLines(prev);
+    logEdit("undo", prev);
+  };
+  const redo = () => {
+    const next = redoStack.current.pop();
+    if (!next) return;
+    undoStack.current.push(structuredClone(lines));
+    setLines(next);
+    logEdit("redo", next);
+  };
+  const reset = () => {
+    undoStack.current.push(structuredClone(lines));
+    redoStack.current = [];
+    setLines(auto.lines);
+    logEdit("reset to automatic", auto.lines);
+  };
   const dot = (l: string) => (l === "check" ? "bg-red-400" : l === "note" ? "bg-amber-300" : "bg-emerald-400");
   const exportPng = () => {
     cv.current?.toBlob((b) => {
@@ -137,10 +181,24 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
       <p className={`text-sm ${muted}`}>Drag a dot to correct a line. One 2D photo, so check by eye.</p>
       <canvas ref={cv} data-testid="reflines-canvas" className="w-full rounded-xl touch-none" style={{ aspectRatio: `${src.width}/${src.height}` }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Photo with draggable reference lines" />
       <div className="flex flex-wrap gap-3 items-center">
-        <button type="button" className="underline text-base min-h-[44px]" onClick={() => setLines(auto.lines)} data-testid="reflines-reset">Reset</button>
+        <button type="button" className="underline text-base min-h-[44px] disabled:opacity-40" onClick={undo} disabled={!undoStack.current.length} data-testid="reflines-undo">Undo</button>
+        <button type="button" className="underline text-base min-h-[44px] disabled:opacity-40" onClick={redo} disabled={!redoStack.current.length} data-testid="reflines-redo">Redo</button>
+        <button type="button" className="underline text-base min-h-[44px]" onClick={reset} data-testid="reflines-reset">Reset</button>
         <button type="button" className="underline text-base min-h-[44px]" onClick={exportPng} data-testid="reflines-export">Save image</button>
         <label className="text-base flex items-center gap-2"><input type="checkbox" checked={showW} onChange={(e) => setShowW(e.target.checked)} data-testid="reflines-widths" />Tooth widths and W/H</label>
       </div>
+      {adjusted && (
+        <p className="text-base text-amber-600" data-testid="reflines-adjusted">
+          Adjusted by hand: the automatic lines were moved (max {adjusted.maxShiftPx} px, mean {adjusted.meanShiftPx} px from automatic, {adjusted.edits} edit{adjusted.edits === 1 ? "" : "s"} this session). Numbers above follow the moved lines.
+        </p>
+      )}
+      {audit.current.length > 0 && (
+        <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline" data-testid="reflines-audit-summary">Edit log ({audit.current.length})</summary>
+          <ul className="space-y-1" data-testid="reflines-audit">
+            {audit.current.map((a, i) => <li key={i}>{a.at.slice(11, 19)} - {a.action}: max {a.maxShiftPx} px, mean {a.meanShiftPx} px from automatic</li>)}
+          </ul>
+        </details>
+      )}
       {(() => {
         const dd = autoDesign(input, src, calMm);
         const tr = dd?.traced || [];
