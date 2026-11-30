@@ -1,0 +1,35 @@
+# Evaluation and leakage log (M15)
+
+Purpose: every change that could move measured performance is logged here
+with the gate it passed or failed. The locked set (13 photos, private split
+file) is never used to tune; dev and locked are always reported separately;
+failures are reported, not hidden; visual improvement is not a performance
+gain.
+
+## Format
+
+| Date | Change | Threshold/weight touched | Gate used | Dev result | Decision |
+|---|---|---|---|---|---|
+
+## Log
+
+| Date | Change | Threshold/weight touched | Gate used | Dev result | Decision |
+|---|---|---|---|---|---|
+| Nov 30 | Edge-snap borders to strongest gradient +/-8 px | new 1.35x-median peak accept | border gate vs v47base | 119/182 hits, unchanged; medErr mixed (3 better, 6 worse) | REVERTED |
+| Nov 30 | Centroid-prompt-first decode order | decode order only | border gate vs v47base | ex13 +1 hit, ex14 deterministic refusal (was 9 hits), net -8 | REVERTED |
+| Nov 30 | Bottom-row dark-leak trim (0.72x median luma, <=20% height) | new trim rule | M12 variant spreads ON vs OFF | ex3 0.13 vs 0.10 deg, ex10 identical, ex13 count 4->4 / cant 6.53->6.53 | REVERTED |
+| Nov 30 | v44 design-layer px labels | none (display only) | manual verify + suite | shipped | SHIPPED |
+| Nov 30 | v45 proximity signal (>85% frame width) | new advisory threshold 0.85 | manual verify + suite | shipped, warn-only | SHIPPED |
+| Nov 30 | v46 confidence-weighted medians | weights 1/(1+motion px), quality.score | synthetic validation only | shipped; real-data validation pending | SHIPPED |
+| Nov 30 | v47 FDI inventory (solidity 0.85 indistinct cutoff) | new cutoff 0.85 (own) | 18 unit tests + selfie verify | shipped | SHIPPED |
+
+## Standing rules
+
+- Any candidate finder/metric change runs the dev border gate
+  (119/182 @14 px baseline, current labels) and/or the M12 variant-spread
+  harness BEFORE shipping; keep only on a real measured gain.
+- The locked set runs at most for final reporting of a shipped change,
+  never during selection.
+- Hard photos are never excluded from reported numbers without documented,
+  versioned criteria (current: only ex9, reason recorded in
+  annotation-protocol.md).

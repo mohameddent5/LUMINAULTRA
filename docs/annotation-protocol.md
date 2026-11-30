@@ -1,40 +1,57 @@
-# Annotation protocol and dataset versioning (M14)
+# Ground-truth annotation protocol (M14)
 
-Version: labels-v1, 2026-11-30. Governing spec: docs/merged-spec.md (M14/M15).
+Status: v1, single annotator (Mohamed). Labels are hand marks on photos,
+transcribed by us into machine form. A second annotator and inter-annotator
+agreement measurement are pending (Mohamed's call).
 
-## Dataset
+## What gets annotated
 
-- 32 unique labelled photos (26 manifest + 6 later arrivals), deduplicated by image hash (sha1 + 17x16 dhash, match <= 25).
-- Subject-grouped split, recorded privately (not in git): dev 19 photos, locked 13 photos. The locked set is never used for tuning, threshold choices or gate decisions. Dev/locked membership changes only when Mohamed confirms a subject overlap; every change is recorded here with a date.
-- 4 unlabeled eval photos are excluded until labeled.
-- Known subject groups: ex3/ex9 (same), ex22-ex25 (same), braces patient (ex14, ex19, image-9287a1df, image-7c8be190, plus unlabeled image-7fc01d61, image-b98f174d).
-- Unconfirmed subject identities: ex16, ex20, ex21, ex26, ex27, image-3ec67f9a, image-f287be54, image-5ac0b880, image-aa3fa16b (pending Mohamed's confirmation).
+Per photo, any subset of:
 
-## Annotators and agreement
+| Mark | Color (as drawn) | Meaning |
+|---|---|---|
+| mesial border | blue | tooth's mesial outline point/line |
+| distal border | black | tooth's distal outline point/line |
+| zenith | yellow | gingival zenith (highest gum point of the tooth) |
+| cervical | cyan | cervical line / cementoenamel junction area |
+| gingival | orange | free gingival margin point |
+| incisal | red | incisal edge point/line |
+| decay | purple | suspected caries / decay region (confirmed by Mohamed, Nov 30) |
+| unconfirmed | purple (gum-edge) | one gum-edge purple mark, meaning unconfirmed |
 
-- Single annotator so far: Mohamed (dentist) draws marks on photos; an agent transcribes marks to coordinates by eye or by color parsing. Transcription tolerance: +/-10 to 30 px.
-- Inter-annotator agreement: not yet measurable (needs a second annotator). Until then every label carries "single-annotator" status and evaluation results must say so.
-- Never silently edit ground truth. Any correction is a new dataset version with the change and reason logged below.
+Protocol additions needed from Mohamed or a second annotator:
+full tooth contours, FDI numbering per tooth, facial/dental midline,
+smile arc reference points, appliance (bracket/wire) regions, restoration
+regions. Until those exist, derived metrics treat them as unlabeled, never
+as absent.
 
-## Mark legend (as drawn by Mohamed)
+## Rules (binding)
 
-- Blue line: mesial border. Black line: distal border. (Blue/black pairs bound a tooth.)
-- Yellow dot: gingival zenith.
-- Cyan line: cervical margin / arch.
-- Orange line: free gingival margin.
-- Red line: incisal edge.
-- Purple scribble: decay (confirmed by Mohamed 2026-11-30). One gum-edge purple mark is still unconfirmed and is excluded from the decay class until he answers.
+1. Ground truth is only what a human annotator marked. Generated, predicted
+   or model-suggested labels are never ground truth.
+2. Labels are versioned. The frozen transcription used for regression
+   testing lives outside git (private) with a recorded version/date.
+   Any correction creates a NEW version; the old version is kept. Ground
+   truth is never silently edited; every change is logged with date,
+   annotator, photo, mark, old -> new, and reason.
+3. Transcription tolerance: hand marks are points/short strokes, so
+   transcribed coordinates carry +-10-30 px uncertainty (single annotator).
+   Evaluation gates (14 px border hit window) are chosen with this in mind
+   and must be stated next to every number they produce.
+4. Splits are subject-level. Dev (19) and locked (13) are recorded in the
+   private split file with subject-overlap notes; the locked set is never
+   used to choose thresholds, weights, prompts, or postprocessing.
+5. Inter-annotator agreement: when a second annotator exists, measure
+   per-mark-type displacement statistics before merging; report both.
+6. Photos and labels are consented but private: never committed to git,
+   never attached to messages, never returned to anyone but Mohamed
+   (and third-party photos never leave the evaluation environment at all).
 
-## What is currently scored
+## Known gaps (honest state)
 
-- Only blue/black border x-positions are parsed into numbers (frozen dev set, ex9 excluded from the pass bar). Red incisal, yellow zenith, cyan cervical, orange gingival and purple decay marks are collected but not part of any gate until a per-layer scorer exists for them.
-
-## Rules
-
-- No generated, augmented, or model-predicted labels as ground truth. Synthetic variants of a labeled photo inherit the analytic transform of its labels for invariance testing only.
-- Report evaluation results against reference annotations, never against the system's own predictions.
-- Version every dataset change: labels-v1 = 2026-11-30, 32 photos, dev19/locked13, single annotator.
-
-## Change log
-
-- labels-v1 (2026-11-30): initial protocol. Purple = decay added as a confirmed class (Mohamed, Telegram, 2026-11-30 ~16:03).
+- Single annotator only; agreement unknown.
+- ex9 labels are 20-40 px off and ex9 is excluded from the border pass bar
+  until re-annotated.
+- Subject identities of several photos are unconfirmed (listed in
+  open-items.md), which weakens the subject-level split guarantee.
+- No contour-level annotations yet; border points only.
