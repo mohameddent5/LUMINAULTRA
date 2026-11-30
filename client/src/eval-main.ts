@@ -7,6 +7,7 @@
 import { samTeethRobust, type SamBox, type SamTeeth } from "./lib/samTeeth";
 import { gradeFrame, refineWithSam } from "./pages/studio";
 import { autoLines, measureLines } from "./lib/screening";
+import { runStability, stabilityNote } from "./lib/stability";
 import { lesionFlags } from "./lib/lesionFlags";
 import { bracesSuspected, bracketProxy } from "./lib/bracesCheck";
 import type { TeethEngine } from "./lib/smileEngine";
@@ -44,4 +45,10 @@ let lastEngine: TeethEngine | null = null;
     enough: a.enough,
     rows: rows.map((r) => ({ id: r.id, value: r.value, num: r.num ?? null, level: r.level, unreliable: r.unreliable ?? null })),
   };
+};
+
+/** Stability check through the real shipped runStability + variantCanvas, reads via the full metric path. */
+(globalThis as { __stability?: (c: HTMLCanvasElement, orig: number | null) => Promise<unknown> }).__stability = async (canvas, orig) => {
+  const r = await runStability(canvas, orig, async (c) => { const m = (await (globalThis as any).__metrics(c)) as { nUp: number } | null; return m ? m.nUp : null; });
+  return { ...r, note: stabilityNote(r) };
 };

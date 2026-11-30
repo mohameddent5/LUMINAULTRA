@@ -314,3 +314,7 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
 3. Caries prompt: report-only, "possible, needs clinical exam"; removed from the live screen and from tiering (a decayed photo no longer drops to tier C or CHECK mode on colour alone).
 4. Subject grouping: split v3, UNVERIFIED (docs/eval-split-subjects.md): 3ec67f9a locked->dev, 4 uncertain photos quarantined, locked 8, dev 20.
 5. Second annotator skipped: limitation recorded in docs/annotation-protocol.md.
+
+## Dec 1: DB layer and stability verification
+- DB layer: migrations/ (0000), env-only pool config (DATABASE_URL, DATABASE_SSL, DATABASE_POOL_MAX), `npm run db:migrate` (dev) and `node dist/migrate.cjs` (prod bundle, Dockerfile copies migrations/). `npm run test:db` runs the real migrations and PgStorage on in-process Postgres (PGlite): 27 checks incl. cascade, per-user scoping, no committed credential. Not run against a real Postgres server or provider; session table (connect-pg-simple) not covered. Server smoke without a DB: /api/health database:false, register, save, read all work.
+- Stability check logic verified in a real browser through the shipped runStability/variantCanvas on two dev photos: ex4 counts 6,6,6,6,6 stable; ex19 counts 6,6,4,4,5 unstable (2 of 5). Both identical to the M12 harness numbers. The UI button click itself is still not verified end to end (headless browser hangs on the full studio page in this sandbox).
