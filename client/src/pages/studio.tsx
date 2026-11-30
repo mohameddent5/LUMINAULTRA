@@ -48,6 +48,7 @@ import { LiveCam } from "@/components/LiveCam";
 import { openCamera, describeCameraError, watchStreamEnded } from "@/lib/camera";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
+import { measureRefineShift } from "@/lib/refineShift";
 import { jpegToPdf } from "@/lib/pdf";
 import { evaluateCapture, type CaptureQuality } from "@/lib/captureQuality";
 
@@ -322,7 +323,7 @@ function getLandmarker(): Promise<any> {
 }
 
 type Pt = { x: number; y: number };
-type Analysis = {
+export type Analysis = {
   polygon: Pt[];
   auto: boolean;
   close?: boolean;
@@ -385,7 +386,7 @@ function faceGuides(f: { x: number; y: number }[], w: number, h: number): FaceGu
   };
 }
 
-async function findSmile(canvas: HTMLCanvasElement): Promise<Analysis> {
+export async function findSmile(canvas: HTMLCanvasElement): Promise<Analysis> {
   const w = canvas.width;
   const h = canvas.height;
   try {
@@ -675,7 +676,7 @@ function lumaOf(c: HTMLCanvasElement): Uint8Array {
   return out;
 }
 
-type Graded = {
+export type Graded = {
   c: HTMLCanvasElement;
   analysis: Analysis;
   region: Region | null;
@@ -687,7 +688,7 @@ type Graded = {
   lower?: { x0: number; x1: number; y0: number; y1: number }[];
 };
 
-function regrade(c: HTMLCanvasElement, analysis: Analysis, region: Region | null, inst?: Int32Array): Graded {
+export function regrade(c: HTMLCanvasElement, analysis: Analysis, region: Region | null, inst?: Int32Array): Graded {
   const engine = region ? segmentTeeth(region, inst) : null;
   let pts: { x: number; y: number }[] | undefined;
   if (analysis.close && engine && region) {
@@ -718,7 +719,7 @@ function regrade(c: HTMLCanvasElement, analysis: Analysis, region: Region | null
   return { c, analysis, region, engine, quality, teethPx: engine ? engine.teeth.reduce((a, t) => a + t.area, 0) : 0 };
 }
 
-async function gradeFrame(c: HTMLCanvasElement): Promise<Graded> {
+export async function gradeFrame(c: HTMLCanvasElement): Promise<Graded> {
   const a = await findSmile(c);
   let region: Region | null;
   if (a.close) {
@@ -748,7 +749,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 const GRADE_LIMIT_MS = 60000; // face + smile reading; a slow phone needs more than 25 s the first time (face engine start)
 const SAM_LIMIT_MS = 720000; // the ladder in samClient has its own stall watchdog (no sign of life) and a 240 s cap per try
 
-async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promise<Graded> {
+export async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promise<Graded> {
   try {
     const c = g.c;
     // samTeethRobust retries a refused frame at 0.8x and 1.25x and, with no face ROI, inside an automatic tooth-colour ROI
@@ -783,6 +784,14 @@ async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promi
     }
     const r = regrade(c, g.analysis, region, inst);
     if (r.engine && sam.upperRowSuspect) (r.engine as { rowSuspect?: boolean }).rowSuspect = true;
+    // M16: measure how far the refined contours moved from the classical read.
+    // Only when both reads share the same region space (same w/h); a seeded
+    // close-up region cannot be compared and is skipped instead of guessed.
+    if (r.engine && g.engine && g.engine.w === r.engine.w && g.engine.h === r.engine.h) {
+      r.engine.refineShift = measureRefineShift(g.engine.teeth, r.engine.teeth);
+      const rs = r.engine.refineShift;
+      perfLog(`refinement moved contours: mean ${rs.meanShiftPx}px, max ${rs.maxShiftPx}px, ${rs.flagged} of ${rs.matched} teeth substantially adjusted, +${rs.added}/-${rs.removed} teeth`);
+    }
     const lower = sam.lowerBoxes.map((b) => ({ x0: b.x0 / k, x1: b.x1 / k, y0: b.y0 / k, y1: b.y1 / k }));
     if (!r.engine) perfLog(`teeth read (${sam.count}) but the grading step rejected them`);
     return r.engine ? { ...r, sam, lower } : { ...g, sam: null };

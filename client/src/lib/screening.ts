@@ -149,6 +149,7 @@ export function measureLines(L: RefLines): Finding[] {
     const a = Math.abs(rel);
     out.push({
       id: "incisal-plane", label: ipl === null ? "Incisal plane vs image horizontal" : "Incisal plane cant vs eye line", value: `${r1(rel)}° (${rel > 0 ? "patient's left side lower" : "patient's right side lower"})`,
+      num: rel, // degrees; + = patient's left side lower
       level: a > 4 ? "check" : a > 2 ? "note" : "ok",
       note: "Line through the incisal edge points of the front upper teeth. Edge points come from the tooth boxes and a curved arch tilts the fit a little, so about 2 to 3° error. The occlusal plane itself needs a profile or an intraoral view.",
     });

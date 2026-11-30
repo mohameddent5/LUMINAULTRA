@@ -8,6 +8,8 @@
  * from pixels. It is not a measurement and not validated against clinical outcomes.
  */
 
+import type { RefineShift } from "./refineShift";
+
 export interface RegionLike {
   w: number;
   h: number;
@@ -45,6 +47,10 @@ export interface TeethEngine {
   medianTilt: number;
   medianArea: number;
   medianSolidity: number;
+  /** M16: how far the refined (SAM) contours moved from the classical read.
+   *  The classical read stays available on the pre-refinement Graded; this
+   *  records the modification per stage so it can be reported, never hidden. */
+  refineShift?: RefineShift;
 }
 
 export interface ToothEdit {
