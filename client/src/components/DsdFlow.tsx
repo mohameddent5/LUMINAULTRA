@@ -6,6 +6,7 @@ import type { Consensus } from "@/lib/consensus";
 import { smileArcFindings } from "@/lib/screening";
 import { type RatioSetId } from "@/lib/autoDesign";
 import { autoDesign } from "@/lib/autoDesign";
+import { metricCoverage, metricStates } from "@/lib/metricStates";
 import { RefLinesEditor } from "./RefLinesEditor";
 import { ProposedDesign } from "./ProposedDesign";
 
@@ -111,7 +112,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       f.push({ id: "frames", label: `Frame-to-frame consensus over ${fs.n} camera frames${fs.dropped ? ` (${fs.dropped} outlier frame${fs.dropped > 1 ? "s" : ""} dropped)` : ""}`, value: `eye line ${r1(fs.eye.med)}° ± ${r1(fs.eye.sd)}°, mouth corners ${r1(fs.com.med)}° ± ${r1(fs.com.sd)}°, mid offset ${r1(fs.mid.med)}% ± ${r1(fs.mid.sd)}%, iris size ± ${r1((fs.iris.sd / Math.max(1e-6, fs.iris.med)) * 100)}%`, level: bad ? "check" : "ok", note: "Median over the frames of the smile capture with a robust spread (MAD). Frames more than 3.5 spreads from the median on any measure are dropped first (our own screening choice, tested on synthetic frames only, not on a real camera). A large spread means the head or expression moved, so single-frame angles are not reliable. Spread shows repeatability, not accuracy against the truth." });
       if (bad) for (const x of f) if (x.id === "eye-line" || x.id === "commissure") x.unreliable = `angles vary by more than ${EYE_SD_TOL_DEG}° between frames`;
     }
-    const d = autoDesign(input, undefined, calMm);
+    const d = autoDesign(input, src, calMm);
     if (d) {
       const w = input.teeth.filter((t) => t.incisalDown).sort((x, y) => x.cx - y.cx);
       f.push({ id: "teeth-found", label: "Upper teeth found", value: `${w.length}`, level: w.length >= 6 ? "ok" : "note", note: "Teeth the automatic outline found; design uses the 6 nearest the midline." });
@@ -123,6 +124,18 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
         const m0 = /^(-?[\d.]+) mm/.exec(x.value); if (!m0) continue; const v = Math.abs(parseFloat(m0[1])), lo = q(v * (1 - e)), hi = q(v * (1 + e));
         x.range = `range ${lo} to ${hi} mm`;
       }
+    }
+    {
+      // M13 observability row: every core metric is measured or explicitly not measurable, nothing imputed.
+      const states = metricStates(f, d);
+      const cov = metricCoverage(states);
+      f.push({
+        id: "metric-coverage",
+        label: "Core metric coverage",
+        value: `${cov.measuredCount} of ${cov.total} core metrics measured (${cov.observedWeightPct}% of the weighted set)${cov.compositeWithheld ? "; too much missing for any overall summary" : ""}`,
+        level: cov.compositeWithheld ? "check" : cov.measuredCount < cov.total ? "note" : "ok",
+        note: (cov.withheld.length ? `Not measurable on this photo: ${cov.withheld.map((w2) => `${w2.label} (${w2.reasons[0]})`).join("; ")}. ` : "") + "Each core metric is either measured or explicitly not measurable with its reason; nothing is filled in by assumption. No single score is given on purpose. Capture type is assumed to be a posed smile (no retracted-view classifier yet).",
+      });
     }
     return f;
 }
