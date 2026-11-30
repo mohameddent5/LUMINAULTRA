@@ -51,5 +51,20 @@ const region = { x0: 0, y0: 0 };
   const by = (k: string) => st.find((s) => s.key === k)!;
   check("retracted capture withholds smile arc and gingival display", by("smileArc").state === "abstained" && by("gingivalDisplay").state === "abstained" && by("lowerThird").state === "abstained");
 }
+{
+  const pf = (): any => ({ ...face(), pose: { yawDeg: 14, pitchDeg: 2, rollDeg: 1, reliability: 0.8, measurementGrade: false } });
+  const rows = screen({ face: pf(), teeth: teeth(), region }) as any[];
+  const hp = rows.find((r) => r.id === "head-pose");
+  check("head pose row appears and is flagged over 10 degrees", !!hp && hp.level === "check" && /Retake/.test(hp.note));
+  const st = metricStates(rows, { gumShown: false, traced: [{ wh: 0.8 }, { wh: 0.78 }, { wh: 0.81 }, { wh: 0.79 }] });
+  check("W/L abstains when the head is turned over 10 degrees", st.find((s) => s.key === "wlRatio")!.state === "abstained");
+}
+{
+  const pf = (): any => ({ ...face(), pose: { yawDeg: 4, pitchDeg: 1, rollDeg: 0, reliability: 0.8, measurementGrade: true } });
+  const rows = screen({ face: pf(), teeth: teeth(), region }) as any[];
+  const hp = rows.find((r) => r.id === "head-pose");
+  check("small pose: row ok, W/L measured with 4 traced teeth", hp?.level === "ok" && metricStates(rows, { gumShown: false, traced: [{ wh: 0.8 }, { wh: 0.78 }, { wh: 0.81 }, { wh: 0.79 }] }).find((s) => s.key === "wlRatio")!.state === "measured");
+}
 console.log(failed ? `coverage: ${failed} FAILED` : "coverage: all checks passed");
+
 process.exit(failed ? 1 : 0);

@@ -56,7 +56,8 @@ export function metricStates(rows: FindingLike[], design: DesignLike | null, cap
   push("incisalDisplay", has("gum-show"), row("gum-show")?.value, ["lip-tooth relationship not visible (no gum-show row)"]);
   push("gingivalDisplay", has("gum-show"), row("gum-show")?.value, ["lip-tooth relationship not visible (no gum-show row)"]);
   const whs = (design?.traced || []).map((t) => t.wh).filter((v): v is number => v !== null);
-  push("wlRatio", whs.length >= 4, whs.length >= 4 ? `from ${whs.length} traced teeth` : undefined, ["fewer than 4 traced tooth proportions available"]);
+  const poseOver = row("head-pose")?.level === "check";
+  push("wlRatio", whs.length >= 4 && !poseOver, whs.length >= 4 && !poseOver ? `from ${whs.length} traced teeth` : undefined, [poseOver ? "head turned or tilted over 10° without correction (head-pose row): widths foreshorten on the turned side" : "fewer than 4 traced tooth proportions available"]);
   const mu = row("midline-unreliable") as (FindingLike & { note?: string }) | undefined;
   push("midline", has("midline"), row("midline")?.value, [mu ? (mu.note || mu.value) : "no facial midline (no midline row)"]);
   push("cant", has("incisal-plane"), row("incisal-plane")?.value, ["incisal plane not defined by enough teeth (no incisal-plane row)"]);

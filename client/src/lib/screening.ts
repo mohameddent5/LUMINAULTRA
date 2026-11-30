@@ -8,7 +8,7 @@
 export type P2 = { x: number; y: number };
 export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean }
 export interface ScreenInput {
-  face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 } } | null;
+  face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 }; pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean } } | null;
   /** tooth boxes in region coordinates; region.x0 and y0 convert them to canvas pixels */
   teeth: ScreenTooth[];
   region: { x0: number; y0: number };
@@ -67,6 +67,8 @@ export interface RefLines {
   ctop?: number;
   /** pixels per mm once the dentist has calibrated on a tooth; absent means the 8.5 mm assumption is used */
   pxPerMm?: number;
+  /** head pose estimate from the face mesh (heuristic, not validated) */
+  pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean };
 }
 
 const wrap90 = (a: number) => { while (a > 90) a -= 180; while (a < -90) a += 180; return a; };
@@ -74,6 +76,18 @@ const wrap90 = (a: number) => { while (a > 90) a -= 180; while (a < -90) a += 18
 /** Findings from a set of reference lines. Used for the automatic lines and again after the dentist drags them. */
 export function measureLines(L: RefLines): Finding[] {
   const out: Finding[] = [];
+  const pose = L.pose;
+  if (pose && pose.reliability >= 0.5) {
+    const over = Math.abs(pose.yawDeg) > 10 || Math.abs(pose.pitchDeg) > 10;
+    out.push({
+      id: "head-pose", label: "Head pose (estimate from the face mesh)",
+      value: `turned ${r1(Math.abs(pose.yawDeg))}° sideways, ${r1(Math.abs(pose.pitchDeg))}° up or down`,
+      level: over ? "check" : Math.abs(pose.yawDeg) > 5 || Math.abs(pose.pitchDeg) > 5 ? "note" : "ok",
+      note: over
+        ? "Over 10° from square-on: widths and width ratios shrink on the turned side and are not reliable. Retake the photo facing the camera square-on. Heuristic estimate from the face mesh, not a validated pose measurement."
+        : "Small head turn. Widths foreshorten on the turned side roughly by the cosine of the angle, so under about 10° the effect is small. Heuristic estimate from the face mesh, not a validated pose measurement.",
+    });
+  }
   const ipl = L.ipl ? wrap90(ang(L.ipl[0], L.ipl[1])) : null;
   if (L.ipl && ipl !== null) {
     const a = Math.abs(ipl);
@@ -176,7 +190,7 @@ export function measureLines(L: RefLines): Finding[] {
 export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean; asym: Finding | null; enough: boolean; centrals?: ScreenTooth[] } {
   const f = inp.face || null;
   const L: RefLines = {};
-  if (f) { L.ipl = f.ipl; L.mid = f.mid; L.com = f.com; L.marks = f.marks; L.irisPx = f.irisPx; }
+  if (f) { L.ipl = f.ipl; L.mid = f.mid; L.com = f.com; L.marks = f.marks; L.irisPx = f.irisPx; L.pose = f.pose; }
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (up.length < 4) return { lines: L, trusted: false, asym: null, enough: false };
   const med = up.reduce((s, t) => s + t.cx, 0) / up.length;

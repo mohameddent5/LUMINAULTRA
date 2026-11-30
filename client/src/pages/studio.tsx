@@ -10,6 +10,7 @@ import { spacingNotes } from "@/lib/spacingGeometry";
 import { bracesSuspected } from "@/lib/bracesCheck";
 import { INTENDED_USE } from "@/lib/intendedUse";
 import { PeakTracker, measureFrame } from "@/lib/peakGum";
+import { estimatePose, type PoseEstimate } from "@/lib/poseDepth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import {
@@ -345,6 +346,8 @@ type FaceGuides = {
   irisPx?: number;
   lowerLip?: Pt[];
   mouthInner?: [Pt, Pt];
+  /** head pose estimate from the face mesh (heuristic, not validated); M11 reposition guidance */
+  pose?: PoseEstimate;
 };
 
 function faceGuides(f: { x: number; y: number }[], w: number, h: number): FaceGuides {
@@ -398,7 +401,7 @@ async function findSmile(canvas: HTMLCanvasElement): Promise<Analysis> {
       const b = f[263];
       const tilt = (Math.atan2((b.y - a.y) * h, (b.x - a.x) * w) * 180) / Math.PI;
       const outerLip = OUTER_LIP.map((i) => ({ x: f[i].x * w, y: f[i].y * h }));
-      return { polygon, outerLip, auto: true, tiltDeg: tilt, face: faceGuides(f, w, h) };
+      return { polygon, outerLip, auto: true, tiltDeg: tilt, face: { ...faceGuides(f, w, h), pose: estimatePose(f) } };
     }
   } catch (e) {
     console.warn("Face engine unavailable:", e);
