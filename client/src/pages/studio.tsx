@@ -1740,7 +1740,7 @@ export default function Studio() {
     const rows = reportRows(input, o0, undefined, agree, frameStats);
     let d3: AutoDesign | null = null;
     try { d3 = autoDesign(input, o0, undefined); } catch { d3 = null; }
-    const sc = d3 ? (d3.scaleTag === "iris" ? `iris 12.2 mm, about ${d3.scaleErrPct}% error, one camera` : d3.scaleTag === "calibrated" ? "caliper calibrated" : `assumed 8.5 mm central, about ${d3.scaleErrPct}% error`) : "scale not available";
+    const sc = d3 ? (d3.scaleTag === "calibrated" ? "caliper calibrated" : "no millimetre scale (pixels and percent of a central width only; enter a caliper width for mm)") : "scale not available";
     const flags: string[] = [];
     if (quality) for (const sg of quality.signals) if (!sg.ok) flags.push(`photo check "${sg.id}" did not pass, so tooth boxes may be off`);
     if (engine && bracesSuspected(engine)) flags.push("Braces or brackets look present: outlines are less reliable.");

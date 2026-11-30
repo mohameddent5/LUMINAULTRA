@@ -91,7 +91,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     const order = [...d.teeth].sort((p, q) => p.zenith.x - q.zenith.x);
     for (const t of order) {
       const cr = !d.gumShown && t.real ? { x: t.real.reduce((a2, q) => a2 + q.x, 0) / t.real.length, y: t.real.reduce((a2, q) => a2 + q.y, 0) / t.real.length } : null;
-      const x = cr ? cr.x : t.zenith.x, y0 = cr ? cr.y : t.zenith.y - lf * 1.1, txt = t.wMm.toFixed(1);
+      const x = cr ? cr.x : t.zenith.x, y0 = cr ? cr.y : t.zenith.y - lf * 1.1, txt = d.scaleTag === "calibrated" ? t.wMm.toFixed(1) : `${Math.round(t.wMm / d.mmPerPx)}`;
       const wTxt = g.measureText(txt).width + lf * 0.3;
       let ok = false;
       for (const dy of [0, -1.3, 1.3, -2.6]) {
@@ -160,7 +160,7 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
   g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
   for (const t of tc) {
     if (clipped(t.pts)) continue;
-    const cx = t.pts.reduce((u, q) => u + q.x, 0) / t.pts.length, cy = t.pts.reduce((u, q) => u + q.y, 0) / t.pts.length, txt = (t.wPx * d.mmPerPx).toFixed(1);
+    const cx = t.pts.reduce((u, q) => u + q.x, 0) / t.pts.length, cy = t.pts.reduce((u, q) => u + q.y, 0) / t.pts.length, txt = d.scaleTag === "calibrated" ? (t.wPx * d.mmPerPx).toFixed(1) : `${Math.round(t.wPx)}`;
     g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(txt, cx, cy); g.fillStyle = "#fff"; g.fillText(txt, cx, cy);
     // FDI tooth number (by position from the midline, not read from the photo), just above the contour
     const top = Math.min(...t.pts.map((q) => q.y)), tx = t.pts.reduce((u, q) => u + q.x, 0) / t.pts.length;

@@ -142,14 +142,17 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         <label className="text-base flex items-center gap-2"><input type="checkbox" checked={showW} onChange={(e) => setShowW(e.target.checked)} data-testid="reflines-widths" />Tooth widths and W/H</label>
       </div>
       {(() => {
-        const tr = autoDesign(input, src, calMm)?.traced || [];
+        const dd = autoDesign(input, src, calMm);
+        const tr = dd?.traced || [];
         if (!tr.length) return null;
+        const cal = dd!.scaleTag === "calibrated", mpp = dd!.mmPerPx;
+        const w = (v: number) => (cal ? v.toFixed(1) : `${Math.round(v / mpp)}`);
         return (
           <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">Per-tooth widths and heights</summary><table className="text-sm w-full" data-testid="traced-table">
-            <caption className="text-left font-semibold">Traced per tooth (as detected, not idealized; estimated)</caption>
-            <thead><tr><th className="text-left">Tooth</th><th>Width mm</th><th>Crown height mm (gum step)</th><th>W/H</th><th>Note</th></tr></thead>
+            <caption className="text-left font-semibold">Traced per tooth (as detected, not idealized; {cal ? "caliper calibrated" : "pixels, no mm scale"})</caption>
+            <thead><tr><th className="text-left">Tooth</th><th>Width {cal ? "mm" : "px"}</th><th>Crown height {cal ? "mm" : "px"} (gum step)</th><th>W/H</th><th>Note</th></tr></thead>
             <tbody>{tr.map((t) => (
-              <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Likely underestimated: arch curvature foreshortens side teeth in a frontal photo"}>{t.wMm.toFixed(1)}{t.name === "Central" ? "" : " *"}</td><td className="text-center">{t.hMm === null ? "not found" : t.hMm.toFixed(1)}</td><td className="text-center">{t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
+              <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Likely underestimated: arch curvature foreshortens side teeth in a frontal photo"}>{w(t.wMm)}{t.name === "Central" ? "" : " *"}</td><td className="text-center">{t.hMm === null ? "not found" : w(t.hMm)}</td><td className="text-center">{t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
             ))}</tbody>
             <tfoot><tr><td colSpan={5} className="break-words">* Side teeth read narrow in a frontal photo (arch curvature), not corrected. Boxes are rough (plus or minus 15%). Cast study: Acta Odontol Scand, medicaljournalssweden.se/actaodontologica/article/download/37852/43017/95597</td></tr></tfoot>
           </table></details>

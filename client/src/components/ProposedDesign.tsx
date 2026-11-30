@@ -74,14 +74,14 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           <li data-testid="design-source">{d.basis.fitted} of 6 teeth were detected; {d.basis.ratio} drawn from the ideal. {d.basis.width}. Incisal curve: {d.incBasis}. Midline: {d.basis.midline}. Plane: {d.basis.plane}.</li>
           <li>Lines: white = proposed outlines, pink = proposed gum line, green = fitted incisal curve, yellow dashed = lip-parallel ideal (Sarver 2001), blue = incisal plane, gold = midline. Numbers above the gum are tooth widths in mm.</li>
           <li>Norms (teaching choices, not measured on this patient): width ratio {RATIO_SETS[ratioSet].label}; central W/H 78% (75 to 80%, PMC3010027); zenith offsets from Chu 2009; our own curve points.</li>
-          {d.scaleTag === "calibrated" ? <li>mm use the central width you entered ({calMm} mm).</li> : <li>mm are estimated and uncalibrated (about plus or minus {d.scaleErrPct}%).</li>}
+          {d.scaleTag === "calibrated" ? <li>mm use the central width you entered ({calMm} mm).</li> : <li>No millimetre scale: size labels are pixels. Enter a measured central width for mm - no assumed iris or tooth width is used.</li>}
           <li>Repeatability, measured on test photos: with light, exposure, blur, noise or size changed, each tooth width relative to the central stays within about 0.05 (centrals) to 0.10 (laterals, canines). With a different angle or crop it can be larger, and from a mouth-only crop the mm have no real scale. Treat each width as an estimate, not an exact value.</li>
           {flags.map((f) => <li key={f}>Flag: {f}</li>)}
         </ul>
       </details>
       <div className="flex gap-2">
         <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-png" onClick={() => { const c = b.current; if (!c) return; const l = document.createElement("a"); l.download = "dsd-proposed.png"; l.href = c.toDataURL("image/png"); l.click(); }}>Save image</button>
-        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => { const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.mmPerPx, d.scaleTag)], { type: "image/svg+xml" })); l.click(); }}>Save outline (SVG)</button>
+        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => { const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.scaleTag === "calibrated" ? d.mmPerPx : null, d.scaleTag)], { type: "image/svg+xml" })); l.click(); }}>Save outline (SVG)</button>
       </div>
     </section>
   );

@@ -164,7 +164,7 @@ function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: 
         <div className={`${muted} text-sm`}>{basis}</div>
         <details className={`${muted} text-sm`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">How this was measured</summary>{gum ? gum.note : "Needs a face in frame (lip edge) and 4 or more upper teeth. Without a calibrated central width it assumes an 8.5 mm central incisor."}</details>
       </div>
-      <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" onClick={() => printReport(rows, flags, calibrated, scTag.tag === "calibrated" ? "Calibrated on the caliper width entered" : scTag.tag === "iris" ? "Iris 12.2 mm, published error about 4%, not validated on teeth" : "Assumed 8.5 mm central incisor, about 20%")}>Print or save the report (one page)</button>
+      <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" onClick={() => printReport(rows, flags, calibrated, scTag.tag === "calibrated" ? "Calibrated on the caliper width entered" : "No millimetre scale: percent of a central width and pixels (no assumed iris or tooth width)")}>Print or save the report (one page)</button>
       <ul className="mt-3 divide-y divide-white/10">
         {shown.map((r) => (
           <li key={r.id} className="py-3" data-testid={`report-${r.id}`}>
