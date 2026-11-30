@@ -237,7 +237,9 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         }
       }
       // No real gum line found for this tooth: the lip covers the neck, so the crown is only partly visible. Draw the visible part (top = detected top of the tooth, never above the ideal top), not a full ideal-height arch floating over lip and gum.
-      if (det && !fitGum) {
+      // Cap at the visible top only with positive evidence of coverage: the photo was searched for a gum line and none was found.
+      // With no photo there is no evidence the lip covers the neck, so keep the ideal full height (pinned anatomical proportions).
+      if (det && photo && !fitGum) {
         const dxv = x0 + det.cx - midX, vTop = -dxv * sn + (y0 + det.by - edgeY) * cs;
         if (vTop > topB && vTop < edgeB - 0.25 * Hc) topB = vTop;
       }
