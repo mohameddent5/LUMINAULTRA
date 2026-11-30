@@ -11,7 +11,7 @@ export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: numbe
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
  */
-export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }, addReduce = false) {
+export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }, addReduce = false, clean = false) {
   const halo = (draw: () => void, color: string, w: number, dash: number[] = []) => {
     g.save(); g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash);
     g.strokeStyle = "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * 1.6; draw(); g.stroke();
@@ -29,6 +29,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   };
   const ux = Math.cos(d.angle), uy = Math.sin(d.angle);
   const bb = d.bbox, bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
+  if (clean) { drawClean(g, d, lw, toothPath, halo); return; }
   if (addReduce) { drawAddReduce(g, d, sw, sh, lw, toothPath, halo); return; }
   if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line, markers, imgSize); return; }
   // tooth fills (very faint) and outlines
@@ -187,4 +188,18 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
   }
   for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.9)", lw * 0.5);
   for (const t of d.teeth) halo(toothPath(t.poly), "rgba(255,255,255,0.95)", lw * 0.5, [lw * 2, lw * 1.5]);
+}
+
+/** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
+function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
+  const tc = tracedContours(d);
+  for (const t of tc) {
+    const n = t.pts.length, cx = t.pts.reduce((a, q) => a + q.x, 0) / n, cy = t.pts.reduce((a, q) => a + q.y, 0) / n;
+    const sm = t.pts.map((q, i) => { const a = t.pts[(i + n - 1) % n], b = t.pts[(i + 1) % n]; return { x: (a.x + 2 * q.x + b.x) / 4, y: (a.y + 2 * q.y + b.y) / 4 }; });
+    const big = sm.map((q) => ({ x: cx + (q.x - cx) * 1.03, y: cy + (q.y - cy) * 1.03 }));
+    halo(toothPath(big), "rgba(255,255,255,0.95)", lw * 0.45);
+  }
+  halo(() => { g.beginPath(); g.moveTo(d.midline[0].x, d.midline[0].y); g.lineTo(d.midline[1].x, d.midline[1].y); }, "rgba(252,211,77,0.95)", lw * 0.6);
+  const ec = d.edgeCurve;
+  if (ec && ec.length > 2) halo(() => { g.beginPath(); g.moveTo(ec[0].x, ec[0].y); for (let i = 1; i < ec.length; i++) g.lineTo(ec[i].x, ec[i].y); }, "rgba(252,211,77,0.95)", lw * 0.6);
 }

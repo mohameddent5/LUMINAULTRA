@@ -12,7 +12,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [showPhoto, setShowPhoto] = useState(false);
   const [showReal, setShowReal] = useState(false);
   const [markers, setMarkers] = useState(false);
-  const [layer, setLayer] = useState<"proposal" | "traced" | "map">("proposal");
+  const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("proposal");
   useEffect(() => {
     if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
     const bb = d.bbox, w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
@@ -26,13 +26,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
       if (!after) continue;
       g.save(); g.scale(scale, scale); g.translate(-sx, -sy);
-      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map");
+      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
       g.restore();
     }
     // full-size copy for the saved image and the report
     const full = document.createElement("canvas"); full.width = src.width; full.height = src.height;
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
-    drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map");
+    drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
   }, [d, src, showReal, layer, markers]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
@@ -50,6 +50,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         <button type="button" className={btn(layer === "proposal")} aria-pressed={layer === "proposal"} data-testid="layer-proposal" onClick={() => setLayer("proposal")}>Proposed design</button>
         <button type="button" className={btn(layer === "traced")} aria-pressed={layer === "traced"} data-testid="layer-traced" onClick={() => setLayer("traced")}>Traced outline</button>
         <button type="button" className={btn(layer === "map")} aria-pressed={layer === "map"} data-testid="layer-map" onClick={() => setLayer("map")}>Add / reduce</button>
+        <button type="button" className={btn(layer === "clean")} aria-pressed={layer === "clean"} data-testid="layer-clean" onClick={() => setLayer("clean")}>Clean</button>
       </div>
       <div className="flex gap-1" role="group" aria-label="Design mode" data-testid="fit-mode">
         <button type="button" className={btn(fit === "own")} aria-pressed={fit === "own"} data-testid="fit-own" onClick={() => { setDesignFit("own"); setFit("own"); }}>Fitted to each tooth</button>
@@ -59,7 +60,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       <canvas ref={b} className="w-full h-auto rounded-xl" hidden={showPhoto} data-testid="design-after" />
       {d && !d.gumShown && d.teeth.some((t) => t.real) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={showReal} onChange={(e) => setShowReal(e.target.checked)} data-testid="show-real" />Show the tooth outlines as photographed (dashed)</label>}
       <canvas ref={a} className="w-full h-auto rounded-xl" hidden={!showPhoto} data-testid="design-before" />
-      <p className={`${muted} text-sm`}>{layer === "map" ? "Add / reduce map: green is where the ideal outline lies outside the photographed tooth (material to add), red is where the tooth lies outside the ideal (to reduce). Outlines and widths are estimates, edges can be off at the gum or a shadow. A planning aid for you to judge, not a prescription." : layer === "traced" ? "Traced outline: each tooth's own detected outline from the photo (smoothed, small contact gaps closed), with its own axis line. This is the photographed tooth, not a design. Widths are estimates; edges can be off where the gum or a shadow blends with the tooth." : null}{layer === "traced" ? null : fit === "own" ? "Each outline follows that tooth's own detected width and position; the outline shape is idealized. A proposal, not a trace and not a result." : "An idealized proposal from ratios, not a trace and not a result."} Widths in mm are estimates. For the dentist to review.</p>
+      <p className={`${muted} text-sm`}>{layer === "clean" ? "Clean view: a thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3%), the midline and the smile arc through the incisal edges. Outlines are estimates from the photo, for you to judge, not a result." : layer === "map" ? "Add / reduce map: green is where the ideal outline lies outside the photographed tooth (material to add), red is where the tooth lies outside the ideal (to reduce). Outlines and widths are estimates, edges can be off at the gum or a shadow. A planning aid for you to judge, not a prescription." : layer === "traced" ? "Traced outline: each tooth's own detected outline from the photo (smoothed, small contact gaps closed), with its own axis line. This is the photographed tooth, not a design. Widths are estimates; edges can be off where the gum or a shadow blends with the tooth." : null}{layer === "traced" ? null : fit === "own" ? "Each outline follows that tooth's own detected width and position; the outline shape is idealized. A proposal, not a trace and not a result." : "An idealized proposal from ratios, not a trace and not a result."} Widths in mm are estimates. For the dentist to review.</p>
       <div data-testid="design-corrections">
         <details open={d.corrections.length > 0 && d.corrections.length <= 4}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold" data-testid="corrections-summary">Corrections to reach the ideal: {d.corrections.length ? `${d.corrections.length} to check by eye` : "none above the measurement error"}</summary>
         {d.corrections.length > 0 && <ul className={`${muted} list-disc pl-5`}>{d.corrections.map((c) => <li key={c}>{c}</li>)}</ul>}
