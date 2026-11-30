@@ -10,7 +10,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const d = useMemo(() => autoDesign(input, src, calMm, ratioSet, fit), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet, fit]); // eslint-disable-line react-hooks/exhaustive-deps
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
   const [showPhoto, setShowPhoto] = useState(false);
-  const [showReal, setShowReal] = useState(true);
+  const [showReal, setShowReal] = useState(false);
   const [markers, setMarkers] = useState(false);
   const [layer, setLayer] = useState<"proposal" | "traced" | "map">("proposal");
   useEffect(() => {
