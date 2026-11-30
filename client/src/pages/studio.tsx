@@ -7,7 +7,7 @@ import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
-import { bracesSuspected } from "@/lib/bracesCheck";
+import { bracesSuspected, tooth_hardware } from "@/lib/bracesCheck";
 import { INTENDED_USE } from "@/lib/intendedUse";
 import { PeakTracker, measureFrame } from "@/lib/peakGum";
 import { estimatePose, type PoseEstimate } from "@/lib/poseDepth";
@@ -1752,7 +1752,10 @@ export default function Studio() {
     const sc = d3 ? (d3.scaleTag === "calibrated" ? "caliper calibrated" : "no millimetre scale (pixels and percent of a central width only; enter a caliper width for mm)") : "scale not available";
     const flags: string[] = [];
     if (quality) for (const sg of quality.signals) if (!sg.ok && !sg.warnOnly) flags.push(`photo check "${sg.id}" did not pass, so tooth boxes may be off`);
-    if (engine && bracesSuspected(engine)) flags.push("Braces or brackets look present: outlines are less reliable.");
+    if (engine && bracesSuspected(engine)) {
+      const nHw = engine.teeth.filter((t) => tooth_hardware(t) >= 0.12).length;
+      flags.push(`Braces or brackets look present on about ${nHw} of ${engine.teeth.length} teeth: outlines are less reliable there.`);
+    }
     else if (engine && lesionFlags(engine).length) flags.push(`Colour prompt on ${lesionFlags(engine).length} tooth/teeth (possible decay or stain), not a diagnosis. ${INVESTIGATIONAL.en}`);
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
