@@ -32,7 +32,7 @@ export interface CaptureSample {
   sharpLuma?: { luma: ArrayLike<number>; width: number; height: number };
 }
 
-export type CaptureSignalId = "sharpness" | "exposure" | "resolution" | "mouthVisibility";
+export type CaptureSignalId = "sharpness" | "exposure" | "resolution" | "mouthVisibility" | "proximity";
 
 export interface CaptureSignal {
   id: CaptureSignalId;
@@ -42,6 +42,8 @@ export interface CaptureSignal {
   unit: string;
   ok: boolean;
   note: string;
+  /** Advisory only: a failing warn-only signal is shown but never blocks `acceptable`. */
+  warnOnly?: boolean;
 }
 
 export interface CaptureQuality {
@@ -70,6 +72,8 @@ export const CAPTURE_LIMITS = {
   minEdgePx: 480,
   /** Mouth bounding-box width as a fraction of image width. */
   minMouthWidthRatio: 0.08,
+  /** Mouth wider than this fraction of the frame means the shot was taken very close; phone wide lenses stretch the centre relative to the edges. Advisory only, never blocks. */
+  maxMouthWidthRatio: 0.85,
   /** Accepted tooth keypoints needed before the dentition can be measured. */
   minTeeth: 4,
 } as const;
@@ -191,6 +195,8 @@ export function evaluateCapture(sample: CaptureSample): CaptureQuality {
   const mouthRatio = mouthWidthRatio(mouthPoints, width);
   const teeth = Number.isFinite(teethCount) ? Math.max(0, Math.floor(teethCount)) : 0;
   const mouthOk = mouthRatio >= CAPTURE_LIMITS.minMouthWidthRatio && teeth >= CAPTURE_LIMITS.minTeeth;
+  // No mouth outline means the framing distance cannot be judged — do not warn.
+  const proximityOk = mouthRatio <= 0 || mouthRatio <= CAPTURE_LIMITS.maxMouthWidthRatio;
 
   const signals: CaptureSignal[] = [
     {
@@ -233,9 +239,21 @@ export function evaluateCapture(sample: CaptureSample): CaptureQuality {
           ? "mouth is too small in frame — move closer"
           : `only ${teeth} tooth keypoints accepted — retract the lips or smile wider`,
     },
+    {
+      id: "proximity",
+      label: "Framing distance",
+      value: mouthRatio,
+      unit: "fraction of width",
+      ok: proximityOk,
+      warnOnly: true,
+      note: proximityOk
+        ? "not taken at close range"
+        : "mouth fills most of the frame — very close wide-angle shots exaggerate central teeth over the sides; step back and zoom instead",
+    },
   ];
 
-  const reasons = signals.filter((s) => !s.ok).map((s) => s.note);
+  // Warn-only signals advise but never block a frame.
+  const reasons = signals.filter((s) => !s.ok && !s.warnOnly).map((s) => s.note);
 
   // Sub-scores are each clamped to 0..1 so one catastrophic signal cannot be
   // masked by three good ones.

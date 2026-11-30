@@ -1742,7 +1742,7 @@ export default function Studio() {
     try { d3 = autoDesign(input, o0, undefined); } catch { d3 = null; }
     const sc = d3 ? (d3.scaleTag === "calibrated" ? "caliper calibrated" : "no millimetre scale (pixels and percent of a central width only; enter a caliper width for mm)") : "scale not available";
     const flags: string[] = [];
-    if (quality) for (const sg of quality.signals) if (!sg.ok) flags.push(`photo check "${sg.id}" did not pass, so tooth boxes may be off`);
+    if (quality) for (const sg of quality.signals) if (!sg.ok && !sg.warnOnly) flags.push(`photo check "${sg.id}" did not pass, so tooth boxes may be off`);
     if (engine && bracesSuspected(engine)) flags.push("Braces or brackets look present: outlines are less reliable.");
     else if (engine && lesionFlags(engine).length) flags.push(`Colour prompt on ${lesionFlags(engine).length} tooth/teeth (possible decay or stain), not a diagnosis. ${INVESTIGATIONAL.en}`);
     return renderDentistReport({
@@ -2134,6 +2134,8 @@ export default function Studio() {
                       const tilt = frameStats?.tiltDeg;
                       if (nUp > 0 && nUp < 6) tips.push(`Only ${nUp} upper teeth were read. Smile wider with the lips apart and hold the phone about an arm's length away, so the whole upper row shows.`);
                       if (tilt != null && Math.abs(tilt) > 8) tips.push(`The phone was tilted about ${Math.abs(Math.round(tilt))} degrees. Hold it level; a tilt shifts tooth widths and the midline.`);
+                      const prox = quality.signals.find((x) => x.id === "proximity");
+                      if (prox && !prox.ok) tips.push(`The mouth fills most of the frame, so this was shot very close. Phone wide lenses make the central teeth look bigger than the side ones at this distance; step back and zoom in instead.`);
                       if (!tips.length) return null;
                       return (
                         <div className={`mt-3 text-base ${muted}`} data-testid="capture-tips">
@@ -2147,7 +2149,7 @@ export default function Studio() {
                       <ul className={`mt-2 space-y-1 text-base ${muted}`}>
                         {quality.signals.map((x) => (
                           <li key={x.id}>
-                            {x.label}: {x.ok ? t.chipOk : t.chipNo}. {x.note}
+                            {x.label}: {x.ok ? t.chipOk : x.warnOnly ? `${t.chipNo} (advisory)` : t.chipNo}. {x.note}
                           </li>
                         ))}
                         <li>

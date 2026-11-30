@@ -173,6 +173,35 @@ console.log("\nFrame verdict");
   check("non-finite input is not acceptable", !adversarial.acceptable);
 }
 
+console.log("\nProximity (warn-only) signal");
+{
+  // Alternating texture so the sharpness gate passes; a flat frame would fail it
+  // and mask the proximity check this block is about.
+  const luma = new Uint8Array(640 * 480);
+  for (let i = 0; i < luma.length; i += 1) luma[i] = i % 2 ? 200 : 60;
+  const mk = (span: number) =>
+    evaluateCapture({
+      luma,
+      width: 640,
+      height: 480,
+      mouthPoints: [
+        { x: (1 - span) / 2, y: 0.5 },
+        { x: (1 + span) / 2, y: 0.5 },
+      ],
+      teethCount: 8,
+    });
+  const close = mk(0.92);
+  const prox = close.signals.find((s) => s.id === "proximity");
+  check("very close mouth fails the proximity signal", !!prox && !prox.ok);
+  check("proximity is warn-only", !!prox && prox.warnOnly === true);
+  check("proximity failure does not add a hard reason", !close.reasons.some((r) => r.includes("fills most")));
+  check("proximity failure does not flip acceptable", close.acceptable === true);
+  const normal = mk(0.5);
+  check("normal framing passes proximity", normal.signals.find((s) => s.id === "proximity")?.ok === true);
+  const noMouth = evaluateCapture({ luma, width: 640, height: 480, mouthPoints: undefined, teethCount: 8 });
+  check("no mouth outline cannot judge proximity", noMouth.signals.find((s) => s.id === "proximity")?.ok === true);
+}
+
 console.log("\nBest-frame selection");
 {
   const make = (score: number, acceptable = false): CaptureQuality => ({
