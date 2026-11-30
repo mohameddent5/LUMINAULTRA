@@ -47,3 +47,15 @@ Pooled hits 98 -> 99 of 160 labelled borders. Per photo: unchanged on 8, better 
 Tolerance view (no code change): truth borders with any detected border within 14 / 20 / 30 px: 143 / 157 / 168 of 191. Detected boxes with both edges on a labelled border: 74 / 88 / 93 of 113. Labels are noisy (3 to 4 labels 10 to 15 px apart on one edge in ex12), so the strict score undercounts.
 Public models: SegmentAnyTooth weights are non-commercial and given by email on a signed agreement; IOP-Compass dataset and weights by email; TLNM is a Docker Mask R-CNN API (too heavy for a phone). Nothing requested.
 UI, Nov 30: the Design card shows only the Outline; the box, grid and mm toggles were removed (v38).
+
+## Stability run, v38 finder (Nov 30; stability, not correctness)
+6 regression-set sources (ex2, ex4, ex6, ex10, ex12, ex15), each original plus variants, run through the same finder. Mean best-box IoU of the original's upper-tooth boxes against the variant's boxes (non-geometric variants only), tooth count same as the original, count differing by 2 or more, refused (no result):
+| Variant | n | Mean IoU | Count same | Diff >= 2 | Refused |
+|---------|---|----------|-----------|-----------|---------|
+| dark | 6 | 0.95 | 6 | 0 | 0 |
+| blur | 6 | 0.84 | 3 | 2 | 2 (ex10, ex12) |
+| noise | 6 | 0.83 | 3 | 1 | 0 |
+| rotation +8 | 6 | n/a | 3 | 1 | 0 |
+| perspective | 6 | n/a | 2 | 2 | 0 |
+| small | 6 | n/a | 2 | 2 | 0 |
+The regression set has been inspected repeatedly to choose fixes, so it is not independent validation. Worst cases: blur (two of six refused, both already the harder photos), noise and perspective. Not yet tried: unsharp or denoise before reading, gated.
