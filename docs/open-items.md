@@ -608,3 +608,33 @@ overlays say the miss is about one tooth per end, on his own captures, at his ca
 Next attempt, in order of information value: (1) make the worker return its candidate list (the existing perf log already
 carries it) so the real path can be inspected; (2) only then choose between a box prompt sized to one narrow tooth, a
 vertical-luma-edge locator, or accepting the limit and keeping the end labels. Nothing ships without the dev gate.
+
+## Mesh-z depth cue, prototype measured (Dec 1, 4:46 PM): feasible as an arch-curvature cue, not as a measurement
+
+Question: can the face mesh's own z channel say how far back the arch curves, so the design layer can shape the arch
+instead of drawing a flat row? Measured with a new eval-only probe (`__meshZ` in client/src/eval-main.ts; nothing drawn,
+nothing used in a measurement).
+
+Method: the z of the two inner mouth corners (mesh points 61 and 291) against the z of the upper inner lip at the midline
+(point 13, the plane the incisal edges sit near), divided by the interocular distance (points 33 to 263) so the number does
+not depend on the photo size. Positive = the corners are further from the camera than the incisal plane.
+
+| photo | dz / interocular | same, if interocular is 63 mm | upper inner lip z range / interocular |
+| --- | --- | --- | --- |
+| image-57ee5bed | 0.204 | 12.9 mm | 0.190 |
+| image-d908c963 | 0.217 | 13.7 mm | 0.211 |
+| image-2df0b79f | 0.184 | 11.6 mm | 0.156 |
+
+The ten z values along the upper inner lip ring on each photo run smoothly from the corner to the midline and back
+(57ee5bed: 0.052, 0.031, 0.005, -0.017, -0.034, -0.040, -0.035, -0.018, 0.005, 0.030). That smooth, symmetric curve is the
+point: the mesh z carries an arch shape, not just noise, which is what a curvature cue needs.
+
+Limits, all of them real:
+- Three photos of one mouth (Mohamed's own). No second person, no other camera, no other lighting. Consistency here is
+  consistency of one face, not of the method.
+- The 63 mm interocular divisor is a population assumption. The dimensionless column needs no assumption and is the one to
+  trust; the millimetre column moves with that 63.
+- The face mesh z is not metric and is normalised by the image, so this can never be a measurement, only a shape cue.
+- The cue needs a whole face in the photo. All 16 dev photos are mouth crops with no face, so the dev gate cannot test it at
+  all; it can only be tested on full-face captures.
+- Not wired into the drawing. Per Mohamed's rule the feasibility numbers come first, and this is that report.

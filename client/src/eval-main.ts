@@ -108,6 +108,37 @@ let lastCanvas: HTMLCanvasElement | null = null;
   return { face: true, geom: a.face.pose ?? null, matrix: a.face.matrixPose ?? null };
 };
 
+/**
+ * Mesh-z depth probe (prototype, eval only): how far back the mouth corners sit relative to the incisal-edge plane,
+ * read from the face mesh's own z channel. Feasibility numbers only: nothing here is drawn or used in a measurement.
+ */
+(globalThis as { __meshZ?: (c: HTMLCanvasElement) => Promise<unknown> }).__meshZ = async (c: HTMLCanvasElement) => {
+  const { getImageLandmarker } = await import("./lib/liveFace");
+  const lm = await getImageLandmarker();
+  const res = lm.detect(c);
+  const f = res?.faceLandmarks?.[0];
+  if (!f || f.length < 400) return { face: false };
+  const z = (i: number) => (f[i].z ?? 0) as number;
+  const p = (i: number) => ({ x: f[i].x as number, y: f[i].y as number });
+  const io = Math.hypot(p(263).x - p(33).x, p(263).y - p(33).y); // interocular, normalised image units
+  const corner = (z(61) + z(291)) / 2;
+  const incisal = z(13); // inner upper lip at the midline: the plane the incisal edges sit near
+  const dz = corner - incisal; // positive = corners are further from the camera than the incisal plane
+  // sample the upper inner lip ring, which follows the arch, to see whether the z curve is smooth or noise
+  const ring = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415];
+  const zs = ring.map((i) => z(i));
+  const zMin = Math.min(...zs), zMax = Math.max(...zs);
+  return {
+    face: true,
+    interocular: +io.toFixed(4),
+    zCorner: +corner.toFixed(4), zIncisal: +incisal.toFixed(4),
+    dzOverIo: +(dz / io).toFixed(4),
+    ringZ: zs.map((v) => +v.toFixed(4)),
+    ringRangeOverIo: +((zMax - zMin) / io).toFixed(4),
+    mmIfInterocular63: +(dz / io * 63).toFixed(1),
+  };
+};
+
 /** Design harness: the proposal drawn on the photo, so the outlines can be looked at, not just measured. */
 (globalThis as { __drawDesign?: () => string | null }).__drawDesign = () => {
   if (!lastInp || !lastCanvas) return null;
