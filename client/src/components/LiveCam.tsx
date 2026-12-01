@@ -3,7 +3,7 @@ import { getVideoLandmarker, getFaceDetector, alignCheck, onFaceProgress, liveRe
 import { openCamera } from "@/lib/camera";
 import { estimatePose } from "@/lib/poseDepth";
 import { laplacianVariance } from "@/lib/captureQuality";
-import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, MotionTracker, medianOf, conditionsOf, gateChecklist, focusNumbers, FocusPeak, resampleLuma, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
+import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, MotionTracker, medianOf, conditionsOf, gateChecklist, focusNumbers, FocusPeak, BestFrame, focusScore, resampleLuma, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
 import { poseFromMatrix, rollFromEyeLine, headStraight } from "@/lib/headPose";
 
 /**
@@ -126,6 +126,28 @@ function _unusedBars(g: Ctx, w: number, h: number, r: LiveReadout) {
 }
 
 export interface GuideShot { targetYawDeg?: number | null; sessionShot?: string | null; shotLabel?: string }
+
+/** Focus numbers of a mouth crop on any canvas, measured exactly as the live guide does (crop 1.5x mouth width, resampled to a fixed size). */
+function measureFocusAt(src: HTMLCanvasElement, mcx: number, mcy: number, mw: number): { sharpness: number; tenengrad: number } | null {
+  try {
+    const W = src.width, H = src.height;
+    const mwPx = mw * W;
+    const bwN = Math.max(24, Math.round(mwPx * 1.5)), bhN = Math.max(16, Math.round(mwPx));
+    const bx = Math.max(0, Math.min(W - bwN, Math.round(mcx * W - bwN / 2)));
+    const by = Math.max(0, Math.min(H - bhN, Math.round(mcy * H - bhN / 2)));
+    const cw = Math.max(16, Math.round(bwN / 16) * 16), ch = Math.max(16, Math.round(bhN / 16) * 16);
+    const t = document.createElement("canvas"); t.width = cw; t.height = ch;
+    const g = t.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(src, bx, by, bwN, bhN, 0, 0, cw, ch);
+    const d = g.getImageData(0, 0, cw, ch).data;
+    const lumN = new Array<number>(cw * ch);
+    for (let i = 0, k = 0; i < d.length; i += 4, k++) lumN[k] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const rs = resampleLuma(lumN, cw, ch);
+    const fn = focusNumbers(rs.luma, rs.width, rs.height, null);
+    return { sharpness: fn.sharpness, tenengrad: fn.tenengrad };
+  } catch { return null; }
+}
+
 export function LiveCam({ onSnapshot, onClose, error, shot }: {
   onSnapshot: (frame: HTMLCanvasElement, lm: LM | null, conditions: CaptureConditions) => void;
   onClose: () => void; error?: boolean; shot?: GuideShot;
@@ -153,7 +175,11 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   const mat = useRef<ArrayLike<number> | null>(null);
   // temporal smoothing, hysteresis and a minimum time on screen: one noisy frame must not move the cue, the dots or the shutter
   const smooth = useRef(new GuideSmoother(0.4));
-  const peak = useRef(new FocusPeak(10)); // the sharp gate sees the sharpest of the last ~10 frames, not an average
+  // The sharp gate reads the numbers of the sharpest of the last ~10 frames and the shutter saves that same frame.
+  const best = useRef(new BestFrame<{ canvas: HTMLCanvasElement; f: LM }>(10));
+  const bestCanvas = useRef<HTMLCanvasElement | null>(null);
+  const nowFocus = useRef<{ focus: number | null; edges: number | null }>({ focus: null, edges: null });
+  const mouthBox = useRef<{ mcx: number; mcy: number; mw: number } | null>(null);
   const lastGi = useRef<GuideInput | null>(null);
   const debounce = useRef(new GateDebounce(4, 2));
   const tracker = useRef(new MotionTracker(7));
@@ -204,7 +230,15 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
     // The shutter. The photo is the camera's own still when the browser offers one, and the report is told which photo
     // it got and at what size, because that decides how many pixels a small tooth is traced on.
     const deliver = async (frameC: HTMLCanvasElement, f: LM, cond: CaptureConditions) => {
-      const still = await fullResStill(streamRef.current, frameC);
+      let still = await fullResStill(streamRef.current, frameC);
+      // The camera's own still is a NEW exposure, not the frame the gate approved. Measure it the same way; if it is
+      // softer than the floors, save the buffered frame the gate actually read, so the photo and the numbers agree.
+      const mb = mouthBox.current;
+      if (still.source === "still" && mb) {
+        const m = measureFocusAt(still.canvas, mb.mcx, mb.mcy, mb.mw);
+        if (m && focusScore(m.sharpness, m.tenengrad) >= 1) { cond.sharpness = Math.round(m.sharpness * 100) / 100; cond.tenengrad = Math.round(m.tenengrad * 100) / 100; }
+        else if (m) still = { canvas: frameC, source: "frame" } as typeof still;
+      }
       cond.capturePx = `${still.canvas.width}x${still.canvas.height}`;
       cond.captureSource = still.source;
       snapRef.current(still.canvas, f, cond);
@@ -319,9 +353,16 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                     // The sharp gate gets the best of the last ten frames. The cues stay smoothed, but sharpness must not be:
                     // averaging a second of live video refuses a frame that is genuinely in focus because its neighbours
                     // were not. This is what made auto-capture fail on a phone.
-                    peak.current.push(fn.sharpness, fn.tenengrad);
-                    const pk = peak.current.read();
-                    sharpness = pk.focus; tenengrad = pk.edges;
+                    nowFocus.current = { focus: fn.sharpness, edges: fn.tenengrad };
+                    mouthBox.current = { mcx, mcy, mw };
+                    best.current.push(fn.sharpness, fn.tenengrad, () => {
+                      if (!bestCanvas.current) bestCanvas.current = document.createElement("canvas");
+                      const bc = bestCanvas.current; if (bc.width !== fc.width || bc.height !== fc.height) { bc.width = fc.width; bc.height = fc.height; }
+                      bc.getContext("2d")!.drawImage(fc, 0, 0);
+                      return { canvas: bc, f };
+                    });
+                    const pk = best.current.read();
+                    sharpness = pk?.focus ?? null; tenengrad = pk?.edges ?? null;
                     motion = fn.motion; // diagnostic only: the still gate uses the landmark tracker below
                   } catch { luma = null; sharpness = null; tenengrad = null; motion = null; } // no pixel access, so the pixel gates stay closed
                 }
@@ -354,7 +395,8 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                   fired.current = true;
                   const cond = conditionsOf(gi);
                   cond.sessionShot = shotRef.current?.sessionShot ?? null;
-                  void deliver(fc, f, cond);
+                  const bf = best.current.read();
+                  void deliver(bf?.payload.canvas ?? fc, bf?.payload.f ?? f, cond);
                 }
               }
             }
@@ -380,18 +422,21 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
     if ((!force && !guide?.ready) || fired.current) return;
     const v = vRef.current;
     if (!v || !v.videoWidth) return;
+    const bf = !force ? best.current.read() : null;
     const c = document.createElement("canvas");
     c.width = v.videoWidth; c.height = v.videoHeight;
-    c.getContext("2d")!.drawImage(v, 0, 0);
+    // guided (ready) shutter saves the buffered frame the gate read; the forced one saves this frame and its own numbers
+    c.getContext("2d")!.drawImage(bf ? bf.payload.canvas : v, 0, 0);
     fired.current = true;
     const cond = lastGi.current
       ? conditionsOf(lastGi.current)
       : conditionsOf({ pose: null, mouthWidth: 0, mouthCx: 0.5, mouthCy: 0.5, edge: false, teethShow: 0, luma: null, sharpness: null });
     if (!guide?.ready) cond.notUnderGuide = true;
+    if (force) { const nf = nowFocus.current; cond.sharpness = nf.focus === null ? null : Math.round(nf.focus * 100) / 100; cond.tenengrad = nf.edges === null ? null : Math.round(nf.edges * 100) / 100; }
     cond.sessionShot = shotRef.current?.sessionShot ?? null;
     cond.capturePx = `${c.width}x${c.height}`;
     cond.captureSource = "frame";
-    onSnapshot(c, lastRaw.current, cond);
+    onSnapshot(c, bf ? bf.payload.f : lastRaw.current, cond);
   }, [guide?.ready, onSnapshot]);
   const T = (k: keyof typeof tog, label: string) => (
     <button key={k} type="button" aria-pressed={tog[k]} onClick={() => setTog((s) => ({ ...s, [k]: !s[k] }))}

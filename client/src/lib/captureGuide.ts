@@ -226,6 +226,36 @@ export class FocusPeak {
   reset() { this.f = []; this.e = []; }
 }
 
+/**
+ * The sharpest recent frame together with the frame itself. The sharp gate used to read the best number of the last
+ * ten frames while the shutter saved the current frame, so the photo could be a soft one and the report would still
+ * quote the sharp number. Here the numbers and the payload (the frame, its landmarks) always belong together: the gate
+ * reads the numbers of the buffered frame and the shutter saves that frame. A frame replaces the best when it scores at
+ * least as well, or when the best is older than `n` frames. The score is the better of the two measures against their
+ * own floors, so a frame that clears either floor ranks above one that clears neither.
+ */
+export function focusScore(focus: number | null | undefined, edges: number | null | undefined): number {
+  const a = typeof focus === "number" && Number.isFinite(focus) ? focus / GUIDE_LIMITS.minSharpness : -1;
+  const b = typeof edges === "number" && Number.isFinite(edges) ? edges / GUIDE_LIMITS.minTenengrad : -1;
+  return Math.max(a, b);
+}
+export class BestFrame<T> {
+  private best: { focus: number | null; edges: number | null; score: number; age: number; payload: T } | null = null;
+  constructor(private n = 10) {}
+  /** `make` runs only when this frame becomes the best, so the (large) frame copy is not made every tick. */
+  push(focus: number | null | undefined, edges: number | null | undefined, make: () => T): void {
+    const score = focusScore(focus, edges);
+    const f = typeof focus === "number" && Number.isFinite(focus) ? focus : null;
+    const e = typeof edges === "number" && Number.isFinite(edges) ? edges : null;
+    if (!this.best || this.best.age >= this.n || score >= this.best.score) this.best = { focus: f, edges: e, score, age: 0, payload: make() };
+    else this.best.age += 1;
+  }
+  read(): { focus: number | null; edges: number | null; payload: T } | null {
+    return this.best ? { focus: this.best.focus, edges: this.best.edges, payload: this.best.payload } : null;
+  }
+  reset() { this.best = null; }
+}
+
 export class GuideSmoother {
   private prev = new Map<string, number>();
   constructor(private alpha = 0.4) {}

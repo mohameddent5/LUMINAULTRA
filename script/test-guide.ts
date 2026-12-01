@@ -1,7 +1,7 @@
 /** Guided-capture gate and shutter-lock tests. Run with `npm run test:guide`. */
 import { laplacianVariance } from "../client/src/lib/captureQuality";
 import { headStraight, poseFromMatrix, rollFromEyeLine } from "../client/src/lib/headPose";
-import { focusNumbers, FocusPeak, resampleLuma, FOCUS_CROP_W, FOCUS_CROP_H, evaluateGuide, GuideSmoother, GateDebounce, MotionTracker, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
+import { focusNumbers, FocusPeak, BestFrame, focusScore, resampleLuma, FOCUS_CROP_W, FOCUS_CROP_H, evaluateGuide, GuideSmoother, GateDebounce, MotionTracker, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
 let f = 0; const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
 const pose = (yaw: number, pitch = 0, roll = 0, reliability = 0.95) => ({ yawDeg: yaw, pitchDeg: pitch, rollDeg: roll, reliability, measurementGrade: true, reasons: [] as string[] });
 const LIM = { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 };
@@ -275,4 +275,22 @@ pk.push(null, null);
 check("missing readings do not enter the window", pk.read().focus === 0.2);
 { const p2 = new FocusPeak(6); p2.push(0.6, 2); p2.push(0.4, 3); p2.push(4.1, 11); const r2 = p2.read(); check("one in-focus frame inside a second of soft ones is enough", sharpGate({ sharpness: r2.focus!, tenengrad: r2.edges! }).pass); }
 
-if (f) { console.log(`guide: ${f} FAILED`); process.exit(1); } else console.log("guide: all checks passed");
+if (f) { console.log(`guide: ${f} FAILED`); process.exit(1); } else 
+// the frame the shutter saves is the frame whose numbers the gate read (sharp, then soft just before capture)
+{
+  const bf = new BestFrame<string>(10);
+  bf.push(1.0, 4, () => "soft0");
+  bf.push(30, 50, () => "sharp");
+  for (let i = 0; i < 5; i++) bf.push(0.5, 3, () => `soft${i + 1}`);
+  const r = bf.read()!;
+  check("the buffered frame is the sharp one, not the current soft one", r.payload === "sharp" && r.focus === 30 && r.edges === 50);
+  check("its numbers clear the floors", focusScore(r.focus, r.edges) >= 1);
+  const bg = new BestFrame<string>(3);
+  bg.push(30, 50, () => "sharp");
+  for (let i = 0; i < 5; i++) bg.push(0.5, 3, () => `s${i}`);
+  const r2 = bg.read()!;
+  check("an old sharp frame expires, then the numbers are the current frame's own", r2.payload.startsWith("s") && r2.focus === 0.5 && focusScore(r2.focus, r2.edges) < 1);
+  check("a frame clearing only the edges floor ranks as clearing a floor", focusScore(0.1, 9) >= 1 && focusScore(0.1, 3) < 1);
+}
+
+console.log("guide: all checks passed");
