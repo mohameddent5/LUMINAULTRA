@@ -38,6 +38,14 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   if (clean) { drawClean(g, d, lw, toothPath, halo); return; }
   if (addReduce) { drawAddReduce(g, d, sw, sh, lw, toothPath, halo); return; }
   if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line, markers, imgSize); return; }
+  // Arch-model teeth beyond the front six: drawn only where the finder detected nothing, dashed and labelled, never
+  // counted as a measurement.
+  for (const a of d.arch || []) {
+    if (!a.drawn) continue;
+    halo(toothPath(a.poly), "rgba(255,255,255,0.55)", lw * 0.9, [lw * 3.2, lw * 2.4]);
+    const top = a.poly.reduce((m, q) => (q.y < m.y ? q : m), a.poly[0]);
+    chip("inferred", top.x, top.y - fs * 0.9);
+  }
   // tooth fills (very faint) and outlines
   for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
   const sorted = [...d.teeth].sort((a, b) => a.zenith.x - b.zenith.x);

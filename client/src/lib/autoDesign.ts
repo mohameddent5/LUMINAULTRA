@@ -44,6 +44,15 @@ export interface AutoDesign {
   modification: { compared: number; meanShiftPx: number; maxShiftPx: number; meanDxPx: number; meanDyPx: number; maxWidthPct: number; flagged: number; flagPx: number } | null;
   /** adjacent proposed outlines that overlap, counted by sampling one outline's points against its neighbour; 0 means no crossing */
   overlaps: number;
+  /**
+   * Arch model for the teeth beyond the front six, design layer only. Widths come from published mean maxillary
+   * widths as ratios of the central, the position continues the fitted incisal arc, and the width is foreshortened
+   * toward the corners by the arch angle plus the head yaw. A tooth is only DRAWN from this model when the finder did
+   * not detect one there, and it is drawn dashed and labelled. Nothing from this model enters any measurement.
+   */
+  arch: { fdi: number; side: "R" | "L"; name: string; widthPx: number; widthRel: number; angleDeg: number; centerPx: number; edgeB: number; poly: P2[]; drawn: boolean; detectedPx?: number; detectedCenterPx?: number }[];
+  /** how many outlines are detected teeth and how many are inferred from the arch model */
+  counts: { detected: number; inferred: number };
 }
 
 /**
@@ -347,6 +356,79 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     lastRefusal = "";
   }
   teeth.sort((a, b) => a.edge.x - b.edge.x);
+  // ---- Arch model for the teeth beyond the front six (design layer only) ----
+  // Widths: published mean maxillary crown widths (Wheeler: central 8.5, lateral 6.5, canine 7.7, first premolar 7.1,
+  // second premolar 6.7 mm) as ratios of the central. Position: continue the fitted incisal arc outward. Projected
+  // width: the arch turns away from the camera with distance from the midline, by asin(a / R) with R the radius of
+  // the fitted incisal arc, plus the head yaw from the landmark model's head transform. Drawn only where the finder
+  // found nothing, dashed and labelled; never counted as measured.
+  const PM_RATIO = [0.84, 0.79];
+  const c2fit = (edgeCurve.length > 2 ? 0 : 0);
+  void c2fit;
+  const Rarch = (() => {
+    // radius of the incisal arc from three points of the fitted curve (falls back to 4 x the six-tooth span)
+    const A = edgeCurve[0], B = edgeCurve[Math.floor(edgeCurve.length / 2)], C = edgeCurve[edgeCurve.length - 1];
+    if (!A || !B || !C) return 4 * S;
+    const d = 2 * (A.x * (B.y - C.y) + B.x * (C.y - A.y) + C.x * (A.y - B.y));
+    if (Math.abs(d) < 1e-6) return 4 * S;
+    const ux = ((A.x ** 2 + A.y ** 2) * (B.y - C.y) + (B.x ** 2 + B.y ** 2) * (C.y - A.y) + (C.x ** 2 + C.y ** 2) * (A.y - B.y)) / d;
+    const uy = ((A.x ** 2 + A.y ** 2) * (C.x - B.x) + (B.x ** 2 + B.y ** 2) * (A.x - C.x) + (C.x ** 2 + C.y ** 2) * (B.x - A.x)) / d;
+    const r = Math.hypot(A.x - ux, A.y - uy);
+    return Number.isFinite(r) && r > S * 0.3 ? r : 4 * S;
+  })();
+  const yawDeg = Number(inp.face?.matrixPose?.yawDeg ?? 0);
+  const extraContours = up.filter((t) => !sel.includes(t)).map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6);
+  const arch: AutoDesign["arch"] = [];
+  for (const side of ["R", "L"] as const) {
+    const sgn2 = side === "R" ? -1 : 1;
+    // outermost extent of what was detected on this side, in plane a
+    const mineSide = up.filter((t) => (side === "R" ? x0 + t.cx < midX : x0 + t.cx >= midX));
+    let outer = 0, detOuter: { w: number; c: number } | null = null;
+    for (const t of mineSide) {
+      const a = Math.abs((x0 + t.cx - midX) * cs + (y0 + t.by + t.bh - edgeY) * sn);
+      const c = a + t.bw / 2;
+      if (c > outer) { outer = c; detOuter = { w: t.bw, c }; }
+    }
+    let a0 = outer;
+    for (let j = 0; j < 2; j++) {
+      const w0 = cW * PM_RATIO[j];
+      const centerAbs = a0 + 2 + w0 / 2;
+      const archDeg = Math.asin(Math.min(0.95, centerAbs / Rarch)) * 180 / Math.PI;
+      const turn = (side === "L" ? yawDeg : -yawDeg) + archDeg; // this side of the arch turns away from the camera
+      const scale = Math.max(0.35, Math.cos(turn * Math.PI / 180));
+      const w = w0 * scale;
+      const a = sgn2 * centerAbs;
+      const bEdge = edgeAt(a);
+      const hgt = (w0 / 0.78) * 0.92; // premolars sit slightly shorter than a central of the same width
+      const top = bEdge - hgt;
+      const poly: P2[] = (() => {
+        const pts: P2[] = [];
+        const hw2 = w / 2, c0 = to(a, bEdge);
+        const corner = (da: number, db: number): P2 => ({ x: c0.x + da * cs - db * sn, y: c0.y + da * sn + db * cs });
+        pts.push(corner(-hw2 + w * 0.12, 0), corner(0, 0.04 * hgt), corner(hw2 - w * 0.12, 0));
+        pts.push(corner(hw2, -0.18 * hgt), corner(hw2 * 0.92, -0.75 * hgt), corner(hw2 * 0.55, -hgt));
+        pts.push(corner(0, -hgt * 0.96), corner(-hw2 * 0.55, -hgt), corner(-hw2 * 0.92, -0.75 * hgt), corner(-hw2, -0.18 * hgt));
+        return pts;
+      })();
+      // was a tooth actually detected in this slot? compare with the outermost detected tooth on this side
+      const det = detOuter && j === 0 && Math.abs(Math.abs(detOuter.c) - centerAbs) < Math.max(6, w0 * 0.5) ? detOuter : null;
+      arch.push({
+        fdi: (side === "R" ? 10 : 20) + 4 + j,
+        side,
+        name: j === 0 ? "First premolar" : "Second premolar",
+        widthPx: Math.round(w * 10) / 10,
+        widthRel: w / cW,
+        angleDeg: Math.round(archDeg * 10) / 10,
+        centerPx: Math.round((sgn2 > 0 ? midX + centerAbs : midX - centerAbs) * 10) / 10,
+        edgeB: Math.round(bEdge * 10) / 10,
+        poly,
+        drawn: !det && j === 0 ? true : !det && j > 0 && arch[arch.length - 1]?.drawn === true,
+        detectedPx: det ? Math.round(det.w * 10) / 10 : undefined,
+        detectedCenterPx: det ? Math.round((sgn2 > 0 ? midX + det.c : midX - det.c) * 10) / 10 : undefined,
+      });
+      a0 = centerAbs + w0 / 2;
+    }
+  }
   const gum = teeth.map((t) => t.zenith);
   // smooth scallop: half-cosine between neighbouring zeniths, fixed papilla depth, no sharp valleys
   const depth = 0.22 * Hc, gumCurve: P2[] = [];
@@ -393,8 +475,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     if (A.some((p) => inside(p, B)) || B.some((p) => inside(p, A))) overlaps++;
   }
   return {
-    extra: up.filter((t) => !sel.includes(t)).map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6),
-    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    extra: extraContours,
+    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
