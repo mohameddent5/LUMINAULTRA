@@ -6,23 +6,29 @@ import type { TeethEngine } from "./smileEngine";
  * interior pixels with a strong local luminance step or a blue cast. If most teeth carry it, we say braces.
  * NEITHER literature nor his labels: thresholds tuned by eye on a handful of photos, one braces example.
  */
-export function tooth_hardware(t: TeethEngine["teeth"][number], m = 1): number {
+export function tooth_hardware(t: TeethEngine["teeth"][number], m?: number): number {
   const { data, width: w, height: h } = t.own;
   const lum = (i: number) => 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  // Margin from the mask edge, in pixels: masks leak into the dark gap beside a tooth and the incisal shadow is a
+  // hard luminance step, so neither is hardware. The margin has to scale with the tooth. Measured on one clean
+  // photo at two sizes: with a fixed 1 px margin the same teeth read 0.08-0.16 hardware share at 25 px per tooth
+  // (which called braces on a mouth with none) and 0.02-0.04 at 85 px; with a 3 px margin both read 0.00-0.01.
+  // The whole signal at small sizes was boundary leakage, not hardware.
+  const mg = m ?? Math.max(1, Math.round(0.12 * Math.min(w, h)));
   let n = 0;
   let hw = 0;
-  for (let y = m; y < h - m; y++) {
-    for (let x = m; x < w - m; x++) {
+  for (let y = mg; y < h - mg; y++) {
+    for (let x = mg; x < w - mg; x++) {
       const i = (y * w + x) * 4;
-      // m is the margin from the mask edge: masks leak into the dark gap beside a tooth, and that edge is not hardware
-      if (data[i + 3] === 0 || data[i + 3 + 4 * m] === 0 || data[i + 3 - 4 * m] === 0 || data[i + 3 + w * 4 * m] === 0 || data[i + 3 - w * 4 * m] === 0) continue;
+      if (data[i + 3] === 0 || data[i + 3 + 4 * mg] === 0 || data[i + 3 - 4 * mg] === 0 || data[i + 3 + w * 4 * mg] === 0 || data[i + 3 - w * 4 * mg] === 0) continue;
       n++;
       const step = Math.abs(lum(i) - lum(i + 4)) + Math.abs(lum(i) - lum(i + w * 4));
       const R = data[i], G = data[i + 1], B = data[i + 2];
       if (step > 70 || (B > R + 30 && B > G + 10)) hw++;
     }
   }
-  return n < 80 ? 0 : hw / n;
+  // Too few interior pixels to judge: report no evidence rather than a share of a handful of pixels.
+  return n < Math.max(60, 0.08 * w * h) ? 0 : hw / n;
 }
 
 /** Blue-cast share of the non-mask pixels inside a tooth's box (elastics and brackets show up as holes in the mask). */
@@ -51,20 +57,23 @@ export function hardwareInTeeth(teeth: { own?: { data: Uint8ClampedArray; width:
   if (teeth.length < 3) return false;
   const shares = teeth.map((t) => (t.own ? tooth_hardware(t as TeethEngine["teeth"][number]) : 0));
   const hit = shares.filter((s) => s >= 0.12).length;
-  return hit >= 3 && hit / shares.length >= 0.4;
-}
+  return hit >= 3 && hit / shares.length >= 0.4;}
 
 export function bracesSuspected(e: TeethEngine | null): boolean {
   if (!e || e.teeth.length < 3) return false;
   if (hardwareInTeeth(e.teeth)) return true;
-  const shares = e.teeth.map(tooth_hardware);
-  const blue = e.teeth.map((t) => box_blue(e, t)).filter((x) => x >= 0.07).length;
-  return blue >= 3 && blue / shares.length >= 0.4;
+  // `map(tooth_hardware)` passed the array index as the margin, so every tooth was read at a different margin
+  // (tooth 8 at 8 px, tooth 0 at 0 px, where the mask edge counts as hardware). Call each tooth explicitly.
+  const measurable = e.teeth.filter((t) => t.own && t.own.width >= 12 && t.own.height >= 12);
+  if (measurable.length < 4) return false;
+  const shares = measurable.map((t) => tooth_hardware(t));
+  const blue = measurable.map((t) => box_blue(e, t)).filter((x) => x >= 0.07).length;
+  return (blue >= 3 && blue / shares.length >= 0.4) || (shares.filter((s) => s >= 0.12).length >= 3 && shares.filter((s) => s >= 0.12).length / shares.length >= 0.4);
 }
 
-/** Diagnostic: per-tooth hardware share at edge margins 1 and 3, and blue shares. */
-export function bracesDiag(e: TeethEngine): { m1: number[]; m3: number[]; blue: number[] } {
-  return { m1: e.teeth.map((t) => tooth_hardware(t, 1)), m3: e.teeth.map((t) => tooth_hardware(t, 3)), blue: e.teeth.map((t) => box_blue(e, t)) };
+/** Diagnostic: per-tooth hardware share at edge margins 1 and 3, the size-scaled margin, and blue shares. */
+export function bracesDiag(e: TeethEngine): { m1: number[]; m3: number[]; auto: number[]; blue: number[] } {
+  return { m1: e.teeth.map((t) => tooth_hardware(t, 1)), m3: e.teeth.map((t) => tooth_hardware(t, 3)), auto: e.teeth.map((t) => tooth_hardware(t)), blue: e.teeth.map((t) => box_blue(e, t)) };
 }
 
 /**

@@ -132,7 +132,7 @@ export function getImageLandmarker(): Promise<any> {
   if (!imageP) {
     imageP = (async () => {
       const [sdk, a] = await Promise.all([sdkP ?? (sdkP = import("@mediapipe/tasks-vision")), warmFace()]);
-      return sdk.FaceLandmarker.createFromOptions(a.fileset, { baseOptions: { modelAssetBuffer: a.model.slice(), delegate: "CPU" }, runningMode: "IMAGE", numFaces: 1 });
+      return sdk.FaceLandmarker.createFromOptions(a.fileset, { baseOptions: { modelAssetBuffer: a.model.slice(), delegate: "CPU" }, runningMode: "IMAGE", numFaces: 1, outputFacialTransformationMatrixes: true });
     })().catch((e) => { imageP = null; throw e; });
   }
   return imageP;

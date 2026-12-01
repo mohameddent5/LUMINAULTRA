@@ -5,21 +5,25 @@
  * browser. Never imported by the shipped app.
  */
 import { samTeethRobust, type SamBox, type SamTeeth } from "./lib/samTeeth";
-import { gradeFrame, refineWithSam } from "./pages/studio";
+import { findSmile, gradeFrame, refineWithSam } from "./pages/studio";
 import { autoLines, measureLines } from "./lib/screening";
 import { normalizeRgba } from "./lib/photometric";
 import { runStability, stabilityNote } from "./lib/stability";
 import { lesionFlags } from "./lib/lesionFlags";
-import { bracesSuspected, bracketProxy } from "./lib/bracesCheck";
+import { bracesSuspected, bracketProxy, bracesDiag, tooth_hardware } from "./lib/bracesCheck";
 import { engineConfidence } from "./lib/toothConfidence";
+import { autoDesign } from "./lib/autoDesign";
+import type { ScreenInput } from "./lib/screening";
 import type { TeethEngine } from "./lib/smileEngine";
 
 let lastEngine: TeethEngine | null = null;
+let lastInp: ScreenInput | null = null;
+let lastCanvas: HTMLCanvasElement | null = null;
 
 /** M9 harness: lesion flags + braces call on the last engine __metrics produced. */
 (globalThis as { __lesions?: () => unknown }).__lesions = () => {
   if (!lastEngine) return null;
-  return { lesions: lesionFlags(lastEngine), braces: bracesSuspected(lastEngine), nTeeth: lastEngine.teeth.length, conf: engineConfidence(lastEngine).map((c) => ({ id: c.id, s: Math.round(c.score * 100) / 100, low: c.low })), brackets: bracketProxy(lastEngine), erasedPng: (() => { const er = lastEngine!.erased; const c = document.createElement("canvas"); c.width = er.width; c.height = er.height; const g = c.getContext("2d")!; g.putImageData(er, 0, 0); for (const t of lastEngine!.teeth) { const tc = document.createElement("canvas"); tc.width = t.own.width; tc.height = t.own.height; tc.getContext("2d")!.putImageData(t.own, 0, 0); g.drawImage(tc, t.bx, t.by); } return c.toDataURL("image/png"); })(), teethBoxes: lastEngine.teeth.map((t) => ({ id: t.id, bx: t.bx, by: t.by, bw: t.bw, bh: t.bh })) };
+  return { lesions: lesionFlags(lastEngine), braces: bracesSuspected(lastEngine), nTeeth: lastEngine.teeth.length, conf: engineConfidence(lastEngine).map((c) => ({ id: c.id, s: Math.round(c.score * 100) / 100, low: c.low, parts: c.parts })), parts: engineConfidence(lastEngine).map((c) => ({ id: c.id, s: Math.round(c.score * 100) / 100, low: c.low, parts: c.parts })), hw: bracesDiag(lastEngine), hwAuto: lastEngine.teeth.map((t) => tooth_hardware(t)), sizes: lastEngine.teeth.map((t) => ({ id: t.id, w: t.bw, h: t.bh, ow: t.own.width, oh: t.own.height })), brackets: bracketProxy(lastEngine), erasedPng: (() => { const er = lastEngine!.erased; const c = document.createElement("canvas"); c.width = er.width; c.height = er.height; const g = c.getContext("2d")!; g.putImageData(er, 0, 0); for (const t of lastEngine!.teeth) { const tc = document.createElement("canvas"); tc.width = t.own.width; tc.height = t.own.height; tc.getContext("2d")!.putImageData(t.own, 0, 0); g.drawImage(tc, t.bx, t.by); } return c.toDataURL("image/png"); })(), teethBoxes: lastEngine.teeth.map((t) => ({ id: t.id, bx: t.bx, by: t.by, bw: t.bw, bh: t.bh })) };
 };
 
 (globalThis as { __sam?: (c: HTMLCanvasElement, roi: SamBox | null) => Promise<SamTeeth | null> }).__sam = (
@@ -39,6 +43,7 @@ let lastEngine: TeethEngine | null = null;
   if (!g.engine || !g.region) { lastEngine = null; return null; }
   lastEngine = g.engine;
   const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
+  lastInp = inp; lastCanvas = canvas;
   const a = autoLines(inp);
   const rows = measureLines(a.lines);
   return {
@@ -48,6 +53,12 @@ let lastEngine: TeethEngine | null = null;
     teeth: g.engine.teeth.map((t) => ({ cx: Math.round(t.cx), bx: Math.round(t.bx), bw: Math.round(t.bw), by: Math.round(t.by), bh: Math.round(t.bh), down: !!t.incisalDown })),
     trusted: a.trusted,
     enough: a.enough,
+    poseGeom: (g.analysis.face as { pose?: unknown } | undefined)?.pose ?? null,
+    poseMatrix: (g.analysis.face as { matrixPose?: unknown } | undefined)?.matrixPose ?? null,
+    poseSource: a.lines.poseSource ?? null,
+    poseUsed: a.lines.pose ?? null,
+    withheld: rows.filter((r) => r.unreliable).map((r) => r.id),
+    headPose: (rows.find((r) => r.id === "head-pose") as { value?: string; level?: string } | undefined) ?? null,
     rows: rows.map((r) => ({ id: r.id, value: r.value, num: r.num ?? null, level: r.level, unreliable: r.unreliable ?? null })),
   };
 };
@@ -59,6 +70,87 @@ let lastEngine: TeethEngine | null = null;
 };
 
 /** Diagnostics: the studio's own ROI, finder on the main thread (worker perf logs are invisible), returns the perf log. */
+/** Design harness: the proposal on the last __metrics frame, with the tilt of each proposed outline and any overlap between neighbours. */
+(globalThis as { __design?: () => unknown }).__design = () => {
+  if (!lastInp || !lastCanvas) return null;
+  const d = autoDesign(lastInp, lastCanvas, undefined);
+  if (!d) return null;
+  const inside = (p: { x: number; y: number }, poly: { x: number; y: number }[]) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      if ((poly[i].y > p.y) !== (poly[j].y > p.y) && p.x < ((poly[j].x - poly[i].x) * (p.y - poly[i].y)) / (poly[j].y - poly[i].y) + poly[i].x) c = !c;
+    }
+    return c;
+  };
+  const teeth = d.teeth.map((t) => {
+    const top = t.poly.reduce((a, p) => (p.y < a.y ? p : a), t.poly[0]);
+    const deg = Math.round((Math.atan2(top.x - t.edge.x, -(top.y - t.edge.y)) * 1800) / Math.PI) / 10;
+    const xs = t.poly.map((p) => p.x), ys = t.poly.map((p) => p.y);
+    return { fdi: t.fdi, side: t.side, name: t.name, wPx: Math.round(Math.max(...xs) - Math.min(...xs)), hPx: Math.round(Math.max(...ys) - Math.min(...ys)), topDeg: deg, edge: { x: Math.round(t.edge.x), y: Math.round(t.edge.y) } };
+  });
+  let overlapPairs = 0, overlapPts = 0;
+  for (let i = 0; i + 1 < d.teeth.length; i++) {
+    const A = d.teeth[i].poly, B = d.teeth[i + 1].poly;
+    let n = 0; for (const p of A) if (inside(p, B)) n++;
+    for (const p of B) if (inside(p, A)) n++;
+    if (n > 0) { overlapPairs++; overlapPts += n; }
+  }
+  return { teeth, traced: d.traced, overlapPairs, overlapPts, corrections: d.corrections, modification: d.modification, basis: d.basis };
+};
+
+/** Face-only harness: the landmark model's pose (matrix) and the mesh-geometry pose on one image, fast (no finder). */
+(globalThis as { __faceOnly?: (c: HTMLCanvasElement) => Promise<unknown> }).__faceOnly = async (c: HTMLCanvasElement) => {
+  const a = await findSmile(c);
+  if (!a.face) return { face: false };
+  return { face: true, geom: a.face.pose ?? null, matrix: a.face.matrixPose ?? null };
+};
+
+/** Design harness: the proposal drawn on the photo, so the outlines can be looked at, not just measured. */
+(globalThis as { __drawDesign?: () => string | null }).__drawDesign = () => {
+  if (!lastInp || !lastCanvas) return null;
+  const d = autoDesign(lastInp, lastCanvas, undefined);
+  if (!d) return null;
+  const c = document.createElement("canvas");
+  c.width = lastCanvas.width; c.height = lastCanvas.height;
+  const g = c.getContext("2d")!;
+  g.drawImage(lastCanvas, 0, 0);
+  g.lineWidth = Math.max(1, c.width / 600);
+  const line = (pts: { x: number; y: number }[], color: string, close = false) => {
+    g.strokeStyle = color; g.beginPath();
+    pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+    if (close) g.closePath();
+    g.stroke();
+  };
+  for (const t of d.teeth) line(t.poly, "#ffffff", true);
+  line(d.midline, "#ffcc00");
+  line(d.plane, "#66ccff");
+  line(d.gumCurve, "#ff99cc");
+  if (d.edgeCurve.length > 1) line(d.edgeCurve, "#66ff99");
+  return c.toDataURL("image/png");
+};
+
+/** The proposal's geometry on a plain background: outlines, midline, arc. No photo pixels, for judging alignment. */
+(globalThis as { __drawDesignOnly?: () => string | null }).__drawDesignOnly = () => {
+  if (!lastInp || !lastCanvas) return null;
+  const d = autoDesign(lastInp, lastCanvas, undefined);
+  if (!d) return null;
+  const c = document.createElement("canvas");
+  c.width = lastCanvas.width; c.height = lastCanvas.height;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height);
+  g.lineWidth = Math.max(1, c.width / 500);
+  const line = (pts: { x: number; y: number }[], color: string, close = false) => {
+    g.strokeStyle = color; g.beginPath();
+    pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+    if (close) g.closePath(); g.stroke();
+  };
+  for (const t of d.teeth) line(t.poly, "#111111", true);
+  line(d.midline, "#c8a000");
+  line(d.gumCurve, "#d060a0");
+  if (d.edgeCurve.length > 1) line(d.edgeCurve, "#20a040");
+  return c.toDataURL("image/png");
+};
+
 (globalThis as { __samDiag?: (c: HTMLCanvasElement) => Promise<unknown> }).__samDiag = async (c: HTMLCanvasElement) => {
   const g = await gradeFrame(c);
   const k0 = Math.min(1, 1280 / Math.max(c.width, c.height));

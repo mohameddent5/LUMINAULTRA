@@ -9,7 +9,7 @@ import { gingivalTop } from "./gingival";
  * incisal curve following the lower lip, fixed papilla depth, template tooth shapes.
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
-export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: centroid shift of the proposed outline vs the traced tooth, px */ modShiftPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line"; gumReal?: P2; gumDeltaMm?: number }
+export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line"; gumReal?: P2; gumDeltaMm?: number }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
   teeth: DesignTooth[];
@@ -41,7 +41,9 @@ export interface AutoDesign {
   /** outlines of further detected upper teeth (premolars and others beyond the front six), drawn only in the Clean view; each is a detected tooth, none is invented */
   extra: P2[][];
   /** M16: how far the proposed outlines moved from the traced teeth. The preview proposes; it never measures. null when no traced tooth could be compared. */
-  modification: { compared: number; meanShiftPx: number; maxShiftPx: number; maxWidthPct: number; flagged: number; flagPx: number } | null;
+  modification: { compared: number; meanShiftPx: number; maxShiftPx: number; meanDxPx: number; meanDyPx: number; maxWidthPct: number; flagged: number; flagPx: number } | null;
+  /** adjacent proposed outlines that overlap, counted by sampling one outline's points against its neighbour; 0 means no crossing */
+  overlaps: number;
 }
 
 /**
@@ -253,23 +255,14 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const zen = ((i === 0 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; /* i: 0 canine, 1 lateral, 2 central. Was reversed (central 0, canine 1.1), which hooked the canine apex to its outer corner. */ // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
       let zenithPt = to(m + zen, topB);
       const poly = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, w, edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
-      // Lean: the real tooth's long axis (principal axis of its mask contour, only for a clearly elongated tooth) tilts the proposed outline about its incisal midpoint, halfway and at most 7 degrees, so a tilted arch or a leaning canine is followed instead of drawn upright.
-      let leanDeg = 0;
-      if (det) {
-        const rp = maskContour((det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by);
-        if (rp && rp.length > 12) {
-          const mx = rp.reduce((a, p) => a + p.x, 0) / rp.length, my = rp.reduce((a, p) => a + p.y, 0) / rp.length;
-          let sxx = 0, syy = 0, sxy = 0; for (const p of rp) { sxx += (p.x - mx) ** 2; syy += (p.y - my) ** 2; sxy += (p.x - mx) * (p.y - my); }
-          const lam1 = (sxx + syy) / 2 + Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy), lam2 = (sxx + syy) / 2 - Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
-          if (lam2 > 0 && Math.sqrt(lam1 / lam2) > 1.25) {
-            let ax = Math.cos(0.5 * Math.atan2(2 * sxy, sxx - syy)), ay = Math.sin(0.5 * Math.atan2(2 * sxy, sxx - syy));
-            if (ay > 0) { ax = -ax; ay = -ay; } // point up the image
-            const up0 = to(0, 0), up1 = to(0, -1), ux = up1.x - up0.x, uy = up1.y - up0.y, un = Math.hypot(ux, uy) || 1;
-            const ang = Math.atan2(ux * ay - uy * ax, ux * ax + uy * ay) * 180 / Math.PI; // real axis relative to the design's upright
-            leanDeg = Math.max(-7, Math.min(7, 0.5 * ang));
-          }
-        }
-      }
+      // Axis tilt: the crown tip leans toward the midline, more from central to canine. The proposal used to take its
+      // lean from the principal axis of the detected mask (half strength, capped at 7 deg), which let mask noise on a
+      // small or soft tooth draw 7-25 deg leans into the design: on one clean photo the six proposed outlines came out
+      // -8.1, -11.0, -6.9, +11.7, +7.7, +3.3 deg, neighbours leaning opposite ways. The proposal now follows the
+      // anatomical tilt for the tooth type and nothing else; the measured tilt of the traced tooth is reported
+      // separately (axisDeg) and never bends the drawing.
+      const tiltMag = i === 0 ? 6 : i === 1 ? 3.5 : 1.5; // canine, lateral, central: our own teaching-norm choice, not measured
+      const leanDeg = -sgn * tiltMag; // sgn +1 = image right, whose midline lies toward -a
       if (leanDeg) {
         const c0 = to(m, edgeB), r = leanDeg * Math.PI / 180, cr = Math.cos(r), sr = Math.sin(r);
         const rot = (p: P2): P2 => ({ x: c0.x + (p.x - c0.x) * cr - (p.y - c0.y) * sr, y: c0.y + (p.x - c0.x) * sr + (p.y - c0.y) * cr });
@@ -280,27 +273,49 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       const realPoly = det ? maskContour((det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by) : null;
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
+      // Reported as the measured tilt of the traced tooth. It is only stated when the mask can carry it: a tooth a
+      // few pixels across has no usable long axis. On a guided capture with 20-30 px teeth the principal axis of the
+      // contour reported -25.7, -39.0, -2.0 and +17.5 deg on teeth that look upright, so a size floor and a second,
+      // independent estimate are required, and a disagreement is reported as unclear instead of as a number.
       let axisDeg: number | null = null;
       if (realPoly && realPoly.length > 12) {
         const n = realPoly.length, mx = realPoly.reduce((u, q) => u + q.x, 0) / n, my = realPoly.reduce((u, q) => u + q.y, 0) / n;
         let sxx = 0, syy = 0, sxy = 0; for (const q of realPoly) { sxx += (q.x - mx) ** 2; syy += (q.y - my) ** 2; sxy += (q.x - mx) * (q.y - my); }
         const common = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy), l1 = (sxx + syy) / 2 + common, l2 = (sxx + syy) / 2 - common;
-        if (l2 > 0 && l1 / l2 > 1.3) {
+        const bwR = Math.max(...realPoly.map((q) => q.x)) - Math.min(...realPoly.map((q) => q.x));
+        const bhR = Math.max(...realPoly.map((q) => q.y)) - Math.min(...realPoly.map((q) => q.y));
+        if (l2 > 0 && l1 / l2 > 1.3 && Math.min(bwR, bhR) >= 16) {
           const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
           let ax = Math.cos(th), ay = Math.sin(th); if (ay > 0) { ax = -ax; ay = -ay; } // point up
           const aa = ax * cs + ay * sn, ab = -ax * sn + ay * cs; // canvas -> plane frame
-          axisDeg = Math.round(Math.atan2(aa, -ab) * 1800 / Math.PI) / 10;
+          const a1 = Math.atan2(aa, -ab) * 180 / Math.PI;
+          // second estimate: centroid to the middle of the incisal edge (the crown tapers to the biting edge, so this
+          // vector runs down the long axis too, from different pixels than the shape moments)
+          const inc = realPoly.filter((q) => q.y >= Math.max(...realPoly.map((r) => r.y)) - 3);
+          const icx = inc.reduce((u, q) => u + q.x, 0) / inc.length, icy = inc.reduce((u, q) => u + q.y, 0) / inc.length;
+          const vx = icx - mx, vy = icy - my;
+          const va = vx * cs + vy * sn, vb = -vx * sn + vy * cs;
+          const a2 = Math.atan2(va, -vb) * 180 / Math.PI;
+          const gap = Math.abs(((a1 - a2 + 540) % 360) - 180);
+          if (gap <= 15 && Math.abs(a1) <= 45) axisDeg = Math.round(a1 * 10) / 10;
         }
       }
-      let modShiftPx: number | undefined, modWidthPct: number | undefined;
+      // How far the proposed outline sits from the traced tooth, measured at the biting edge (the point a design is
+      // aligned on), sideways and up/down separately. The old centroid distance read the same on every tooth (mean 37
+      // px, max 37 px on one capture) because the proposed crown is drawn to the ideal height, which lifts every
+      // centroid by the same amount: that is the ideal height, not a per-tooth change.
+      let modShiftPx: number | undefined, modDxPx: number | undefined, modDyPx: number | undefined, modWidthPct: number | undefined;
       if (realPoly && realPoly.length > 12) {
-        const cen = (pp: P2[]) => ({ x: pp.reduce((a, q) => a + q.x, 0) / pp.length, y: pp.reduce((a, q) => a + q.y, 0) / pp.length });
         const bbw = (pp: P2[]) => Math.max(...pp.map((q) => q.x)) - Math.min(...pp.map((q) => q.x));
-        const rc = cen(realPoly), pc = cen(poly);
-        modShiftPx = Math.round(Math.hypot(rc.x - pc.x, rc.y - pc.y) * 10) / 10;
+        const inc = realPoly.filter((q) => q.y >= Math.max(...realPoly.map((r) => r.y)) - 3);
+        const rEx = inc.reduce((u, q) => u + q.x, 0) / inc.length, rEy = inc.reduce((u, q) => u + q.y, 0) / inc.length;
+        const eP = to(m, edgeB);
+        modDxPx = Math.round((rEx - eP.x) * 10) / 10;
+        modDyPx = Math.round((rEy - eP.y) * 10) / 10;
+        modShiftPx = Math.round(Math.hypot(rEx - eP.x, rEy - eP.y) * 10) / 10;
         modWidthPct = Math.round((bbw(poly) / Math.max(1, bbw(realPoly)) - 1) * 1000) / 10;
       }
-      teeth.push({ real: realPoly ?? undefined, modShiftPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
@@ -357,13 +372,29 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     compared: mods.length,
     meanShiftPx: Math.round(mods.reduce((a, t) => a + t.modShiftPx!, 0) / mods.length * 10) / 10,
     maxShiftPx: Math.max(...mods.map((t) => t.modShiftPx!)),
+    meanDxPx: Math.round(mods.reduce((a, t) => a + (t.modDxPx ?? 0), 0) / mods.length * 10) / 10,
+    meanDyPx: Math.round(mods.reduce((a, t) => a + (t.modDyPx ?? 0), 0) / mods.length * 10) / 10,
     maxWidthPct: Math.max(...mods.map((t) => Math.abs(t.modWidthPct ?? 0))),
     flagged: mods.filter((t) => t.modShiftPx! > flagPx).length,
     flagPx: Math.round(flagPx * 10) / 10,
   } : null;
+  // Neighbours may not cross. Counted, not assumed: a tilted outline can rotate into the tooth beside it, so the
+  // number is reported and pinned by the test suite instead of being left to look right.
+  const inside = (p: P2, pp: P2[]) => {
+    let c = false;
+    for (let i = 0, j = pp.length - 1; i < pp.length; j = i++) {
+      if ((pp[i].y > p.y) !== (pp[j].y > p.y) && p.x < ((pp[j].x - pp[i].x) * (p.y - pp[i].y)) / (pp[j].y - pp[i].y) + pp[i].x) c = !c;
+    }
+    return c;
+  };
+  let overlaps = 0;
+  for (let i = 0; i + 1 < teeth.length; i++) {
+    const A = teeth[i].poly, B = teeth[i + 1].poly;
+    if (A.some((p) => inside(p, B)) || B.some((p) => inside(p, A))) overlaps++;
+  }
   return {
     extra: up.filter((t) => !sel.includes(t)).map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6),
-    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },

@@ -11,7 +11,8 @@
  *   edge      mean luminance step across the mask boundary (a soft or leaking
  *             edge scores low: the outline could be a millimetre or two off)
  *   hardware  share of interior pixels that look like brackets, wires or elastics
- *   size      pixel area of the mask (a small tooth cannot carry a fine edge)
+ *   size      how many pixels across the tooth is (a tooth a few pixels wide cannot
+ *             carry a fine edge); read from the mask box, not from an absolute area
  *   axis      whether the long axis could be told at all (tilt === 0 means round)
  *
  * The weakest part also scales the total, so a single badly wrong signal cannot
@@ -72,7 +73,12 @@ export function toothConfidence(t: Tooth): ToothConfidence {
   const edge = clamp01((step - 8) / 27);
   const hw = tooth_hardware(t);
   const hardware = clamp01(1 - hw / 0.25);
-  const size = clamp01(t.area / 2500);
+  // Size: pixels across the tooth, not absolute area. An area target (2500 px²) meant a guided capture at 17% of
+  // frame width, with 20-30 px teeth, scored 0.07-0.43 on every tooth and marked 8 of 10 weak on a frame the guide
+  // had accepted. What limits an outline is the pixel count across it, not the distance to the camera: 8 px across
+  // is unusable, 24 px and up is enough for a screening outline.
+  const shortSide = Math.min(t.bw, t.bh);
+  const size = clamp01((shortSide - 8) / 16);
   const axis = t.tilt === 0 ? 0.4 : 1;
   const mean = solidity * 0.3 + edge * 0.3 + hardware * 0.2 + size * 0.1 + axis * 0.1;
   // One bad signal must pull the score down on its own, not be averaged away by

@@ -35,8 +35,14 @@ function tooth(opts: { w?: number; h?: number; radius?: number; enamel?: number;
   check("a low-contrast mask scores lower on the edge part", toothConfidence(faint).parts.edge < 0.5 && toothConfidence(faint).parts.edge < toothConfidence(tooth({})).parts.edge);
 }
 {
-  const small = tooth({ w: 24, h: 26, radius: 10 });
-  check("a tiny tooth loses size weight", toothConfidence(small).parts.size < 0.3);
+  // Size is read from the pixels across the tooth, not from an absolute area. A guided capture at 17% of frame width
+  // gives 20-30 px teeth; on a 24 px tooth one pixel of contour error is 4% of its width, which is inside the accuracy
+  // the outline claims, so size must not collapse there (an area target of 2500 px2 marked every tooth on such a
+  // frame weak). Below about 8 px across it must collapse.
+  const guided = tooth({ w: 24, h: 26, radius: 10 });
+  check("a guided-capture sized tooth keeps its size weight", toothConfidence(guided).parts.size > 0.8);
+  const tiny = tooth({ w: 9, h: 10, radius: 4 });
+  check("a tooth a few pixels across loses size weight", toothConfidence(tiny).parts.size < 0.2);
 }
 {
   const ragged = tooth({ solidity: 0.45 });

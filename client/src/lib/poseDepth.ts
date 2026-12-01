@@ -179,8 +179,7 @@ export function foreshorteningFactor(pose: PoseEstimate | null | undefined): num
   return clamp(1 / product, 0.5, 2);
 }
 
-/** Convenience gate: the reasons a frame cannot support millimetre measurement. */
-export function poseGate(pose: PoseEstimate | null | undefined): {
+/** Convenience gate: the reasons a frame cannot support millimetre measurement. */export function poseGate(pose: PoseEstimate | null | undefined): {
   ok: boolean;
   reasons: readonly string[];
 } {
@@ -190,3 +189,23 @@ export function poseGate(pose: PoseEstimate | null | undefined): {
 
 export const POSE_DISCLAIMER =
   "Head pose is estimated from face-mesh geometry as a monocular depth proxy. It is used to accept or refuse a frame and to correct foreshortening, not as a clinical posture measurement.";
+
+/**
+ * The same measurement-grade gate, applied to the landmarker's own head transform instead of mesh geometry.
+ *
+ * Why: the geometry pitch ("where the nose sits between the eye line and the chin") assumes one fixed nose
+ * position, so it carries a per-person anchor. On a square-on face it read 10.7 deg while the model transform
+ * read -0.4 deg, and that false reading withheld every pose-dependent row in the report. The transform is
+ * zero-centred on the canonical face model, so it has no such anchor. The 10 deg limits are unchanged; only the
+ * input changes.
+ */
+export function poseFromMatrixEstimate(m: { yawDeg: number; pitchDeg: number; rollDeg: number } | null | undefined): PoseEstimate | null {
+  if (!m) return null;
+  const { yawDeg, pitchDeg, rollDeg } = m;
+  if (![yawDeg, pitchDeg, rollDeg].every(Number.isFinite)) return null;
+  const reasons: string[] = [];
+  if (Math.abs(yawDeg) > MEASUREMENT_GRADE_LIMIT_DEG) reasons.push(`yaw ${Math.abs(yawDeg).toFixed(0)}° exceeds ${MEASUREMENT_GRADE_LIMIT_DEG}°`);
+  if (Math.abs(pitchDeg) > MEASUREMENT_GRADE_LIMIT_DEG) reasons.push(`pitch ${Math.abs(pitchDeg).toFixed(0)}° exceeds ${MEASUREMENT_GRADE_LIMIT_DEG}°`);
+  if (Math.abs(rollDeg) > ROLL_LIMIT_DEG) reasons.push(`roll ${Math.abs(rollDeg).toFixed(0)}° exceeds ${ROLL_LIMIT_DEG}°`);
+  return { yawDeg, pitchDeg, rollDeg, reliability: 0.9, measurementGrade: reasons.length === 0, reasons };
+}

@@ -14,6 +14,7 @@ import { engineConfidence, LOW_CONFIDENCE } from "@/lib/toothConfidence";
 import { INTENDED_USE } from "@/lib/intendedUse";
 import { PeakTracker, measureFrame } from "@/lib/peakGum";
 import { estimatePose, type PoseEstimate } from "@/lib/poseDepth";
+import { poseFromMatrix } from "@/lib/headPose";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import {
@@ -356,6 +357,11 @@ type FaceGuides = {
   mouthInner?: [Pt, Pt];
   /** head pose estimate from the face mesh (heuristic, not validated); M11 reposition guidance */
   pose?: PoseEstimate;
+  /**
+   * The landmarker's own head transform (4x4 face-to-camera), decomposed. Zero-centred, so it has no per-person
+   * anchor, which is why the report reads this one and keeps `pose` (mesh geometry) as a cross-check only.
+   */
+  matrixPose?: { yawDeg: number; pitchDeg: number; rollDeg: number } | null;
 };
 
 function faceGuides(f: { x: number; y: number }[], w: number, h: number): FaceGuides {
@@ -409,7 +415,7 @@ export async function findSmile(canvas: HTMLCanvasElement): Promise<Analysis> {
       const b = f[263];
       const tilt = (Math.atan2((b.y - a.y) * h, (b.x - a.x) * w) * 180) / Math.PI;
       const outerLip = OUTER_LIP.map((i) => ({ x: f[i].x * w, y: f[i].y * h }));
-      return { polygon, outerLip, auto: true, tiltDeg: tilt, face: { ...faceGuides(f, w, h), pose: estimatePose(f) } };
+      return { polygon, outerLip, auto: true, tiltDeg: tilt, face: { ...faceGuides(f, w, h), pose: estimatePose(f), matrixPose: poseFromMatrix((res as { facialTransformationMatrixes?: { data?: number[] }[] })?.facialTransformationMatrixes?.[0]?.data ?? null) } };
     }
   } catch (e) {
     console.warn("Face engine unavailable:", e);

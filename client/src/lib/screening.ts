@@ -11,8 +11,9 @@ export type P2 = { x: number; y: number };
 export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number; /** the tooth's own mask pixels, when the finder provides them (M8.2 hardware check reads them) */ own?: { data: Uint8ClampedArray; width: number; height: number } }
 import { endSides, endSideText, type EndSide } from "./spacingGeometry";
 import { hardwareInTeeth } from "./bracesCheck";
+import { poseFromMatrixEstimate } from "./poseDepth";
 export interface ScreenInput {
-  face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 }; pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean } } | null;
+  face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 }; pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean }; matrixPose?: { yawDeg: number; pitchDeg: number; rollDeg: number } | null } | null;
   /** tooth boxes in region coordinates; region.x0 and y0 convert them to canvas pixels */
   teeth: ScreenTooth[];
   region: { x0: number; y0: number };
@@ -71,6 +72,10 @@ export interface RefLines {
   pxPerMm?: number;
   /** head pose estimate from the face mesh (heuristic, not validated) */
   pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean };
+  /** which estimate `pose` holds: the landmark model's head transform (zero-centred) or mesh geometry (per-person pitch anchor) */
+  poseSource?: "matrix" | "mesh";
+  /** the mesh-geometry estimate, kept only as a cross-check when the matrix is the reading used */
+  poseMesh?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean } | null;
 }
 
 /**
@@ -98,13 +103,27 @@ export function measureLines(L: RefLines): Finding[] {
   const pose = L.pose;
   if (pose && pose.reliability >= 0.5) {
     const over = Math.abs(pose.yawDeg) > 10 || Math.abs(pose.pitchDeg) > 10;
+    const fromMatrix = L.poseSource === "matrix";
+    // Cross-check: the mesh-geometry estimate stays visible when it disagrees, so the two readings never contradict
+    // each other silently. Its pitch carries a per-person anchor (fixed nose position between eye line and chin), so
+    // a disagreement is reported and the transform is the reading used.
+    const g = L.poseMesh;
+    const gap = g && fromMatrix ? Math.max(Math.abs(g.yawDeg - pose.yawDeg), Math.abs(g.pitchDeg - pose.pitchDeg)) : 0;
+    const cross = g && fromMatrix && gap > 6
+      ? ` The face-mesh geometry estimate reads ${r1(Math.abs(g.yawDeg))}° sideways and ${r1(Math.abs(g.pitchDeg))}° up or down on the same photo; its pitch assumes one fixed nose position between the eye line and the chin, so it carries a per-person offset. The model's head transform is the reading used here.`
+      : "";
     out.push({
-      id: "head-pose", label: "Head pose (estimate from the face mesh)",
+      id: "head-pose",
+      label: fromMatrix ? "Head pose (landmark model head transform)" : "Head pose (estimate from the face mesh)",
       value: `turned ${r1(Math.abs(pose.yawDeg))}° sideways, ${r1(Math.abs(pose.pitchDeg))}° up or down`,
       level: over ? "check" : Math.abs(pose.yawDeg) > 5 || Math.abs(pose.pitchDeg) > 5 ? "note" : "ok",
-      note: over
-        ? "Over 10° from square-on: widths and width ratios shrink on the turned side and are not reliable. Retake the photo facing the camera square-on. Heuristic estimate from the face mesh, not a validated pose measurement."
-        : "Small head turn. Widths foreshorten on the turned side roughly by the cosine of the angle, so under about 10° the effect is small. Heuristic estimate from the face mesh, not a validated pose measurement.",
+      note: (over
+        ? "Over 10° from square-on: widths and width ratios shrink on the turned side and are not reliable. Retake the photo facing the camera square-on."
+        : "Small head turn. Widths foreshorten on the turned side roughly by the cosine of the angle, so under about 10° the effect is small.")
+        + (fromMatrix
+          ? " From the landmark model's own 4x4 face-to-camera transform: a rigid rotation against its canonical face, so it is zero-centred and has no per-person offset. Same source as the capture guide, so this row and the guide cannot disagree."
+          : " Heuristic estimate from the face-mesh geometry, not a validated pose measurement; its pitch assumes one fixed nose position and carries a per-person offset.")
+        + cross,
     });
   }
   const ipl = L.ipl ? wrap90(ang(L.ipl[0], L.ipl[1])) : null;
@@ -223,7 +242,13 @@ export function measureLines(L: RefLines): Finding[] {
 export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean; asym: Finding | null; enough: boolean; centrals?: ScreenTooth[] } {
   const f = inp.face || null;
   const L: RefLines = {};
-  if (f) { L.ipl = f.ipl; L.mid = f.mid; L.com = f.com; L.marks = f.marks; L.irisPx = f.irisPx; L.pose = f.pose; }
+  if (f) { L.ipl = f.ipl; L.mid = f.mid; L.com = f.com; L.marks = f.marks; L.irisPx = f.irisPx; L.pose = f.pose; L.poseSource = "mesh"; L.poseMesh = f.pose ?? null;
+    // One pose source for the whole report. The model's head transform is zero-centred, so it is the reading used
+    // whenever the landmarker gives one; the mesh-geometry estimate (whose pitch has a per-person anchor) is kept
+    // only as the cross-check below and as the fallback when there is no transform.
+    const mp = f.matrixPose ? poseFromMatrixEstimate(f.matrixPose) : null;
+    if (mp) { L.pose = mp; L.poseSource = "matrix"; }
+  }
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (up.length < 4) return { lines: L, trusted: false, asym: null, enough: false };
   const med = up.reduce((s, t) => s + t.cx, 0) / up.length;
