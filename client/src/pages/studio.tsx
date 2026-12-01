@@ -2121,7 +2121,7 @@ export default function Studio() {
                     </p>
                     <p className={`text-base ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</p>
                     <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted}
-                      read={async (cv) => { const gg = await refineWithSam(await gradeFrame(cv)); return gg.engine ? gg.engine.teeth.filter((x) => x.incisalDown).length : null; }} />
+                      read={async (cv) => { const gg = await refineWithSam(await gradeFrame(cv)); if (!gg.engine) return null; const nn = gg.engine.teeth.filter((x) => x.incisalDown).length; const rr = gg.region ? measureLines(autoLines({ face: gg.analysis.face || null, teeth: gg.engine.teeth, region: gg.region }).lines).find((x) => x.id === "incisal-plane")?.num : undefined; return { n: nn, cant: rr ?? null }; }} originalCant={(() => { try { const rr = measureLines(autoLines({ face: analysis?.face || null, teeth: engine!.teeth, region: region! }).lines).find((x) => x.id === "incisal-plane")?.num; return rr ?? null; } catch { return null; } })()} />
                     {!bracesSuspected(engine) && quality.acceptable && spacingNotes(engine, weakTeeth(engine).map((w) => w.id)).filter((n) => !n.lowSide).length > 0 && (
                       <p className={`text-base ${muted}`} data-testid="flag-spacing">
                         {spacingNotes(engine, weakTeeth(engine).map((w) => w.id)).some((n) => !n.lowSide && n.kind === "missing") ? "Possible missing tooth or a wide gap between two teeth. " : "Possible spacing between two teeth. "}

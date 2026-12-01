@@ -18,6 +18,8 @@ export type StabilityResult = {
   stable: boolean;
   originalIsMajority: boolean;
   spread: number;
+  /** incisal-plane cant per read (same order as counts), when the reader supplied it */
+  cants?: (number | null)[];
 };
 
 export function summarizeStability(counts: (number | null)[]): StabilityResult {
@@ -55,22 +57,26 @@ export function variantCanvas(src: HTMLCanvasElement, kind: StabilityVariant): H
   return c;
 }
 
-/** read(canvas) must return the upper-tooth count of a full read, or null when the app refuses. */
+/** read(canvas) returns the upper-tooth count of a full read (or null when the app refuses), optionally with the incisal-plane cant in degrees. */
+export type StabilityRead = number | null | { n: number; cant: number | null };
 export async function runStability(
   src: HTMLCanvasElement,
   originalCount: number | null,
-  read: (c: HTMLCanvasElement) => Promise<number | null>,
+  read: (c: HTMLCanvasElement) => Promise<StabilityRead>,
   onProgress?: (done: number, total: number) => void,
+  originalCant?: number | null,
 ): Promise<StabilityResult> {
   const counts: (number | null)[] = [originalCount];
-  let i = 0;
+  const cants: (number | null)[] = [originalCant ?? null];
+  let i = 0, any = originalCant !== undefined && originalCant !== null;
   for (const v of STABILITY_VARIANTS) {
-    let n: number | null = null;
-    try { n = await read(variantCanvas(src, v)); } catch { n = null; }
-    counts.push(n);
+    let n: number | null = null, c: number | null = null;
+    try { const r = await read(variantCanvas(src, v)); if (r !== null && typeof r === "object") { n = r.n; c = r.cant; if (c !== null) any = true; } else n = r; } catch { n = null; }
+    counts.push(n); cants.push(c);
     onProgress?.(++i, STABILITY_VARIANTS.length);
   }
-  return summarizeStability(counts);
+  const res = summarizeStability(counts);
+  return any ? { ...res, cants } : res;
 }
 
 export function stabilityNote(r: StabilityResult): string {

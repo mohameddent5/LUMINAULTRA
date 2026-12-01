@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
-import { runStability, stabilityNote, type StabilityResult } from "@/lib/stability";
+import { runStability, stabilityNote, type StabilityResult, type StabilityRead } from "@/lib/stability";
+import { spreadVerdict, rangeOf, budgetLines } from "@/lib/repeatBudget";
 
 /** Optional, slower check: re-reads the photo under four small changes and says whether the tooth count holds. */
-export function StabilityCheck({ src, originalCount, read, caseKey, muted }: { src: HTMLCanvasElement | null; originalCount: number; read: (c: HTMLCanvasElement) => Promise<number | null>; caseKey: string; muted: string }) {
+export function StabilityCheck({ src, originalCount, read, originalCant, caseKey, muted }: { src: HTMLCanvasElement | null; originalCount: number; read: (c: HTMLCanvasElement) => Promise<StabilityRead>; originalCant?: number | null; caseKey: string; muted: string }) {
   const [res, setRes] = useState<StabilityResult | null>(null);
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   useEffect(() => { setRes(null); setBusy(null); }, [caseKey]);
   const go = async () => {
     if (!src || busy) return;
     setBusy({ done: 0, total: 4 });
-    try { setRes(await runStability(src, originalCount, read, (done, total) => setBusy({ done, total }))); }
+    try { setRes(await runStability(src, originalCount, read, (done, total) => setBusy({ done, total }), originalCant)); }
     finally { setBusy(null); }
   };
   return (
@@ -20,6 +21,12 @@ export function StabilityCheck({ src, originalCount, read, caseKey, muted }: { s
       {res && (
         <p className={`text-base ${res.stable ? muted : "text-amber-600"}`} data-testid="stability-result">{stabilityNote(res)}</p>
       )}
+      {res && res.cants && (() => { const v = spreadVerdict("cant", rangeOf(res.cants!)); return <p className={`text-base ${v.ok ? muted : "text-amber-600"}`} data-testid="stability-cant">{v.text}</p>; })()}
+      <details className={`${muted} text-base`} data-testid="repeat-budget">
+        <summary className="cursor-pointer min-h-[44px] flex items-center underline">Repeatability budget per metric (measured on the dev photos)</summary>
+        <ul className="list-disc pl-5 space-y-1">{budgetLines().map((l) => <li key={l}>{l}</li>)}
+          <li>Measured by re-reading the same photo under brightness, blur and noise changes only. Other phones, head poses and accuracy were not tested.</li></ul>
+      </details>
     </div>
   );
 }

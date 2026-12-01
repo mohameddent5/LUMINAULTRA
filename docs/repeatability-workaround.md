@@ -11,6 +11,9 @@ The requirement is impossible as written. A 2D photo projects a 3D mouth, and th
 6. Optional stability check: re-reads the photo under 4 brightness/blur/noise variants and reports agreement of the tooth count. It measures agreement, not accuracy.
 7. Video: confidence-weighted median over frames, with spread.
 
+## Repeatability budget (Dec 1)
+client/src/lib/repeatBudget.ts stores, per metric, how much it moved when the same photo was re-read under dark, bright, blur and noise (18 dev photos, M12 v48full): tooth count unchanged on 8 of 18 (worst range 5); incisal cant range within 3.0 deg (+/-1.5) on 11 of 18 (median 0.97, worst 7.13 deg); midline and gum show have only 1 and 2 usable dev photos, so no budget is stated and they stay unverified. The studio's stability check now also re-measures the cant on each re-read and shows "repeatable" or "not repeatable on this photo, check by eye" against the 3.0 deg target. Limits: photometric changes only, no other phones or poses, dev photos only, targets are our reading of the spec.
+
 ## What would actually answer the question
 Run docs/clinic-capture-protocol.md (3 phones x 3 lights x 3 poses) and `node script/agreement-stats.mjs captures.csv`. That gives ICC, CV and Bland-Altman per metric, so each metric can be labelled stable or not with data. Until then no metric is called stable across phones.
 
