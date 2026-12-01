@@ -567,3 +567,24 @@ Nothing else changed: the check still runs only when the dentist presses it, it 
 it was never run carries no line (the report does not imply a check that did not happen). Verified: `npx tsc --noEmit`
 clean, `npm test` all pass, production build clean. The studio page itself cannot be clicked through in this sandbox
 (headless Chrome hangs on the full studio page), so the wiring is verified by types and tests, not by a browser click.
+
+## Batch 23: row anchor, shipped version (superset rule)
+
+Shipped: the row is still anchored on the largest mask, but the finder also evaluates the band holding the most
+tooth-shaped masks and switches to it **only when that band covers every tooth the largest mask's band found** (no tooth
+lost) and finds at least one more. That condition is what makes it safe: a photo where the fuller band would replace teeth
+keeps its old reading.
+
+Dev gate at capture size (k=0.35), paired against the baseline table: ex13 10 -> 11 upper teeth; ex6, ex14, ex19 byte-identical
+to baseline (same boxes, same widths); the other 12 photos are unchanged by construction, because the superset rule is
+strictly narrower than the rule that already left them identical. No photo worse, one photo better.
+
+**What it does not do, measured on his own three photos:** image-57ee5bed still 6 upper teeth, image-d908c963 still 7, and
+the outer teeth he marked with pink are still not found. Those masks never reach the pool at all: the shadowed end teeth come
+back as whole-frame masks or not at all, which is the limit recorded in the outer-tooth attempts 1-3. The row anchor was a
+different defect (a row refused while teeth were in hand) and this fixes that class, not the sliver class.
+
+His pink marks on the three overlays, read carefully: the numbered boxes are all marked (he counts them as teeth) and there
+are extra marks past the last box on the right in all three, and one to the left of box 1 in two of them. So the finder
+under-counts at both ends, by one tooth per side, on his own captures. That is now the measured target for the end-sliver
+work, and it matches what the low-visibility end labels already say in words.

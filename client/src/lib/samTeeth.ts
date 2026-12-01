@@ -287,7 +287,25 @@ export async function samTeeth(
   perfLog(`pass ${sw}x${sh}: ${cands.length} masks, ${keep.length} distinct, ${keep.filter(okShape).length} tooth-shaped, ${keep.filter((k) => okShape(k) && k.lum > lt).length} bright enough, ${pool.length} not too red`);
   if (!pool.length) { perfLog(`pass ${sw}x${sh}: refused, no tooth-like mask among ${keep.length} candidates`); return null; }
   perfLog(`pool: ${pool.map((k) => `[x${k.x0}-${k.x1} y${k.y0}-${k.y1} a${k.area} L${k.lum.toFixed(0)} R${k.red.toFixed(2)}]`).join(" ")} lt=${lt.toFixed(0)} rt=${rt.toFixed(2)}`);
-  const big = pool.reduce((a, b) => (b.area > a.area ? b : a));
+  const big0 = pool.reduce((a, b) => (b.area > a.area ? b : a));
+  let big = big0;
+  {
+    // The row is anchored on the largest mask. A gum, lip or retractor band can win on area alone and anchor a thinner
+    // row, so also try the band holding the most tooth-shaped masks: switch only when that band covers every tooth the
+    // largest mask's band found (nothing lost) and finds at least one more. Measured: +2 teeth on ex6, +1 on ex13, ex19
+    // unchanged (docs/open-items.md).
+    const band = (c: Cand) => pool.filter((k) => Math.abs(k.cy - c.cy) < 0.55 * (c.y1 - c.y0 + 1));
+    const oldRow = band(big0);
+    let alt: Cand | null = null, altRow = oldRow;
+    for (const c of pool) {
+      const r2 = band(c);
+      if (r2.length > altRow.length || (r2.length === altRow.length && alt !== null && c.area > alt.area)) { alt = c; altRow = r2; }
+    }
+    if (alt && oldRow.length > 0 && altRow.length > oldRow.length) {
+      const ax0 = Math.min(...altRow.map((k) => k.x0)), ax1 = Math.max(...altRow.map((k) => k.x1));
+      if (oldRow.every((t) => t.x0 >= ax0 - 2 && t.x1 <= ax1 + 2)) big = alt;
+    }
+  }
   const bigH = big.y1 - big.y0 + 1;
   let teeth = pool.filter((k) => Math.abs(k.cy - big.cy) < 0.55 * bigH).sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
   // a deep bite or crowding puts lower incisors in the same height band as upper side teeth: teeth that start well below the top of the largest tooth belong to the lower arch
