@@ -58,3 +58,6 @@ as absent.
 
 ## Limitation: single annotator (decision recorded Nov 30)
 Mohamed decided to skip a second annotator. All labels remain single-annotator hand marks (about +/-10 to 30 px). No inter-annotator agreement exists, so tolerances and pass bars are not backed by agreement data and every score is an agreement with ONE person's marks, not with a clinical ground truth. Do not describe any number as validated accuracy.
+
+## Intra-rater pass (Dec 1, substitute for a second annotator)
+Pick 5 to 8 labelled photos. Wait at least 3 days (the longer the better). Label them again in /annotate WITHOUT loading the first file (the first marks are never drawn). Then press "Compare with a first-pass file" and load the first export. The page prints median and 90th percentile point shift in px, share within the 14 px border tolerance, refusal disagreements and tooth outline IoU. Report it as intra-rater consistency, never as inter-annotator agreement. Photos whose points shift by more than the tolerance are candidates for adjudication by eye.

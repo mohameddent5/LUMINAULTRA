@@ -1,0 +1,23 @@
+/** Intra-rater agreement tests. Run with `npm run test:intra`. */
+import { compareDocs, compareSets, summaryText, outlineIoU } from "../client/src/lib/intraRater";
+let f = 0; const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
+const doc = (pts: [string, number, number, string?][], teeth: [number, number][][] = []): any => ({ file: "a.jpg", width: 1280, height: 400, points: pts.map(([name, x, y, refused]) => ({ name, x, y, refused })), teeth });
+const A = doc([["zen11", 100, 100], ["zen21", 200, 100], ["inc11", 100, 200], ["dis11", 50, 50, "vis"]]);
+const B = doc([["zen11", 103, 104], ["zen21", 230, 100], ["inc11", 100, 200], ["dis11", 55, 55, "vis"], ["extra", 1, 1]]);
+const r = compareDocs(A, B);
+check("matched points exclude refused pairs", r.matched === 3 && r.refusalDisagree === 0);
+check("median and p90 are in px", r.medianPx === 5 && r.p90Px === 30);
+check("within 14 px counts 2 of 3", r.withinTol === 2 && r.tolPx === 14);
+check("points only in one pass are counted", r.onlySecond === 1 && r.onlyFirst === 0);
+check("refusal disagreement counted, not distance", compareDocs(doc([["a", 0, 0]]), doc([["a", 0, 0, "occluded"]])).refusalDisagree === 1);
+const sq = (x: number, y: number, s: number): [number, number][] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+check("identical outlines give IoU 1", outlineIoU([sq(10, 10, 100)], [sq(10, 10, 100)], 400, 400) === 1);
+const half = outlineIoU([sq(0, 0, 100)], [sq(50, 0, 100)], 400, 400)!;
+check("half-shifted outlines give IoU near 1/3", half > 0.28 && half < 0.38);
+check("no outlines in a pass gives null", outlineIoU([], [sq(0, 0, 10)], 100, 100) === null);
+check("tolerance scales with image width", compareDocs({ ...A, width: 2560 }, { ...B, width: 2560 }).tolPx === 28);
+check("sets are matched by file name", compareSets([A], [{ ...B, file: "other.jpg" }]).length === 0 && compareSets([A], [B]).length === 1);
+const t = summaryText(compareSets([A], [B]));
+check("summary says same person, not independent", /same person labelling twice, not two independent annotators/.test(t) && /cannot show bias/.test(t));
+check("empty summary is honest", /No photo appears in both passes/.test(summaryText([])));
+if (f) { console.log(`intra: ${f} FAILED`); process.exit(1); } else console.log("intra: all checks passed");

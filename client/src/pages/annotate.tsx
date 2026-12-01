@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Home } from "lucide-react";
+import { compareSets, summaryText, type DocAgree, type LDoc } from "@/lib/intraRater";
 
 // Private landmark labeling tool. Images are opened from the user's disk, drawn in the browser and never
 // uploaded. Only the exported JSON (point names and pixel coordinates) leaves the page, by download.
@@ -29,6 +30,11 @@ export default function Annotate() {
   const [mode, setMode] = useState<"points" | "outline">("points");
   const [poly, setPoly] = useState<[number, number][]>([]);
   const [refuse, setRefuse] = useState<"" | "vis" | "occluded" | "ambiguous">("");
+  const [agree, setAgree] = useState<DocAgree[] | null>(null);
+  const loadFirstPass = async (f: File | undefined) => {
+    if (!f) return;
+    try { const j = JSON.parse(await f.text()); setAgree(compareSets((j.labels ?? []) as LDoc[], Object.values(docs) as LDoc[])); } catch { setAgree([]); }
+  };
   const file = files[idx];
   const doc = file ? docs[file.name] : undefined;
 
@@ -121,6 +127,7 @@ export default function Annotate() {
         </Button>
         {mode === "outline" && <Button size="sm" variant="outline" onClick={closeTooth} disabled={poly.length < 3}>Close tooth ({doc?.teeth?.length ?? 0} done)</Button>}
         <Button size="sm" onClick={exportJson} disabled={!Object.keys(docs).length}>Export JSON</Button>
+        <label className="text-xs underline cursor-pointer min-h-[44px] flex items-center" data-testid="intra-load">Compare with a first-pass file (blind second pass)<input type="file" accept="application/json" className="hidden" onChange={(e) => loadFirstPass(e.target.files?.[0])} /></label>
       </div>
       <div className="grid md:grid-cols-[1fr_220px] gap-3">
         <canvas ref={canvasRef} onClick={click} className="w-full max-h-[80vh] object-contain bg-black/40 rounded cursor-crosshair" />
@@ -133,6 +140,13 @@ export default function Annotate() {
           ))}
         </div>
       </div>
+      {agree && (
+        <div className="text-sm space-y-1" data-testid="intra-result">
+          <p>{summaryText(agree)}</p>
+          <ul className="text-xs text-white/70 list-disc pl-5">{agree.map((r) => <li key={r.file}>{r.file}: {r.matched} points matched, median {r.medianPx === null ? "n/a" : Math.round(r.medianPx * 10) / 10} px, {r.withinTol} within {r.tolPx} px{r.onlyFirst + r.onlySecond ? `, ${r.onlyFirst + r.onlySecond} in only one pass` : ""}{r.refusalDisagree ? `, ${r.refusalDisagree} refusal disagreements` : ""}{r.teethIoU !== null ? `, outline IoU ${Math.round(r.teethIoU * 100) / 100}` : ""}</li>)}</ul>
+        </div>
+      )}
+      <p className="text-xs text-white/50">Blind second pass: label the same photos again after a delay WITHOUT loading your first file, then load the first file with the button above. The first-pass marks are never drawn on the photo.</p>
       <p className="text-xs text-white/50">Click a landmark name, then click the point on the photo. In tooth-outline mode, click around one visible tooth edge, press Close tooth, repeat for each tooth (needed to build and test a real-photo tooth segmenter). Labels are saved only in this page until exported.</p>
     </div>
   );
