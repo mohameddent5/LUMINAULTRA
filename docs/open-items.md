@@ -19,6 +19,42 @@
 - Units: mm values say "(assumed)" unless a caliper width was entered, and the note says the mm column is not a
   measurement without calibration. The outline-refinement row states how many teeth were compared.
 
+## High-res ruler photo (Dec 1, image-d5f5ea88, 896x1195)
+
+- Ruler detected at x 58-823, y 662-839; top edge slope -0.0014 (-0.08 deg), so it is already level and the rotation
+  step contributes nothing to the error.
+- "20" legible: digit boxes x 422-446 and 450-480, centre about 451. "10" faint: only the "1" resolves (x 337-346);
+  taking "10" as spanning 337-375 gives 95 px per 10 mm = 9.5 px/mm. The mark at x 230-273, read as "10", would give
+  19.8 px/mm, which would make the front teeth 4 mm wide; rejected as a mark from the ruler's second scale.
+- Cross-check: the two earlier frontal photos gave repeated printed periods of 100 and 105 px (10.0 and 10.5 px/mm), so
+  three photos agree in 9.5-10.5 px/mm. Taken value 10.0 px/mm, plus or minus 0.7. This resolves the earlier 1.7x
+  conflict: the 5.9-7 px "tick" period was surface texture, not graduations.
+- Central-most teeth: grooves at x 320, 393, 480 -> 73 and 87 px -> 7.3 and 8.7 mm, mean 8.0 mm.
+- Error budget: scale plus or minus 7%, depth offset under 1% (ruler against the incisal edges), rotation negligible,
+  groove position plus or minus 0.2 mm, ruler-face parallelism about 1%. Total about plus or minus 8%:
+  central incisor 8.0 mm plus or minus 0.7 mm. Consistent with the 8.5 mm assumption, does not certify it.
+- A direct reading from Mohamed (zero mark at one edge of a central, number at the other edge) would settle it without
+  any scale calculation.
+
+## Technique queue after this batch (Dec 1, from Mohamed via main)
+
+Order: outer tooth the finder drops at 20-30 px teeth; gum line and buccal corridor; stability score; geometry
+validator; face-mesh z depth cue; then the rest.
+
+- Stability score (own code): re-run mask and tooth count on two or three mild transforms of the mouth crop (brightness,
+  contrast, 1-2 deg rotation) and score the agreement of count, width and position. It can only downgrade a confidence
+  tier, never upgrade one.
+- Geometry validator (own code): overlap area between neighbouring outlines, merged teeth (one mask spanning more than
+  about 1.6 expected widths), missing slot versus unlocatable boundary, tooth order (widths fall outward from the
+  central), each reported as a labelled reason.
+- Depth: face-mesh z first (already in the app), MiDaS v2.1 small (MIT, about 21M params, ONNX int8 about 21 MB) only if
+  needed, never in the live path. Depth Anything V2 weights are non-commercial, so out.
+- DINOv3: custom Meta "DINOv3 License" (August 14, 2025), gated weights, ViT-S 21M parameters; not usable in the product
+  without a legal read and too heavy for the phone path. Benchmark only, if we ever get the weights.
+- Active learning and per-image preprocessing adaptation: behind the current items; both need a labelled pool we do not
+  have, and photometric normalisation already failed the dev border gate once.
+- The language model stays downstream of verified structured outputs and never produces a number.
+
 ## Ruler scale validation (Dec 1, validation only, nothing tuned on it)
 
 Two frontal photos of Mohamed's own mouth with the blue endo ruler held just below the upper incisal edges
