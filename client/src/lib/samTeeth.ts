@@ -15,7 +15,7 @@ import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
 import { findEndCandidates } from "./endTeeth";
 
 /** End teeth by brightness profile: measured on his photos, wired but held off until the worker path shows the same gain. */
-const END_PROFILE_ON = false;
+const END_PROFILE_ON = false; // off: it finds his real end teeth, but on a retracted clinical view it invents teeth on the retractor (ex13)
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 import { cachedBytes, SAM_FILES } from "./modelStore";
@@ -468,8 +468,21 @@ export async function samTeeth(
         const overlaps = !!k && k.x1 >= c.x0 - 2 && k.x0 <= c.x1 + 2 && k.area > 0.0008 * n && k.area < 0.05 * n && (k.y1 - k.y0 + 1) / (k.x1 - k.x0 + 1) > 0.5;
         const tooth: Cand = overlaps && k
           ? { ...k, x0: Math.min(k.x0, c.x0), x1: Math.max(k.x1, c.x1) }
-          : { m: new Uint8Array(n), iou: 0.5, area: (c.x1 - c.x0 + 1) * (edge.y1 - edge.y0 + 1), x0: c.x0, x1: c.x1, y0: edge.y0, y1: edge.y1, cy: edge.cy, lum: c.luma, red: edge.red };
-        if (teeth.some((t) => Math.max(0, Math.min(t.x1, tooth.x1) - Math.max(t.x0, tooth.x0)) / Math.max(1, Math.min(t.x1 - t.x0 + 1, tooth.x1 - tooth.x0 + 1)) > 0.25)) continue;
+          : (() => {
+              // a filled box, not a traced outline: the outline code downstream needs a mask, and an empty one drops the tooth
+              const m2 = new Uint8Array(n);
+              const y0b = Math.max(0, Math.round(edge.y0)), y1b = Math.min(oh - 1, Math.round(edge.y1));
+              const x0b = Math.max(0, c.x0), x1b = Math.min(ow - 1, c.x1);
+              for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) m2[y * ow + x] = 1;
+              return { m: m2, iou: 0.5, area: (x1b - x0b + 1) * (y1b - y0b + 1), x0: x0b, x1: x1b, y0: y0b, y1: y1b, cy: (y0b + y1b) / 2, lum: c.luma, red: edge.red };
+            })();
+        // a new end tooth must be its own tooth: not on top of a neighbour and not sharing a centre with one
+        const dup = teeth.some((t) => {
+          const ov = Math.max(0, Math.min(t.x1, tooth.x1) - Math.max(t.x0, tooth.x0)) / Math.max(1, Math.min(t.x1 - t.x0 + 1, tooth.x1 - tooth.x0 + 1));
+          const dc = Math.abs((t.x0 + t.x1) / 2 - (tooth.x0 + tooth.x1) / 2);
+          return ov > 0.2 || dc < 0.5 * medW;
+        });
+        if (dup) continue;
         teeth = [...teeth, tooth].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
         perfLog(`endprofile ${side < 0 ? "left" : "right"}: added ${tooth.x0}-${tooth.x1} (${overlaps ? "segmented" : "provisional box"}) from a ${c.width} px bump, ${c.widthShare.toFixed(2)} of a tooth, ${c.lumaShare.toFixed(2)} of the row's brightness`);
       }

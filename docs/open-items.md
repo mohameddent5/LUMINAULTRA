@@ -682,3 +682,23 @@ before that is understood would ship a change with no measured effect in the app
 
 Next: instrument the worker to return its perf log (it already records `endprofile` lines), confirm the same bumps are found
 on the app path, then run the dev gate and switch the flag on only if no photo gets worse.
+
+## Batch 28: end-teeth profile through the app path, gated - and why it is still off
+
+Fixed the reason the app path ignored the new end-teeth code: the provisional box had an EMPTY mask, so the outline stage
+dropped it. It now carries a filled box mask (honest: a box, not a traced outline). With that, the app's own path does add
+teeth on his photos: image-57ee5bed 6 -> 8, image-d908c963 7 -> 8.
+
+Dev gate at capture size, baseline -> with the end profile on, 16 dev photos:
+ex2 7->8, ex10 5->6, ex13 10->13, ex19 6->7; every other photo unchanged (ex3 5, ex4 6, ex5 5, ex6 8, ex7 7, ex8 2, ex11
+refused, ex12 8, ex14 5, ex15 7, ex17 6, ex18 7). No photo loses a tooth. Two of the gains now match the labelled row
+exactly: ex2 has 9 border labels (8 teeth) and now reads 8; ex19 has 8 border labels (7 teeth) and now reads 7.
+
+Why it is still off: I drew ex13's boxes and looked at them. ex13 is a retracted clinical view, and the three added teeth
+sit on the retractor at the far left and far right, not on teeth. The brightness profile cannot tell a retracted cheek from
+a shadowed premolar, and a retractor is bright. So the rule needs a guard that the ends of the row look like a smile (no
+retractor) before it adds anything. The tightened duplicate rule (overlap over 0.2 of the smaller box, or centres within half
+a tooth width) is kept.
+
+Next: that guard, then the same gate, then the flag goes on. His own three photos are the positive set; ex13 is the negative
+one that has to keep reading 10.
