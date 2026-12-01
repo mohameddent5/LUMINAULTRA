@@ -12,6 +12,10 @@
  * Measured (private test): see docs/ and the project report. Not a clinical accuracy claim.
  */
 import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
+import { findEndCandidates } from "./endTeeth";
+
+/** End teeth by brightness profile: measured on his photos, wired but held off until the worker path shows the same gain. */
+const END_PROFILE_ON = false;
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 import { cachedBytes, SAM_FILES } from "./modelStore";
@@ -435,6 +439,39 @@ export async function samTeeth(
         }
         if (!added) break;
         teeth = [...teeth, added].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
+      }
+    }
+  }
+
+  // End teeth by luma profile: our own code, no model. The shadowed outer premolars that the point, box and negative-point
+  // probes all failed on are still visible as a brightness bump along the row band. Measured on Mohamed's three photos, this
+  // finds exactly the ends he marked by hand. Each candidate is then segmented by one prompt at its centre; when the model
+  // still returns nothing usable, a provisional box is used and labelled as one.
+  // Off by default until the worker path is instrumented: on the main thread this adds the right teeth, but the app's own
+  // reading is unchanged on his three photos, so the wiring into the worker is not proven yet. See docs/open-items.md.
+  if (END_PROFILE_ON && teeth.length >= 3) {
+    const medW = [...teeth.map((t) => t.x1 - t.x0 + 1)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
+    const medL = [...teeth.map((t) => t.lum)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
+    const top = Math.round(Math.min(...teeth.map((t) => t.y0))), bottom = Math.round(Math.max(...teeth.map((t) => t.y1)));
+    const gray = new Uint8Array(n);
+    for (let i = 0; i < n; i++) gray[i] = Math.max(0, Math.min(255, Math.round(lum[i])));
+    for (const side of [-1, 1] as const) {
+      const edge = side < 0 ? teeth[0] : teeth[teeth.length - 1];
+      const rowEnd = side < 0 ? edge.x0 : edge.x1;
+      const limit = side < 0 ? rowEnd : ow - 1 - rowEnd;
+      const reach = Math.min(limit, Math.round(2.6 * medW));
+      if (reach < 6) continue;
+      const cands2 = findEndCandidates(gray, ow, oh, { top, bottom, rowEnd, side, reach, medWidth: medW, medLuma: medL });
+      for (const c of cands2) {
+        const cx2 = (c.x0 + c.x1) / 2;
+        const k = await decodeAt(cx2 / ow, Math.min(0.98, Math.max(0.02, rowAt(cx2) / oh)), 0.6);
+        const overlaps = !!k && k.x1 >= c.x0 - 2 && k.x0 <= c.x1 + 2 && k.area > 0.0008 * n && k.area < 0.05 * n && (k.y1 - k.y0 + 1) / (k.x1 - k.x0 + 1) > 0.5;
+        const tooth: Cand = overlaps && k
+          ? { ...k, x0: Math.min(k.x0, c.x0), x1: Math.max(k.x1, c.x1) }
+          : { m: new Uint8Array(n), iou: 0.5, area: (c.x1 - c.x0 + 1) * (edge.y1 - edge.y0 + 1), x0: c.x0, x1: c.x1, y0: edge.y0, y1: edge.y1, cy: edge.cy, lum: c.luma, red: edge.red };
+        if (teeth.some((t) => Math.max(0, Math.min(t.x1, tooth.x1) - Math.max(t.x0, tooth.x0)) / Math.max(1, Math.min(t.x1 - t.x0 + 1, tooth.x1 - tooth.x0 + 1)) > 0.25)) continue;
+        teeth = [...teeth, tooth].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
+        perfLog(`endprofile ${side < 0 ? "left" : "right"}: added ${tooth.x0}-${tooth.x1} (${overlaps ? "segmented" : "provisional box"}) from a ${c.width} px bump, ${c.widthShare.toFixed(2)} of a tooth, ${c.lumaShare.toFixed(2)} of the row's brightness`);
       }
     }
   }

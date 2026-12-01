@@ -656,3 +656,29 @@ reliable on that photo, with the px and the share in the sentence. It changes no
 Limit: the 0.35 share is a working threshold set from the five dev photos measured above (13 to 91 px on tooth heights of
 about 90 to 110 px), not a validated one. It will fire on roughly half the dev photos, which is the honest reading of how
 uneven the mask tops are, not a false alarm.
+
+## Batch 27: end teeth found by brightness profile (our own code) - measured, wired, held OFF
+
+The model probes (point, box, negative points) all failed on the same pixels, so the end teeth were attacked as a classical
+image problem instead: along the tooth-row band, past the last accepted tooth, the mean luma rises into a tooth-shaped bump,
+dips at the interproximal shadow and rises again.
+
+`lib/endTeeth.ts` (own code, 15 pinned tests in `test:endteeth`, in `npm test`) finds those bumps with the rules: width
+0.30-1.35 of the row's median tooth, mean luma at least 0.55 of the row's median, contiguous with the row (each bump within
+1.1 tooth widths of the previous one), never touching the search border, at most 2 per side.
+
+Measured on Mohamed's three photos (the ends he marked with pink), the profile finds:
+- image-57ee5bed right: 13 px (0.46 of a tooth, 1.09x the row's brightness) and 35 px (1.25x, 1.07x); left: none.
+- image-d908c963 left: 27 px (0.93x, 0.74x); right: 10 px (0.34x, 0.80x) and 30 px (1.03x, 0.82x).
+- image-2df0b79f left: 19 px (0.75x, 0.61x); right: 19 px (0.75x, 0.64x).
+Every one of those matches a pink mark. This is the first method that finds them at all.
+
+Wired into `samTeeth.ts` behind `END_PROFILE_ON = false`, and it stays off for now, for a measured reason: on the main thread
+the same code adds 4 teeth to image-57ee5bed's row (5 -> 9), including a 54 px bump at the region's left border that is lip,
+not tooth, and the adjacency and border rules now reject that one; but through the app's own path (gradeFrame + the SAM
+worker) his three photos still read 6, 7 and 6, so the wiring does not fire in the worker at all. The worker's inputs differ
+and its perf log is not visible from the page (same limitation recorded in the end-sliver diagnosis above). Turning it on
+before that is understood would ship a change with no measured effect in the app.
+
+Next: instrument the worker to return its perf log (it already records `endprofile` lines), confirm the same bumps are found
+on the app path, then run the dev gate and switch the flag on only if no photo gets worse.
