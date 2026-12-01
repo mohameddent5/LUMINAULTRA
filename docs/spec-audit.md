@@ -5,8 +5,8 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 ## Counts
 
 - done and verified: 31
-- done but limited: 79
-- not done: 10
+- done but limited: 82
+- not done: 7
 - impossible as written: 1
 - total requirements: 121
 
