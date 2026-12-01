@@ -12,6 +12,7 @@ import {
   exposureStats,
   laplacianVariance,
   mouthWidthRatio,
+  noiseSigma,
   pickBestFrame,
 } from "../client/src/lib/captureQuality";
 import type { CaptureQuality } from "../client/src/lib/captureQuality";
@@ -218,6 +219,24 @@ console.log("\nBest-frame selection");
   check("all-invalid buffer returns -1", pickBestFrame([make(Number.NaN)]) === -1);
   check("anyAcceptable finds a passing frame", anyAcceptable([make(0.1), make(0.9, true)]));
   check("anyAcceptable is false when none pass", !anyAcceptable([make(0.1), make(0.2)]));
+}
+
+{
+  // M11.5 grain estimate: a smooth ramp reads low, added per-pixel noise reads high
+  const W = 64, H = 64;
+  const ramp = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) ramp[y * W + x] = 60 + (x + y) * 1.2;
+  const seeded = (i: number) => { const s = Math.sin(i * 12.9898) * 43758.5453; return s - Math.floor(s); };
+  const noisy = ramp.map((v, i) => v + (seeded(i) - 0.5) * 40);
+  check("noise: a smooth ramp reads near zero", noiseSigma(ramp, W, H) < 1);
+  check("noise: added +/-20 levels of grain reads above the limit", noiseSigma(noisy, W, H) > CAPTURE_LIMITS.maxNoiseSigma);
+  check("noise: degenerate buffer gives 0, not NaN", noiseSigma(new Float32Array(4), 2, 2) === 0 && Number.isFinite(noiseSigma([], 0, 0)));
+  const pts = [{ x: 0.3, y: 0.5 }, { x: 0.7, y: 0.5 }];
+  const clean = evaluateCapture({ luma: ramp, width: W, height: H, teethCount: 6, mouthPoints: pts });
+  const dirty = evaluateCapture({ luma: noisy, width: W, height: H, teethCount: 6, mouthPoints: pts });
+  const sg = (q: typeof clean) => q.signals.find((x) => x.id === "noise")!;
+  check("noise: the signal is reported", !!sg(clean) && !!sg(dirty));
+  check("noise: a grainy frame fails the signal but never blocks the frame", sg(dirty).ok === false && sg(dirty).warnOnly === true && !dirty.reasons.some((r) => /grain/.test(r)));
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

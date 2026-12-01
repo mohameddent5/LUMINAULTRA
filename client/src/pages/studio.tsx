@@ -9,6 +9,7 @@ import { autoDesign, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
 import { bracesSuspected, tooth_hardware, bracketProxy } from "@/lib/bracesCheck";
+import { engineConfidence, LOW_CONFIDENCE } from "@/lib/toothConfidence";
 import { INTENDED_USE } from "@/lib/intendedUse";
 import { PeakTracker, measureFrame } from "@/lib/peakGum";
 import { estimatePose, type PoseEstimate } from "@/lib/poseDepth";
@@ -1120,6 +1121,11 @@ function checkCue(e: TeethEngine | null): string {
   return "";
 }
 
+/** M10.3: teeth whose outline the engine itself rates weak. Advisory: never changes the tier. */
+function weakTeeth(e: TeethEngine | null): { id: number; score: number }[] {
+  return engineConfidence(e).filter((c) => c.low).map((c) => ({ id: c.id, score: c.score }));
+}
+
 function checkTeeth(e: TeethEngine | null): number[] {
   if (!e) return [];
   if (bracesSuspected(e)) return e.teeth.map((t) => t.id);
@@ -1751,6 +1757,7 @@ export default function Studio() {
       const nHw = engine.teeth.filter((t) => tooth_hardware(t) >= 0.12).length;
       flags.push(`Braces or brackets look present on about ${nHw} of ${engine.teeth.length} teeth: outlines are less reliable there.${bracketProxy(engine).length ? ` Bracket-like marks (proxy, smoke test only, not validated localization) on ${bracketProxy(engine).length} teeth.` : ""}`);
     }
+    if (engine && weakTeeth(engine).length) flags.push(`Weak outline on ${weakTeeth(engine).length} of ${engine.teeth.length} teeth (heuristic confidence under ${LOW_CONFIDENCE}, from mask solidity, edge contrast, size and grain): ${weakTeeth(engine).map((t) => `#${t.id}`).join(", ")}. Check those outlines by eye.`);
     else if (engine && lesionFlags(engine).length) flags.push(`Possible decay colour cue on ${lesionFlags(engine).length} tooth/teeth: possible, needs clinical exam (colour only, not a diagnosis; ~29% of non-decay dev photos also carry a flag). ${INVESTIGATIONAL.en}`);
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
@@ -2119,6 +2126,11 @@ export default function Studio() {
                     {!bracesSuspected(engine) && quality.acceptable && crowdingNotes(engine).length > 0 && (
                       <p className={`text-base ${muted}`} data-testid="flag-crowding">
                         Possible crowding or rotation between two teeth (their outlines overlap more than their neighbours'). Geometry only, not validated. Verify clinically.
+                      </p>
+                    )}
+                    {engine && weakTeeth(engine).length > 0 && (
+                      <p className={`text-base ${muted}`} data-testid="flag-weak-outline">
+                        Weak outline on {weakTeeth(engine).length} of {engine.teeth.length} teeth (heuristic confidence under {LOW_CONFIDENCE}): {weakTeeth(engine).map((t) => `#${t.id}`).join(", ")}. The edge there is soft, low-contrast or grainy, so the outline may be a millimetre or two off. Check those by eye before using them; this is a quality score from the mask, not a clinical judgement.
                       </p>
                     )}
                     {/* Caries colour prompt is report-only (Mohamed, Nov 30): not shown on the live screen. */}

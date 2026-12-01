@@ -32,7 +32,7 @@ export interface CaptureSample {
   sharpLuma?: { luma: ArrayLike<number>; width: number; height: number };
 }
 
-export type CaptureSignalId = "sharpness" | "exposure" | "resolution" | "mouthVisibility" | "proximity";
+export type CaptureSignalId = "sharpness" | "exposure" | "resolution" | "mouthVisibility" | "proximity" | "noise";
 
 export interface CaptureSignal {
   id: CaptureSignalId;
@@ -76,6 +76,10 @@ export const CAPTURE_LIMITS = {
   maxMouthWidthRatio: 0.85,
   /** Accepted tooth keypoints needed before the dentition can be measured. */
   minTeeth: 4,
+  /** Grain estimate (Immerkaer's Laplacian mask, 0-255 levels) above which the frame is called noisy.
+   *  Conservative engineering limit, not calibrated against labelled noisy photos: grain this strong
+   *  starts to break the tooth-mask edges. Warn only, it never blocks a frame. */
+  maxNoiseSigma: 6,
 } as const;
 
 const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
@@ -116,6 +120,38 @@ export function laplacianVariance(luma: ArrayLike<number>, width: number, height
   const mean = sum / n;
   const variance = sumSq / n - mean * mean;
   return variance > 0 ? variance : 0;
+}
+
+/**
+ * Grain (sensor noise) estimate, Immerkaer's fast method: convolve with the
+ * Laplacian-like mask below, which cancels smooth structure and keeps only
+ * pixel-to-pixel noise, then scale by the mask's known response.
+ *
+ * It is an estimate of luminance noise in 0-255 levels, not a calibrated noise
+ * model, and it rises on fine real texture (plaque, stipple, fabric) as well as
+ * on grain, so it is advisory only.
+ */
+export function noiseSigma(luma: ArrayLike<number>, width: number, height: number): number {
+  const w = Math.floor(width);
+  const h = Math.floor(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w < 3 || h < 3 || luma.length < w * h) return 0;
+  let sum = 0;
+  let n = 0;
+  for (let y = 1; y < h - 1; y += 1) {
+    for (let x = 1; x < w - 1; x += 1) {
+      const i = y * w + x;
+      const v =
+        (luma[i - w - 1] as number) + (luma[i - w] as number) * -2 + (luma[i - w + 1] as number) +
+        (luma[i - 1] as number) * -2 + (luma[i] as number) * 4 + (luma[i + 1] as number) * -2 +
+        (luma[i + w - 1] as number) + (luma[i + w] as number) * -2 + (luma[i + w + 1] as number);
+      if (!Number.isFinite(v)) continue;
+      sum += Math.abs(v);
+      n += 1;
+    }
+  }
+  if (n === 0) return 0;
+  // sqrt(pi/2) / 6 is the scale that turns the mean absolute mask response into a sigma
+  return (Math.sqrt(Math.PI / 2) / 6) * (sum / n);
 }
 
 export interface ExposureStats {
@@ -178,6 +214,8 @@ export function evaluateCapture(sample: CaptureSample): CaptureQuality {
 
   const sharp = sample.sharpLuma ? laplacianVariance(sample.sharpLuma.luma, sample.sharpLuma.width, sample.sharpLuma.height) : laplacianVariance(luma, width, height);
   const sharpOk = sharp >= CAPTURE_LIMITS.minLaplacianVariance;
+  const noise = noiseSigma(luma, width, height);
+  const noiseOk = noise <= CAPTURE_LIMITS.maxNoiseSigma;
 
   const exposure = exposureStats(luma, Math.floor(width) * Math.floor(height));
   const exposureOk =
@@ -238,6 +276,17 @@ export function evaluateCapture(sample: CaptureSample): CaptureQuality {
         : mouthRatio < CAPTURE_LIMITS.minMouthWidthRatio
           ? "mouth is too small in frame — move closer"
           : `only ${teeth} tooth keypoints accepted — retract the lips or smile wider`,
+    },
+    {
+      id: "noise",
+      label: "Grain (noise estimate)",
+      value: noise,
+      unit: "levels (0-255)",
+      ok: noiseOk,
+      warnOnly: true,
+      note: noiseOk
+        ? "little grain"
+        : "the frame is grainy (dim light pushing up the sensor gain): grain blurs tooth edges and can move the outline, so add light rather than raising the phone's exposure",
     },
     {
       id: "proximity",

@@ -11,6 +11,7 @@ import { normalizeRgba } from "./lib/photometric";
 import { runStability, stabilityNote } from "./lib/stability";
 import { lesionFlags } from "./lib/lesionFlags";
 import { bracesSuspected, bracketProxy } from "./lib/bracesCheck";
+import { engineConfidence } from "./lib/toothConfidence";
 import type { TeethEngine } from "./lib/smileEngine";
 
 let lastEngine: TeethEngine | null = null;
@@ -18,7 +19,7 @@ let lastEngine: TeethEngine | null = null;
 /** M9 harness: lesion flags + braces call on the last engine __metrics produced. */
 (globalThis as { __lesions?: () => unknown }).__lesions = () => {
   if (!lastEngine) return null;
-  return { lesions: lesionFlags(lastEngine), braces: bracesSuspected(lastEngine), nTeeth: lastEngine.teeth.length, brackets: bracketProxy(lastEngine), erasedPng: (() => { const er = lastEngine!.erased; const c = document.createElement("canvas"); c.width = er.width; c.height = er.height; const g = c.getContext("2d")!; g.putImageData(er, 0, 0); for (const t of lastEngine!.teeth) { const tc = document.createElement("canvas"); tc.width = t.own.width; tc.height = t.own.height; tc.getContext("2d")!.putImageData(t.own, 0, 0); g.drawImage(tc, t.bx, t.by); } return c.toDataURL("image/png"); })(), teethBoxes: lastEngine.teeth.map((t) => ({ id: t.id, bx: t.bx, by: t.by, bw: t.bw, bh: t.bh })) };
+  return { lesions: lesionFlags(lastEngine), braces: bracesSuspected(lastEngine), nTeeth: lastEngine.teeth.length, conf: engineConfidence(lastEngine).map((c) => ({ id: c.id, s: Math.round(c.score * 100) / 100, low: c.low })), brackets: bracketProxy(lastEngine), erasedPng: (() => { const er = lastEngine!.erased; const c = document.createElement("canvas"); c.width = er.width; c.height = er.height; const g = c.getContext("2d")!; g.putImageData(er, 0, 0); for (const t of lastEngine!.teeth) { const tc = document.createElement("canvas"); tc.width = t.own.width; tc.height = t.own.height; tc.getContext("2d")!.putImageData(t.own, 0, 0); g.drawImage(tc, t.bx, t.by); } return c.toDataURL("image/png"); })(), teethBoxes: lastEngine.teeth.map((t) => ({ id: t.id, bx: t.bx, by: t.by, bw: t.bw, bh: t.bh })) };
 };
 
 (globalThis as { __sam?: (c: HTMLCanvasElement, roi: SamBox | null) => Promise<SamTeeth | null> }).__sam = (
