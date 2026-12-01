@@ -48,7 +48,7 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
   resetSam();
   const w = get();
   if (!w) return Promise.reject(Object.assign(new Error("workers unavailable"), { stage: "start" }));
-  w.postMessage({ type: "cfg", threads: p.threads, side: p.side, df: curDf(), outer: Number((globalThis as { __samOuter?: number }).__samOuter) || 0 });
+  w.postMessage({ type: "cfg", threads: p.threads, side: p.side, df: curDf(), outer: Number((globalThis as { __samOuter?: number }).__samOuter) || 0, end: Number((globalThis as { __samEndProfile?: number }).__samEndProfile) || 0 });
   return createImageBitmap(canvas).then((bitmap) => new Promise<SamTeeth | null>((resolve, reject) => {
     const id = ++seq;
     const done = () => { w.removeEventListener("message", on); w.removeEventListener("error", onErr); };

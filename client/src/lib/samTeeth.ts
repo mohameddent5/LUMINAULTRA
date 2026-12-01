@@ -15,7 +15,10 @@ import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
 import { findEndCandidates } from "./endTeeth";
 
 /** End teeth by brightness profile: measured on his photos, wired but held off until the worker path shows the same gain. */
-const END_PROFILE_ON = false; // off: it finds his real end teeth, but on a retracted clinical view it invents teeth on the retractor (ex13)
+// End teeth by brightness profile run only on a photo where a face was found (a smile capture). Measured: on a retracted
+// clinical view the profile puts teeth on the bright plastic retractor (ex13), and neither brightness, saturation nor a
+// vertical gradient separates the two. On a no-face crop the caller leaves this at 0, so those photos read exactly as before.
+const END_PROFILE_ON = (): boolean => (globalThis as { __samEndProfile?: number }).__samEndProfile === 1;
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 import { cachedBytes, SAM_FILES } from "./modelStore";
@@ -449,7 +452,7 @@ export async function samTeeth(
   // still returns nothing usable, a provisional box is used and labelled as one.
   // Off by default until the worker path is instrumented: on the main thread this adds the right teeth, but the app's own
   // reading is unchanged on his three photos, so the wiring into the worker is not proven yet. See docs/open-items.md.
-  if (END_PROFILE_ON && teeth.length >= 3) {
+  if (END_PROFILE_ON() && teeth.length >= 3) {
     const medW = [...teeth.map((t) => t.x1 - t.x0 + 1)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
     const medL = [...teeth.map((t) => t.lum)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
     const top = Math.round(Math.min(...teeth.map((t) => t.y0))), bottom = Math.round(Math.max(...teeth.map((t) => t.y1)));

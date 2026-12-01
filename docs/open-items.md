@@ -717,3 +717,24 @@ so on a retracted view the retractor sits beyond the corner and is refused; that
 have and the dev crops do not, so it protects the real use case and leaves the dev gate unchanged; (2) saturation, since
 retractor plastic is neutral and enamel is slightly yellow. The flag stays off until one of them keeps his gains and ex13's
 10.
+
+## Batch 29: end teeth by brightness profile, ON for smile captures
+
+The guard that works is the capture itself. End-teeth additions now run only when a face was found (a smile capture). On a
+no-face crop the profile stays off, because that is where the retractor lives: measured on ex13, a retracted clinical view
+with no face, the profile put three teeth on the bright plastic retractor. Two other guards were measured and rejected first:
+a vertical brightness gradient (ex2 lost its real gain, ex13 kept its false teeth) and saturation or yellowness (retractor
+39, 39, 37 against his real end teeth 48, 42, 38, 31 - overlapping ranges, no separation).
+
+Wiring: `refineWithSam` sets `__samEndProfile` from `analysis.face && !analysis.close`, `samClient` sends it in the cfg
+message, `samWorker` applies it, `samTeeth` reads it. Nothing else about the finder changed.
+
+Measured, app path, his three photos: image-57ee5bed 6 -> 8, image-d908c963 7 -> 8, image-2df0b79f 6 -> 8 upper teeth. Every
+added tooth sits where he drew a pink mark.
+
+Dev set unchanged, as designed (no dev photo has a face, so the profile never runs there): ex2 7, ex19 6, ex13 11, all
+matching the shipped build. The dev gate therefore still holds from batch 23, and the new behaviour is scoped to captures
+the app already knows are smiles.
+
+Limit that stays: a retracted clinical view still reads short at the ends. The profile cannot be trusted there, so the
+low-visibility end labels remain the honest answer for those photos.

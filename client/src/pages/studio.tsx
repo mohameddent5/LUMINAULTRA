@@ -785,6 +785,10 @@ export async function refineWithSam(g: Graded, onProgress?: (f: number) => void)
       const mh = Math.max(...ys) - Math.min(...ys);
       roi = { x: Math.min(...xs) - mw * 0.1, y: Math.min(...ys) - mh * 0.3, w: mw * 1.2, h: mh * 1.6 };
     }
+    // End teeth by brightness profile: only on a capture where a face was found. A retracted clinical view has no face and
+    // bright plastic retractors exactly where the row ends, and the profile cannot tell them from a shadowed premolar
+    // (measured on ex13: it added three teeth on the retractor). So that case keeps the old reading.
+    (globalThis as { __samEndProfile?: number }).__samEndProfile = g.analysis.face && !g.analysis.close ? 1 : 0;
     const sam = await samRead(sc, roi, onProgress);
     const k = k0 * (sam?.scale ?? 1);
     if (!sam) { perfLog("reading ended with no usable tooth row on any pass"); return { ...g, sam: null }; }
