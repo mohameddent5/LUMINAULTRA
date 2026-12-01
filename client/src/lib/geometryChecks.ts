@@ -54,15 +54,20 @@ const r1 = (x: number) => Math.round(x * 10) / 10;
 export function geometryChecks(teeth: GeoTooth[]): GeoIssue[] {
   const row = teeth.filter((t) => t.bw > 0).sort((a, b) => a.cx - b.cx);
   if (row.length < 3) return [];
-  const med = median(row.map((t) => t.bw));
+  // Reference width: the median of the middle outlines only (up to 4 around the row's centre). Teeth at the ends are
+  // the narrowest and the least reliable (shadowed corners give small spurious outlines), and they used to drag the
+  // median down so two correct central outlines read as "spanning two teeth" (seen on a live capture, 45 px against 28).
+  const k = Math.min(row.length, 4);
+  const lo = Math.floor((row.length - k) / 2);
+  const med = median(row.slice(lo, lo + k).map((t) => t.bw));
   if (!(med > 0)) return [];
   const out: GeoIssue[] = [];
 
   for (const t of row) {
     if (t.bw < GEO_SLIVER_FACTOR * med) {
-      out.push({ code: "sliver", label: `Outline ${t.id} is ${r1(t.bw)} px wide against a row median of ${r1(med)} px: too narrow to be a whole tooth, so it is a sliver of one or an edge`, teeth: [t.id] });
+      out.push({ code: "sliver", label: `Outline ${t.id} is ${r1(t.bw)} px wide against a median of the middle outlines of ${r1(med)} px: too narrow to be a whole tooth, so it is a sliver of one or an edge`, teeth: [t.id] });
     } else if (t.bw > GEO_MERGED_FACTOR * med) {
-      out.push({ code: "merged", label: `Outline ${t.id} is ${r1(t.bw)} px wide against a row median of ${r1(med)} px: it probably spans two teeth`, teeth: [t.id] });
+      out.push({ code: "merged", label: `Outline ${t.id} is ${r1(t.bw)} px wide against a median of the middle outlines of ${r1(med)} px: it probably spans two teeth`, teeth: [t.id] });
     }
   }
 

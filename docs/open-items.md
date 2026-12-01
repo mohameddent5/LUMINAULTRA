@@ -871,3 +871,7 @@ a live frame at the bottom of the useful range passes, and a frame soft on both 
 
 Still honest: this is one mouth and no live-frame calibration set exists yet. If his camera itself is hunting focus (a
 hardware or browser autofocus problem), no threshold fixes that, which is why the manual shutter now matters.
+
+## Batch 36: geometry check reference width
+
+Live capture (1920x1080 guided): the report said outlines 4 and 5 (45 px) "probably span two teeth" against a row median of 28 px. The outline image showed they were the two correct centrals; the median was pulled down by small outlines on the shadowed corners. The reference is now the median of the middle (up to 4) outlines. Not fixed: the tall yellow tooth beside the left small outlines and a pale tooth on the right were not outlined at all (finder miss), and the small end outlines sit on dark shadow. Needs the original photo to work on under the dev border gate.

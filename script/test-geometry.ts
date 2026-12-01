@@ -44,5 +44,13 @@ ok("the summary names every code it saw", (() => {
 })());
 ok("an issue never invents a tooth", geometryChecks(gap).every((i) => i.teeth.every((id) => clean.some((t) => t.id === id))));
 
+// live capture: small spurious end outlines must not make two correct central outlines read as merged
+{
+  const bws = [14, 16, 30, 45, 45, 38, 36, 30, 14];
+  let x = 0;
+  const live = bws.map((bw, i) => { x += bw / 2; const t = { id: i + 1, cx: x, bw, bh: 40 }; x += bw / 2 + 2; return t; });
+  ok("small end outlines do not make the centrals read as merged", !geometryChecks(live).some((i) => i.code === "merged"));
+}
+
 console.log(`\ngeometry: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
