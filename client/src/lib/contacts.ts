@@ -101,3 +101,86 @@ export function contactSummary(cs: (Contact | null)[]): ContactRow | null {
   const label = `${meeting} of ${got.length} neighbouring outlines meet within 2 px (contact points usable); the rest are apart, so the contact between them is not read.`;
   return { pairs: got.length, meeting, medianBand, label };
 }
+
+/* ---- the same measurement from outlines instead of masks ---- */
+
+export interface Pt { x: number; y: number }
+
+/**
+ * Per-row leftmost and rightmost filled column of a closed polygon, by even-odd scanline fill at whole-pixel rows.
+ * The studio keeps each traced tooth as an outline (`real`), not as a mask, so this is how a contact is read there.
+ */
+export function polySpans(poly: Pt[]): { y0: number; left: (number | null)[]; right: (number | null)[] } {
+  if (poly.length < 3) return { y0: 0, left: [], right: [] };
+  let minY = Infinity, maxY = -Infinity;
+  for (const p of poly) { if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y; }
+  const y0 = Math.ceil(minY), y1 = Math.floor(maxY);
+  const n = Math.max(0, y1 - y0 + 1);
+  const left: (number | null)[] = new Array(n).fill(null);
+  const right: (number | null)[] = new Array(n).fill(null);
+  const xs: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const y = y0 + i;
+    xs.length = 0;
+    for (let k = 0; k < poly.length; k++) {
+      const p = poly[k], q = poly[(k + 1) % poly.length];
+      if ((p.y <= y && q.y > y) || (q.y <= y && p.y > y)) xs.push(p.x + ((y - p.y) / (q.y - p.y)) * (q.x - p.x));
+    }
+    if (xs.length < 2) continue;
+    xs.sort((a, b) => a - b);
+    left[i] = Math.round(xs[0]);
+    right[i] = Math.round(xs[xs.length - 1]);
+  }
+  return { y0, left, right };
+}
+
+/** The contact between two traced outlines. Same rule as contactBetween: the row with the smallest horizontal gap. */
+export function contactBetweenPolys(a: Pt[], b: Pt[]): Contact | null {
+  const sa = polySpans(a), sb = polySpans(b);
+  if (!sa.left.length || !sb.left.length) return null;
+  let best: { gap: number; i: number; count: number } | null = null;
+  for (let i = 0; i < sa.left.length; i++) {
+    if (sa.right[i] === null) continue;
+    const j = sa.y0 + i - sb.y0;
+    if (j < 0 || j >= sb.left.length || sb.left[j] === null) continue;
+    const gap = (sb.left[j] as number) - (sa.right[i] as number) - 1;
+    if (!best || gap < best.gap) best = { gap, i, count: 1 };
+    else if (gap <= best.gap + 1) best.count++;
+  }
+  if (!best) return null;
+  const h = sa.left.length || 1;
+  return {
+    x: sa.right[best.i] as number,
+    y: sa.y0 + best.i,
+    gapPx: best.gap,
+    bandRows: best.count,
+    heightShare: (h - best.i) / h,
+    separated: best.gap > 0,
+  };
+}
+
+export interface OutlineTooth { fdi: number; poly: Pt[] }
+
+/**
+ * Contacts between neighbours in the row. Neighbours are taken in the order the outlines sit across the photo
+ * (centroid x), and only when their vertical ranges overlap: two outlines at different heights are not neighbours.
+ * Nothing is inferred for a missing tooth, so a gap in the row shows up as a wide gap, not as a contact.
+ */
+export function rowContacts(items: OutlineTooth[]): { a: number; b: number; contact: Contact }[] {
+  const withC = items
+    .map((t) => {
+      const xs = t.poly.map((p) => p.x), ys = t.poly.map((p) => p.y);
+      return { fdi: t.fdi, poly: t.poly, cx: xs.reduce((s, v) => s + v, 0) / (xs.length || 1), y0: Math.min(...ys), y1: Math.max(...ys) };
+    })
+    .filter((t) => t.poly.length >= 3 && Number.isFinite(t.cx))
+    .sort((p, q) => p.cx - q.cx);
+  const out: { a: number; b: number; contact: Contact }[] = [];
+  for (let i = 0; i + 1 < withC.length; i++) {
+    const l = withC[i], r = withC[i + 1];
+    const overlap = Math.min(l.y1, r.y1) - Math.max(l.y0, r.y0);
+    if (overlap <= 0.25 * Math.min(l.y1 - l.y0, r.y1 - r.y0)) continue;
+    const c = contactBetweenPolys(l.poly, r.poly);
+    if (c) out.push({ a: l.fdi, b: r.fdi, contact: c });
+  }
+  return out;
+}

@@ -1,7 +1,7 @@
 /** Guided-capture gate and shutter-lock tests. Run with `npm run test:guide`. */
 import { laplacianVariance } from "../client/src/lib/captureQuality";
 import { headStraight, poseFromMatrix, rollFromEyeLine } from "../client/src/lib/headPose";
-import { focusNumbers, evaluateGuide, GuideSmoother, GateDebounce, MotionTracker, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
+import { focusNumbers, resampleLuma, FOCUS_CROP_W, FOCUS_CROP_H, evaluateGuide, GuideSmoother, GateDebounce, MotionTracker, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
 let f = 0; const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
 const pose = (yaw: number, pitch = 0, roll = 0, reliability = 0.95) => ({ yawDeg: yaw, pitchDeg: pitch, rollDeg: roll, reliability, measurementGrade: true, reasons: [] as string[] });
 const LIM = { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 };
@@ -183,4 +183,81 @@ const tr5 = new MotionTracker(7);
 for (let i = 0; i < 7; i++) tr5.push(0.5, 0.5, 0.4, 0.1 + (i === 3 ? 0.02 : 0));
 check("a mouth width that jumps once shows as a width swing", tr5.read().widthPct! > 15);
 check("fewer than three samples give no reading", new MotionTracker(7).read().jitterPct === null);
+/* ---- the sharpness gate must not depend on the camera's resolution ---- */
+// A mouth-like pattern (vertical tooth stripes with a gum gradient) rendered at a given size, so the CONTENT is the
+// same at every scale: the stripe period is always a fixed share of the width.
+const mouthPattern = (w: number, h: number, blurPx = 0) => {
+  const a = new Array<number>(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const stripe = Math.floor((x / w) * 10) % 2 ? 205 : 150; // teeth and the gaps between them
+    a[y * w + x] = stripe - 40 * (y / h); // darker toward the gum
+  }
+  if (blurPx > 0) {
+    const b = a.slice();
+    const r = Math.round(blurPx);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0, n = 0;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const yy = y + dy, xx = x + dx;
+        if (yy < 0 || yy >= h || xx < 0 || xx >= w) continue;
+        s += a[yy * w + xx]; n++;
+      }
+      b[y * w + x] = s / n;
+    }
+    return b;
+  }
+  return a;
+};
+const fixed = (w: number, h: number, blurPx = 0) => {
+  const rs = resampleLuma(mouthPattern(w, h, blurPx), w, h);
+  const f = focusNumbers(rs.luma, rs.width, rs.height, null);
+  return f;
+};
+check("the focus crop has a fixed size", FOCUS_CROP_W === 256 && FOCUS_CROP_H === 170);
+const rsId = resampleLuma(mouthPattern(256, 170), 256, 170);
+check("resampling to the size it already is changes nothing", Math.abs((rsId.luma[400] as number) - (mouthPattern(256, 170)[400] as number)) < 1e-9);
+const flat = resampleLuma(new Array(64 * 48).fill(120), 64, 48);
+check("a flat crop stays flat after resampling", flat.luma.every((v) => Math.abs(v - 120) < 1e-6) && flat.width === 256);
+// Band-limited content (a sinusoid with a fixed number of cycles across the mouth, plus a gum gradient) is the fair test
+// of the resampling step: the same content rendered at any pixel size must measure the same after resampling.
+const smooth = (w: number, h: number, blurPx = 0) => {
+  const a = new Array<number>(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = 150 + 45 * Math.sin((2 * Math.PI * 8 * x) / w) - 40 * (y / h);
+  if (blurPx > 0) {
+    const b = a.slice(); const r = Math.round(blurPx);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let t = 0, n = 0;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const yy = y + dy, xx = x + dx;
+        if (yy < 0 || yy >= h || xx < 0 || xx >= w) continue;
+        t += a[yy * w + xx]; n++;
+      }
+      b[y * w + x] = t / n;
+    }
+    return b;
+  }
+  return a;
+};
+const smoothAt = (w: number, h: number) => { const rs = resampleLuma(smooth(w, h), w, h); return focusNumbers(rs.luma, rs.width, rs.height, null); };
+const m300 = smoothAt(300, 200), m600 = smoothAt(600, 400), m900 = smoothAt(900, 600);
+check("the same content scores the same at 2x and 3x the camera resolution", Math.abs(m300.sharpness - m900.sharpness) / Math.max(1, m900.sharpness) < 0.1 && Math.abs(m600.sharpness - m900.sharpness) / Math.max(1, m900.sharpness) < 0.1,
+  `focus ${m300.sharpness.toFixed(2)} / ${m600.sharpness.toFixed(2)} / ${m900.sharpness.toFixed(2)}`);
+check("and the edge measure too", Math.abs(m300.tenengrad - m900.tenengrad) / Math.max(1, m900.tenengrad) < 0.1,
+  `edges ${m300.tenengrad.toFixed(2)} / ${m600.tenengrad.toFixed(2)} / ${m900.tenengrad.toFixed(2)}`);
+// The regression this replaced: measured at the crop's own resolution, the same content falls away as the crop grows.
+const rawSmall = focusNumbers(smooth(144, 96), 144, 96, null), rawBig = focusNumbers(smooth(432, 288), 432, 288, null);
+check("unresampled, a 3x larger crop of the same content scores far lower (the bug that was fixed)", rawBig.sharpness < rawSmall.sharpness / 3,
+  `raw focus ${rawSmall.sharpness.toFixed(2)} at 144 px vs ${rawBig.sharpness.toFixed(2)} at 432 px`);
+// A genuinely soft frame: the same content with a much wider blur.
+const softAt = (w: number, h: number) => { const rs = resampleLuma(smooth(w, h, Math.round(w / 20)), w, h); return focusNumbers(rs.luma, rs.width, rs.height, null); };
+const sharp600 = smoothAt(600, 400), soft600 = softAt(600, 400);
+check("a much softer frame of the same content scores far lower", soft600.sharpness < sharp600.sharpness / 2 && soft600.tenengrad < sharp600.tenengrad / 2,
+  `focus ${sharp600.sharpness.toFixed(2)} -> ${soft600.sharpness.toFixed(2)}, edges ${sharp600.tenengrad.toFixed(2)} -> ${soft600.tenengrad.toFixed(2)}`);
+// The thresholds against the real readings they were set from (three sharp smile photos, and 2 px Gaussian copies):
+const sharpGate = (f: { sharpness: number; tenengrad: number }) => evaluateGuide(base({ sharpness: f.sharpness, tenengrad: f.tenengrad })).gates.find((g) => g.id === "sharp")!;
+check("his sharpest-to-softest real readings pass the gate", sharpGate({ sharpness: 29.8, tenengrad: 40.8 }).pass && sharpGate({ sharpness: 49.0, tenengrad: 65.7 }).pass);
+check("a 2 px blurred copy fails on both measures on two of the three photos", !sharpGate({ sharpness: 1.2, tenengrad: 13.7 }).pass);
+check("one of the two measures clearing is enough, which is the intended leniency", sharpGate({ sharpness: 2.0, tenengrad: 20.4 }).pass);
+check("the gate names both measures and their limits", /of 8/.test(sharpGate({ sharpness: 30, tenengrad: 45 }).value) && /of 18/.test(sharpGate({ sharpness: 30, tenengrad: 45 }).value));
+
 if (f) { console.log(`guide: ${f} FAILED`); process.exit(1); } else console.log("guide: all checks passed");

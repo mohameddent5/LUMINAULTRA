@@ -13,6 +13,7 @@ import { lesionFlags } from "./lib/lesionFlags";
 import { bracesSuspected, bracketProxy, bracesDiag, tooth_hardware } from "./lib/bracesCheck";
 import { engineConfidence } from "./lib/toothConfidence";
 import { autoDesign } from "./lib/autoDesign";
+import { rowContacts } from "./lib/contacts";
 import type { ScreenInput } from "./lib/screening";
 import type { TeethEngine } from "./lib/smileEngine";
 
@@ -182,6 +183,20 @@ let lastCanvas: HTMLCanvasElement | null = null;
     maxResid = Math.round(Math.max(...got.map((r) => Math.abs((r.y as number) - (my + k * (r.cx - mx))))));
   }
   return { teeth: res.length, found: got.length, maxResidPx: maxResid, risePx: got.map((r) => r.risePx), rows: res };
+};
+
+/** Contacts harness: the interproximal contact read from the traced outlines, as the report states it. */
+(globalThis as { __contacts?: () => unknown }).__contacts = () => {
+  if (!lastInp || !lastCanvas) return null;
+  const d = autoDesign(lastInp, lastCanvas, undefined);
+  if (!d) return null;
+  const outs = d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, poly: t.real as { x: number; y: number }[] }));
+  const cs = rowContacts(outs);
+  return {
+    traced: outs.length,
+    pairs: cs.map((r) => ({ a: r.a, b: r.b, gap: r.contact.gapPx, band: r.contact.bandRows, h: Math.round(r.contact.heightShare * 100), x: Math.round(r.contact.x), y: Math.round(r.contact.y) })),
+    meet: cs.filter((r) => r.contact.gapPx <= 2).length,
+  };
 };
 
 /** Design harness: the proposal drawn on the photo, so the outlines can be looked at, not just measured. */

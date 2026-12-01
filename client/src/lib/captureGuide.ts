@@ -43,13 +43,23 @@ export const GUIDE_LIMITS = {
   /** Allowed left/right brightness difference across the mouth, as a share of the mean (shadow on one side). */
   maxSideAsymmetry: 0.25,
   /**
-   * Sharpness. Measured on the mouth crop at the video's own resolution, two ways, and both must pass: Laplacian
-   * variance normalised by mean luma squared (x1000), and Tenengrad gradient energy normalised the same way. The
-   * normalisation makes the numbers independent of exposure and crop size, so one threshold holds across phones.
-   * Calibrated on real frames (see docs/capture-guide.md); not a fixed number picked by eye.
+   * Sharpness. Two measures on the mouth crop: Laplacian variance and Tenengrad gradient energy, both normalised by
+   * mean luma squared (x1000) so exposure does not move them. ONE of the two passing is enough, so a device where one
+   * measure behaves oddly is not locked out.
+   *
+   * Both are measured on the crop RESAMPLED to a fixed FOCUS_CROP_W x FOCUS_CROP_H, never at the camera's own
+   * resolution. Dividing by mean luma squared removes exposure but not scale: the same mouth read 10 to 20 times lower
+   * on a 1920 px frame than on a 640 px one, because more pixels per edge means a smaller second difference per pixel.
+   * Measured on one sharp photo of a mouth, crop 144 px wide read 9.69 / 29.85 and the same content at 432 px wide read
+   * 0.36 / 4.38. That is why a 1080p camera with a small mouth in frame failed this gate on every frame.
+   *
+   * Calibrated at the fixed size on three real smile photos and blurred copies of them: sharp 29.8 to 49.0 focus and
+   * 40.8 to 65.7 edges; a 2 px Gaussian blur 1.2 to 2.0 focus and 13.7 to 20.4 edges. Thresholds sit about 3.7x below
+   * the sharpest readings and above the blurred ones. Three photos of one mouth is a working calibration, not a
+   * validated one.
    */
-  minSharpness: 6,
-  minTenengrad: 8,
+  minSharpness: 8,
+  minTenengrad: 18,
   /**
    * "Holding still", measured on the face landmarks, not on pixels. Handheld selfie video always has tiny motion and
    * compression noise; a whole-frame difference sees both (and the background, and auto-exposure), so it never settles.
@@ -384,6 +394,36 @@ export function meanAbsDiff(a: ArrayLike<number>, b: ArrayLike<number>): number 
   let s = 0;
   for (let i = 0; i < n; i++) s += Math.abs((a[i] as number) - (b[i] as number));
   return s / n;
+}
+
+/** Size the mouth crop is resampled to before the focus measures, so they do not depend on the camera's resolution. */
+export const FOCUS_CROP_W = 256;
+export const FOCUS_CROP_H = 170;
+
+/**
+ * Bilinear resample of a luma plane to a fixed size. The focus measures are only comparable at a fixed number of pixels
+ * per tooth, so the crop is always taken to this size before they run (see minSharpness above for the measurement).
+ */
+export function resampleLuma(lum: ArrayLike<number>, width: number, height: number, tw = FOCUS_CROP_W, th = FOCUS_CROP_H): { luma: number[]; width: number; height: number } {
+  const w = Math.floor(width), h = Math.floor(height);
+  const out = new Array<number>(Math.max(1, tw) * Math.max(1, th));
+  if (w < 2 || h < 2 || lum.length < w * h) return { luma: out.fill(0), width: tw, height: th };
+  for (let y = 0; y < th; y++) {
+    const sy = ((y + 0.5) * h) / th - 0.5;
+    const y0 = Math.max(0, Math.min(h - 1, Math.floor(sy)));
+    const y1 = Math.min(h - 1, y0 + 1);
+    const fy = Math.max(0, Math.min(1, sy - y0));
+    for (let x = 0; x < tw; x++) {
+      const sx = ((x + 0.5) * w) / tw - 0.5;
+      const x0 = Math.max(0, Math.min(w - 1, Math.floor(sx)));
+      const x1 = Math.min(w - 1, x0 + 1);
+      const fx = Math.max(0, Math.min(1, sx - x0));
+      const a = (lum[y0 * w + x0] as number) * (1 - fx) + (lum[y0 * w + x1] as number) * fx;
+      const b = (lum[y1 * w + x0] as number) * (1 - fx) + (lum[y1 * w + x1] as number) * fx;
+      out[y * tw + x] = a * (1 - fy) + b * fy;
+    }
+  }
+  return { luma: out, width: tw, height: th };
 }
 
 /**

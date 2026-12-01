@@ -4,6 +4,7 @@ import { lesionFlags, INVESTIGATIONAL } from "@/lib/lesionFlags";
 import { StabilityCheck } from "@/components/StabilityCheck";
 import { stabilityNote, type StabilityResult } from "@/lib/stability";
 import { gumLineCheck } from "@/lib/gumLine";
+import { rowContacts } from "@/lib/contacts";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
@@ -1816,6 +1817,19 @@ export default function Studio() {
         const mean = Math.round(((a + b) / 2) * 10) / 10;
         const spread = Math.round(Math.abs(a - b) * 10) / 10;
         flags.push(`Dental midline direction (estimate): the two central outlines lean ${a}° and ${b}° from the facial midline (mean ${mean}°, they differ by ${spread}°). Positive means the biting edge leans toward the image right. The midline line on the drawing is still drawn vertical, so check the tilt by eye against this number.`);
+      }
+    }
+    if (d3) {
+      // Contact points from the traced outlines. A contact is where two neighbouring outlines come closest; the pair is
+      // taken in the order the outlines sit across the photo, so nothing is invented for a tooth that was not traced.
+      const outs = d3.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, poly: t.real as { x: number; y: number }[] }));
+      const cs = rowContacts(outs);
+      if (cs.length >= 2) {
+        const meet = cs.filter((r) => r.contact.gapPx <= 2);
+        const apart = cs.filter((r) => r.contact.gapPx > 2);
+        const hs = meet.map((r) => r.contact.heightShare).sort((x, y) => x - y);
+        const medH = hs.length ? Math.round(hs[Math.floor(hs.length / 2)] * 100) : null;
+        flags.push(`Contacts between neighbours (read from the traced outlines; no contact point is drawn on the design): the contact between two neighbouring teeth is where their outlines come closest. ${meet.length} of ${cs.length} neighbouring pairs meet, meaning the two outlines touch or overlap by up to 2 px${medH === null ? "" : `, at a median height of ${medH}% of the traced crown above the biting edge`}.${apart.length ? ` ${apart.length} pair${apart.length === 1 ? " stands" : "s stand"} further apart (${apart.map((r) => `${r.a}/${r.b} by ${Math.round(r.contact.gapPx)} px`).join(", ")}), so no contact is read there; check by eye whether that is a real gap between the teeth or a shadow between two outlines.` : ""}`);
       }
     }
     if (lastEndProfileAdded > 0) {

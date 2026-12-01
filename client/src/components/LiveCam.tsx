@@ -3,7 +3,7 @@ import { getVideoLandmarker, getFaceDetector, alignCheck, onFaceProgress, liveRe
 import { openCamera } from "@/lib/camera";
 import { estimatePose } from "@/lib/poseDepth";
 import { laplacianVariance } from "@/lib/captureQuality";
-import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, MotionTracker, medianOf, conditionsOf, gateChecklist, focusNumbers, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
+import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, MotionTracker, medianOf, conditionsOf, gateChecklist, focusNumbers, resampleLuma, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
 import { poseFromMatrix, rollFromEyeLine, headStraight } from "@/lib/headPose";
 
 /**
@@ -286,7 +286,11 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                   limits: { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 },
                   targetYawDeg: shotRef.current?.targetYawDeg ?? null,
                 });
-                // focus numbers on the mouth crop at the video's own resolution, capped at 480 px wide for speed
+                // Focus numbers on the mouth crop, always resampled to a fixed size before measuring. Both focus measures
+                // fall as more pixels span the same edge, so measuring at the camera's own resolution made the thresholds
+                // depend on the phone and on how large the mouth was in frame: the same sharp mouth read 9.69 at a 144 px
+                // crop and 0.36 at 432 px, so a 1080p frame with a small mouth failed "sharp" on every frame. The crop box
+                // follows the mouth (1.5x its width), so a fixed output size means a fixed number of pixels per tooth.
                 const mwPx = mw * W;
                 const bwN = Math.max(24, Math.round(mwPx * 1.5)), bhN = Math.max(16, Math.round(mwPx));
                 const bx = Math.max(0, Math.min(W - bwN, Math.round(mcx * W - bwN / 2)));
@@ -295,19 +299,20 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                 if (bwN >= 8 && bhN >= 8) {
                   if (!mouthC.current.c) mouthC.current.c = document.createElement("canvas");
                   const mc = mouthC.current.c;
-                  const sc = Math.min(1, 480 / bwN);
-                  // quantised to 16 px so consecutive frames share a size and the frame-to-frame change can be measured
-                  const cw = Math.max(16, Math.round((bwN * sc) / 16) * 16), ch = Math.max(16, Math.round((bhN * sc) / 16) * 16);
+                  // quantised to 16 px so consecutive frames share a canvas and the pixel diff stays meaningful
+                  const cw = Math.max(16, Math.round(bwN / 16) * 16), ch = Math.max(16, Math.round(bhN / 16) * 16);
                   if (mc.width !== cw || mc.height !== ch) { mc.width = cw; mc.height = ch; }
                   try {
                     const mg = mc.getContext("2d", { willReadFrequently: true })!;
                     mg.drawImage(fc, bx, by, bwN, bhN, 0, 0, cw, ch);
                     const d = mg.getImageData(0, 0, cw, ch).data;
-                    const lum = new Array<number>(cw * ch);
-                    for (let i = 0, k = 0; i < d.length; i += 4, k++) lum[k] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-                    const fn = focusNumbers(lum, cw, ch, prevLum);
+                    const lumN = new Array<number>(cw * ch);
+                    for (let i = 0, k = 0; i < d.length; i += 4, k++) lumN[k] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                    const rs = resampleLuma(lumN, cw, ch);
+                    const lum = rs.luma;
+                    const fn = focusNumbers(lum, rs.width, rs.height, prevLum);
                     prevLum = lum;
-                    const st0 = lumaStats(lum, cw, ch);
+                    const st0 = lumaStats(lum, rs.width, rs.height);
                     luma = { mean: S.v("mean", st0.mean), clippedHigh: S.v("hi", st0.clippedHigh), clippedLow: S.v("lo", st0.clippedLow), leftMean: S.v("left", st0.leftMean), rightMean: S.v("right", st0.rightMean) };
                     sharpness = S.v("focus", fn.sharpness); tenengrad = S.v("edges", fn.tenengrad);
                     motion = fn.motion; // diagnostic only: the still gate uses the landmark tracker below

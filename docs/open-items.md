@@ -774,3 +774,50 @@ Screening note corrected to match: it now points at the traced table's central a
 measured at all.
 
 `npx tsc --noEmit` clean, 582 checks pass, build clean.
+
+## Batch 32: contact points read from the traced outlines and stated on the report
+
+A contact is where two neighbouring outlines come closest: for each row of the two shapes the horizontal gap between
+them is measured and the narrowest row is the contact. `lib/contacts.ts` had this for masks; the studio keeps outlines,
+not masks, so the same rule now runs on the polygons (`polySpans` scanline fill, `contactBetweenPolys`, `rowContacts`
+pairing neighbours in the order they sit across the photo, and only when their vertical ranges overlap).
+
+The report line: how many neighbouring pairs meet (outlines touch or overlap by up to 2 px), the median contact height
+as a share of the traced crown above the biting edge, and which pairs stand apart and by how many pixels, with no contact
+read there. It says plainly that no contact point is drawn on the design.
+
+Measured through the app path, his three photos: 5 of 5 neighbouring pairs meet, contact heights 33 to 48% of the traced
+crown (one pair at 67% with a 2 px gap on 57ee5bed). Dev photos: ex2 5 of 5, ex3 3 of 4 (the centrals stand 5 px apart,
+a diastema), ex4 5 of 5, ex6 2 of 5 (that photo's outlines are narrow and stand 3 to 4 px apart, so it says so instead of
+inventing contacts). 21 tests.
+
+## Batch 33: the "image is soft" gate was measured at the camera's resolution, and now is not
+
+His report, 5:41 PM: the app says "image is soft" constantly, every frame. The live guide's sharpness gate refused every
+frame on his phone. The cause is measured, not guessed.
+
+Both focus measures (Laplacian variance and Tenengrad gradient energy, each divided by mean luma squared) fall as more
+pixels span the same edge. Dividing by mean luma squared removes exposure but not scale. On one of his own sharp photos,
+the identical mouth content read:
+
+- crop 144 px wide: focus 9.69, edges 29.85
+- crop 288 px: focus 8.44, edges 20.39
+- crop 432 px: focus 2.91, edges 15.17 (this is the 1080p crop)
+- crop 576 px: focus 1.19, edges 9.31
+
+The gate needed 6 and 8. Batch 17 moved the camera request from 720p to 1080p, which made his mouth crop about 1.5x wider
+in pixels, which dropped both measures under the thresholds: a constant refusal, exactly what he saw. It was not caused by
+the end-tooth work.
+
+The fix: the crop still follows the mouth (1.5x its width, so the content is always the same anatomy), but it is now
+resampled to a fixed 256x170 before either measure runs (`resampleLuma`, `FOCUS_CROP_W/H`). Same content, same number, at
+any camera resolution: rendering one pattern at 300, 600 and 900 px and resampling all three to the fixed size gives the
+same score within 10%, while the unresampled 432 px version of the same content scores less than a third of the 144 px one.
+
+Thresholds re-derived at the fixed size on his three sharp smile photos and 2 px Gaussian-blurred copies of them: sharp
+reads 29.8 to 49.0 focus and 40.8 to 65.7 edges; blurred reads 1.2 to 2.0 focus and 13.7 to 20.4 edges. Set to 8 and 18,
+about 3.7x below the sharpest readings. One of the two clearing is still enough (the intended leniency), so a 2 px blur
+still passes on the edge measure at 20.4. Three photos of one mouth is a working calibration, not a validated one.
+
+Tests: scale invariance at 2x and 3x, the unresampled regression asserted as a fact, a soft frame scoring under half the
+sharp one, the real readings passing the gate, and the gate's own line naming both measures and their limits.
