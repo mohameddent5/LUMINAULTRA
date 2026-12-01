@@ -2120,11 +2120,14 @@ export default function Studio() {
                     <p className={`text-base ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</p>
                     <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted}
                       read={async (cv) => { const gg = await refineWithSam(await gradeFrame(cv)); return gg.engine ? gg.engine.teeth.filter((x) => x.incisalDown).length : null; }} />
-                    {!bracesSuspected(engine) && quality.acceptable && spacingNotes(engine).length > 0 && (
+                    {!bracesSuspected(engine) && quality.acceptable && spacingNotes(engine, weakTeeth(engine).map((w) => w.id)).filter((n) => !n.lowSide).length > 0 && (
                       <p className={`text-base ${muted}`} data-testid="flag-spacing">
-                        {spacingNotes(engine).some((n) => n.kind === "missing") ? "Possible missing tooth or a wide gap between two teeth. " : "Possible spacing between two teeth. "}
+                        {spacingNotes(engine, weakTeeth(engine).map((w) => w.id)).some((n) => !n.lowSide && n.kind === "missing") ? "Possible missing tooth or a wide gap between two teeth. " : "Possible spacing between two teeth. "}
                         Geometry only, not validated. Verify clinically.
                       </p>
+                    )}
+                    {!bracesSuspected(engine) && quality.acceptable && spacingNotes(engine, weakTeeth(engine).map((w) => w.id)).some((n) => n.lowSide) && (
+                      <p className={`text-base ${muted}`} data-testid="flag-spacing-lowside">Not enough visible detail at this side ({spacingNotes(engine, weakTeeth(engine).map((w) => w.id)).filter((n) => n.lowSide).map((n) => n.lowSide).join(" and ")} end of the row): no gap is claimed there.</p>
                     )}
                     {!bracesSuspected(engine) && quality.acceptable && crowdingNotes(engine).length > 0 && (
                       <p className={`text-base ${muted}`} data-testid="flag-crowding">

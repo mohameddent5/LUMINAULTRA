@@ -9,6 +9,7 @@ import { buildInventory, inventoryFinding, type FdiInventory } from "./fdiInvent
 
 export type P2 = { x: number; y: number };
 export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number }
+import { endSides, endSideText, type EndSide } from "./spacingGeometry";
 export interface ScreenInput {
   face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 }; pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean } } | null;
   /** tooth boxes in region coordinates; region.x0 and y0 convert them to canvas pixels */
@@ -284,7 +285,21 @@ export function screen(inp: ScreenInput): Finding[] {
   if (!trusted) out.push({ id: "midline-unreliable", label: "Dental midline and central edges", value: "n/a", level: "note", note: "The row found is not symmetric enough (fewer than 3 teeth on a side, or the two sides differ by more than 30% in width, e.g. a missing, broken or merged tooth), so the dental midline and the central edge heights were not measured. Mark them by eye." });
   if (asym) out.push(asym);
   out.push(...smileArcFindings(inp));
+  out.push(...endSideFindings(inp));
   return out;
+}
+
+/** Outer-side visibility: a side where the row stops short of the mouth corner or ends in a sliver is labelled, never shown as a confident gap. */
+export function endSideFindings(inp: ScreenInput): Finding[] {
+  const up = inp.teeth.filter((t) => t.incisalDown);
+  const es = endSides(up, inp.region, inp.face?.mouthInner ?? null);
+  const text = endSideText(es);
+  if (!text) return [];
+  const reach = (x: EndSide) => (x.reachTeeth === null ? "" : ` (the row ends about ${r1(x.reachTeeth)} tooth widths from the mouth corner)`);
+  return [{
+    id: "end-sides", label: "Outer teeth at the ends of the row", value: text, level: "note",
+    note: `${es.left.low ? `Left side${reach(es.left)}. ` : ""}${es.right.low ? `Right side${reach(es.right)}. ` : ""}The outer teeth there are too thin, too dark or not found, so no gap, missing tooth or buccal corridor is claimed at that side and no tooth is added. A gap is only reported between two teeth whose boundaries are both visible. Check that side by eye.`,
+  }];
 }
 
 /** Smile arc class and buccal corridor from the face mesh lip points and the tooth boxes. Informational: no published cut-offs are used,
@@ -341,7 +356,8 @@ export function smileArcFindings(inp: ScreenInput): Finding[] {
   if (f.mouthInner) {
     const mw = Math.abs(rot(f.mouthInner[1]).x - rot(f.mouthInner[0]).x);
     const tw = Math.abs(rot({ x: x0 + six[n - 1].bx + six[n - 1].bw, y: 0 }).x - rot({ x: x0 + six[0].bx, y: 0 }).x);
-    if (mw > 0 && tw < mw) out.push({ id: "buccal", label: "Buccal corridor (informational)", value: `${r1(((mw - tw) / mw) * 100)}% of the smile width (both sides together; ${n} teeth used)`, level: "ok", note: "Dark space beside the last visible tooth. Evidence on whether it affects attractiveness is mixed (PMC8926359), so there is no goal and this never raises a flag. It depends on how many teeth were detected." });
+    const lowText = endSideText(endSides(up, inp.region, f.mouthInner));
+    if (mw > 0 && tw < mw) out.push({ ...(lowText ? { unreliable: lowText } : {}), id: "buccal", label: "Buccal corridor (informational)", value: `${r1(((mw - tw) / mw) * 100)}% of the smile width (both sides together; ${n} teeth used)`, level: "ok", note: "Dark space beside the last visible tooth. Evidence on whether it affects attractiveness is mixed (PMC8926359), so there is no goal and this never raises a flag. It depends on how many teeth were detected." });
   }
   return out;
 }

@@ -27,6 +27,12 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     g.fillStyle = "rgba(15,23,42,0.72)"; g.beginPath(); g.roundRect(x0, y - h / 2, w, h, h / 2); g.fill();
     g.fillStyle = "#fff"; g.fillText(text, align === "center" ? x : align === "left" ? x + fs * 0.45 : x - fs * 0.45, y + fs * 0.04); g.restore();
   };
+  // outer teeth with too little visible detail: label the side instead of leaving an unexplained empty gap
+  if (d.endSides) {
+    const ey = (d.bbox.y0 + d.bbox.y1) / 2;
+    if (d.endSides.left.low) { if (d.bbox.x0 < sw * 0.2) chip("not enough visible detail at this side", 2, ey, "left"); else chip("not enough visible detail at this side", d.bbox.x0 - fs * 0.5, ey, "right"); }
+    if (d.endSides.right.low) { if (d.bbox.x1 > sw * 0.8) chip("not enough visible detail at this side", sw - 2, ey, "right"); else chip("not enough visible detail at this side", d.bbox.x1 + fs * 0.5, ey, "left"); }
+  }
   const ux = Math.cos(d.angle), uy = Math.sin(d.angle);
   const bb = d.bbox, bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
   if (clean) { drawClean(g, d, lw, toothPath, halo); return; }

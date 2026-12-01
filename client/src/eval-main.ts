@@ -44,6 +44,7 @@ let lastEngine: TeethEngine | null = null;
   return {
     nUp: g.engine.teeth.filter((t) => t.incisalDown).length,
     region: g.region,
+    mouth: (g.analysis.face as any)?.mouthInner ?? null,
     teeth: g.engine.teeth.map((t) => ({ cx: Math.round(t.cx), bx: Math.round(t.bx), bw: Math.round(t.bw), by: Math.round(t.by), bh: Math.round(t.bh), down: !!t.incisalDown })),
     trusted: a.trusted,
     enough: a.enough,

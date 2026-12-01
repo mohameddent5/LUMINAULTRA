@@ -6,7 +6,7 @@ import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
 import type { Consensus } from "@/lib/consensus";
-import { smileArcFindings, inventoryOf } from "@/lib/screening";
+import { smileArcFindings, endSideFindings, inventoryOf } from "@/lib/screening";
 import { inventoryFinding } from "@/lib/fdiInventory";
 import { type RatioSetId } from "@/lib/autoDesign";
 import { autoDesign } from "@/lib/autoDesign";
@@ -121,6 +121,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       } catch { /* pixel read failed: cross-check skipped */ }
     }
     f.push(...smileArcFindings(input));
+    f.push(...endSideFindings(input));
     if (agree) {
       const c = agree.c;
       if (agree.running) f.push({ id: "agree", label: "Tooth analysis across extra frames", value: "running...", level: "note", note: "Three more frames of the same smile are being read. The numbers above come from the best frame alone until this finishes." });
