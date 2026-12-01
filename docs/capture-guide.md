@@ -24,7 +24,7 @@ record instead of silently rewriting old captures.
 | Brightness | mean luma of the mouth area 70 to 195 of 255 | pixels of the frozen frame |
 | Glare and crushed shadow | pixels at 250+ <= 1%, pixels at 5 or below <= 2% | same |
 | Even light | left/right mean difference <= 25% of the mean | same |
-| Holding still | frame-to-frame change of the mouth crop <= 12 (x1000, normalised) | same |
+| Holding still | mouth centre moved <= 0.6% of the face width over the last half second, and mouth width swung <= 3% | face landmarks (61, 291, 234, 454), scale-invariant |
 | Sharp | focus >= 6 **or** edge energy >= 8 (both x1000, normalised by mean luma squared) | same |
 | Teeth showing | inner lip opening >= 10% of the inner mouth width | landmarks 13, 14, 78, 308 |
 
@@ -61,6 +61,24 @@ real frames through the same code path (a real photo and a real video fed to the
 
 Every gate now carries its measured value against its limit, shown in the details panel under "Measured values" and in
 the debug line, so a phone that still refuses can be diagnosed from a screenshot.
+
+## Holding still, redesigned (batch 15, Dec 1)
+
+On his phone, with the phone on a stand and nothing moving, the hold gate still failed. The measure was the cause, not
+the user: it compared whole mouth-crop pixels between frames, so it saw sensor noise, video-compression noise,
+auto-exposure drift and blinking, and it compared crops whose pixel size changes as the mouth moves closer or further.
+Nothing about that measures whether the mouth moved relative to the face.
+
+It now measures the face landmarks instead: over a window of seven samples (about half a second) it takes the mouth
+centre's mean deviation from its own median, divided by the face width, and the swing in mouth width as a share of
+itself. Both are relative and scale-invariant, so the distance from the camera, the video resolution and the crop size
+drop out, and background movement and exposure changes are not in the measurement at all. The pixel frame-difference is
+still computed, but only as a diagnostic in the stored record; it no longer gates anything.
+
+Measured in a real browser with real video as the camera:
+- phone on a stand (two different still videos): mouth moved **0.00%** of face width, width swing 0.0%, gate passes.
+- a real video with natural movement of the face: **0.54%**, gate passes (limit 0.6%).
+- a mouth wobbling beyond the limit: refused (unit test on the tracker and the gate).
 
 ## Flicker (batch 14, Dec 1)
 

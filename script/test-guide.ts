@@ -1,14 +1,15 @@
 /** Guided-capture gate and shutter-lock tests. Run with `npm run test:guide`. */
 import { laplacianVariance } from "../client/src/lib/captureQuality";
 import { headStraight, poseFromMatrix, rollFromEyeLine } from "../client/src/lib/headPose";
-import { focusNumbers, evaluateGuide, GuideSmoother, GateDebounce, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
+import { focusNumbers, evaluateGuide, GuideSmoother, GateDebounce, MotionTracker, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
 let f = 0; const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
 const pose = (yaw: number, pitch = 0, roll = 0, reliability = 0.95) => ({ yawDeg: yaw, pitchDeg: pitch, rollDeg: roll, reliability, measurementGrade: true, reasons: [] as string[] });
 const LIM = { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 };
 const head = (yaw = 0, pitch = 0, roll = 0, target: number | null = null) => headStraight({ matrix: { yawDeg: yaw, pitchDeg: pitch, rollDeg: roll }, landmarkYawDeg: yaw, landmarkRollDeg: roll, limits: LIM, targetYawDeg: target });
 const base = (over: Partial<GuideInput> = {}): GuideInput => ({
   pose: pose(0), head: head(), mouthWidth: 0.25, mouthCx: 0.5, mouthCy: 0.5, edge: false, teethShow: 0.25,
-  luma: { mean: 130, clippedHigh: 0, clippedLow: 0, leftMean: 132, rightMean: 128 }, sharpness: 200, tenengrad: 5, motion: 3, targetYawDeg: null, ...over,
+  luma: { mean: 130, clippedHigh: 0, clippedLow: 0, leftMean: 132, rightMean: 128 }, sharpness: 200, tenengrad: 5, motion: 3,
+  jitterPct: 0.1, widthJitterPct: 1, targetYawDeg: null, ...over,
 });
 const ok = evaluateGuide(base());
 check("a good frame passes every gate and is ready", ok.ready && ok.gates.every((g) => g.pass) && ok.gates.length === 11);
@@ -58,7 +59,10 @@ check("one dark side is a shadow", evaluateGuide(base({ luma: { mean: 130, clipp
 check("a frame soft by both measures is refused", evaluateGuide(base({ sharpness: 2, tenengrad: 3 })).blocking?.id === "sharp");
 check("one focus measure passing is enough (weak Laplacian, strong edges)", evaluateGuide(base({ sharpness: 2, tenengrad: 20 })).ready);
 check("one focus measure passing is enough (weak edges, strong Laplacian)", evaluateGuide(base({ sharpness: 20, tenengrad: 2 })).ready);
-check("a moving frame is refused", evaluateGuide(base({ motion: 40 })).blocking?.id === "still");
+check("a mouth that moves relative to the face is refused", evaluateGuide(base({ jitterPct: 3 })).blocking?.id === "still");
+check("a mouth whose width keeps changing is refused", evaluateGuide(base({ widthJitterPct: 9 })).blocking?.id === "still");
+check("handheld micro-motion is not treated as movement", evaluateGuide(base({ jitterPct: 0.45, widthJitterPct: 2 })).ready);
+check("with no motion samples yet the gate does not block", evaluateGuide(base({ jitterPct: null, widthJitterPct: null })).ready);
 check("an unmeasured motion or focus number does not block", evaluateGuide(base({ motion: null, tenengrad: null })).ready);
 check("closed lips are refused", evaluateGuide(base({ teethShow: 0.02 })).blocking?.id === "teeth");
 check("face against the edge is refused", evaluateGuide(base({ edge: true })).blocking?.id === "frame");
@@ -151,10 +155,10 @@ check("median ignores a single spike", medianOf([1, 1, 1, 50, 1]) === 1 && media
 const db = new GateDebounce(4, 2);
 const st = (gates: Gate[]) => gates.find((g) => g.id === "still")!.pass;
 db.apply(ok.gates);
-const blip = db.apply(evaluateGuide(base({ motion: 40 })).gates);
+const blip = db.apply(evaluateGuide(base({ jitterPct: 3 })).gates);
 check("one bad frame does not flip a passing gate", st(blip) === true);
 let after3 = blip;
-for (let i = 0; i < 3; i++) after3 = db.apply(evaluateGuide(base({ motion: 40 })).gates);
+for (let i = 0; i < 3; i++) after3 = db.apply(evaluateGuide(base({ jitterPct: 3 })).gates);
 check("a gate that stays bad flips after the debounce", st(after3) === false);
 const rec1 = db.apply(ok.gates);
 check("one good frame does not flip it straight back", st(rec1) === false);
@@ -162,4 +166,21 @@ check("two good frames do", st(db.apply(ok.gates)) === true);
 const db2 = new GateDebounce();
 const mixed = db2.apply([{ ...ok.gates[0], pass: false }, ...ok.gates.slice(1)]);
 check("the first reading sets the state without a delay", mixed[0].pass === false);
+// landmark motion: scale-invariant, ignores a fixed offset, follows a real wobble
+const tr = new MotionTracker(7);
+for (let i = 0; i < 7; i++) tr.push(0.5 + i * 1e-5, 0.5, 0.4, 0.1);
+const steadyM = tr.read();
+check("a steady mouth reads almost no movement", steadyM.jitterPct! < 0.05 && steadyM.widthPct === 0);
+const tr2 = new MotionTracker(7);
+for (let i = 0; i < 7; i++) tr2.push(0.5 + (i % 2 ? 0.004 : -0.004), 0.5, 0.4, 0.1);
+check("a wobbling mouth reads movement", tr2.read().jitterPct! > GUIDE_LIMITS.maxJitterPct);
+const tr3 = new MotionTracker(7);
+for (let i = 0; i < 7; i++) tr3.push(0.25 + (i % 2 ? 0.002 : -0.002), 0.25, 0.2, 0.05);
+const tr4 = new MotionTracker(7);
+for (let i = 0; i < 7; i++) tr4.push(0.5 + (i % 2 ? 0.004 : -0.004), 0.5, 0.4, 0.1);
+check("the same wobble reads the same at half the face size (scale-invariant)", Math.abs(tr3.read().jitterPct! - tr4.read().jitterPct!) < 0.02);
+const tr5 = new MotionTracker(7);
+for (let i = 0; i < 7; i++) tr5.push(0.5, 0.5, 0.4, 0.1 + (i === 3 ? 0.02 : 0));
+check("a mouth width that jumps once shows as a width swing", tr5.read().widthPct! > 15);
+check("fewer than three samples give no reading", new MotionTracker(7).read().jitterPct === null);
 if (f) { console.log(`guide: ${f} FAILED`); process.exit(1); } else console.log("guide: all checks passed");

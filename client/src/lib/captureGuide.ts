@@ -50,7 +50,16 @@ export const GUIDE_LIMITS = {
    */
   minSharpness: 6,
   minTenengrad: 8,
-  /** Frame-to-frame change of the mouth crop (x1000): a moving frame is refused even when it looks sharp. */
+  /**
+   * "Holding still", measured on the face landmarks, not on pixels. Handheld selfie video always has tiny motion and
+   * compression noise; a whole-frame difference sees both (and the background, and auto-exposure), so it never settles.
+   * What matters is whether the mouth moved relative to the face: the mouth centre's mean deviation from its median over
+   * the last half second, as a percentage of the face width, and the swing in mouth width as a percentage of itself.
+   * Both are scale-invariant, so distance from the camera does not change them.
+   */
+  maxJitterPct: 0.6,
+  maxWidthJitterPct: 3,
+  /** Diagnostic only (not a gate): the pixel frame-to-frame change, kept in the stored record. */
   maxMotion: 12,
   /** Inner lip opening as a share of inner mouth width: the lips must be parted and the teeth showing. */
   minTeethShow: 0.1,
@@ -85,14 +94,35 @@ export interface GuideInput {
   sharpness: number | null;
   /** Tenengrad gradient energy of the same crop, normalised the same way. */
   tenengrad?: number | null;
-  /** Mean absolute frame-to-frame change of the mouth crop, normalised the same way. */
+  /** Diagnostic only: mean absolute frame-to-frame change of the mouth crop (x1000). Not gated. */
   motion?: number | null;
+  /** Mouth centre jitter over the last half second, percent of face width. */
+  jitterPct?: number | null;
+  /** Swing in mouth width over the same window, percent of the median width. */
+  widthJitterPct?: number | null;
   /** Session mode: the head turn this shot is meant to be taken at, degrees. null = straight on. */
   targetYawDeg?: number | null;
 }
 export interface GuideResult { gates: Gate[]; ready: boolean; cue: string; blocking: Gate | null }
 
 const G = (id: GateId, label: string, pass: boolean, cue: string | null, value = ""): Gate => ({ id, label, pass, cue, value });
+/**
+ * Still enough: the mouth has not moved relative to the face over the last half second. Landmark-based, so handheld
+ * micro-motion and video noise do not count, and scale-invariant, so it does not depend on the distance.
+ */
+function stillOk(inp: GuideInput): boolean {
+  const L = GUIDE_LIMITS;
+  const j = inp.jitterPct, w = inp.widthJitterPct;
+  if (j === null || j === undefined) return true; // not enough samples yet: do not block on a missing reading
+  return j <= L.maxJitterPct && (w === null || w === undefined || w <= L.maxWidthJitterPct);
+}
+function stillValue(inp: GuideInput): string {
+  const L = GUIDE_LIMITS;
+  const j = inp.jitterPct, w = inp.widthJitterPct;
+  if (j === null || j === undefined) return "not measured yet";
+  return `mouth moved ${fx(j, 2)}% of face width (max ${L.maxJitterPct}%), width swing ${fx(w ?? 0, 1)}% (max ${L.maxWidthJitterPct}%)`;
+}
+
 /**
  * Sharp enough: two independent focus measures, and one of them passing is enough. A frame has to fail both to be
  * refused, so a device where one measure behaves oddly is not locked out. Calibrated on real frames: a sharp photo
@@ -145,8 +175,7 @@ export function evaluateGuide(inp: GuideInput): GuideResult {
     G("shadow", "Even light", !!inp.luma && inp.luma.mean > 1 && Math.abs(inp.luma.leftMean - inp.luma.rightMean) / inp.luma.mean <= L.maxSideAsymmetry,
       !inp.luma ? "More light" : "Light one side evenly, one side is in shadow",
       inp.luma && inp.luma.mean > 1 ? `side difference ${Math.round((Math.abs(inp.luma.leftMean - inp.luma.rightMean) / inp.luma.mean) * 100)}% (max ${Math.round(L.maxSideAsymmetry * 100)}%)` : "not measured"),
-    G("still", "Holding still", inp.motion === null || inp.motion === undefined || inp.motion <= L.maxMotion,
-      "Hold still", inp.motion === null || inp.motion === undefined ? "not measured" : `frame change ${fx(inp.motion, 1)} (max ${L.maxMotion})`),
+    G("still", "Holding still", stillOk(inp), "Hold still", stillValue(inp)),
     G("sharp", "Sharp", sharpOk(inp), "Hold still, the photo is soft",
       `focus ${fx(inp.sharpness)} of ${L.minSharpness}, edges ${fx(inp.tenengrad, 2)} of ${L.minTenengrad} (one of the two is enough)`),
     G("teeth", "Teeth showing", inp.teethShow >= L.minTeethShow, "Smile and show your teeth", `opening ${Math.round(inp.teethShow * 100)}% of the inner mouth (min ${Math.round(L.minTeethShow * 100)}%)`),
@@ -275,6 +304,9 @@ export interface CaptureConditions {
   sharpness: number | null;
   tenengrad?: number | null;
   motion?: number | null;
+  /** Landmark motion over the last half second, as the gate judged it. */
+  jitterPct?: number | null;
+  widthJitterPct?: number | null;
   teethShow: number;
   targetYawDeg: number | null;
   sessionShot: string | null;
@@ -298,6 +330,8 @@ export function conditionsOf(inp: GuideInput, at = new Date()): CaptureCondition
     sharpness: inp.sharpness === null ? null : round(inp.sharpness),
     tenengrad: inp.tenengrad === null || inp.tenengrad === undefined ? null : round(inp.tenengrad),
     motion: inp.motion === null || inp.motion === undefined ? null : round(inp.motion),
+    jitterPct: inp.jitterPct === null || inp.jitterPct === undefined ? null : round(inp.jitterPct),
+    widthJitterPct: inp.widthJitterPct === null || inp.widthJitterPct === undefined ? null : round(inp.widthJitterPct),
     teethShow: round(inp.teethShow),
     targetYawDeg: inp.targetYawDeg ?? null, sessionShot: null,
   };
@@ -307,7 +341,7 @@ const round = (x: number, d = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** d
 /** One line describing a capture's conditions, for the report and the archive. */
 export function conditionsLine(c: CaptureConditions): string {
   const n = (v: number | null | undefined, u = "") => (v === null || v === undefined ? "n/a" : `${v}${u}`);
-  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, frame change ${n(c.motion)} as the median of the last five frames); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth.`;
+  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, mouth movement ${n(c.jitterPct)}% of face width, width swing ${n(c.widthJitterPct)}%); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth.`;
 }
 
 /** Share of the mouth-area pixels that are luma, split left/right, with the clipped shares. Pure, so it is testable. */
@@ -366,4 +400,32 @@ export function focusNumbers(lum: ArrayLike<number>, width: number, height: numb
     tenengrad: (1000 * gradientEnergy(lum, w, h)) / norm,
     motion: prev && prev.length === lum.length ? (1000 * meanAbsDiff(lum, prev)) / Math.max(1, mean) : null,
   };
+}
+
+/**
+ * Landmark motion over a short window: how far the mouth centre wandered, relative to the face, and how much the mouth
+ * width changed. Percent of face width, so it is the same at any distance and on any camera resolution.
+ */
+export class MotionTracker {
+  private buf: { x: number; y: number; w: number }[] = [];
+  constructor(private maxSamples = 7) {}
+  /** Add one sample. `faceW` is the face width in the same normalised units as x/y, so the ratio is scale-free. */
+  push(x: number, y: number, faceW: number, mouthW: number): void {
+    if (![x, y, faceW, mouthW].every(Number.isFinite) || !(faceW > 1e-6)) return;
+    this.buf.push({ x: x / faceW, y: y / faceW, w: mouthW });
+    if (this.buf.length > this.maxSamples) this.buf.shift();
+  }
+  reset() { this.buf = []; }
+  get n() { return this.buf.length; }
+  read(): { jitterPct: number | null; widthPct: number | null } {
+    if (this.buf.length < 3) return { jitterPct: null, widthPct: null };
+    const mx = medianOf(this.buf.map((b) => b.x));
+    const my = medianOf(this.buf.map((b) => b.y));
+    const dev = this.buf.map((b) => Math.hypot(b.x - mx, b.y - my));
+    const jitterPct = (dev.reduce((a, b) => a + b, 0) / dev.length) * 100;
+    const ws = this.buf.map((b) => b.w);
+    const wMed = medianOf(ws);
+    const widthPct = wMed > 1e-6 ? ((Math.max(...ws) - Math.min(...ws)) / wMed) * 100 : 0;
+    return { jitterPct, widthPct };
+  }
 }

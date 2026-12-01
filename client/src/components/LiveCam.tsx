@@ -3,7 +3,7 @@ import { getVideoLandmarker, getFaceDetector, alignCheck, onFaceProgress, liveRe
 import { openCamera } from "@/lib/camera";
 import { estimatePose } from "@/lib/poseDepth";
 import { laplacianVariance } from "@/lib/captureQuality";
-import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, medianOf, conditionsOf, gateChecklist, focusNumbers, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
+import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, MotionTracker, medianOf, conditionsOf, gateChecklist, focusNumbers, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
 import { poseFromMatrix, rollFromEyeLine, headStraight } from "@/lib/headPose";
 
 /**
@@ -123,7 +123,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   // temporal smoothing, hysteresis and a minimum time on screen: one noisy frame must not move the cue, the dots or the shutter
   const smooth = useRef(new GuideSmoother(0.4));
   const debounce = useRef(new GateDebounce(4, 2));
-  const motionWin = useRef<number[]>([]);
+  const tracker = useRef(new MotionTracker(7));
   const cueHold = useRef<{ text: string; at: number }>({ text: "", at: 0 });
   const lock = useRef(new GuideLock());
   const snapRef = useRef(onSnapshot); snapRef.current = onSnapshot;
@@ -264,14 +264,18 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                     const st0 = lumaStats(lum, cw, ch);
                     luma = { mean: S.v("mean", st0.mean), clippedHigh: S.v("hi", st0.clippedHigh), clippedLow: S.v("lo", st0.clippedLow), leftMean: S.v("left", st0.leftMean), rightMean: S.v("right", st0.rightMean) };
                     sharpness = S.v("focus", fn.sharpness); tenengrad = S.v("edges", fn.tenengrad);
-                    if (fn.motion !== null) { motionWin.current.push(fn.motion); if (motionWin.current.length > 5) motionWin.current.shift(); }
-                    motion = motionWin.current.length ? medianOf(motionWin.current) : null;
+                    motion = fn.motion; // diagnostic only: the still gate uses the landmark tracker below
                   } catch { luma = null; sharpness = null; tenengrad = null; motion = null; } // no pixel access, so the pixel gates stay closed
                 }
+                const mwS = S.v("mw", mw), mcxS = S.v("mcx", mcx), mcyS = S.v("mcy", mcy);
+                // raw, unsmoothed positions: smoothing the mouth centre would smooth away the very motion this measures
+                tracker.current.push(mcx, mcy, Math.max(1e-4, fwNorm), mw);
+                const mo = tracker.current.read();
                 const gi: GuideInput = {
                   pose, head,
-                  mouthWidth: S.v("mw", mw), mouthCx: S.v("mcx", mcx), mouthCy: S.v("mcy", mcy),
+                  mouthWidth: mwS, mouthCx: mcxS, mouthCy: mcyS,
                   edge, teethShow: S.v("teeth", teethShow), luma, sharpness, tenengrad, motion,
+                  jitterPct: mo.jitterPct, widthJitterPct: mo.widthPct,
                   targetYawDeg: shotRef.current?.targetYawDeg ?? null,
                 };
                 const raw = evaluateGuide(gi);
@@ -378,7 +382,12 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
               <button type="button" className="ms-auto rounded-full border border-white/20 px-3 py-1 text-[11px]" onClick={() => setOpen((o) => !o)} data-testid="guide-details">{open ? "Hide details" : "Details"}</button>
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded bg-white/15"><div className="h-full bg-cyan-400" style={{ width: `${Math.round((guide?.progress ?? 0) * 100)}%` }} /></div>
-            <p className="mt-1.5 text-xs text-white/70" data-testid="guide-status">{guide?.ready ? "Taking the photo" : guide ? `Locked: ${guide.cue}` : "Looking for a face"}</p>
+            <p className="mt-1.5 text-xs text-white/70" data-testid="guide-status">
+              {guide?.ready ? "Taking the photo" : guide ? `Locked: ${guide.cue}` : "Looking for a face"}
+            </p>
+            {guide && !guide.ready && guide.gates.filter((g) => !g.pass).length === 1 && (
+              <p className="mt-0.5 text-[11px] text-amber-200/90" data-testid="guide-single-value">{guide.gates.find((g) => !g.pass)?.label}: {guide.gates.find((g) => !g.pass)?.value}</p>
+            )}
           </div>
         </div>
       </div>
