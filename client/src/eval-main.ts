@@ -41,6 +41,8 @@ let lastEngine: TeethEngine | null = null;
   const rows = measureLines(a.lines);
   return {
     nUp: g.engine.teeth.filter((t) => t.incisalDown).length,
+    region: g.region,
+    teeth: g.engine.teeth.map((t) => ({ cx: Math.round(t.cx), bx: Math.round(t.bx), bw: Math.round(t.bw), by: Math.round(t.by), bh: Math.round(t.bh), down: !!t.incisalDown })),
     trusted: a.trusted,
     enough: a.enough,
     rows: rows.map((r) => ({ id: r.id, value: r.value, num: r.num ?? null, level: r.level, unreliable: r.unreliable ?? null })),

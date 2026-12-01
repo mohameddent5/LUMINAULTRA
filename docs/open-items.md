@@ -321,3 +321,9 @@ Conclusion: photometric changes alone move counts, cant, midline and widths well
 
 ## Dec 1: spec audit follow-up
 - docs/spec-audit.md written (see counts there). Closed: iris branch removed from screening.ts scaleOf (all mm outputs were already gated on the caliper tag); "8.5 mm and 12.2 mm population averages" wording removed from the printed report; Google Fonts links removed from index.html (system sans fallback; layout not re-checked visually in a browser). Legacy clinicalScale.ts/dsd.ts/fusion.ts are not imported by any page.
+
+## Dec 1 3:30 AM: outer-tooth complaint (Mohamed's 3 own-mouth photos, internal dev extras, not locked)
+- Not a regression: eval build at 8973e48 (pre-batch) and HEAD give identical teeth/boxes on image-57ee5bed (6 teeth, region 266 px wide, teeth stop ~192 px). Finder code unchanged since Nov 30 baseline (M16 added a record only).
+- Cause is the old limitation: shadowed outer premolars in the buccal corridors are not found by the zero-shot finder. HEAD counts: d908c963 7 teeth, 2df0b79f 6, 57ee5bed 6.
+- Next: gated outer-tooth search (dev-set no-photo-worse gate), then optional design fullness control (hypothesis: "pump" = plumper outlines).
+- Harness: ~/e2e/one2.mjs PHOTO PORT prints teeth boxes via __metrics (eval-main now returns region + teeth boxes).
