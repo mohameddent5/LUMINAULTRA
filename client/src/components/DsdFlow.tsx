@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { suggestCaptureType, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
 import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
@@ -53,7 +54,7 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean, scal
 }
 const FLAG = { ok: ["Right", "bg-emerald-400"], note: ["Uncertain / borderline", "bg-amber-300"], check: ["Wrong (outside goal)", "bg-red-400"] } as const;
 
-export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined): Finding[] {
+export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined, capOverride?: CaptureTypeId): Finding[] {
     const a = autoLines(input);
     if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
     const f: Finding[] = [...measureLines(a.lines)];
@@ -153,7 +154,11 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     {
       // M13 observability row: every core metric is measured or explicitly not measurable, nothing imputed.
       // M7: slot occupancy from the FDI inventory demotes metrics whose slots are not occupied.
-      const states = metricStates(f, d, "posed", inventoryOf(input));
+      const lo5 = input.face?.lowerLip && input.face.lowerLip.length > 5 ? input.face.lowerLip[5] : null, up0 = input.face?.marks?.upperLip;
+      const sug = suggestCaptureType({ hasFace: !!input.face, lipGapIris: lo5 && up0 && input.face?.irisPx ? Math.hypot(lo5.x - up0.x, lo5.y - up0.y) / input.face.irisPx : null });
+      const capT = capOverride ?? sug.type;
+      f.push({ id: "capture-type", label: "Capture type", value: `${CAPTURE_TYPE_LABEL[capT]}${capOverride ? " (set by you)" : " (suggested)"}`, level: "ok", note: `Heuristic from the face mesh, not a trained classifier: ${sug.basis}. A retractor photo cannot be recognised automatically, so pick Retracted yourself to withhold smile arc, gum display and lower third.` });
+      const states = metricStates(f, d, capT, inventoryOf(input));
       const cov = metricCoverage(states);
       f.push({
         id: "metric-coverage",
@@ -166,8 +171,8 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     return f;
 }
 
-function Report({ calMm, src, input, flags, muted, card, fs, agree }: { calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
-  const rows = useMemo(() => reportRows(input, src, calMm, agree, fs), [input.teeth, input.face, input.region.x0, input.region.y0, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
+function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree }: { capOverride?: CaptureTypeId; calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
+  const rows = useMemo(() => reportRows(input, src, calMm, agree, fs, capOverride), [input.teeth, input.face, input.region.x0, input.region.y0, calMm, capOverride]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showAll, setShowAll] = useState(false);
   const needLook = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
   const shown = showAll ? rows : needLook;
@@ -216,6 +221,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
   const [step, setStep] = useState<"trace" | "design" | "report">("design");
   const tabs = [["design", "Design"], ["trace", "Tracing"], ["report", "Report"]] as const;
   const [calTxt, setCalTxt] = useState("");
+  const [capOv, setCapOv] = useState<CaptureTypeId | "">("");
   const ratioSet: RatioSetId = "red75"; // one default; the width-ratio selector was removed
   const cm = parseFloat(calTxt.replace(",", "."));
   const calMm = cm > 3 && cm < 15 ? cm : undefined;
@@ -235,7 +241,9 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
         <input inputMode="decimal" value={calTxt} onChange={(e) => setCalTxt(e.target.value)} className="w-20 rounded-lg px-2 py-1 bg-slate-900 border border-slate-600" data-testid="cal-mm" />
         <span data-testid="cal-state">{calMm ? `All mm values now use ${calMm} mm (calibrated by your caliper). Exact for the central plane only: rotated centrals read narrow, and side teeth read low because the arch curves away; the tooth boxes add about 15%.` : "Empty: mm values are estimated and uncalibrated, prefer the ratios."}</span>
       </label>
-      </details><Report calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
+      </details>
+      <label className="block text-sm" data-testid="capture-type-select">Photo type <select className="ml-2 rounded bg-transparent border border-white/30 p-1 min-h-[44px]" value={capOv} onChange={(e) => setCapOv(e.target.value as CaptureTypeId | "")}><option value="">Auto (suggested)</option>{(Object.keys(CAPTURE_TYPE_LABEL) as CaptureTypeId[]).map((k) => <option key={k} value={k}>{CAPTURE_TYPE_LABEL[k]}</option>)}</select></label>
+      <Report capOverride={capOv || undefined} calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
     </div>
   );
 }

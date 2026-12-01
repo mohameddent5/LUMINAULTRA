@@ -5,10 +5,12 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 ## Counts
 
 - done and verified: 31
-- done but limited: 73
-- not done: 16
+- done but limited: 79
+- not done: 10
 - impossible as written: 1
 - total requirements: 121
+
+(Counts updated Dec 1 3:16 AM after batch 1; see git log.)
 
 ## Top gaps (not done or impossible, by impact)
 
@@ -85,10 +87,10 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | M11.7 | Reject frames below a sharpness threshold | done and verified | captureQuality.ts sharpness |  |
 | M11.8 | Multi-frame confidence-weighted median with value +/- uncertainty | done but limited | 279a018, consensus.ts | Median and MAD for video frames. No ± shown for single stills. |
 | M11.9 | Label 'stable' only if spread is within its target; else demote or hide | done but limited | plausibility.ts, stability.ts | Per-metric stable flag exists for live frames; per-metric targets are not validated. |
-| M12.1 | Real captures: same subjects, 3+ phones, 3 lighting conditions, +/-10 deg pose | not done | - | Impossible with current data: 32 labelled photos, mostly one clinic and one phone. Needs a capture protocol run by the clinic. |
+| M12.1 | Real captures: same subjects, 3+ phones, 3 lighting conditions, +/-10 deg pose | not done | docs/clinic-capture-protocol.md | Protocol and analysis command written; no real captures exist. Needs a clinic session. |
 | M12.2 | Synthetic augmentation: brightness, WB, rotation, blur, JPEG, perspective | done but limited | m12gate.mjs, stress_browser.mjs | Dark, bright, blur, noise (and earlier rotation and scale stress). No WB, JPEG or perspective variants. |
 | M12.3 | Coverage: crowding, spacing, brackets, missing teeth, restorations, gingival display, lip thickness, skin tones, face shapes | done but limited | dev set (20 photos) | Several of these categories appear; no subgroup breakdown by skin tone, lip thickness or face shape. |
-| M12.4 | CV or ICC per metric, Bland-Altman, subgroup breakdown | not done | - | Only spread (median, max) per metric and per photo; no ICC or Bland-Altman. |
+| M12.4 | CV or ICC per metric, Bland-Altman, subgroup breakdown | done but limited | script/agreement-stats.mjs, test:agree | ICC(2,1), CV and Bland-Altman tooling, self-tested on synthetic data only. No real multi-condition data yet. |
 | M12.5 | Targets: angles +/-1.5 deg, ratios 5%, outline ~2 px, zero overlaps | not done | m12-baseline-full.private.json | Measured and not met: cant max spread 7.13 deg; 65% of labelled borders within 14 px. |
 | M12.6 | Photo-quality gate: poor photos get a warning, not a confident overlay | done and verified | captureQuality.ts, test:capture |  |
 | M12.7 | Automate before/after images; run the harness in CI | done but limited | .github/workflows/ci.yml | CI runs tsc and npm test only. Not yet run on GitHub; the eval harness and before/after images are still manual. |
@@ -113,12 +115,12 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | S1.1 | Scale: no assumed iris diameter; ratios, angles, px unless validated calibration | done and verified | 4d01b1f + follow-up commit | Reports show px or % unless caliper calibrated; iris branch removed from scaleOf(); remaining legacy iris code is unreachable from the UI (see M11.3). |
 | S1.2 | Execution order M12 -> M14 -> M15 -> M13 -> M11 -> M7 -> M1 -> M16 -> M2 -> M10 -> M4 -> M3 -> M8 -> M9 -> M5; M17 continuous | done but limited | git log, merged-spec.md | Followed from Nov 30; earlier work (M1, M3, M4 groundwork) predates the order. |
 | S1.3 | Prioritise reproducibility and explicit uncertainty; never smooth away real projection changes | done and verified | merged-spec.md, no clamping rules |  |
-| S2.1 | Couple the capture-type classifier to the M13 graph; retracted views withhold arc, gingival display, lower third | not done | metricStates.ts (captureType hard-coded 'posed') | The registry rules exist, but there is no classifier, so every photo is treated as posed and the rules never fire. |
+| S2.1 | Couple the capture-type classifier to the M13 graph; retracted views withhold arc, gingival display, lower third | done but limited | captureType.ts, test:captype | Mesh heuristic suggests posed/relaxed/closeup; the user can set Retracted (cannot be detected automatically) and the registry then withholds arc, gum display and lower third. No accuracy figure. |
 | S2.2 | Posed smile: abstain zenith when the lip covers the cervical margin; never extrapolate | done but limited | metricStates.ts zenith | Zenith is skipped when no gum line is found; there is no direct lip-over-cervix detector. |
 | S2.3 | Composite: never impute; withhold if abstained weight > 25%; else re-normalise and show observed-weight % | done but limited | metricStates.ts, DsdFlow coverage row | Withhold rule and observed-weight % are shown. The composite number itself is never computed (per-metric scoring bands undefined), so there is nothing to re-normalise. |
 | S2.4 | Record FDI slot with true morphological class (canine substitution) | done but limited | b8c87b1, fdiInventory.ts | Slot and a width-based morphology proxy are recorded; canine substitution is not specifically detected. |
 | S3.1 | Deterministic CPU geometry in Float64Array; pin webgpu -> wasm SIMD with version-locked weights | done but limited | samTeeth.ts (wasm EP only) | Geometry is plain JS doubles on CPU (deterministic; no GPU), but not Float64Array. EP is wasm only. Weights are bundled but not hash-pinned. |
-| S3.2 | Canonical normalised [0,1] coordinate space across module boundaries | not done | - | Modules pass canvas pixels and crop-local coordinates; no normalised canonical space. |
+| S3.2 | Canonical normalised [0,1] coordinate space across module boundaries | done but limited | canonical.ts, test:captype | Conversion helpers exist and are tested; existing modules still pass pixel coordinates and are not migrated. |
 | S3.3 | Cap segmentation resolution (1536 px long edge) and release sessions, tensors, bitmaps after each pass | done but limited | studio.tsx 1280 cap | Working resolution is capped at 1280 (stricter). The SAM session is kept for reuse rather than released after each pass. |
 | S3.4 | Zero third-party runtime requests; self-host model, wasm, task files | done but limited | client/public/models, mediapipe | Models and wasm are self-hosted. The Google Fonts links were removed in the follow-up commit (system sans-serif fallback). Not checked: a full network capture of the live page. |
 | S3.5 | Verify SHA-256 of model files before execution | done but limited | client/public/models/SHA256SUMS, script/test-model-hashes.mjs | Hashes are checked in npm test (build time), not in the browser at load. |
@@ -136,7 +138,7 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | A2.3 | Distinguish observed, derived and proxy; no 3D from 2D without stated assumptions | done but limited | statuses, proxy labels | Proxy labels added to braces and caries; an optional ONNX depth model path exists in the code and is labelled as an assumption. |
 | A3.1 | Independent annotated evaluation set before tuning | done but limited | eval-split.private.json v3, labels-v1 | Labels are Mohamed's hand marks transcribed by us, single annotator; tuning had started earlier. |
 | A3.2 | Annotation protocol for contours, FDI, edges, zeniths, landmarks, midline, arc, appliance/restoration | done but limited | docs/annotation-protocol.md | Protocol v1 written; only a subset of those items is actually labelled. |
-| A3.3 | Multiple independent annotators, adjudication, inter-annotator agreement | not done | - | Skipped by Mohamed's decision (Dec 1). No agreement data exists. |
+| A3.3 | Multiple independent annotators, adjudication, inter-annotator agreement | not done | docs/clinic-capture-protocol.md | Second-annotator kit and agreement method written; no second annotator yet (Mohamed deferred it). |
 | A3.4 | Subject-level train/dev/test split with no leakage | done but limited | docs/eval-split-subjects.md | Split v3 is UNVERIFIED (visual grouping). Dev 20, locked 8, quarantine 4. |
 | A3.5 | No generated or predicted labels as truth; report against reference annotations | done and verified | protocol, eval-log |  |
 | A3.6 | Version dataset, protocol, preprocessing, model for every evaluation | done but limited | eval-log.md | Dataset and split versions recorded; model and preprocessing versions are in build ids and commits, not in each eval row. |
@@ -150,7 +152,7 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | A5.2 | Separate raw, refined, constrained contours; measure and report modification per stage; flag substantial changes | done and verified | c287c83, 653880b, a7499e8, test:refineshift | Refinement shift and design modification are measured, reported and flagged. |
 | A5.3 | Lower confidence or abstain when constraints conflict with the image | done but limited | rowGuard | Row guard abstains; constraint-conflict scoring beyond that is not implemented. |
 | A6.1 | Capture guidance: distance, height, head position, smile position | done but limited | v40 capture tips | Tips exist in the capture flow; not a full protocol document. |
-| A6.2 | Detect posed / relaxed / retracted / other capture type | not done | - | No classifier (see S2.1). |
+| A6.2 | Detect posed / relaxed / retracted / other capture type | done but limited | captureType.ts | Heuristic plus user override; "retracted" and "other" are never auto-detected. |
 | A6.3 | Never combine measurements from different capture types | done but limited | - | Not enforced: capture type is unknown. |
 | A6.4 | Distinguish capture-quality rejection from anatomical detection failure | done but limited | captureQuality.ts vs refuse paths | Separate messages exist; not exhaustively tested. |
 | A7 | Scale: no assumed iris; prefer calibration object; else ratios or px | done and verified | 4d01b1f + follow-up commit | See M11.3. |
