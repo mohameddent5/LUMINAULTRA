@@ -588,3 +588,23 @@ His pink marks on the three overlays, read carefully: the numbered boxes are all
 are extra marks past the last box on the right in all three, and one to the left of box 1 in two of them. So the finder
 under-counts at both ends, by one tooth per side, on his own captures. That is now the measured target for the end-sliver
 work, and it matches what the low-visibility end labels already say in words.
+
+## End-sliver diagnosis, Dec 1 4:43 PM: what is known and what the next attempt must use
+
+Attempted to see the finder's candidate list on his own photo (image-57ee5bed) through the app's own path. Two limits found,
+both recorded so the next attempt does not repeat them:
+- `__sam` (main thread) on the face-derived region of that photo (251,660,266,83) returns 0 teeth from 28 prompt points, with
+  only two tooth-sized masks (x123-155 and x158-195 in the 512x160 mask frame) plus two whole-frame masks. The app path
+  returns 6 teeth on the same photo, so the main-thread call is NOT the same input the app uses: gradeFrame's photometric
+  normalisation and refineWithSam change it. Diagnosing the end teeth through a hand-called `__sam` is therefore measuring the
+  wrong input.
+- `__samDiag` does not work through `__metrics`: the studio runs SAM in a worker, so the diagnosis lands in the worker's
+  global scope, not the page's. Any future diagnosis of the real path has to travel back through the worker message.
+
+What is established for the end teeth, from attempts 1-3 and this one: the shadowed outer premolars come back as whole-frame
+masks or not at all, so they are not being rejected by a gate that could simply be relaxed. His pink marks on the three
+overlays say the miss is about one tooth per end, on his own captures, at his capture size.
+
+Next attempt, in order of information value: (1) make the worker return its candidate list (the existing perf log already
+carries it) so the real path can be inspected; (2) only then choose between a box prompt sized to one narrow tooth, a
+vertical-luma-edge locator, or accepting the limit and keeping the end labels. Nothing ships without the dev gate.
