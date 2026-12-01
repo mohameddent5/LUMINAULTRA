@@ -845,3 +845,29 @@ Limits stated in the row itself: it describes the photo, not the bite (a high ed
 head), box bottoms are rough to about 5% of a central width, and with six points and three fitted parameters the residuals
 are somewhat larger than the underlying raggedness, which is why the count and the RMS residual are both given. The row is
 withheld with the other projected rows when the head pose is outside the limit it needs. 7 tests.
+
+## Batch 35: the sharp gate now sees the sharpest recent frame, its floor is lower, and the shutter always works
+
+His report at 5:55 PM, after the fixed-size change: still hard to get to a good sharpness, auto-capture fails again. Two
+causes, both in the code, and both were mine.
+
+1. The sharp reading was smoothed. Every guide input went through the same exponential average used to keep the cue text
+   from flickering, sharpness included. On live video, which hunts for focus, averaging a second of frames pulls a sharp
+   frame down toward its soft neighbours, so the gate almost never saw the sharp frame the person was looking at. The
+   sharp gate now reads the BEST of the last ten frames (`FocusPeak`); the cues stay smoothed, the focus measures do not.
+
+2. The floor was set from still photos. Stills read 29.8 to 49.0 focus and 40.8 to 65.7 edges at the fixed crop size; live
+   frames sit well below that (compression, autofocus hunting, hand motion), so a floor of 8 / 18 refused usable frames.
+   The floor is now 3 / 8, still one of the two measures clearing is enough. On live frames the edge measure carries.
+
+3. The shutter was locked. The button was disabled unless every gate passed, so a person who could see their own mouth was
+   locked out of their own camera. The button now always takes the photo. A photo taken before the guide passed keeps its
+   real readings from that frame and is marked "Taken before every condition held, so not a guided capture", and the
+   report says so.
+
+Tests: the peak keeps the sharpest recent frame rather than the newest, a sharp frame raises the reading immediately, the
+peak ages out of its window, missing readings do not enter it, one in-focus frame inside a second of soft ones is enough,
+a live frame at the bottom of the useful range passes, and a frame soft on both measures is still refused.
+
+Still honest: this is one mouth and no live-frame calibration set exists yet. If his camera itself is hunting focus (a
+hardware or browser autofocus problem), no threshold fixes that, which is why the manual shutter now matters.

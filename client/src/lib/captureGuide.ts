@@ -53,13 +53,18 @@ export const GUIDE_LIMITS = {
    * Measured on one sharp photo of a mouth, crop 144 px wide read 9.69 / 29.85 and the same content at 432 px wide read
    * 0.36 / 4.38. That is why a 1080p camera with a small mouth in frame failed this gate on every frame.
    *
-   * Calibrated at the fixed size on three real smile photos and blurred copies of them: sharp 29.8 to 49.0 focus and
-   * 40.8 to 65.7 edges; a 2 px Gaussian blur 1.2 to 2.0 focus and 13.7 to 20.4 edges. Thresholds sit about 3.7x below
-   * the sharpest readings and above the blurred ones. Three photos of one mouth is a working calibration, not a
-   * validated one.
+   * The value the gate sees is the BEST of the last ten frames, not the current frame and not an average: live video
+   * hunts for focus, so a single sharp frame inside a second of soft ones is exactly the frame a person means by "in
+   * focus". Averaging (the EMA used for the cues) dragged the reading down and refused frames that were fine.
+   *
+   * Set on still photos and blurred copies of them, then relaxed after live use: sharp stills read 29.8 to 49.0 focus and
+   * 40.8 to 65.7 edges at the fixed crop size, a 2 px blur 1.2 to 2.0 and 13.7 to 20.4. Live frames sit below the stills
+   * (compression, autofocus hunting, hand motion), and at 8 / 18 the gate still refused them, so the floor is now 3 and
+   * 8: on live frames the edge measure is the one that carries, and a frame has to be badly soft to fail both. Still a
+   * working calibration from one mouth, not a validated one.
    */
-  minSharpness: 8,
-  minTenengrad: 18,
+  minSharpness: 3,
+  minTenengrad: 8,
   /**
    * "Holding still", measured on the face landmarks, not on pixels. Handheld selfie video always has tiny motion and
    * compression noise; a whole-frame difference sees both (and the background, and auto-exposure), so it never settles.
@@ -205,6 +210,22 @@ export function gateChecklist(r: GuideResult): { label: string; pass: boolean; v
  * second. An exponential moving average over a few frames removes the noise and still follows a real change within
  * about a third of a second.
  */
+/** The best of the last N frames of one or more named measures. Live video hunts for focus; the gate should see the
+ * sharpest recent frame, not the current one and not an average of a second of frames. */
+export class FocusPeak {
+  private f: number[] = [];
+  private e: number[] = [];
+  constructor(private n = 10) {}
+  push(focus: number | null | undefined, edges: number | null | undefined) {
+    if (typeof focus === "number" && Number.isFinite(focus)) { this.f.push(focus); if (this.f.length > this.n) this.f.shift(); }
+    if (typeof edges === "number" && Number.isFinite(edges)) { this.e.push(edges); if (this.e.length > this.n) this.e.shift(); }
+  }
+  read(): { focus: number | null; edges: number | null } {
+    return { focus: this.f.length ? Math.max(...this.f) : null, edges: this.e.length ? Math.max(...this.e) : null };
+  }
+  reset() { this.f = []; this.e = []; }
+}
+
 export class GuideSmoother {
   private prev = new Map<string, number>();
   constructor(private alpha = 0.4) {}
@@ -295,6 +316,9 @@ export class GuideLock {
 export interface CaptureConditions {
   guide: string;
   at: string;
+  /** True when the person took the photo before every condition held. The values below are then the real readings at
+   * that moment, and the report says the photo was not taken under the guide. */
+  notUnderGuide?: boolean;
   /** Head angles as the gate judged them: the landmarker's own transform when it was available. */
   yawDeg: number | null;
   pitchDeg: number | null;
@@ -354,7 +378,7 @@ const round = (x: number, d = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** d
 /** One line describing a capture's conditions, for the report and the archive. */
 export function conditionsLine(c: CaptureConditions): string {
   const n = (v: number | null | undefined, u = "") => (v === null || v === undefined ? "n/a" : `${v}${u}`);
-  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, mouth movement ${n(c.jitterPct)}% of face width, width swing ${n(c.widthJitterPct)}%); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth${c.capturePx ? `; photo ${c.capturePx}${c.captureSource === "still" ? " (the camera's own still)" : " (preview frame: this browser exposed no still capture)"}` : ""}.`;
+  return `${c.notUnderGuide ? "Taken before every condition held, so not a guided capture. " : ""}Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, mouth movement ${n(c.jitterPct)}% of face width, width swing ${n(c.widthJitterPct)}%); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth${c.capturePx ? `; photo ${c.capturePx}${c.captureSource === "still" ? " (the camera's own still)" : " (preview frame: this browser exposed no still capture)"}` : ""}.`;
 }
 
 /** Share of the mouth-area pixels that are luma, split left/right, with the clipped shares. Pure, so it is testable. */

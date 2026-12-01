@@ -3,7 +3,7 @@ import { getVideoLandmarker, getFaceDetector, alignCheck, onFaceProgress, liveRe
 import { openCamera } from "@/lib/camera";
 import { estimatePose } from "@/lib/poseDepth";
 import { laplacianVariance } from "@/lib/captureQuality";
-import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, MotionTracker, medianOf, conditionsOf, gateChecklist, focusNumbers, resampleLuma, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
+import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, MotionTracker, medianOf, conditionsOf, gateChecklist, focusNumbers, FocusPeak, resampleLuma, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
 import { poseFromMatrix, rollFromEyeLine, headStraight } from "@/lib/headPose";
 
 /**
@@ -153,6 +153,8 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   const mat = useRef<ArrayLike<number> | null>(null);
   // temporal smoothing, hysteresis and a minimum time on screen: one noisy frame must not move the cue, the dots or the shutter
   const smooth = useRef(new GuideSmoother(0.4));
+  const peak = useRef(new FocusPeak(10)); // the sharp gate sees the sharpest of the last ~10 frames, not an average
+  const lastGi = useRef<GuideInput | null>(null);
   const debounce = useRef(new GateDebounce(4, 2));
   const tracker = useRef(new MotionTracker(7));
   const cueHold = useRef<{ text: string; at: number }>({ text: "", at: 0 });
@@ -314,7 +316,12 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                     prevLum = lum;
                     const st0 = lumaStats(lum, rs.width, rs.height);
                     luma = { mean: S.v("mean", st0.mean), clippedHigh: S.v("hi", st0.clippedHigh), clippedLow: S.v("lo", st0.clippedLow), leftMean: S.v("left", st0.leftMean), rightMean: S.v("right", st0.rightMean) };
-                    sharpness = S.v("focus", fn.sharpness); tenengrad = S.v("edges", fn.tenengrad);
+                    // The sharp gate gets the best of the last ten frames. The cues stay smoothed, but sharpness must not be:
+                    // averaging a second of live video refuses a frame that is genuinely in focus because its neighbours
+                    // were not. This is what made auto-capture fail on a phone.
+                    peak.current.push(fn.sharpness, fn.tenengrad);
+                    const pk = peak.current.read();
+                    sharpness = pk.focus; tenengrad = pk.edges;
                     motion = fn.motion; // diagnostic only: the still gate uses the landmark tracker below
                   } catch { luma = null; sharpness = null; tenengrad = null; motion = null; } // no pixel access, so the pixel gates stay closed
                 }
@@ -329,6 +336,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                   jitterPct: mo.jitterPct, widthJitterPct: mo.widthPct,
                   targetYawDeg: shotRef.current?.targetYawDeg ?? null,
                 };
+                lastGi.current = gi;
                 const raw = evaluateGuide(gi);
                 const gates = debounce.current.apply(raw.gates);
                 const blocking = gates.find((g) => !g.pass) ?? null;
@@ -362,16 +370,24 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
     return () => { stop = true; clearInterval(dog); };
   }, [facing]);
 
-  /** Manual capture is only offered when the guide is ready; the automatic fire is the normal path. */
-  const snap = useCallback(() => {
-    if (!guide?.ready || fired.current) return;
+  /**
+   * The shutter. The automatic fire is the normal path; the button also works when the guide has not passed, because a
+   * person looking at their own mouth can judge a photo the gates cannot, and being locked out of the camera is worse
+   * than a photo that does not meet every condition. Such a photo keeps its real readings and is marked as not taken
+   * under the guide.
+   */
+  const snap = useCallback((force = false) => {
+    if ((!force && !guide?.ready) || fired.current) return;
     const v = vRef.current;
     if (!v || !v.videoWidth) return;
     const c = document.createElement("canvas");
     c.width = v.videoWidth; c.height = v.videoHeight;
     c.getContext("2d")!.drawImage(v, 0, 0);
     fired.current = true;
-    const cond = conditionsOf({ pose: null, mouthWidth: 0, mouthCx: 0.5, mouthCy: 0.5, edge: false, teethShow: 0, luma: null, sharpness: null });
+    const cond = lastGi.current
+      ? conditionsOf(lastGi.current)
+      : conditionsOf({ pose: null, mouthWidth: 0, mouthCx: 0.5, mouthCy: 0.5, edge: false, teethShow: 0, luma: null, sharpness: null });
+    if (!guide?.ready) cond.notUnderGuide = true;
     cond.sessionShot = shotRef.current?.sessionShot ?? null;
     cond.capturePx = `${c.width}x${c.height}`;
     cond.captureSource = "frame";
@@ -481,9 +497,14 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
           </ul>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="rounded-full border border-white/20 px-3 py-1.5 text-xs" onClick={() => setShowValues((v) => !v)} data-testid="guide-values">{showValues ? "Hide measured values" : "Measured values"}</button>
-            <button type="button" onClick={snap} data-testid="snapshot" disabled={!guide?.ready} style={{ background: guide?.ready ? "#22d3ee" : "rgba(255,255,255,.12)", color: guide?.ready ? "#000" : "rgba(255,255,255,.6)" }} className="rounded-xl px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed">
-              {guide?.ready ? "Take the photo now" : "Locked until the guide passes"}
+            <button type="button" onClick={() => snap(false)} data-testid="snapshot" style={{ background: guide?.ready ? "#22d3ee" : "rgba(255,255,255,.12)", color: guide?.ready ? "#000" : "rgba(255,255,255,.6)" }} className="rounded-xl px-4 py-2 text-sm font-semibold">
+              {guide?.ready ? "Take the photo now" : "Take the photo now"}
             </button>
+            {!guide?.ready && (
+              <button type="button" onClick={() => snap(true)} data-testid="snapshot-anyway" className="rounded-xl border border-amber-300/60 px-3 py-2 text-xs font-semibold text-amber-200">
+                Take it anyway
+              </button>
+            )}
           </div>
           {showValues && <p className="break-all text-[10px] leading-snug text-white/45" data-testid="guide-debug">{dbg}</p>}
           <p className="text-[10px] leading-snug text-white/40">Guide {GUIDE_VERSION}. The shutter opens only when every condition holds for about a second, then it takes the photo itself. This narrows the capture conditions; it does not make two sessions give identical numbers. To use a photo you already have, close this and choose a photo: it is marked as not captured under the guide.</p>

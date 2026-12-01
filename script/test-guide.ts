@@ -1,7 +1,7 @@
 /** Guided-capture gate and shutter-lock tests. Run with `npm run test:guide`. */
 import { laplacianVariance } from "../client/src/lib/captureQuality";
 import { headStraight, poseFromMatrix, rollFromEyeLine } from "../client/src/lib/headPose";
-import { focusNumbers, resampleLuma, FOCUS_CROP_W, FOCUS_CROP_H, evaluateGuide, GuideSmoother, GateDebounce, MotionTracker, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
+import { focusNumbers, FocusPeak, resampleLuma, FOCUS_CROP_W, FOCUS_CROP_H, evaluateGuide, GuideSmoother, GateDebounce, MotionTracker, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
 let f = 0; const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
 const pose = (yaw: number, pitch = 0, roll = 0, reliability = 0.95) => ({ yawDeg: yaw, pitchDeg: pitch, rollDeg: roll, reliability, measurementGrade: true, reasons: [] as string[] });
 const LIM = { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 };
@@ -256,8 +256,23 @@ check("a much softer frame of the same content scores far lower", soft600.sharpn
 // The thresholds against the real readings they were set from (three sharp smile photos, and 2 px Gaussian copies):
 const sharpGate = (f: { sharpness: number; tenengrad: number }) => evaluateGuide(base({ sharpness: f.sharpness, tenengrad: f.tenengrad })).gates.find((g) => g.id === "sharp")!;
 check("his sharpest-to-softest real readings pass the gate", sharpGate({ sharpness: 29.8, tenengrad: 40.8 }).pass && sharpGate({ sharpness: 49.0, tenengrad: 65.7 }).pass);
-check("a 2 px blurred copy fails on both measures on two of the three photos", !sharpGate({ sharpness: 1.2, tenengrad: 13.7 }).pass);
+check("a 2 px blurred copy still passes on the edge measure, the intended leniency", sharpGate({ sharpness: 1.2, tenengrad: 13.7 }).pass);
+check("a frame soft on both measures is refused", !sharpGate({ sharpness: 0.9, tenengrad: 5 }).pass);
 check("one of the two measures clearing is enough, which is the intended leniency", sharpGate({ sharpness: 2.0, tenengrad: 20.4 }).pass);
-check("the gate names both measures and their limits", /of 8/.test(sharpGate({ sharpness: 30, tenengrad: 45 }).value) && /of 18/.test(sharpGate({ sharpness: 30, tenengrad: 45 }).value));
+check("the gate names both measures and their limits", /of 3/.test(sharpGate({ sharpness: 30, tenengrad: 45 }).value) && /of 8/.test(sharpGate({ sharpness: 30, tenengrad: 45 }).value));
+check("a live frame at the bottom of the useful range passes", sharpGate({ sharpness: 3.2, tenengrad: 9 }).pass);
+check("a frame with no usable focus reading is still refused", !sharpGate({ sharpness: 0.4, tenengrad: 2 }).pass);
+// The peak of the last frames, which is what the gate now sees: live video hunts for focus, so the sharpest recent frame
+// is the one a person means by "in focus".
+const pk = new FocusPeak(4);
+pk.push(0.5, 2); pk.push(1.2, 3); pk.push(0.8, 2.5);
+check("the peak keeps the sharpest recent frame, not the newest", pk.read().focus === 1.2 && pk.read().edges === 3);
+pk.push(9, 20);
+check("a sharp frame raises the reading immediately", pk.read().focus === 9 && pk.read().edges === 20);
+for (let i = 0; i < 5; i++) pk.push(0.2, 1);
+check("and it ages out of the window", pk.read().focus === 0.2 && pk.read().edges === 1);
+pk.push(null, null);
+check("missing readings do not enter the window", pk.read().focus === 0.2);
+{ const p2 = new FocusPeak(6); p2.push(0.6, 2); p2.push(0.4, 3); p2.push(4.1, 11); const r2 = p2.read(); check("one in-focus frame inside a second of soft ones is enough", sharpGate({ sharpness: r2.focus!, tenengrad: r2.edges! }).pass); }
 
 if (f) { console.log(`guide: ${f} FAILED`); process.exit(1); } else console.log("guide: all checks passed");
