@@ -1219,6 +1219,8 @@ export default function Studio() {
   const [caseId, setCaseId] = useState("");
   const runRef = useRef(0); // bumped by every new analysis and by Back, so a cancelled analysis cannot pull the user forward
   const sourceRef = useRef<"file" | "camera-single" | "camera-burst">("file");
+  /** A8.4: wall-clock seconds of the last reading, for the report line. Includes model load on the first photo of a session. */
+  const timingRef = useRef<{ total: number; face: number } | null>(null);
   // merged neighbours (very wide blobs) or slivers (very flat blobs) mean the outlines are not real single teeth
   const shapesPlausible = !!engine && engine.teeth.every((t) => t.bw / t.bh <= 1.3 && t.bw / t.bh >= 0.2) && Math.max(...engine.teeth.map((t) => t.area)) <= 2.2 * engine.medianArea;
   const rowSuspect = !!(engine as { rowSuspect?: boolean } | null)?.rowSuspect;
@@ -1345,6 +1347,7 @@ export default function Studio() {
         }
         if (runRef.current !== myRun) return; // user went Back or started another photo: drop this result
         setEngineDown(samEngineFailed);
+        timingRef.current = { total: (performance.now() - tA) / 1000, face: (tB - tA) / 1000 };
         if (!g.sam && !note && !samEngineFailed) {
           const pg = g.analysis.polygon, pxs = pg.map((q) => q.x), pys = pg.map((q) => q.y), mw = Math.max(...pxs) - Math.min(...pxs), mh = Math.max(...pys) - Math.min(...pys);
           if (mw / g.c.width < 0.16 || mh / Math.max(1, mw) < 0.09) { note = "Smile too narrow to read. Only a thin strip of teeth shows. Try a wider smile with the lips apart, closer to the camera, and tap to try again. No design is drawn."; perfLog("refused: mouth too small or too thin"); }
@@ -1762,7 +1765,7 @@ export default function Studio() {
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
-      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Overall confidence ${tier}. Source: ${sourceRef.current}.`,
+      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Overall confidence ${tier}. Source: ${sourceRef.current}.${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
       scaleLine: sc, consentRecorded: !!consentAt.current,
     });
   };

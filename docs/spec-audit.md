@@ -159,6 +159,6 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | A8.1 | Inspect before replacing; instrument failures; hypothesis + expected result + regression test per change | done but limited | eval-log.md | Done for gated changes since Nov 30; earlier work was less formal. |
 | A8.2 | No new model/library/dependency without justification | done and verified | open-items.md | Dependency added Dec 1: @electric-sql/pglite (dev only, DB tests). |
 | A8.3 | Do not claim code was tested unless it was; label implemented / simulated / mocked / untested | done but limited | docs and reports | The stability button click-through and the live DB are labelled untested. |
-| A8.4 | Report runtime, memory, model load time, latency | done but limited | studio timing line | Per-photo analysis time is shown; memory and model-load time are not reported. |
+| A8.4 | Report runtime, memory, model load time, latency | done but limited | studio timing line | The printed report now states the reading time on the device (wall clock, face step separately; includes model load on the first photo of a session). Peak memory is still not measured (no reliable browser API). Not click-tested in the full studio. |
 | A8.5 | Preserve a rollback path | done and verified | git, gh-pages build ids |  |
 | A9/10 | Order; stop optimising overlay looks until an independent benchmark exists | done but limited | merged-spec.md | Benchmark exists but is single-annotator and small. |
