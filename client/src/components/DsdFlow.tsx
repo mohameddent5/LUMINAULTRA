@@ -220,7 +220,7 @@ function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree 
   );
 }
 
-export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, card }: { agree?: { c: Consensus | null; running: boolean } | null; frameStats?: FrameStats | null; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; caseKey: string; muted: string; card: string }) {
+export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, card, guided }: { agree?: { c: Consensus | null; running: boolean } | null; frameStats?: FrameStats | null; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; caseKey: string; muted: string; card: string; guided?: boolean }) {
   const [step, setStep] = useState<"trace" | "design" | "report">("design");
   const tabs = [["design", "Design"], ["trace", "Tracing"], ["report", "Report"]] as const;
   const [calTxt, setCalTxt] = useState("");
@@ -238,7 +238,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
             className={`min-h-[44px] px-4 rounded-full border text-base flex-1 ${step === k ? "lu-btn text-white border-transparent" : "border-transparent"}`}>{l}</button>
         ))}
       </div>
-      <div hidden={step !== "trace"} className="space-y-3"><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} caseKey={caseKey} muted={muted} card={card} />}</div>
+      <div hidden={step !== "trace"} className="space-y-3">{guided && <p className={`text-sm ${muted}`} data-testid="trace-optional">A guided capture does not need any tracing: the design and the measurements are automatic. Open this only to change an outline by hand. Every change is logged and can be undone.</p>}<RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} caseKey={caseKey} muted={muted} card={card} />}</div>
       <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
       <div hidden={step !== "report"}><details className={`${card} rounded-2xl p-3`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Calibrate mm (optional)</summary>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Central incisor width in mm (caliper)

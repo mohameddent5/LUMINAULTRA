@@ -1,0 +1,24 @@
+/** Capture-session plan and repeatability report tests. Run with `npm run test:session`. */
+import { shotPlan, shotInstruction, summarize, reportLines, toCsv, subjectCode, type Shot } from "../client/src/lib/sessionReport";
+let f = 0; const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
+const plan = shotPlan("S01", ["Phone A", "Phone B"], ["ceiling", "window"]);
+check("2 phones x 2 lights x 3 yaws = 12 shots", plan.length === 12 && new Set(plan.map((p) => p.name)).size === 12);
+check("names follow the clinic protocol", plan[0].name === "S01_phone-a_L1_yaw0" && plan[11].name === "S01_phone-b_L2_yaw10");
+check("instruction mentions the head turn side", /left/.test(shotInstruction(plan[1])) && /right/.test(shotInstruction(plan[2])) && /straight on/.test(shotInstruction(plan[0])));
+check("subject code pads", subjectCode(3) === "S03");
+const rd = (count: number | null, cant: number | null, mid = 1, gum = 20): any => ({ refused: false, count, cant, midline: mid, gum, arc: "consonant", yawEst: 0, quality: 0.8 });
+const mk = (cants: (number | null)[], counts: (number | null)[], gums: number[] = []): Shot[] => cants.map((c, i) => ({ ...plan[i % 12], id: "x" + i, phone: i % 2 ? "B" : "A", light: i % 3 ? "y" : "z", yaw: [0, -10, 10][i % 3], name: "s" + i, reading: rd(counts[i], c, 1, gums[i] ?? 20) }));
+const good = summarize(mk([1, 1.5, 2, 1.2, 1.8, 2.2], [6, 6, 6, 6, 6, 6]));
+check("tight cant and constant count meet target", good[0].meetsTarget === true && good[1].meetsTarget === true);
+const bad = summarize(mk([1, 5, 2, 1.2, 1.8, 2.2], [6, 6, 7, 6, 6, 6]));
+check("cant range 4 and a count of 7 miss target", bad[0].meetsTarget === false && bad[1].meetsTarget === false);
+check("gum CV over 5% misses, constant gum meets", summarize(mk([1, 1, 1, 1, 1, 1], [6, 6, 6, 6, 6, 6], [20, 30, 25, 10, 20, 22]))[3].meetsTarget === false && good[3].meetsTarget === true);
+check("under 3 readings gives no verdict", summarize(mk([1, 2], [6, 6]))[1].meetsTarget === null);
+const lines = reportLines(mk([1, 5, 2, 1.2, 1.8, 2.2], [6, 6, 7, 6, 6, 6]));
+check("report names the verdicts and the limit", lines.some((l) => /NOT within target/.test(l)) && /within-subject repeatability only/.test(lines[lines.length - 1]) && /does not show accuracy/.test(lines[lines.length - 1]));
+const withRefusal = mk([1, 1, 1], [6, 6, 6]); withRefusal.push({ ...plan[3], reading: { ...rd(null, null), refused: true } } as Shot);
+check("refused shots are listed, not counted", reportLines(withRefusal).some((l) => /refused/.test(l)) && /3 of 4/.test(reportLines(withRefusal)[0]));
+const csv = toCsv("S01", mk([1, 2, 3], [6, 6, 6]));
+check("csv has the agreement-stats header and skips refused", csv.startsWith("subject,condition,metric,value\n") && !toCsv("S01", withRefusal).includes("s3,") && csv.split("\n").length > 5);
+check("only-factor ranges are computed", good[1].byFactor.phone !== null || good[1].byFactor.light !== null);
+if (f) { console.log(`session: ${f} FAILED`); process.exit(1); } else console.log("session: all checks passed");

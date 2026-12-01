@@ -1,5 +1,7 @@
 # Open items (running list, priority order)
 
+0. Guided capture needs one real session. The locked camera (batch 12) is unit-tested and its gate logic is tested on synthetic frames, but it has never run on a phone camera, and no repeat spread from real guided captures exists. One session in the Guided session panel on a phone produces the spread per metric and tells us whether the limits are loose enough to shoot and tight enough to matter. Everything else about repeatability waits on that number.
+
 Rules that apply to every item: held-out scoring first, fixed no-regression table, any photo that gets worse blocks a change, no deployment, private photos never in git, no overclaiming.
 
 1. Finder on a broken upper arch. HELD-OUT aa3fa16b (severe caries, broken upper front teeth): the finder locked onto the 9 LOWER front teeth, 0 of 6 marked teeth covered. Cause is tooth localisation, not the caries rule.

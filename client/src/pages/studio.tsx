@@ -53,6 +53,10 @@ import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOut
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
 import { measureRefineShift } from "@/lib/refineShift";
 import { jpegToPdf } from "@/lib/pdf";
+import { conditionsLine, type CaptureConditions } from "@/lib/captureGuide";
+import { SessionPanel } from "@/components/SessionPanel";
+import type { ShotReading } from "@/lib/sessionReport";
+import type { GuideShot } from "@/components/LiveCam";
 import { evaluateCapture, type CaptureQuality } from "@/lib/captureQuality";
 
 /* ------------------------------------------------------------------ text */
@@ -1219,7 +1223,7 @@ export default function Studio() {
   const [burstMsg, setBurstMsg] = useState("");
   const [caseId, setCaseId] = useState("");
   const runRef = useRef(0); // bumped by every new analysis and by Back, so a cancelled analysis cannot pull the user forward
-  const sourceRef = useRef<"file" | "camera-single" | "camera-burst">("file");
+  const sourceRef = useRef<"file" | "camera-guided" | "camera-single" | "camera-burst">("file");
   /** A8.4: wall-clock seconds of the last reading, for the report line. Includes model load on the first photo of a session. */
   const timingRef = useRef<{ total: number; face: number } | null>(null);
   // merged neighbours (very wide blobs) or slivers (very flat blobs) mean the outlines are not real single teeth
@@ -1297,6 +1301,19 @@ export default function Studio() {
   const [timing, setTiming] = useState<{ face: number; teeth: number } | null>(null);
   const [samOk, setSamOk] = useState(false);
   const [refining, setRefining] = useState<{ text: string; pct?: number } | null>(null);
+  /** Conditions stored with a guided capture; null means the photo was imported, so it was not taken under the guide. */
+  const [cond, setCond] = useState<CaptureConditions | null>(null);
+  const [sessionOpen, setSessionOpen] = useState(false);
+  const [shot, setShot] = useState<GuideShot | null>(null);
+  /** The current reading as one session shot, so a guided session can record it against the shot it was taken for. */
+  const sessionReading = useMemo<ShotReading | null>(() => {
+    if (!engine || !region) return null;
+    try {
+      const L = measureLines(autoLines({ face: analysis?.face || null, teeth: engine.teeth, region }).lines);
+      const nm = (id: string) => { const x = L.find((y) => y.id === id); return x && typeof x.num === "number" ? x.num : null; };
+      return { refused: !quality?.acceptable, count: engine.teeth.filter((x) => x.incisalDown).length, cant: nm("incisal-plane"), midline: nm("midline"), gum: null, arc: null, yawEst: cond?.yawDeg ?? null, quality: null };
+    } catch { return null; }
+  }, [engine, region, analysis, quality, cond]);
   const [refSec, setRefSec] = useState(0);
   useEffect(() => { if (!refining) { setRefSec(0); return; } const t0 = Date.now(); const id = setInterval(() => setRefSec(Math.round((Date.now() - t0) / 1000)), 1000); return () => clearInterval(id); }, [!!refining]); // eslint-disable-line react-hooks/exhaustive-deps
   const [vDims, setVDims] = useState<[number, number]>([4, 3]);
@@ -1371,6 +1388,7 @@ export default function Studio() {
   const onFile = async (f: File | undefined) => {
     if (!f) return;
     sourceRef.current = "file";
+    setCond(null); // an imported photo was not taken under the guide, and the report says so
     setFrameStats(null); setAgree(null);
     const url = URL.createObjectURL(f);
     try {
@@ -1767,7 +1785,7 @@ export default function Studio() {
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
-      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Overall confidence ${tier}. Source: ${sourceRef.current}.${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
+      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Overall confidence ${tier}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
       scaleLine: sc, consentRecorded: !!consentAt.current,
     });
   };
@@ -1866,6 +1884,7 @@ export default function Studio() {
           capture: quality
             ? { verified: quality.acceptable, reasons: quality.reasons, signals: quality.signals.map((x) => ({ id: x.id, ok: x.ok })) }
             : null,
+          guide: cond,
           tier,
           option: preset,
           edits: { smooth, straighten, balance, enamel, tooth: edits },
@@ -2019,10 +2038,12 @@ export default function Studio() {
             {cameraOn ? (
               <LiveCam
                 error={camError}
+                shot={shot ?? undefined}
                 onClose={() => setCameraOn(false)}
-                onSnapshot={(v, lm) => {
-                  const c = toCanvas(v, v.videoWidth, v.videoHeight, 1280);
-                  sourceRef.current = "camera-single";
+                onSnapshot={(frame, lm, conditions) => {
+                  const c = toCanvas(frame, frame.width, frame.height, 1280);
+                  sourceRef.current = "camera-guided";
+                  setCond(conditions);
                   setFrameStats(null); setAgree(null);
                   setCameraOn(false);
                   preloadSam(); // the heavy tooth models start only now, never competing with the face model
@@ -2036,6 +2057,9 @@ export default function Studio() {
               </div>
             ) : (
               <div className="grid sm:grid-cols-2 gap-4">
+                <p className={`text-sm sm:col-span-2 ${muted}`} data-testid="guide-explainer">
+                  The camera is locked: it will not take a photo until head angle, distance, framing, light, sharpness and a parted smile all pass together, and then it takes the photo by itself. That narrows the conditions photos are taken under; it does not make two sessions give identical numbers. A photo you already have is still accepted, and the report marks it as not captured under the guide.
+                </p>
                 <button className={`${primary} min-h-[140px] flex-col text-2xl`} onClick={() => { setCamError(false); setCameraOn(true); }}>
                   <Camera className="w-10 h-10" aria-hidden />
                   {t.openCamera}
@@ -2043,6 +2067,9 @@ export default function Studio() {
                 <button className={`${ghost} min-h-[140px] flex-col text-2xl`} onClick={() => fileRef.current?.click()}>
                   <ImagePlus className="w-10 h-10" aria-hidden />
                   {t.choosePhoto}
+                </button>
+                <button className={`${ghost} sm:col-span-2 min-h-[64px]`} onClick={() => setSessionOpen((x) => !x)} data-testid="session-toggle">
+                  {sessionOpen ? "Hide the guided session" : "Guided session: the same mouth under several phones, lights and head turns"}
                 </button>
                 <input
                   ref={fileRef}
@@ -2056,6 +2083,16 @@ export default function Studio() {
                   }}
                 />
               </div>
+            )}
+            {sessionOpen && !cameraOn && (
+              <SessionPanel
+                reading={sessionReading}
+                onShoot={(spec, subj) => {
+                  setShot(spec ? { targetYawDeg: spec.yaw, sessionShot: spec.name, shotLabel: `${subj} \u00b7 ${spec.name} \u00b7 ${spec.phone}, ${spec.light}` } : null);
+                  if (spec) { setCamError(false); setCameraOn(true); }
+                }}
+                onClose={() => setSessionOpen(false)}
+              />
             )}
             {camError && (
               <p role="alert" className="text-amber-200">
@@ -2095,6 +2132,11 @@ export default function Studio() {
             )}
             {step === 2 && !refining && (
               <>
+                <p className={`rounded-xl p-3 text-sm ${cond ? "bg-emerald-300/10 text-emerald-200" : "bg-amber-200/10 text-amber-200"}`} data-testid="capture-source">
+                  {cond
+                    ? `Captured under the guide (${cond.guide}). ${conditionsLine(cond)}`
+                    : "This photo was not captured under the guide: it was imported. The existing photo checks still apply, but the conditions it was taken under are unknown."}
+                </p>
                 {quality && (
                   <div
                     role="status"
@@ -2200,7 +2242,7 @@ export default function Studio() {
                 {samOk && engine && region && originalRef.current && (
                   <>
                   {timing && <p className="text-xs opacity-60" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` Detail: ${samReport.perf.join("; ")}.` : ""}</p>}
-                  <DesignGuard><DsdFlow agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                  <DesignGuard><DsdFlow guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),

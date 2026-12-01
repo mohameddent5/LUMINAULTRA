@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { getVideoLandmarker, getFaceDetector, alignCheck, onFaceProgress, liveReadout, type LM, type LiveReadout } from "@/lib/liveFace";
 import { openCamera } from "@/lib/camera";
+import { estimatePose } from "@/lib/poseDepth";
+import { laplacianVariance } from "@/lib/captureQuality";
+import { evaluateGuide, GuideLock, conditionsOf, gateChecklist, lumaStats, GUIDE_VERSION, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
 
 /**
  * The live camera screen, restored from the first Lumina Ultra build (ARCanvas.tsx, commit 436007c).
@@ -11,6 +14,11 @@ import { openCamera } from "@/lib/camera";
  * CPU, a failed model load is retried, the overlay text is no longer mirrored, and the invented numbers
  * (harmony score, fixed confidences, constants shown as results) are gone. Values here come straight from
  * the face landmarks and are in degrees or percent only. This is a live guide, not a diagnosis.
+ *
+ * Guided capture (Dec 1): the shutter is locked. The screen shows one instruction at a time until pose,
+ * distance, centring, brightness, glare, shadow, sharpness and a parted smile all hold together for a
+ * steady window; then it fires by itself and stores the conditions with the frame. This narrows the
+ * conditions a photo is taken under. It does not make two sessions give identical numbers.
  */
 
 type Ctx = CanvasRenderingContext2D;
@@ -85,7 +93,11 @@ function _unusedBars(g: Ctx, w: number, h: number, r: LiveReadout) {
   });
 }
 
-export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HTMLVideoElement, lm: LM | null) => void; onClose: () => void; error?: boolean }) {
+export interface GuideShot { targetYawDeg?: number | null; sessionShot?: string | null; shotLabel?: string }
+export function LiveCam({ onSnapshot, onClose, error, shot }: {
+  onSnapshot: (frame: HTMLCanvasElement, lm: LM | null, conditions: CaptureConditions) => void;
+  onClose: () => void; error?: boolean; shot?: GuideShot;
+}) {
   const vRef = useRef<HTMLVideoElement>(null);
   const cvRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -102,6 +114,13 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
   const [diag, setDiag] = useState("");
   const [align, setAlign] = useState("");
   const [stale, setStale] = useState(false);
+  const [guide, setGuide] = useState<{ cue: string; ready: boolean; progress: number; gates: { label: string; pass: boolean }[] } | null>(null);
+  const lock = useRef(new GuideLock());
+  const snapRef = useRef(onSnapshot); snapRef.current = onSnapshot;
+  const shotRef = useRef(shot); shotRef.current = shot;
+  const fired = useRef(false);
+  const mouthC = useRef<{ c: HTMLCanvasElement | null }>({ c: null });
+  const capC = useRef<HTMLCanvasElement | null>(null);
   // a phone can keep an old page for minutes: ask the server which build is current and say so if this one is older
   useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}build.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j?.id && j.id !== __BUILD_ID__) setStale(true); }).catch(() => {});
@@ -129,7 +148,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
   // tracking loop: same as the first build (rAF, overlay on every frame that has a face), plus retry and CPU fallback
   useEffect(() => {
     const frame: { c: HTMLCanvasElement | null } = { c: null };
-    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = localStorage.getItem("dbgGpu") ? "GPU" : "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false;
+    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = localStorage.getItem("dbgGpu") ? "GPU" : "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false, guideAt = 0;
     const load = async () => {
       for (let n = 0; !stop; n++) {
         try { lm = await getVideoLandmarker(delegate); setLoading(false); return; } catch { await new Promise((r) => setTimeout(r, Math.min(4000, 700 * (n + 1)))); }
@@ -187,7 +206,54 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
               }
               if (fl.dental) drawDental(g, f, W, H);
               if (fl.gingival) drawGingival(g, f, W, H);
-              
+
+              // guided capture: pose and geometry from the mesh, lighting and sharpness from this exact frozen frame
+              if (now - guideAt > 90 && !fired.current) {
+                guideAt = now;
+                const pose = estimatePose(f);
+                const mw = Math.hypot(f[291].x - f[61].x, (f[291].y - f[61].y) * (H / W));
+                const mcx = (f[61].x + f[291].x) / 2, mcy = (f[13].y + f[14].y) / 2;
+                const innerW = Math.hypot(f[308].x - f[78].x, (f[308].y - f[78].y) * (H / W));
+                const teethShow = innerW > 1e-4 ? Math.abs(f[14].y - f[13].y) * (H / W) / innerW : 0;
+                const fwNorm = Math.hypot(f[454].x - f[234].x, (f[454].y - f[234].y) * (H / W));
+                const edge = [10, 152, 234, 454, 61, 291, 33, 263].some((i) => Math.min(f[i].x, 1 - f[i].x, f[i].y, 1 - f[i].y) < 0.02);
+                const mwPx = mw * W;
+                const bw = Math.max(24, Math.round(mwPx * 1.5)), bh = Math.max(16, Math.round(mwPx));
+                const bx = Math.max(0, Math.min(W - bw, Math.round(mcx * W - bw / 2)));
+                const by = Math.max(0, Math.min(H - bh, Math.round(mcy * H - bh / 2)));
+                let luma: MouthLuma | null = null, sharpness: number | null = null;
+                if (bw >= 8 && bh >= 8) {
+                  if (!mouthC.current.c) mouthC.current.c = document.createElement("canvas");
+                  const mc = mouthC.current.c;
+                  const sc = Math.min(1, 320 / bw);
+                  const cw = Math.max(8, Math.round(bw * sc)), ch = Math.max(6, Math.round(bh * sc));
+                  if (mc.width !== cw || mc.height !== ch) { mc.width = cw; mc.height = ch; }
+                  try {
+                    const mg = mc.getContext("2d", { willReadFrequently: true })!;
+                    mg.drawImage(fc, bx, by, bw, bh, 0, 0, cw, ch);
+                    const d = mg.getImageData(0, 0, cw, ch).data;
+                    const lum = new Array<number>(cw * ch);
+                    for (let i = 0, k = 0; i < d.length; i += 4, k++) lum[k] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                    luma = lumaStats(lum, cw, ch);
+                    sharpness = laplacianVariance(lum, cw, ch);
+                  } catch { luma = null; sharpness = null; } // no pixel access, so the pixel gates stay closed
+                }
+                // the selfie view is mirrored, so flip yaw into the person's own frame; the sign convention itself is unverified without a phone
+                const gi: GuideInput = { pose: { ...pose, yawDeg: facing === "user" ? -pose.yawDeg : pose.yawDeg }, mouthWidth: mw, mouthCx: mcx, mouthCy: mcy, edge, teethShow, luma, sharpness, targetYawDeg: shotRef.current?.targetYawDeg ?? null };
+                const gr = evaluateGuide(gi);
+                const lk = lock.current.push(gr.ready, { x: mcx, y: mcy }, Math.max(1e-4, fwNorm), now);
+                setGuide({ cue: gr.cue, ready: gr.ready, progress: lk.progress, gates: gateChecklist(gr) });
+                if (lk.fire) {
+                  fired.current = true;
+                  const cond = conditionsOf(gi);
+                  cond.sessionShot = shotRef.current?.sessionShot ?? null;
+                  if (!capC.current) capC.current = document.createElement("canvas");
+                  const cc = capC.current;
+                  if (cc.width !== W || cc.height !== H) { cc.width = W; cc.height = H; }
+                  cc.getContext("2d")!.drawImage(fc, 0, 0);
+                  snapRef.current(cc, f, cond);
+                }
+              }
             }
           }
         }
@@ -201,7 +267,19 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
     return () => { stop = true; clearInterval(dog); };
   }, [facing]);
 
-  const snap = useCallback(() => { const v = vRef.current; if (v && v.videoWidth) onSnapshot(v, lastRaw.current); }, [onSnapshot]);
+  /** Manual capture is only offered when the guide is ready; the automatic fire is the normal path. */
+  const snap = useCallback(() => {
+    if (!guide?.ready || fired.current) return;
+    const v = vRef.current;
+    if (!v || !v.videoWidth) return;
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext("2d")!.drawImage(v, 0, 0);
+    fired.current = true;
+    const cond = conditionsOf({ pose: null, mouthWidth: 0, mouthCx: 0.5, mouthCy: 0.5, edge: false, teethShow: 0, luma: null, sharpness: null });
+    cond.sessionShot = shotRef.current?.sessionShot ?? null;
+    onSnapshot(c, lastRaw.current, cond);
+  }, [guide?.ready, onSnapshot]);
   const T = (k: keyof typeof tog, label: string) => (
     <button key={k} type="button" aria-pressed={tog[k]} onClick={() => setTog((s) => ({ ...s, [k]: !s[k] }))}
       style={{ color: "#fff", background: tog[k] ? "rgba(34,211,238,.18)" : "rgba(255,255,255,.06)", opacity: tog[k] ? 1 : 0.6 }} className={`flex items-center rounded-full border px-3 py-1.5 text-xs font-medium ${tog[k] ? "border-cyan-400/60" : "border-white/10"}`}>
@@ -235,6 +313,11 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
             ))}
           </div>
         )}
+        {guide && !guide.ready && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/3 z-10 text-center" data-testid="guide-cue-big">
+            <span className="rounded-2xl bg-black/65 px-5 py-2.5 text-lg font-semibold text-white drop-shadow">{guide.cue}</span>
+          </div>
+        )}
         {stale && (
           <button type="button" onClick={() => location.reload()} style={{ background: "#f59e0b", color: "#000" }} className="absolute inset-x-4 bottom-4 z-20 rounded-xl px-4 py-3 text-sm font-semibold">A newer version is ready. Tap to reload.</button>
         )}
@@ -242,6 +325,7 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
           <div>
             <h1 className="text-lg font-bold text-white">Lumina<span className="text-cyan-300">Ultra</span></h1>
             <p className="text-xs text-white/70">Live guide</p>
+            {shot?.shotLabel && <p className="mt-1 max-w-[52vw] text-xs font-semibold text-cyan-200" data-testid="shot-label">{shot.shotLabel}</p>}
           </div>
           <div className="flex gap-2">
             <button type="button" aria-label="Flip camera" style={{ background: "rgba(0,0,0,.55)", color: "#fff" }} className="rounded-full px-4 py-2 text-sm font-medium" onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))}>Flip</button>
@@ -266,7 +350,22 @@ export function LiveCam({ onSnapshot, onClose, error }: { onSnapshot: (video: HT
           <p className="mt-1 text-[10px] leading-snug text-white/40">From face landmarks: degrees, % of face or pupil distance. A live guide, not a diagnosis. Colours are our own cut-offs.{perf ? ` Tracking: ${perf}.` : ""}</p>
           <p className="mt-0.5 text-[10px] leading-snug text-white/35" data-testid="build-id">Build {__BUILD_ID__}{diag ? ` | ${diag}` : ""}{align ? ` | ${align}` : ""}</p>
         </div>
-        <button type="button" onClick={snap} data-testid="snapshot" style={{ background: "#22d3ee", color: "#000" }} className="w-full rounded-xl py-3.5 text-base font-semibold">Snapshot</button>
+        {guide && (
+          <div className="rounded-xl border border-white/10 bg-white/5 p-2.5" data-testid="guide">
+            <div className="flex items-center gap-2">
+              <span className={`h-2.5 w-2.5 rounded-full ${guide.ready ? "bg-emerald-400" : "bg-amber-400"}`} />
+              <span className="text-sm font-semibold" data-testid="guide-cue">{guide.ready ? (guide.progress > 0 ? "Hold still, taking the photo" : "Ready") : guide.cue}</span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] sm:grid-cols-5">
+              {guide.gates.map((g) => <span key={g.label} className={g.pass ? "text-emerald-300" : "text-white/45"}>{g.pass ? "\u2713" : "\u2022"} {g.label}</span>)}
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded bg-white/10"><div className="h-full bg-cyan-400" style={{ width: `${Math.round(guide.progress * 100)}%` }} /></div>
+          </div>
+        )}
+        <button type="button" onClick={snap} data-testid="snapshot" disabled={!guide?.ready} style={{ background: guide?.ready ? "#22d3ee" : "rgba(255,255,255,.12)", color: guide?.ready ? "#000" : "rgba(255,255,255,.6)" }} className="w-full rounded-xl py-3.5 text-base font-semibold disabled:cursor-not-allowed">
+          {guide?.ready ? "Take the photo now" : "Locked until the guide passes"}
+        </button>
+        <p className="text-[10px] leading-snug text-white/40">Guide {GUIDE_VERSION}. The shutter opens only when every condition holds for about a second, then it takes the photo itself. This narrows the capture conditions; it does not make two sessions give identical numbers. To use a photo you already have, close this and choose a photo: it is marked as not captured under the guide.</p>
       </div>
     </div>
   );
