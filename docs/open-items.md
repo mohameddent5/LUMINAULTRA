@@ -56,6 +56,12 @@ the printed period and the interproximal grooves.
 
 Still open after this batch:
 - The missed outer tooth on guided captures (finder change; needs the dev border gate with no photo worse).
+  Candidate root causes, to test in this order: (a) the prompt grid in samTeeth.ts spans fx 0.04 to 0.96 of the region,
+  so an outermost tooth that sits at the very edge of the mouth region may never receive a prompt point; (b) the tooth
+  may fall outside the inner-lip polygon that defines the region, so it is never searched at all; (c) the absolute
+  mask floor `area < 75` and the region-relative floors (0.004 * n at one stage, 0.001 * n at another) interact badly at
+  20-30 px teeth. Known measurement: on ex2 the finder returns 7 teeth at 29 px teeth and 8 at 85 px, so one tooth is
+  lost at his capture size.
 - Gum line and buccal corridor are still not found on many captures: unchanged, not fixed.
 - Axis tilt is still unclear on teeth whose three readings disagree.
 - Caliper scale: the four caliper photos and the two ruler-only close-ups give a tick period of about 5.9 to 7 px while
