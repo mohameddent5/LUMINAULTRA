@@ -76,6 +76,8 @@ export interface SamBox { x: number; y: number; w: number; h: number }
 export interface SamTeeth {
   /** set by samTeethRobust when the result was found on a rescaled canvas: coordinates are in that scaled frame (canvas size times scale) */
   scale?: number;
+  /** how many end teeth were added by the brightness profile (boxes, not traced outlines) */
+  endProfileAdded?: number;
   /** canvas sized, 0 = no tooth, 1..count = tooth id (left to right) */
   labels: Int32Array;
   w: number;
@@ -452,6 +454,7 @@ export async function samTeeth(
   // still returns nothing usable, a provisional box is used and labelled as one.
   // Off by default until the worker path is instrumented: on the main thread this adds the right teeth, but the app's own
   // reading is unchanged on his three photos, so the wiring into the worker is not proven yet. See docs/open-items.md.
+  let endProfileCount = 0;
   if (END_PROFILE_ON() && teeth.length >= 3) {
     const medW = [...teeth.map((t) => t.x1 - t.x0 + 1)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
     const medL = [...teeth.map((t) => t.lum)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
@@ -487,6 +490,7 @@ export async function samTeeth(
         });
         if (dup) continue;
         teeth = [...teeth, tooth].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
+        endProfileCount++;
         perfLog(`endprofile ${side < 0 ? "left" : "right"}: added ${tooth.x0}-${tooth.x1} (${overlaps ? "segmented" : "provisional box"}) from a ${c.width} px bump, ${c.widthShare.toFixed(2)} of a tooth, ${c.lumaShare.toFixed(2)} of the row's brightness`);
       }
     }
@@ -540,7 +544,7 @@ export async function samTeeth(
     .filter((k, i, arr) => arr.indexOf(k) === i && okShape(k) && k.lum > lt * 0.8 && k.red < rt * 1.2 && !teeth.includes(k) && k.cy > upBottom - 0.1 * bigH && k.y0 > upBottom - 0.35 * bigH)
     .map((t) => ({ x0: rx + t.x0 / (sc * Q), x1: rx + t.x1 / (sc * Q), y0: ry + t.y0 / (sc * Q), y1: ry + t.y1 / (sc * Q) }))
     .sort((a, b) => a.x0 - b.x0);
-  return { labels, w: canvas.width, h: canvas.height, count: teeth.length, boxes, lowerBoxes, upperRowSuspect, borders, ms: performance.now() - t0 };
+  return { labels, w: canvas.width, h: canvas.height, count: teeth.length, boxes, lowerBoxes, upperRowSuspect, borders, ms: performance.now() - t0, endProfileAdded: endProfileCount };
 }
 
 /** A result found only by a fallback must show at least this many upper teeth, else the frame stays refused (ex8 fallback gave 3 teeth, 2 of 10 borders right, 91 px median error: worse than refusing). NEITHER-sourced. */

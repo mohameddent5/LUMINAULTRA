@@ -765,6 +765,9 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 const GRADE_LIMIT_MS = 60000; // face + smile reading; a slow phone needs more than 25 s the first time (face engine start)
 const SAM_LIMIT_MS = 720000; // the ladder in samClient has its own stall watchdog (no sign of life) and a 240 s cap per try
 
+/** How many end teeth the brightness profile added on the most recent reading (0 when it did not run). */
+let lastEndProfileAdded = 0;
+
 export async function refineWithSam(g: Graded, onProgress?: (f: number) => void): Promise<Graded> {
   try {
     const c = g.c;
@@ -790,6 +793,7 @@ export async function refineWithSam(g: Graded, onProgress?: (f: number) => void)
     // (measured on ex13: it added three teeth on the retractor). So that case keeps the old reading.
     (globalThis as { __samEndProfile?: number }).__samEndProfile = g.analysis.face && !g.analysis.close ? 1 : 0;
     const sam = await samRead(sc, roi, onProgress);
+    lastEndProfileAdded = sam?.endProfileAdded ?? 0;
     const k = k0 * (sam?.scale ?? 1);
     if (!sam) { perfLog("reading ended with no usable tooth row on any pass"); return { ...g, sam: null }; }
     const region = buildRegion(c, g.analysis.polygon);
@@ -1230,6 +1234,7 @@ export default function Studio() {
   const [photoVersion, setPhotoVersion] = useState(0);
   /** last agreement-between-re-reads result for this photo, so the printed report can state it (null until the check is run) */
   const [stability, setStability] = useState<StabilityResult | null>(null);
+
   const [frameStats, setFrameStats] = useState<FrameStats | null>(null);
   const [agree, setAgree] = useState<{ c: Consensus | null; running: boolean } | null>(null);
   const guideRef = useRef<HTMLCanvasElement>(null);
@@ -1800,6 +1805,10 @@ export default function Studio() {
       // Only when the check was actually run on this photo: it measures agreement between re-reads, not accuracy, and the
       // report says so rather than presenting a stable count as a verified one.
       flags.push(`Agreement between re-reads (run by hand, optional): ${stabilityNote(stability)}`);
+    }
+    if (lastEndProfileAdded > 0) {
+      // The ends of the row came from a brightness profile, so their outlines are boxes rather than traced shapes.
+      flags.push(`${lastEndProfileAdded} tooth/teeth at the ends of the row were found by a brightness profile, not by the tooth model: their outline is a box, so treat the shape and width of ${lastEndProfileAdded === 1 ? "that tooth" : "those teeth"} as approximate, and check the gum and contact edges by eye.`);
     }
     if (engine) {
       // Gum-line consistency: the mask top IS the gum line where the gum is visible (measured), but as a line it can be

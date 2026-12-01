@@ -738,3 +738,18 @@ the app already knows are smiles.
 
 Limit that stays: a retracted clinical view still reads short at the ends. The profile cannot be trusted there, so the
 low-visibility end labels remain the honest answer for those photos.
+
+## Batch 30: the report says when an end tooth came from the brightness profile
+
+An added end tooth is a box, not a traced outline, so the report now says so whenever the profile added any:
+"<n> tooth/teeth at the ends of the row were found by a brightness profile, not by the tooth model: their outline is a box,
+so treat the shape and width of that tooth as approximate, and check the gum and contact edges by eye."
+
+Plumbing: samTeeth counts its own additions and returns endProfileAdded, the studio keeps it for the current reading and the
+report builder adds the line when it is above zero. Nothing else changes; a photo where the profile added nothing (every dev
+photo, and any no-face crop) carries no line.
+
+Checked by eye on his photo image-57ee5bed: the row now numbers 8, the two new boxes sit at the right end where he drew his
+pink marks, and the second one sits over a shadowed area that is genuinely hard to call from the photo alone. His mark says
+tooth, the zoom says lip-or-tooth, so the report line above is the honest middle: it says the shape there is a box and asks
+for the gum and contact edges to be checked by eye.
