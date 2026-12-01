@@ -153,7 +153,7 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | A5.3 | Lower confidence or abstain when constraints conflict with the image | done but limited | rowGuard | Row guard abstains; constraint-conflict scoring beyond that is not implemented. |
 | A6.1 | Capture guidance: distance, height, head position, smile position | done but limited | v40 capture tips | Tips exist in the capture flow; not a full protocol document. |
 | A6.2 | Detect posed / relaxed / retracted / other capture type | done but limited | captureType.ts | Heuristic plus user override; "retracted" and "other" are never auto-detected. |
-| A6.3 | Never combine measurements from different capture types | done but limited | - | Not enforced: capture type is unknown. |
+| A6.3 | Never combine measurements from different capture types | done but limited | Dec 1 consensus capture-type guard, test:screen | Multi-frame consensus pools only frames of the majority suggested capture type; the rest are counted as dropped. Capture type is a face-mesh heuristic (posed/relaxed/close-up; retracted only set by the user), so a retractor frame mixed in would not be caught. |
 | A6.4 | Distinguish capture-quality rejection from anatomical detection failure | done but limited | captureQuality.ts vs refuse paths | Separate messages exist; not exhaustively tested. |
 | A7 | Scale: no assumed iris; prefer calibration object; else ratios or px | done and verified | 4d01b1f + follow-up commit | See M11.3. |
 | A8.1 | Inspect before replacing; instrument failures; hypothesis + expected result + regression test per change | done but limited | eval-log.md | Done for gated changes since Nov 30; earlier work was less formal. |

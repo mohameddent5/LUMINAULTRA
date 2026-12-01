@@ -172,6 +172,14 @@ void row;
   check("hardware leaves the eye line and midline alone", !get(hw, "eye-line").unreliable && !get(hw, "midline").unreliable);
   check("hardware does not change the measured value", get(hw, "incisal-plane").value === get(clean, "incisal-plane").value);
 }
+// A6.3: frames of different capture types are never pooled
+{
+  const fr = (cap: string | undefined, mid: number): any => ({ nUp: 6, midMm: mid, gumMm: 1, arc: "consonant", flagged: false, cap });
+  const mixed = consensus([fr("posed", 1), fr("posed", 1.2), fr("posed", 0.9), fr("relaxed", 7), fr("relaxed", 8)]);
+  check("mixed capture types: only the majority type is pooled", !!mixed && mixed.nTotal === 5 && mixed.nUsed === 3 && !!mixed.mid && mixed.mid.med < 2);
+  check("all one type: nothing dropped", consensus([fr("posed", 1), fr("posed", 1), fr("posed", 1)])?.nUsed === 3);
+  check("no type recorded: frames still pool as before", consensus([fr(undefined, 1), fr(undefined, 1), fr(undefined, 1)])?.nUsed === 3);
+}
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));
 console.log(failed ? `screening: ${failed} FAILED` : "screening: all checks passed");
 process.exit(failed ? 1 : 0);

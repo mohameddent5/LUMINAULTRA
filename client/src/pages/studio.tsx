@@ -8,6 +8,7 @@ import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
+import { suggestCaptureType } from "@/lib/captureType";
 import { bracesSuspected, tooth_hardware, bracketProxy } from "@/lib/bracesCheck";
 import { engineConfidence, LOW_CONFIDENCE } from "@/lib/toothConfidence";
 import { INTENDED_USE } from "@/lib/intendedUse";
@@ -1506,12 +1507,13 @@ export default function Studio() {
     setBusy(false);
     setStep(2);
     // extra frames of the same smile, analysed after the first result is on screen; the Report shows their agreement when ready
+    const capOf = (inp: { face: any }) => { const lo5 = inp.face?.lowerLip && inp.face.lowerLip.length > 5 ? inp.face.lowerLip[5] : null, up0 = inp.face?.marks?.upperLip; return suggestCaptureType({ hasFace: !!inp.face, lipGapIris: lo5 && up0 && inp.face?.irisPx ? Math.hypot(lo5.x - up0.x, lo5.y - up0.y) / inp.face.irisPx : null }).type; };
     const toRes = (g: Graded): FrameRes | null => {
       if (!g.engine || !g.region) return null;
       const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
       const a = autoLines(inp), fs2 = measureLines(a.lines);
       const arc = smileArcFindings(inp).find((x) => x.id === "smile-arc")?.value.split(" ")[0] ?? null;
-      return { nUp: g.engine.teeth.filter((t) => t.incisalDown).length, midMm: a.trusted ? fs2.find((x) => x.id === "midline")?.num ?? null : null, gumMm: fs2.find((x) => x.id === "gum-show")?.num ?? null, arc, flagged: checkTeeth(g.engine).length > 0, conf: g.quality ? g.quality.score : null };
+      return { nUp: g.engine.teeth.filter((t) => t.incisalDown).length, midMm: a.trusted ? fs2.find((x) => x.id === "midline")?.num ?? null : null, gumMm: fs2.find((x) => x.id === "gum-show")?.num ?? null, arc, flagged: checkTeeth(g.engine).length > 0, conf: g.quality ? g.quality.score : null, cap: capOf(inp) };
     };
     const first = toRes(withSam);
     if (first && extras.length >= 2) {

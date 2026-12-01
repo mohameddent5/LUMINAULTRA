@@ -4,7 +4,7 @@
  * Rules (plain majority and the median, no tuned thresholds): frames whose upper-tooth count differs from the most common count are dropped,
  * the remaining frames give the median and the robust spread (MAD) of each number, and a quantity is reported only when a majority of the frames agree on it.
  */
-export interface FrameRes { nUp: number; midMm: number | null; gumMm: number | null; arc: string | null; flagged: boolean; /** measured capture-quality score of this frame (0-1), used to weight the median; plain median when any kept frame lacks it */ conf?: number | null }
+export interface FrameRes { nUp: number; midMm: number | null; gumMm: number | null; arc: string | null; flagged: boolean; /** measured capture-quality score of this frame (0-1), used to weight the median; plain median when any kept frame lacks it */ conf?: number | null; /** A6.3: suggested capture type of this frame; frames of different types are never pooled */ cap?: string }
 export interface Agg { med: number; mad: number; n: number }
 export interface Consensus {
   nTotal: number; nUsed: number;
@@ -37,7 +37,17 @@ const agg = (a: number[], total: number, w?: number[]): Agg | null => {
 };
 const mode = <T,>(a: T[]): { v: T; k: number } | null => { let b: { v: T; k: number } | null = null; for (const v of a.filter((x, i) => a.indexOf(x) === i)) { const k = a.filter((x) => x === v).length; if (!b || k > b.k) b = { v, k }; } return b; };
 
-export function consensus(frames: FrameRes[]): Consensus | null {
+/**
+ * A6.3: measurements from different capture types are never combined. Only frames of the most common capture type
+ * are pooled (frames without a type count as one group); the dropped frames are reported in nTotal vs nUsed.
+ */
+function sameCapture(frames: FrameRes[]): FrameRes[] {
+  const t = mode(frames.map((f) => f.cap ?? ""));
+  return t ? frames.filter((f) => (f.cap ?? "") === t.v) : frames;
+}
+
+export function consensus(all: FrameRes[]): Consensus | null {
+  const frames = sameCapture(all);
   if (frames.length < 3) return null;
   const m = mode(frames.map((f) => f.nUp));
   if (!m) return null;
@@ -46,7 +56,7 @@ export function consensus(frames: FrameRes[]): Consensus | null {
   const n = frames.length;
   const am = mode(kept.map((f) => f.arc).filter((x): x is string => !!x));
   return {
-    nTotal: n, nUsed: kept.length,
+    nTotal: all.length, nUsed: kept.length,
     count: m.k > n / 2 ? { mode: m.v, agree: m.k } : null,
     mid: (() => { const p = kept.filter((f) => f.midMm !== null); return agg(p.map((f) => Math.abs(f.midMm as number)), n, p.map((f) => f.conf ?? NaN)); })(),
     gum: (() => { const p = kept.filter((f) => f.gumMm !== null); return agg(p.map((f) => f.gumMm as number), n, p.map((f) => f.conf ?? NaN)); })(),

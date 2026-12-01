@@ -339,3 +339,6 @@ Since the finder cannot recover the shadowed outer premolars (attempts 1-3 above
 
 ## M8.2 workaround, Dec 1
 Bracket masking still needs labelled bracket photos. Instead, screen() marks the incisal-plane, incisal-asym and smile-arc rows unreliable and adds an "appliance" note when the hardware-share rule (3+ teeth and 40%+ with edge/blue-cast share >= 0.12) fires on the tooth masks. Measured values are unchanged; finder untouched. Dev-set braces call on 6 spot-checked photos: 1 true (ex19), 5 false. Limits: heuristic, may false-alarm on specular enamel; blue-box half of bracesSuspected needs the erased bitmap and is not used in the report rows.
+
+## A6.3 guard, Dec 1
+consensus() now pools only frames of the majority suggested capture type (FrameRes.cap, from suggestCaptureType per frame). Limit: heuristic type, retracted views are user-set only. Stale comment in metricStates.ts (said no classifier existed) corrected.

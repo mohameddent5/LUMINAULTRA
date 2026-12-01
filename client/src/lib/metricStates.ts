@@ -9,9 +9,9 @@
  * (with the row/design value as evidence) or ABSTAINED with explicit reasons,
  * and the report shows the observed share of the weighted metric set.
  *
- * Capture type: the app has no retracted/relaxed classifier yet, so every
- * photo is treated as a posed smile. The withholdInCaptureTypes rules are
- * therefore inert until a classifier exists (tracked in docs/open-items.md).
+ * Capture type: suggested from the face mesh (captureType.ts: posed, relaxed, close-up); "retracted" is only
+ * ever set by the user, since a retractor photo cannot be recognised automatically. The withholdInCaptureTypes
+ * rules apply to whatever type the report passes in.
  */
 import { METRIC_REGISTRY, TOTAL_WEIGHT } from "./confidenceTiers";
 import type { FdiInventory } from "./fdiInventory";
