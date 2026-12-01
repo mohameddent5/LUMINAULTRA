@@ -15,6 +15,7 @@ import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 import { cachedBytes, SAM_FILES } from "./modelStore";
+import { checkModelBytes } from "./modelHash";
 
 type Cvs = HTMLCanvasElement | OffscreenCanvas;
 /** A scratch canvas that works on the page and inside a worker. */
@@ -43,8 +44,14 @@ function load() {
       const [eb, db, wb] = await Promise.all([cachedBytes(ENC_URL), cachedBytes(DEC_URL), cachedBytes(SAM_FILES[2].url)]);
       if (wb) (ort.env.wasm as { wasmBinary?: Uint8Array }).wasmBinary = wb;
       samStage = "starting the tooth models";
-      const enc = eb ? await ort.InferenceSession.create(eb, opt) : await ort.InferenceSession.create(ENC_URL, opt);
-      const dec = db ? await ort.InferenceSession.create(db, opt) : await ort.InferenceSession.create(DEC_URL, opt);
+      // S3.5: verify the SHA-256 of each model before the engine sees it (fetch the bytes ourselves when not cached)
+      const bytesOf = async (cached: Uint8Array | null, url: string, name: string) => {
+        const b = cached ?? new Uint8Array(await (await fetch(url)).arrayBuffer());
+        if ((await checkModelBytes(name, b)) === "mismatch") throw new Error(`${name} failed its integrity check (SHA-256 does not match); clear the site data and reload`);
+        return b;
+      };
+      const enc = await ort.InferenceSession.create(await bytesOf(eb, ENC_URL, "mobilesam_encoder.onnx"), opt);
+      const dec = await ort.InferenceSession.create(await bytesOf(db, DEC_URL, "mobilesam_decoder.onnx"), opt);
       samStage = "models ready";
       return { enc, dec };
     })().catch((e) => {

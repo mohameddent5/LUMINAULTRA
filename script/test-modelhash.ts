@@ -1,0 +1,12 @@
+import { readFileSync } from "node:fs";
+import { checkModelBytes } from "../client/src/lib/modelHash";
+let failed = 0;
+const check = (n: string, ok: boolean) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}`); if (!ok) failed++; };
+const enc = new Uint8Array(readFileSync("client/public/models/mobilesam_encoder.onnx"));
+check("the real encoder matches its pinned hash", (await checkModelBytes("mobilesam_encoder.onnx", enc)) === "ok");
+const bad = enc.slice(); bad[1000] ^= 1;
+check("one flipped bit is a mismatch", (await checkModelBytes("mobilesam_encoder.onnx", bad)) === "mismatch");
+check("the encoder bytes do not pass as the decoder", (await checkModelBytes("mobilesam_decoder.onnx", enc)) === "mismatch");
+check("an unlisted file is unchecked, not ok", (await checkModelBytes("other.onnx", enc)) === "unchecked");
+console.log(failed ? `modelhash: ${failed} FAILED` : "modelhash: all checks passed");
+process.exit(failed ? 1 : 0);
