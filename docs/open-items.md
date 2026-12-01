@@ -512,3 +512,28 @@ from Mohamed still matters: a photo-to-photo scale that varies by 15% cannot be 
 
 The design's mm column on these photos is still the assumed 8.5 mm scale (`scaleTag` null), so those mm numbers are not
 measurements and are not reported as such.
+
+## Dec 1, 4:20 PM: row-anchor experiment (measured, NOT shipped)
+
+Tested the row-anchor defect above. Two variants, both measured on the 16 dev photos at capture scale (k=0.35), same
+harness, same seed-free path, paired against the baseline table:
+
+1. **Full rule** (anchor the row on the band holding the most tooth-shaped masks, tie-break on area):
+   ex6 8 -> 10 teeth, ex13 10 -> 11, ex14 5 -> 5 (different row: widths 22/43/52/21/28 px became 20/26/26/20/27), ex19
+   6 -> 5. The other 12 photos byte-identical.
+2. **Conservative rule** (switch bands only when the largest mask's band cannot make a row, fewer than 3 teeth):
+   ex6 10, ex13 11, ex14 and ex19 unchanged from variant 1, so the switch fires on ex19 for the same reason; it is not a
+   tie-break artefact.
+
+**Neither is shipped.** Variant 1 loses a tooth on ex19, and the rule is any photo worse blocks a change. Variant 2 also
+failed its own purpose: on the high-res ruler photo, the photo it was written for, it still returns no row (the band it
+switches to is then cut by the deep-bite split), so it is an unearned change with no measured gain.
+
+What this leaves: the +2 on ex6 and +1 on ex13 are real and are the closest thing yet to "it missed one tooth", but the
+cost on ex19 is real too, and I have no ground truth that says which count is right on ex19 (its 8 border labels are
+boundary positions, not a tooth count). The next step is not another anchor rule: it is a tooth-count truth for the photos
+where the two bands disagree, which needs a person to say how many teeth are in the row.
+
+The band count itself is now visible in the eval-only diagnosis (`globalThis.__samDiag`, off in the app, no behaviour
+change): it records the region, the grid extent, the area floors, the brightness/redness cut-offs and, for every distinct
+mask, its box, area, mean luminance, mean redness, IoU and the one gate that rejected it.
