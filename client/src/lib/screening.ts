@@ -71,6 +71,23 @@ export interface RefLines {
   pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean };
 }
 
+/**
+ * M11.2: rows whose number is projected geometry that a head turn distorts.
+ * Roll-based rows (eye line, mouth-corner line) are not here: roll is handled
+ * by subtracting the eye line, and it does not shrink widths the way yaw does.
+ */
+export const POSE_WITHHELD_IDS = new Set([
+  "midline",
+  "midline-angle",
+  "incisal-plane",
+  "incisal-asym",
+  "gum-show",
+  "buccal",
+  "thirds",
+  "lower-third",
+  "smile-arc",
+]);
+
 const wrap90 = (a: number) => { while (a > 90) a -= 180; while (a < -90) a += 180; return a; };
 
 /** Findings from a set of reference lines. Used for the automatic lines and again after the dentist drags them. */
@@ -172,6 +189,18 @@ export function measureLines(L: RefLines): Finding[] {
         level: "note",
         note: `${goal}. Measured as a share of a central incisor's width, so the mm band cannot be applied: millimetres only after caliper calibration (enter a measured central width), never from an assumed iris or tooth width.`,
       });
+    }
+  }
+  // M11.2: past +/-10 deg of yaw or pitch the projected geometry behind these
+  // numbers is not trustworthy, so the number is withheld and the row says why.
+  // The value text and the raw num both go, so nothing downstream can quote it;
+  // the row keeps its note and the head-pose row asks for a square-on re-shoot.
+  if (pose && pose.reliability >= 0.5 && (Math.abs(pose.yawDeg) > 10 || Math.abs(pose.pitchDeg) > 10)) {
+    const why = `head turned ${r1(Math.abs(pose.yawDeg))}° sideways and ${r1(Math.abs(pose.pitchDeg))}° up or down, over the 10° limit this number needs; re-shoot facing the camera square-on`;
+    for (const f of out) {
+      if (!POSE_WITHHELD_IDS.has(f.id)) continue;
+      f.unreliable = f.unreliable ? `${f.unreliable}; ${why}` : why;
+      delete f.num;
     }
   }
   // cross-checks between independent estimates: a number that fails one is shown as not reliable

@@ -141,6 +141,18 @@ void row;
   check("consensus: without weights the same frames give the plain median", !!uc.mid && Math.abs(uc.mid.med - 4.0) < 1e-9);
   check("consensus: a single missing weight falls back to the plain median", (() => { const m = consensus([W(0.2, 1), W(0.3, 1), { nUp: 6, midMm: 4.0, gumMm: 4, arc: "consonant", flagged: false }, W(4.1, 0.1), W(4.2, 0.1)])!; return !!m.mid && Math.abs(m.mid.med - 4.0) < 1e-9; })());
 }
+{
+  // M11.2: past 10 deg yaw/pitch, pose-sensitive numbers are withheld
+  const P = (yawDeg: number, pitchDeg = 0): any => ({ ...face(), pose: { yawDeg, pitchDeg, rollDeg: 0, reliability: 0.8, measurementGrade: Math.abs(yawDeg) <= 10 && Math.abs(pitchDeg) <= 10 } });
+  const a = screen({ face: P(15), teeth: teeth(0, 14), region });
+  const m = get(a, "midline");
+  check("yaw 15: midline withheld with a reason and no num", !!m.unreliable && m.num === undefined && /square-on/.test(m.unreliable));
+  check("yaw 15: eye line (roll) is not withheld", !get(a, "eye-line").unreliable);
+  const b = screen({ face: P(0, 12), teeth: teeth(), region });
+  check("pitch 12: incisal plane withheld", !!get(b, "incisal-plane").unreliable);
+  const c = screen({ face: P(8), teeth: teeth(0, 14), region });
+  check("yaw 8: midline still reported", !get(c, "midline").unreliable);
+}
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));
 console.log(failed ? `screening: ${failed} FAILED` : "screening: all checks passed");
 process.exit(failed ? 1 : 0);
