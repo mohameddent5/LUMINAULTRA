@@ -68,3 +68,10 @@ let lastEngine: TeethEngine | null = null;
 };
 
 (globalThis as { __norm?: (c: HTMLCanvasElement) => unknown }).__norm = (c: HTMLCanvasElement) => { const g = c.getContext("2d")!; const im = g.getImageData(0, 0, c.width, c.height); const info = normalizeRgba(im.data); g.putImageData(im, 0, 0); return info; };
+
+/** Standalone mount of the contour editor so its pointer handling can be tested headless (the studio page hangs headless). */
+(globalThis as { __mountContour?: (src: HTMLCanvasElement, contours: { x: number; y: number }[][]) => void }).__mountContour = async (src, contours) => {
+  const React = await import("react"); const { createRoot } = await import("react-dom/client"); const { ContourEditor } = await import("./components/ContourEditor");
+  let el = document.getElementById("mnt"); if (!el) { el = document.createElement("div"); el.id = "mnt"; el.style.width = "800px"; document.body.appendChild(el); }
+  createRoot(el).render(React.createElement(ContourEditor, { src, contours, caseKey: "t", muted: "", card: "" }));
+};

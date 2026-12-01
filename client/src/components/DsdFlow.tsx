@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { ContourEditor } from "@/components/ContourEditor";
+import { tracedContours } from "@/lib/designDraw";
 import { suggestCaptureType, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
 import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
@@ -225,6 +227,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
   const ratioSet: RatioSetId = "red75"; // one default; the width-ratio selector was removed
   const cm = parseFloat(calTxt.replace(",", "."));
   const calMm = cm > 3 && cm < 15 ? cm : undefined;
+  const traceContours = useMemo(() => { try { const dd = autoDesign(input, src, calMm); return dd ? tracedContours(dd).map((t) => t.pts) : null; } catch { return null; } }, [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
   return (
     <div className="space-y-3" data-testid="dsd-flow">
@@ -234,7 +237,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
             className={`min-h-[44px] px-4 rounded-full border text-base flex-1 ${step === k ? "lu-btn text-white border-transparent" : "border-transparent"}`}>{l}</button>
         ))}
       </div>
-      <div hidden={step !== "trace"}><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} /></div>
+      <div hidden={step !== "trace"} className="space-y-3"><RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} caseKey={caseKey} muted={muted} card={card} />}</div>
       <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
       <div hidden={step !== "report"}><details className={`${card} rounded-2xl p-3`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Calibrate mm (optional)</summary>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Central incisor width in mm (caliper)
