@@ -35,3 +35,4 @@ gain.
   annotation-protocol.md).
 | Nov 30 | M12 full baseline (no code change; measurement only) | none | 18 dev photos x 5 variants | count spread median 1 max 5; cant median 0.97 deg max 7.13; midline/gum only on 2 wide photos | BASELINE RECORDED |
 | Nov 30 | M9 lesion/brace flag measurement (no code change) | none | per-photo flag counts vs single-annotator classes | caries flag 2/4 decay-class, 4/14 non-decay-class; braces 2/3 + 1 FP | MEASURED, reported |
+| Dec 1 | M11.4 linear-light gray-world WB + median-exposure normalisation before the finder (photometric.ts) | applied to the canvas before __sam in the dev harness | border gate, 16 dev photos, vs reg_base | 111 -> 113 hits; worse: ex4 7->6, ex5 4->3, ex13 10->9, ex14 9->7, ex17 6->5, ex18 9->8; better: ex2, ex8 (0->5), ex12, ex15 | NOT SHIPPED (no-photo-worse rule). Locked set not used. |

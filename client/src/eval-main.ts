@@ -7,6 +7,7 @@
 import { samTeethRobust, type SamBox, type SamTeeth } from "./lib/samTeeth";
 import { gradeFrame, refineWithSam } from "./pages/studio";
 import { autoLines, measureLines } from "./lib/screening";
+import { normalizeRgba } from "./lib/photometric";
 import { runStability, stabilityNote } from "./lib/stability";
 import { lesionFlags } from "./lib/lesionFlags";
 import { bracesSuspected, bracketProxy } from "./lib/bracesCheck";
@@ -65,3 +66,5 @@ let lastEngine: TeethEngine | null = null;
   const r = await samTeethRobust(c, roi);
   return { roi, count: r?.count ?? null, boxes: r?.boxes ?? null, perf: ((globalThis as { __samPerf?: string[] }).__samPerf || []).filter((x) => /outer|pool|pass|row/.test(x)) };
 };
+
+(globalThis as { __norm?: (c: HTMLCanvasElement) => unknown }).__norm = (c: HTMLCanvasElement) => { const g = c.getContext("2d")!; const im = g.getImageData(0, 0, c.width, c.height); const info = normalizeRgba(im.data); g.putImageData(im, 0, 0); return info; };
