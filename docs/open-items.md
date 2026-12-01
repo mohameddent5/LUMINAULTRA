@@ -702,3 +702,18 @@ a tooth width) is kept.
 
 Next: that guard, then the same gate, then the flag goes on. His own three photos are the positive set; ex13 is the negative
 one that has to keep reading 10.
+
+## Retractor guard, first attempt: rejected by measurement
+
+Tried "a crown is brighter at its biting edge than at its gum end, a retractor is flat": refuse an end candidate when the
+bottom third of the band is less than 5 luma above the top third AND the row spread is under 10.
+
+Measured: ex2 loses the end tooth it had just gained (back to 7) and ex13 keeps all three retractor teeth (still 13). The
+guard is exactly backwards for this data, so it is removed rather than kept and tuned. The vertical-gradient assumption does
+not hold on these crops: the biting edge of a shadowed end tooth is not reliably brighter than its gum end.
+
+Next guard to try, in order: (1) the mouth opening: an end candidate outside the detected mouth corners is not in the mouth,
+so on a retracted view the retractor sits beyond the corner and is refused; that needs the face landmarks, which his photos
+have and the dev crops do not, so it protects the real use case and leaves the dev gate unchanged; (2) saturation, since
+retractor plastic is neutral and enamel is slightly yellow. The flag stays off until one of them keeps his gains and ex13's
+10.
