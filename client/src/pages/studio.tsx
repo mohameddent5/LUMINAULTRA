@@ -49,6 +49,7 @@ import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
 import { warmFace } from "@/lib/liveFace";
 import { LiveCam } from "@/components/LiveCam";
+import { geometryChecks, geometrySummary } from "@/lib/geometryChecks";
 import { openCamera, describeCameraError, watchStreamEnded } from "@/lib/camera";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
@@ -1787,6 +1788,12 @@ export default function Studio() {
       flags.push(`Braces or brackets look present on about ${nHw} of ${engine.teeth.length} teeth: outlines are less reliable there.${bracketProxy(engine).length ? ` Bracket-like marks (proxy, smoke test only, not validated localization) on ${bracketProxy(engine).length} teeth.` : ""}`);
     }
     if (engine && weakTeeth(engine).length) flags.push(`Weak outline on ${weakTeeth(engine).length} of ${engine.teeth.length} teeth (heuristic confidence under ${LOW_CONFIDENCE}, from mask solidity, edge contrast, size and grain): ${weakTeeth(engine).map((t) => `#${t.id}`).join(", ")}. Check those outlines by eye.`);
+    if (engine) {
+      // Our own geometry checks over the outlines we already have: a contradiction is named on the report instead of
+      // passing as a clean result. Nothing here adds a tooth, moves an outline or changes a number.
+      const geo = geometryChecks(engine.teeth.filter((t) => t.incisalDown).map((t) => ({ id: t.id, cx: t.cx, bw: t.bw, bh: t.bh })));
+      if (geo.length) { flags.push(geometrySummary(geo)); for (const g of geo) flags.push(g.label); }
+    }
     else if (engine && lesionFlags(engine).length) flags.push(`Possible decay colour cue on ${lesionFlags(engine).length} tooth/teeth: possible, needs clinical exam (colour only, not a diagnosis; ~29% of non-decay dev photos also carry a flag). ${INVESTIGATIONAL.en}`);
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
