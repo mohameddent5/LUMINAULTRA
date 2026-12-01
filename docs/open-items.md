@@ -875,3 +875,10 @@ hardware or browser autofocus problem), no threshold fixes that, which is why th
 ## Batch 36: geometry check reference width
 
 Live capture (1920x1080 guided): the report said outlines 4 and 5 (45 px) "probably span two teeth" against a row median of 28 px. The outline image showed they were the two correct centrals; the median was pulled down by small outlines on the shadowed corners. The reference is now the median of the middle (up to 4) outlines. Not fixed: the tall yellow tooth beside the left small outlines and a pale tooth on the right were not outlined at all (finder miss), and the small end outlines sit on dark shadow. Needs the original photo to work on under the dev border gate.
+
+## Batch 37: shadow-end guard tried and reverted
+
+Idea: drop a small, dim end mask (narrower than a share of the middle teeth and darker than them) so shadow shapes in the mouth corners are never taken as teeth. Scored on the dev border gate (14 px tolerance, hits against the frozen labels, k=0.35) with the guard on and off in the same build:
+- first version (width < 0.6, luma < 0.8 of the middle four, up to 4 drops): ex2 7->6, ex4 6->5, ex5 5->4, ex12 8->5, ex13 11->9 teeth.
+- strict version (width < 0.5, luma < 0.7, 2 drops): ex2 hits 8 -> 7 and ex7 2 -> 1. Both photos lose a tooth that matches a hand-marked border.
+So small dim end masks are real teeth on the dev photos as often as shadow, and the gate fails. Reverted, finder unchanged. A separator needs a cue other than width and brightness (for example a tooth-edge pair or enamel colour), and the original capture of the failing case. Scoring harness: ~/e2e/score.py (not in git, uses private labels).
