@@ -537,3 +537,21 @@ where the two bands disagree, which needs a person to say how many teeth are in 
 The band count itself is now visible in the eval-only diagnosis (`globalThis.__samDiag`, off in the app, no behaviour
 change): it records the region, the grid extent, the area floors, the brightness/redness cut-offs and, for every distinct
 mask, its box, area, mean luminance, mean redness, IoU and the one gate that rejected it.
+
+## Dec 1, 4:26 PM: caliper ground truth from Mohamed (validation anchor)
+
+Mohamed's own caliper reading of his central incisor: **12 mm long, 8 mm wide**. That matches my ruler-photo estimate on the
+high-res photo (8.0 mm wide +-0.7) and it settles the scale question that the 1.7x tick/numeral conflict had left open.
+
+How it is used: as the **validation anchor only**. Nothing is tuned on it, and nothing is tuned on the locked set (ex20-27).
+The scale chain stays: mm only from a validated caliper calibration, and any row without that tag keeps saying "assumed
+8.5 mm central". The 8 mm width is now the number the app's central-incisor width is checked against, and 12 mm gives the
+crown height a reference for the first time (the app had no validated crown-height reference before).
+
+## Dec 1: numbered tooth-count overlays for him (3 of his own photos, his own mouth)
+
+The finder's own reading at his capture size, numbered, for him to correct:
+- image-57ee5bed: 6 upper teeth, region 266 px wide, the row stops well short of the right end of the region.
+- image-d908c963: 7 upper teeth, region 286 px wide.
+- image-2df0b79f: 6 upper teeth, region 235 px wide.
+Files: /downloads/count-image-*.png, mouth crops only, no face beyond the mouth, his own mouth.
