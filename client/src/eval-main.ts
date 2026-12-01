@@ -54,3 +54,14 @@ let lastEngine: TeethEngine | null = null;
   const r = await runStability(canvas, orig, async (c) => { const m = (await (globalThis as any).__metrics(c)) as { nUp: number } | null; return m ? m.nUp : null; });
   return { ...r, note: stabilityNote(r) };
 };
+
+/** Diagnostics: the studio's own ROI, finder on the main thread (worker perf logs are invisible), returns the perf log. */
+(globalThis as { __samDiag?: (c: HTMLCanvasElement) => Promise<unknown> }).__samDiag = async (c: HTMLCanvasElement) => {
+  const g = await gradeFrame(c);
+  const k0 = Math.min(1, 1280 / Math.max(c.width, c.height));
+  const xs = g.analysis.polygon.map((p) => p.x * k0), ys = g.analysis.polygon.map((p) => p.y * k0);
+  const mw = Math.max(...xs) - Math.min(...xs), mh = Math.max(...ys) - Math.min(...ys);
+  const roi = g.analysis.close ? null : { x: Math.min(...xs) - mw * 0.1, y: Math.min(...ys) - mh * 0.3, w: mw * 1.2, h: mh * 1.6 };
+  const r = await samTeethRobust(c, roi);
+  return { roi, count: r?.count ?? null, boxes: r?.boxes ?? null, perf: ((globalThis as { __samPerf?: string[] }).__samPerf || []).filter((x) => /outer|pool|pass|row/.test(x)) };
+};
