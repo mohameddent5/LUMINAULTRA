@@ -3,7 +3,7 @@ import { getVideoLandmarker, getFaceDetector, alignCheck, onFaceProgress, liveRe
 import { openCamera } from "@/lib/camera";
 import { estimatePose } from "@/lib/poseDepth";
 import { laplacianVariance } from "@/lib/captureQuality";
-import { evaluateGuide, GuideLock, conditionsOf, gateChecklist, focusNumbers, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
+import { evaluateGuide, GuideLock, GuideSmoother, GateDebounce, medianOf, conditionsOf, gateChecklist, focusNumbers, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
 import { poseFromMatrix, rollFromEyeLine, headStraight } from "@/lib/headPose";
 
 /**
@@ -120,6 +120,11 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   const [open, setOpen] = useState(false); // details panel, collapsed by default so the camera view stays big
   const [showValues, setShowValues] = useState(false);
   const mat = useRef<ArrayLike<number> | null>(null);
+  // temporal smoothing, hysteresis and a minimum time on screen: one noisy frame must not move the cue, the dots or the shutter
+  const smooth = useRef(new GuideSmoother(0.4));
+  const debounce = useRef(new GateDebounce(4, 2));
+  const motionWin = useRef<number[]>([]);
+  const cueHold = useRef<{ text: string; at: number }>({ text: "", at: 0 });
   const lock = useRef(new GuideLock());
   const snapRef = useRef(onSnapshot); snapRef.current = onSnapshot;
   const shotRef = useRef(shot); shotRef.current = shot;
@@ -224,11 +229,14 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                 const teethShow = innerW > 1e-4 ? Math.abs(f[14].y - f[13].y) * (H / W) / innerW : 0;
                 const fwNorm = Math.hypot(f[454].x - f[234].x, (f[454].y - f[234].y) * (H / W));
                 const edge = [10, 152, 234, 454, 61, 291, 33, 263].some((i) => Math.min(f[i].x, 1 - f[i].x, f[i].y, 1 - f[i].y) < 0.02);
-                const mp = poseFromMatrix(mat.current);
+                const S = smooth.current;
+                const mpRaw = poseFromMatrix(mat.current);
+                const mp = mpRaw ? { yawDeg: S.v("yaw", mpRaw.yawDeg), pitchDeg: S.v("pitch", mpRaw.pitchDeg), rollDeg: S.v("roll", mpRaw.rollDeg) } : null;
+                const lRollRaw = rollFromEyeLine(f, 1 / aspect);
                 const head = headStraight({
                   matrix: mp,
-                  landmarkYawDeg: Number.isFinite(pose.yawDeg) ? pose.yawDeg : null,
-                  landmarkRollDeg: rollFromEyeLine(f, 1 / aspect),
+                  landmarkYawDeg: Number.isFinite(pose.yawDeg) ? S.v("lyaw", pose.yawDeg) : null,
+                  landmarkRollDeg: lRollRaw === null ? null : S.v("lroll", lRollRaw),
                   limits: { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 },
                   targetYawDeg: shotRef.current?.targetYawDeg ?? null,
                 });
@@ -253,15 +261,32 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                     for (let i = 0, k = 0; i < d.length; i += 4, k++) lum[k] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
                     const fn = focusNumbers(lum, cw, ch, prevLum);
                     prevLum = lum;
-                    luma = lumaStats(lum, cw, ch);
-                    sharpness = fn.sharpness; tenengrad = fn.tenengrad; motion = fn.motion;
+                    const st0 = lumaStats(lum, cw, ch);
+                    luma = { mean: S.v("mean", st0.mean), clippedHigh: S.v("hi", st0.clippedHigh), clippedLow: S.v("lo", st0.clippedLow), leftMean: S.v("left", st0.leftMean), rightMean: S.v("right", st0.rightMean) };
+                    sharpness = S.v("focus", fn.sharpness); tenengrad = S.v("edges", fn.tenengrad);
+                    if (fn.motion !== null) { motionWin.current.push(fn.motion); if (motionWin.current.length > 5) motionWin.current.shift(); }
+                    motion = motionWin.current.length ? medianOf(motionWin.current) : null;
                   } catch { luma = null; sharpness = null; tenengrad = null; motion = null; } // no pixel access, so the pixel gates stay closed
                 }
-                const gi: GuideInput = { pose, head, mouthWidth: mw, mouthCx: mcx, mouthCy: mcy, edge, teethShow, luma, sharpness, tenengrad, motion, targetYawDeg: shotRef.current?.targetYawDeg ?? null };
-                const gr = evaluateGuide(gi);
-                const lk = lock.current.push(gr.ready, { x: mcx, y: mcy }, Math.max(1e-4, fwNorm), now);
-                setGuide({ cue: gr.cue, ready: gr.ready, progress: lk.progress, gates: gateChecklist(gr) });
-                setDbg(`${GUIDE_VERSION} ${W}x${H} aspect ${aspect.toFixed(2)} | ${gr.gates.map((g) => `${g.id}${g.pass ? "+" : "-"} ${g.value}`).join(" | ")}`);
+                const gi: GuideInput = {
+                  pose, head,
+                  mouthWidth: S.v("mw", mw), mouthCx: S.v("mcx", mcx), mouthCy: S.v("mcy", mcy),
+                  edge, teethShow: S.v("teeth", teethShow), luma, sharpness, tenengrad, motion,
+                  targetYawDeg: shotRef.current?.targetYawDeg ?? null,
+                };
+                const raw = evaluateGuide(gi);
+                const gates = debounce.current.apply(raw.gates);
+                const blocking = gates.find((g) => !g.pass) ?? null;
+                const ready = !blocking;
+                let cue = blocking?.cue ?? "Hold still";
+                // a cue that changes faster than the eye can read is a glitch: hold each one for a moment
+                if (cue !== cueHold.current.text) {
+                  if (now - cueHold.current.at < 450) cue = cueHold.current.text;
+                  else cueHold.current = { text: cue, at: now };
+                }
+                const lk = lock.current.push(ready, { x: mcx, y: mcy }, Math.max(1e-4, fwNorm), now);
+                setGuide({ cue, ready, progress: lk.progress, gates: gateChecklist({ gates, ready, cue, blocking }) });
+                setDbg(`${GUIDE_VERSION} ${W}x${H} aspect ${aspect.toFixed(2)} | ${gates.map((g) => `${g.id}${g.pass ? "+" : "-"} ${g.value}`).join(" | ")}`);
                 if (lk.fire) {
                   fired.current = true;
                   const cond = conditionsOf(gi);

@@ -1,7 +1,7 @@
 /** Guided-capture gate and shutter-lock tests. Run with `npm run test:guide`. */
 import { laplacianVariance } from "../client/src/lib/captureQuality";
 import { headStraight, poseFromMatrix, rollFromEyeLine } from "../client/src/lib/headPose";
-import { focusNumbers, evaluateGuide, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
+import { focusNumbers, evaluateGuide, GuideSmoother, GateDebounce, medianOf, type Gate, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
 let f = 0; const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
 const pose = (yaw: number, pitch = 0, roll = 0, reliability = 0.95) => ({ yawDeg: yaw, pitchDeg: pitch, rollDeg: roll, reliability, measurementGrade: true, reasons: [] as string[] });
 const LIM = { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 };
@@ -72,8 +72,18 @@ check("steady ready frames fire exactly once after the hold", fired === 1);
 check("progress reaches 1 when it fires", last.progress === 1);
 const L2 = new GuideLock();
 L2.push(true, m, 100, 0); L2.push(true, m, 100, 300);
-const afterFail = L2.push(false, m, 100, 600);
-check("a failing gate resets the hold", afterFail.progress === 0 && !L2.push(true, m, 100, 700).fire);
+const paused = L2.push(false, m, 100, 600);
+check("a brief dropout pauses the hold instead of throwing it away", paused.progress > 0 && !paused.fire);
+check("the hold carries on after a brief dropout", L2.push(true, m, 100, 700).progress > 0);
+const L2b = new GuideLock();
+L2b.push(true, m, 100, 0); L2b.push(true, m, 100, 300);
+let held = { progress: 1, fire: false };
+for (let t = 600; t <= 1400; t += 100) held = L2b.push(false, m, 100, t);
+check("a dropout longer than the tolerance restarts the hold", held.progress === 0 && !held.fire);
+const L5 = new GuideLock();
+let firesAfterBlip = 0;
+for (let t = 0; t <= 2600; t += 100) { const ready = !(t === 800 || t === 900); if (L5.push(ready, m, 100, t).fire) firesAfterBlip++; }
+check("one blip inside the hold still lets the shutter fire", firesAfterBlip === 1);
 const L3 = new GuideLock();
 let fires = 0;
 for (let t = 0; t <= 1200; t += 100) { if (L3.push(true, { x: 0.5 + (t / 100) * 0.1, y: 0.5 }, 100, t).fire) fires++; }
@@ -130,4 +140,26 @@ check("a frame that is simply too bright is refused as brightness, not glare", f
 check("one shaded side is refused as uneven light", fromPixels(shadeLeft(sharpMouth, 0.45)).blocking?.id === "shadow");
 check("the sharpness measure falls by more than half under blur", laplacianVariance(blur3(sharpMouth, 40), W, H) < laplacianVariance(sharpMouth, W, H) / 2);
 
+// temporal smoothing and hysteresis: the numbers and the dots must not flicker on noise
+const sm = new GuideSmoother();
+sm.v("motion", 0); const spike = sm.v("motion", 40);
+check("smoothing pulls a spike toward the previous value", spike < 20 && spike > 0);
+const steady = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0].reduce(() => sm.v("motion", 0), 0);
+check("smoothing settles back to a steady value", Math.abs(steady) < 0.5);
+check("a non-finite reading passes through instead of poisoning the average", !Number.isFinite(sm.v("motion", NaN)));
+check("median ignores a single spike", medianOf([1, 1, 1, 50, 1]) === 1 && medianOf([2, 4]) === 3);
+const db = new GateDebounce(4, 2);
+const st = (gates: Gate[]) => gates.find((g) => g.id === "still")!.pass;
+db.apply(ok.gates);
+const blip = db.apply(evaluateGuide(base({ motion: 40 })).gates);
+check("one bad frame does not flip a passing gate", st(blip) === true);
+let after3 = blip;
+for (let i = 0; i < 3; i++) after3 = db.apply(evaluateGuide(base({ motion: 40 })).gates);
+check("a gate that stays bad flips after the debounce", st(after3) === false);
+const rec1 = db.apply(ok.gates);
+check("one good frame does not flip it straight back", st(rec1) === false);
+check("two good frames do", st(db.apply(ok.gates)) === true);
+const db2 = new GateDebounce();
+const mixed = db2.apply([{ ...ok.gates[0], pass: false }, ...ok.gates.slice(1)]);
+check("the first reading sets the state without a delay", mixed[0].pass === false);
 if (f) { console.log(`guide: ${f} FAILED`); process.exit(1); } else console.log("guide: all checks passed");

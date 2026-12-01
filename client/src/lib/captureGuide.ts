@@ -161,6 +161,59 @@ export function gateChecklist(r: GuideResult): { label: string; pass: boolean; v
 }
 
 /**
+ * Smooths the per-frame numbers before they reach the gates. One raw frame is noisy (sensor noise, compression, a
+ * landmark that jumps), and a gate fed raw numbers flickers: the cue and the dots jump between states many times a
+ * second. An exponential moving average over a few frames removes the noise and still follows a real change within
+ * about a third of a second.
+ */
+export class GuideSmoother {
+  private prev = new Map<string, number>();
+  constructor(private alpha = 0.4) {}
+  /** Smoothed value for one named input. Non-finite values pass through untouched. */
+  v(key: string, x: number): number {
+    if (!Number.isFinite(x)) return x;
+    const p = this.prev.get(key);
+    const y = p === undefined ? x : p + this.alpha * (x - p);
+    this.prev.set(key, y);
+    return y;
+  }
+  reset() { this.prev.clear(); }
+}
+
+/** Median of a short window, used for the frame-to-frame change where a single spike must not matter. */
+export function medianOf(v: number[]): number {
+  if (!v.length) return 0;
+  const s = [...v].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/**
+ * Hysteresis in time: a gate that is passing only starts failing after `kBad` consecutive failing readings, and a
+ * failing gate only starts passing after `kGood` consecutive passing ones. That is what stops a one-frame blip from
+ * moving the dots, the cue or the shutter, while a real change still lands in about a third of a second.
+ */
+export class GateDebounce {
+  private st = new Map<GateId, { pass: boolean; bad: number; good: number }>();
+  constructor(private kBad = 4, private kGood = 2) {}
+  apply(gates: Gate[]): Gate[] {
+    return gates.map((g) => {
+      const s = this.st.get(g.id) ?? { pass: g.pass, bad: 0, good: 0 };
+      if (g.pass) {
+        s.good++; s.bad = 0;
+        if (!s.pass && s.good >= this.kGood) s.pass = true;
+      } else {
+        s.bad++; s.good = 0;
+        if (s.pass && s.bad >= this.kBad) s.pass = false;
+      }
+      this.st.set(g.id, s);
+      return s.pass === g.pass ? g : { ...g, pass: s.pass };
+    });
+  }
+  reset() { this.st.clear(); }
+}
+
+/**
  * The shutter lock. Fires only after every gate has passed continuously for `holdMs` and at least `minHoldFrames`
  * frames, with the mouth not moving more than `maxJitter` of the face width between passing frames.
  */
@@ -169,11 +222,19 @@ export class GuideLock {
   private frames = 0;
   private prev: { x: number; y: number } | null = null;
   private cooldownUntil = 0;
+  private badSince = 0;
   /** 0..1 progress of the steady window, for the on-screen ring. */
-  push(ready: boolean, mouth: { x: number; y: number } | null, faceW: number, now: number): { progress: number; fire: boolean } {
+  push(ready: boolean, mouth: { x: number; y: number } | null, faceW: number, now: number, dropoutMs = 400): { progress: number; fire: boolean } {
     const L = GUIDE_LIMITS;
     if (now < this.cooldownUntil) return { progress: 0, fire: false };
-    if (!ready || !mouth) { this.reset(); return { progress: 0, fire: false }; }
+    if (!mouth) { this.reset(); this.badSince = 0; return { progress: 0, fire: false }; }
+    if (!ready) {
+      // a brief dropout pauses the hold instead of throwing it away; only a real failure restarts it
+      if (!this.badSince) this.badSince = now;
+      if (now - this.badSince > dropoutMs) { this.reset(); this.badSince = 0; return { progress: 0, fire: false }; }
+      return { progress: this.since ? Math.min(1, (now - this.since) / L.holdMs) : 0, fire: false };
+    }
+    this.badSince = 0;
     const jitter = this.prev ? Math.hypot(mouth.x - this.prev.x, mouth.y - this.prev.y) / Math.max(1e-6, faceW) : 0;
     this.prev = mouth;
     if (jitter > L.maxJitter) { this.since = now; this.frames = 1; return { progress: 0, fire: false }; }
@@ -246,7 +307,7 @@ const round = (x: number, d = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** d
 /** One line describing a capture's conditions, for the report and the archive. */
 export function conditionsLine(c: CaptureConditions): string {
   const n = (v: number | null | undefined, u = "") => (v === null || v === undefined ? "n/a" : `${v}${u}`);
-  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, frame change ${n(c.motion)}); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth.`;
+  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, frame change ${n(c.motion)} as the median of the last five frames); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth.`;
 }
 
 /** Share of the mouth-area pixels that are luma, split left/right, with the clipped shares. Pure, so it is testable. */

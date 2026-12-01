@@ -62,6 +62,29 @@ real frames through the same code path (a real photo and a real video fed to the
 Every gate now carries its measured value against its limit, shown in the details panel under "Measured values" and in
 the debug line, so a phone that still refuses can be diagnosed from a screenshot.
 
+## Flicker (batch 14, Dec 1)
+
+On his phone Mohamed saw the "holding still" gate flicker and glitch. The cause is the one every live gate has: a single
+frame is noisy (sensor noise, video compression, a landmark that jumps), and a hard threshold on a raw per-frame number
+crosses back and forth many times a second. Three layers now stop that, none of them by loosening a limit:
+
+1. **Smoothing.** Every number the gates see (pose angles, mouth width and centre, teeth opening, luma statistics,
+   focus, edge energy) goes through an exponential moving average with alpha 0.4, which settles in about a third of a
+   second. The frame-to-frame change uses the **median of the last five frames** instead, because a single spike is
+   exactly what it must ignore.
+2. **Hysteresis in time.** A gate that is passing only starts failing after 4 consecutive failing readings; a failing
+   gate only starts passing after 2 consecutive passing ones (about 0.35 s and 0.2 s at the live rate).
+3. **Dropout tolerance in the shutter.** A gate that blips pauses the hold instead of throwing it away: the hold only
+   restarts when the failure lasts longer than 400 ms. The cue text is held for at least 450 ms so it cannot flicker.
+
+Measured in a real browser, sampling the dots and the status every 250 ms for 8 s: **0 state changes and 1 distinct
+state** on a real moving video (the shutter stayed locked on "Hold still"), and **0 changes / 1 state** on a still video.
+A deliberately moving frame is still refused, and the sharp photo still captures by itself.
+
+One consequence, stated because it is visible in the stored record: because a brief crossing is tolerated, a capture can
+land while the instantaneous frame change is just above the limit. The stored line reports it as the median of the last
+five frames, which is what the gate actually judged.
+
 ## What is stored with a capture
 
 `guide` version, time, yaw/pitch/roll and pose reliability, mouth width as a share of the frame, mouth centre, mean luma,
