@@ -40,7 +40,7 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | B3.3 | Midline tied to facial landmarks, not tooth geometry only | done but limited | screening.ts, dsd-plan.md | Facial midline comes from the face mesh (glabella to menton); dental midline is compared with it. One 2D photo, no scale. |
 | B3.4 | Horizontal reference follows the interpupillary line; show the angle | done and verified | screening.ts rows eye-line, incisal-plane | Eye line vs image horizontal and incisal cant vs eye line in degrees. |
 | B3.5 | Smile arc from a fitted curve and classified | done but limited | 16d298d (M4) | Quadratic fit with RMS residual, class consonant/flat/reverse. Class thresholds are our own, not validated. |
-| B3.6 | Contours editable by the user | not done | RefLinesEditor.tsx (reference lines only) | Only the five reference lines are draggable. Per-tooth contour control points do not exist. |
+| B3.6 | Contours editable by the user | not done | contourEdit.ts | Engine ready (client/src/lib/contourEdit.ts, test:contour): control points, rebuild, overlap re-check, append-only edit log with max/mean shift. No screen uses it yet, so users still cannot edit contours. |
 | B3.7 | Handle decay, missing teeth, brackets, angulation instead of assuming six healthy teeth | done but limited | b8c87b1 (M7), 90bdcf6 (M9), 5ff90ab (M8 proxy), 56504bf (M10) | Inventory, caries colour prompt, braces call and per-tooth tilt exist; each is a screening proxy with stated limits. |
 | B3.8 | Numbers must stop changing with camera, light and head angle | not done | m12-baseline-full.private.json | Measured on 18 photos x 5 photometric variants: upper-tooth count spread median 1, max 5; incisal cant spread median 0.97 deg, max 7.13 deg. Stability target not met. Real multi-phone, multi-pose data does not exist. |
 | B4 | Same mouth gives the same numbers on any phone, light, pose, tooth type | impossible as written | docs/repeatability-workaround.md | Workaround documented and partly in the app (gates, abstain, caliper scale, stability check, capture-type selector, clinic protocol); it limits error and does not meet the requirement. |
@@ -53,14 +53,14 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | M1.4 | Do not assume six teeth; label with FDI numbers | done but limited | b8c87b1, fdiInventory.ts | Upper arch only; slot assignment from the midline pair. Lower teeth are not labelled. |
 | M2.1 | No overlap by default; 1-2 px gap at the contact line | done but limited | 18e5ee6 | Applied to the design layer only. |
 | M2.2 | Keep real overlap, flag as crowding | done but limited | 18e5ee6, test:spacing | Overlap-based crowding proxy flag; not validated against labelled crowding. |
-| M2.3 | Re-run overlap handling after every manual edit | not done | - | Contours are not editable, so there is no edit loop to re-run. |
+| M2.3 | Re-run overlap handling after every manual edit | not done | contourEdit.ts | Overlap re-check after each edit exists in the engine (recheckOverlaps, applyEdit) and is tested; there is still no edit UI to trigger it. |
 | M3.1 | Anchor facial midline to face landmarks; labelled dental fallback | done but limited | screening.ts | Philtrum/nasion are approximated by mesh glabella-to-menton line; fallback is labelled. |
 | M3.2 | Horizontal from the interpupillary line; labelled horizon fallback | done and verified | screening.ts (no-face row) |  |
 | M3.3 | Show dental-vs-facial midline offset and incisal cant in degrees | done and verified | report rows midline, incisal-plane | Offset is % of central width, or px; mm only with caliper calibration. |
 | M4.1 | Fit quadratic or spline to incisal points; not hard-coded | done but limited | 16d298d | Quadratic only, no spline option. |
 | M4.2 | Compare with lower-lip curve; classify consonant/flat/reverse | done but limited | screening.ts smile-arc | Classes use our own tolerances (4% of central width); not validated. |
 | M4.3 | Report the fit residual | done and verified | 16d298d, 2 pinned tests |  |
-| M5.1 | Draggable control points on every contour | not done | RefLinesEditor.tsx | Only the five reference lines have handles. |
+| M5.1 | Draggable control points on every contour | not done | contourEdit.ts | Same: engine only (contourEdit.ts). No draggable handles in the UI; the UI could not be click-tested here (headless browser hangs on the studio page). |
 | M5.2 | Constraint checks (M2, M4) re-run live; undo/redo | done but limited | f8481ef | Undo/redo and live re-measurement exist for the reference lines. M2/M4 constraint checks do not re-run because contours are not editable. |
 | M5.3 | Mark edited items 'clinician-adjusted' | done but limited | f8481ef | Badge reads 'Adjusted by hand' for moved reference lines only; not on the printed report or export. |
 | M7.1 | Per-position state: present, missing, implant/pontic, restored, unknown | done but limited | fdiInventory.ts | States are present, indistinct, not-visible, unknown. 'Missing', implant, pontic, restored cannot be told from one photo and are not output. |
