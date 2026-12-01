@@ -1,4 +1,33 @@
-# Open items (running list, priority order)
+# Open items
+
+## Batch 17 (Dec 1, build a70837c-152919)
+
+- Guided capture now asks the camera for 1080p (1920x1080 / 1080x1920 portrait) and stores the camera's own still
+  through ImageCapture.takePhoto when the browser offers one; the face model reads a copy capped at 1280 px, so the live
+  guide costs the same. A still whose field of view differs from the preview by more than 2% is refused and the preview
+  frame is used instead. The report states the photo's resolution and its source (camera still or preview frame).
+- Guided captures are no longer reduced to 1280 px before the outline tracing (cap raised to 1920).
+- Axis tilt: three readings of the same outline (shape moments, centroid to biting edge, least-squares fit of the two
+  side borders) must agree within 12 deg or the cell reads unclear; the spread and the readings used are kept on the
+  traced tooth. A 180 deg sign error in the centroid-to-biting-edge reading was fixed (it had made that reading disagree
+  with the other two by construction). Measured on dev photos at full size: ex2 3/6 teeth with a number (spreads 8.1 to
+  10.8), ex11 2/6 (0.3 and 4.9); the rest unclear with spreads 12 to 105 deg recorded.
+- Arch model: predictions plus the nearest detected tooth centre are recorded, but nothing is drawn
+  (ARCH_DRAW_VALIDATED = false). On ex2 and ex6 the finder detects no premolar, so no prediction has a detected
+  counterpart: nearest detected centre 49 to 181 px from a predicted centre whose match window is half a predicted width
+  (about 48 px). No position or width error exists yet, so no outline is drawn from the model.
+- Units: mm values say "(assumed)" unless a caliper width was entered, and the note says the mm column is not a
+  measurement without calibration. The outline-refinement row states how many teeth were compared.
+
+Still open after this batch:
+- The missed outer tooth on guided captures (finder change; needs the dev border gate with no photo worse).
+- Gum line and buccal corridor are still not found on many captures: unchanged, not fixed.
+- Axis tilt is still unclear on teeth whose three readings disagree.
+- Caliper scale: the four caliper photos and the two ruler-only close-ups give a tick period of about 5.9 to 7 px while
+  the numerals sit about 100 px apart, a factor of about 1.7 that is unresolved without his caliper readings or a sharp
+  ruler shot with legible numerals. The new side-angle photo (image-0bd44dd9) is not usable: the ruler is in front of
+  and angled to the tooth plane and no numeral is legible.
+ (running list, priority order)
 
 0. Guided capture needs one real session. The locked camera (batch 12) is unit-tested and its gate logic is tested on synthetic frames, but it has never run on a phone camera, and no repeat spread from real guided captures exists. One session in the Guided session panel on a phone produces the spread per metric and tells us whether the limits are loose enough to shoot and tight enough to matter. Everything else about repeatability waits on that number.
 
