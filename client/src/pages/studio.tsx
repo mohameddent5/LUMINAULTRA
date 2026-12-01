@@ -3,6 +3,7 @@ import Hero from "@/components/Hero";
 import { lesionFlags, INVESTIGATIONAL } from "@/lib/lesionFlags";
 import { StabilityCheck } from "@/components/StabilityCheck";
 import { stabilityNote, type StabilityResult } from "@/lib/stability";
+import { gumLineCheck } from "@/lib/gumLine";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
@@ -1795,6 +1796,12 @@ export default function Studio() {
       // Only when the check was actually run on this photo: it measures agreement between re-reads, not accuracy, and the
       // report says so rather than presenting a stable count as a verified one.
       flags.push(`Agreement between re-reads (run by hand, optional): ${stabilityNote(stability)}`);
+    }
+    if (engine) {
+      // Gum-line consistency: the mask top IS the gum line where the gum is visible (measured), but as a line it can be
+      // uneven enough that crown height and the width/height ratio should not be read off it. Named, never corrected.
+      const gl = gumLineCheck(engine.teeth.filter((t) => t.incisalDown).map((t) => ({ cx: t.cx, yTop: t.by, bh: t.bh })));
+      if (gl) flags.push(gl.label);
     }
     if (engine) {
       // Our own geometry checks over the outlines we already have: a contradiction is named on the report instead of

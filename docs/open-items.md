@@ -638,3 +638,21 @@ Limits, all of them real:
 - The cue needs a whole face in the photo. All 16 dev photos are mouth crops with no face, so the dev gate cannot test it at
   all; it can only be tested on full-face captures.
 - Not wired into the drawing. Per Mohamed's rule the feasibility numbers come first, and this is that report.
+
+## Batch 26: gum line - what it actually is, and a consistency check on the report
+
+Two measurements first, because they decide the design:
+1. A colour search above each tooth mask (looking for the enamel-to-gum change) does not find the gum. On ex2 and ex6 it
+   lands 1 px above the mask top on every tooth, i.e. the mask top already IS the gum boundary; on ex3, ex4 and ex5 it
+   instead lands 27 to 146 px up, on lip and shadow. Rejected as a locator.
+2. The mask tops as a LINE are the problem. Largest deviation from a straight fit across the row: ex3 13 px, ex2 19, ex6
+   22, ex4 55, ex5 91. On a small tooth that is most of the crown height.
+
+Shipped: lib/gumLine.ts (own code, 9 pinned tests in test:gumline, wired into npm test). It fits a line through the mask
+tops of the upper teeth and reports the largest deviation in px and as a share of the median tooth height. Over 0.35 of a
+tooth height the report says the gum line does not follow a line and that crown height and the width/height ratio are not
+reliable on that photo, with the px and the share in the sentence. It changes no tooth, no number and no drawing.
+
+Limit: the 0.35 share is a working threshold set from the five dev photos measured above (13 to 91 px on tooth heights of
+about 90 to 110 px), not a validated one. It will fire on roughly half the dev photos, which is the honest reading of how
+uneven the mask tops are, not a false alarm.

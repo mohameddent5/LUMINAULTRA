@@ -139,6 +139,51 @@ let lastCanvas: HTMLCanvasElement | null = null;
   };
 };
 
+/**
+ * Gum-line feasibility probe (eval only): for each detected tooth, scan up from the mask top for the enamel-to-gum
+ * colour change and report where it lands, plus how smooth the resulting line is across the row. Numbers only.
+ */
+(globalThis as { __gumLine?: () => unknown }).__gumLine = () => {
+  if (!lastInp || !lastCanvas) return null;
+  const ctx = lastCanvas.getContext("2d")!;
+  const im = ctx.getImageData(0, 0, lastCanvas.width, lastCanvas.height).data;
+  const W = lastCanvas.width;
+  const px = (x: number, y: number) => {
+    const i = (y * W + x) * 4;
+    return [im[i], im[i + 1], im[i + 2]] as const;
+  };
+  const row = lastInp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
+  const res = row.map((t) => {
+    const x0 = Math.round(lastInp!.region.x0 + t.bx), x1 = Math.round(x0 + t.bw);
+    const yTop = Math.round(lastInp!.region.y0 + t.by);
+    const reach = Math.max(3, Math.round(t.bh * 0.5));
+    let hits = 0, sum = 0, cols = 0;
+    for (let x = Math.round(x0 + t.bw * 0.3); x < Math.round(x1 - t.bw * 0.3); x++) {
+      cols++;
+      for (let dy = 1; dy <= reach; dy++) {
+        const y = yTop - dy;
+        if (y < 1) break;
+        const [r, g2, b] = px(x, y);
+        const lum = 0.299 * r + 0.587 * g2 + 0.114 * b;
+        const red = (r - g2) / (lum + 1);
+        if (red > 0.22 && lum < 175) { hits++; sum += y; break; }
+      }
+    }
+    return { cx: Math.round(t.cx), yTop, found: hits > 0, y: hits ? Math.round(sum / hits) : null, hitShare: +(hits / Math.max(1, cols)).toFixed(2), risePx: hits ? Math.round(yTop - sum / hits) : null };
+  });
+  const got = res.filter((r) => r.y !== null);
+  let maxResid: number | null = null;
+  if (got.length >= 3) {
+    const n = got.length;
+    const mx = got.reduce((a, r) => a + r.cx, 0) / n, my = got.reduce((a, r) => a + (r.y as number), 0) / n;
+    const sxy = got.reduce((a, r) => a + (r.cx - mx) * ((r.y as number) - my), 0);
+    const sxx = got.reduce((a, r) => a + (r.cx - mx) ** 2, 0);
+    const k = sxx ? sxy / sxx : 0;
+    maxResid = Math.round(Math.max(...got.map((r) => Math.abs((r.y as number) - (my + k * (r.cx - mx))))));
+  }
+  return { teeth: res.length, found: got.length, maxResidPx: maxResid, risePx: got.map((r) => r.risePx), rows: res };
+};
+
 /** Design harness: the proposal drawn on the photo, so the outlines can be looked at, not just measured. */
 (globalThis as { __drawDesign?: () => string | null }).__drawDesign = () => {
   if (!lastInp || !lastCanvas) return null;
