@@ -465,3 +465,50 @@ consensus() now pools only frames of the majority suggested capture type (FrameR
 - The metal-braces photo ex34 that an earlier interior-margin attempt lost is not in the local photo set, so it could not be re-tested here. The "one tooth over 0.30" arm is the mitigation, unverified on ex34. Re-test before trusting the braces call on metal brackets.
 - Axis tilt is now only stated when the mask is at least 16 px on its short side, elongated, and two independent estimates agree within 15 deg; otherwise the row says "unclear". On a guided capture with 20-30 px teeth that means fewer numbers and more "unclear", which is the honest outcome: the old numbers (-25.7, -39.0, +17.5 deg on teeth that look upright) were noise.
 - Design outlines at guided-capture size: the lean is deterministic now, but the visible slant of each outline at the cervical end is dominated by the distal zenith offset (Chu 2009: 1.1 mm central, 0.4 mm lateral, 0 canine), which is anatomical, not noise. Whether the outlines read as straight to Mohamed at his capture size is not verified; it needs his next guided capture.
+
+## Dec 1, 4:10 PM: why the eval harness timed out, and a gate that now runs
+
+The eval page never finished in this sandbox (every run died at 115-118 s). Cause found, measured, not guessed: the cost is
+the prompt grid, which is 14 columns by `max(4, round(14 * oh / ow))` rows over the search region. A portrait frame makes
+the region tall and narrow, so a whole-frame region costs about 25 rows = 350 decoder calls, and two passes (the second one
+inside refineWithSam) doubles it. A landscape mouth crop costs 6 rows = 84 calls. Measured on this box: encoder 5.4 s,
+decoder about 0.24 s per call. So the same code that timed out on a whole-frame portrait photo finishes in 18 s on a mouth
+crop.
+
+Practical consequence: the dev border gate is runnable again. `~/e2e/devbatch.mjs outfile k start count` runs the real
+metric path (`__metrics`, the app's own gradeFrame + refineWithSam + screening) over a slice of the dev manifest, one JSON
+line per photo, resumable. 16 dev photos at capture scale took 4 bash calls (about 5 minutes total), not zero.
+
+**Dev baseline at capture size, k=0.35 (teeth 19-45 px wide), app metric path, 16 dev photos, no tuning:**
+ex2 7, ex3 5, ex4 6, ex5 5, ex6 8, ex7 7, ex8 2, ex10 5, ex11 refused, ex12 8, ex13 10, ex14 5, ex15 7, ex17 6, ex18 7, ex19 6.
+Raw rows in /tmp/dev-base.jsonl on the run box (regenerate with devbatch.mjs; the file is not committed, the numbers are here).
+ex8 takes 55 s and ex14 58 s (second pass), the rest 9-29 s.
+
+**A real defect the diagnosis turned up, not yet fixed:** the tooth row is anchored on the single largest mask in the pool
+(`big = pool.reduce(largest area)`), and the row is then "masks whose centre is within 0.55 * big's height of big's centre".
+On the high-res ruler photo with the whole frame as the region, the largest pool mask is a band at y 251-288 while the teeth
+sit at y 368-405, so the row anchored on the wrong band and the photo was refused with 5 tooth-shaped masks in hand. That is
+one named reason a photo with visible teeth returns nothing. It is not the outer-tooth cause (those photos do return a row),
+and no change was made: the row anchor is a finder change and needs the no-photo-worse gate below.
+
+## Dec 1: app cross-check on the ruler photos (the item that was blocked)
+
+Run through the app's own metric path (`__metrics` on a mouth crop, the same gradeFrame + refineWithSam the studio uses),
+widths converted back to original photo pixels.
+
+- High-res photo image-d5f5ea88 (896x1195), crop x250-600 y820-970 at 2x: 5 upper teeth, widths 54.5, 76.5, 75.5, 78, 77.5 px
+  (the 54.5 px one is a tooth cut by the crop edge). With the ruler scale 10.0 px/mm +-0.7 that is 7.6-7.8 mm for the four
+  inner teeth, against my hand-read central grooves of 73 px and 87 px (7.3 and 8.7 mm).
+- Front photo image-12b9829f (591x1280), crop x40-510 y470-610 at 2x: 6 upper teeth, widths 33, 96.5, 89, 88, 60.5, 37 px.
+  At that photo's 10.0 px/mm the four inner teeth are 8.8-9.7 mm.
+- Front photo image-0c3c267e: the run did not finish inside one bash call (the photo triggers the second pass), so it has no
+  app number yet.
+
+**What the cross-check does and does not show.** The app's widths sit inside the range my ruler reading allows, so the scale
+is not contradicted. It does not prove the app traced the same two teeth: on the high-res photo the app's outlines sit about
+20-45 px to the left of the grooves I read by hand, so the agreement is on width, not on which tooth is which. Both photos
+disagree with each other (7.6-7.8 mm against 8.8-9.7 mm at the same nominal scale), which is exactly why the caliper reading
+from Mohamed still matters: a photo-to-photo scale that varies by 15% cannot be settled by pixel arithmetic.
+
+The design's mm column on these photos is still the assumed 8.5 mm scale (`scaleTag` null), so those mm numbers are not
+measurements and are not reported as such.

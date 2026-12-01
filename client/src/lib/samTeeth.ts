@@ -267,6 +267,23 @@ export async function samTeeth(
   const edge = (k: Cand) => k.x0 <= 1 || k.y0 <= 1 || k.x1 >= ow - 2 || k.y1 >= oh - 2;
   const pool1 = pool0.filter((k) => !edge(k));
   const pool = pool1.length >= 3 ? pool1 : pool0;
+  // eval-only diagnosis (globalThis.__samDiag, off in the app): why each distinct mask was rejected, so a missing
+  // outermost tooth can be traced to the prompt grid, the region, or one named gate. Records nothing on its own.
+  if ((globalThis as { __samDiag?: number }).__samDiag) {
+    const dg = globalThis as { __samDiagOut?: unknown };
+    dg.__samDiagOut = {
+      region: { rx, ry, rw, rh, ow, oh },
+      grid: { G, rows, fx0: 0.04, fx1: 0.96, fy0: 0.08, fy1: 0.92 },
+      floors: { absArea: 75, relSmall: 0.004 * n, relBig: 0.2 * n },
+      lt, rt,
+      cands: cands.length,
+      masks: keep.map((k) => {
+        const bw = k.x1 - k.x0 + 1, bh = k.y1 - k.y0 + 1;
+        const why = k.area <= 0.004 * n ? "small" : k.area >= 0.2 * n ? "big" : k.area / (bw * bh) <= 0.55 ? "sparse" : bh / bw <= 0.6 || bh / bw >= 3.5 ? "aspect" : !(k.lum > lt) ? "dark" : !(k.red < rt) ? "red" : k.x0 <= 1 || k.y0 <= 1 || k.x1 >= ow - 2 || k.y1 >= oh - 2 ? "edge" : "kept";
+        return { x0: k.x0, x1: k.x1, y0: k.y0, y1: k.y1, a: k.area, lum: Math.round(k.lum), red: Math.round(k.red * 100) / 100, iou: Math.round(k.iou * 100) / 100, why };
+      }),
+    };
+  }
   perfLog(`pass ${sw}x${sh}: ${cands.length} masks, ${keep.length} distinct, ${keep.filter(okShape).length} tooth-shaped, ${keep.filter((k) => okShape(k) && k.lum > lt).length} bright enough, ${pool.length} not too red`);
   if (!pool.length) { perfLog(`pass ${sw}x${sh}: refused, no tooth-like mask among ${keep.length} candidates`); return null; }
   perfLog(`pool: ${pool.map((k) => `[x${k.x0}-${k.x1} y${k.y0}-${k.y1} a${k.area} L${k.lum.toFixed(0)} R${k.red.toFixed(2)}]`).join(" ")} lt=${lt.toFixed(0)} rt=${rt.toFixed(2)}`);
