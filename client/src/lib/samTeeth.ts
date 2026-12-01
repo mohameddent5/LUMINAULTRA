@@ -299,6 +299,29 @@ export async function samTeeth(
       teeth = [...teeth, k].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
     }
   }
+  // Outer-tooth extension (experimental, off unless __samOuter is set): shadowed premolars in the buccal corridor are darker than the row median and fail the brightness gate. Accept tooth-shaped, not-too-red masks that are only moderately darker, in the row's height band, and next to an end tooth.
+  if ((globalThis as { __samOuter?: number }).__samOuter && teeth.length >= 3) {
+    const f = Number((globalThis as { __samOuter?: number }).__samOuter) || 0.75;
+    const widths = teeth.map((t) => t.x1 - t.x0 + 1).sort((a, b) => a - b), mw = widths[Math.floor(widths.length / 2)];
+    const rowLum = teeth.reduce((a, t) => a + t.lum, 0) / teeth.length;
+    perfLog(`outer: rowLum=${rowLum.toFixed(0)} lt=${lt.toFixed(0)} rt=${rt.toFixed(2)} mw=${mw} row x${Math.min(...teeth.map((t) => t.x0))}-${Math.max(...teeth.map((t) => t.x1))}; others: ${keep.filter((k) => !teeth.includes(k)).map((k) => `[x${k.x0}-${k.x1} y${k.y0}-${k.y1} L${k.lum.toFixed(0)} R${k.red.toFixed(2)} shape${okShape(k) ? 1 : 0} edge${edge(k) ? 1 : 0}]`).join(" ")}`);
+    for (let round = 0; round < 2; round++) {
+      const lo = teeth.reduce((a, t) => (t.x0 < a.x0 ? t : a)), hi = teeth.reduce((a, t) => (t.x1 > a.x1 ? t : a));
+      let grew = false;
+      for (const k of keep) {
+        if (teeth.includes(k) || !okShape(k) || edge(k)) continue;
+        if (k.lum < f * lt || k.lum < 0.55 * rowLum || k.red > rt * 1.15) continue;
+        if (Math.abs(k.cy - rowAt((k.x0 + k.x1) / 2)) >= 0.45 * bigH) continue;
+        const kw = k.x1 - k.x0 + 1; if (kw > 1.3 * mw || kw < 0.4 * mw) continue;
+        const gapR = k.x0 - hi.x1, gapL = lo.x0 - k.x1;
+        if (!((gapR >= -0.15 * mw && gapR <= 0.6 * mw) || (gapL >= -0.15 * mw && gapL <= 0.6 * mw))) continue;
+        const ovl = (t: Cand) => Math.max(0, Math.min(t.x1, k.x1) - Math.max(t.x0, k.x0)) / Math.max(1, Math.min(t.x1 - t.x0 + 1, kw));
+        if (teeth.some((t) => ovl(t) > 0.25)) continue;
+        teeth = [...teeth, k].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1)); grew = true; break;
+      }
+      if (!grew) break;
+    }
+  }
   // a failed wide mask often holds one real tooth plus gum or a neighbour: keep only its bright, non-claimed pixels and take the biggest solid blob
   const refineResidual = (k0: Cand, taken: Cand[]): Cand | null => {
     const thr = 0.88 * k0.lum;
