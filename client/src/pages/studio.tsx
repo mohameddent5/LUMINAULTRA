@@ -1792,7 +1792,7 @@ export default function Studio() {
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
       captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Overall confidence ${tier}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
-      scaleLine: sc, consentRecorded: !!consentAt.current,
+      scaleLine: sc, consentRecorded: !!consentAt.current, calibrated: !!d3 && d3.scaleTag === "calibrated",
     });
   };
 
@@ -2047,7 +2047,9 @@ export default function Studio() {
                 shot={shot ?? undefined}
                 onClose={() => setCameraOn(false)}
                 onSnapshot={(frame, lm, conditions) => {
-                  const c = toCanvas(frame, frame.width, frame.height, 1280);
+                  // a guided capture keeps the photo's own resolution (up to 1920 px wide): the outline of a small tooth
+                  // is traced on the pixels the camera actually delivered, not on a 1280 px reduction of them
+                  const c = toCanvas(frame, frame.width, frame.height, 1920);
                   sourceRef.current = "camera-guided";
                   setCond(conditions);
                   setFrameStats(null); setAgree(null);

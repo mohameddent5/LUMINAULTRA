@@ -33,7 +33,7 @@ export interface AutoDesign {
   /** teeth whose crown height was not measurable (implausible width/height), so no length correction is listed */
   lenSkipped: number;
   /** per detected tooth, as traced (not idealized). axisDeg: long axis vs the facial-midline direction after roll correction (+ = incisal end leans toward the image right); null when the mask is too round to tell. */
-  traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null; axisDeg: number | null }[];
+  traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null; axisDeg: number | null; axisSpreadDeg?: number; axisHow?: string }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
   bbox: { x0: number; y0: number; x1: number; y1: number };
   /** which ends of the row lack visible detail (labelled in the drawing; no tooth is added) */
@@ -50,7 +50,7 @@ export interface AutoDesign {
    * toward the corners by the arch angle plus the head yaw. A tooth is only DRAWN from this model when the finder did
    * not detect one there, and it is drawn dashed and labelled. Nothing from this model enters any measurement.
    */
-  arch: { fdi: number; side: "R" | "L"; name: string; widthPx: number; widthRel: number; angleDeg: number; centerPx: number; edgeB: number; poly: P2[]; drawn: boolean; detectedPx?: number; detectedCenterPx?: number }[];
+  arch: { fdi: number; side: "R" | "L"; name: string; widthPx: number; widthRel: number; angleDeg: number; centerPx: number; edgeB: number; poly: P2[]; drawn: boolean; detectedPx?: number; detectedCenterPx?: number; nearestDetPx?: number }[];
   /** how many outlines are detected teeth and how many are inferred from the arch model */
   counts: { detected: number; inferred: number };
 }
@@ -286,27 +286,66 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       // few pixels across has no usable long axis. On a guided capture with 20-30 px teeth the principal axis of the
       // contour reported -25.7, -39.0, -2.0 and +17.5 deg on teeth that look upright, so a size floor and a second,
       // independent estimate are required, and a disagreement is reported as unclear instead of as a number.
-      let axisDeg: number | null = null;
+      let axisDeg: number | null = null, axisSpreadDeg: number | undefined, axisHow: string | undefined;
       if (realPoly && realPoly.length > 12) {
         const n = realPoly.length, mx = realPoly.reduce((u, q) => u + q.x, 0) / n, my = realPoly.reduce((u, q) => u + q.y, 0) / n;
-        let sxx = 0, syy = 0, sxy = 0; for (const q of realPoly) { sxx += (q.x - mx) ** 2; syy += (q.y - my) ** 2; sxy += (q.x - mx) * (q.y - my); }
-        const common = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy), l1 = (sxx + syy) / 2 + common, l2 = (sxx + syy) / 2 - common;
-        const bwR = Math.max(...realPoly.map((q) => q.x)) - Math.min(...realPoly.map((q) => q.x));
-        const bhR = Math.max(...realPoly.map((q) => q.y)) - Math.min(...realPoly.map((q) => q.y));
-        if (l2 > 0 && l1 / l2 > 1.3 && Math.min(bwR, bhR) >= 16) {
-          const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-          let ax = Math.cos(th), ay = Math.sin(th); if (ay > 0) { ax = -ax; ay = -ay; } // point up
-          const aa = ax * cs + ay * sn, ab = -ax * sn + ay * cs; // canvas -> plane frame
-          const a1 = Math.atan2(aa, -ab) * 180 / Math.PI;
-          // second estimate: centroid to the middle of the incisal edge (the crown tapers to the biting edge, so this
-          // vector runs down the long axis too, from different pixels than the shape moments)
-          const inc = realPoly.filter((q) => q.y >= Math.max(...realPoly.map((r) => r.y)) - 3);
-          const icx = inc.reduce((u, q) => u + q.x, 0) / inc.length, icy = inc.reduce((u, q) => u + q.y, 0) / inc.length;
-          const vx = icx - mx, vy = icy - my;
-          const va = vx * cs + vy * sn, vb = -vx * sn + vy * cs;
-          const a2 = Math.atan2(va, -vb) * 180 / Math.PI;
-          const gap = Math.abs(((a1 - a2 + 540) % 360) - 180);
-          if (gap <= 15 && Math.abs(a1) <= 45) axisDeg = Math.round(a1 * 10) / 10;
+        const ys = realPoly.map((q) => q.y), xs = realPoly.map((q) => q.x);
+        const bwR = Math.max(...xs) - Math.min(...xs), bhR = Math.max(...ys) - Math.min(...ys);
+        // A 10 px tooth carries no long axis worth stating. Above that, three independent readings are taken and only
+        // an agreed number is reported: the shape moments of the mask, the vector from the centroid to the incisal
+        // edge, and a least-squares fit of the two side borders (sub-pixel, because each border line is fitted through
+        // every row of the outline rather than read off two points). Disagreement is reported as unclear, with the
+        // spread kept so the report can say how far apart the readings were.
+        if (Math.min(bwR, bhR) >= 10) {
+          const planeDeg = (ux: number, uy: number) => {
+            const aa = ux * cs + uy * sn, ab = -ux * sn + uy * cs; // canvas -> plane frame, same as below
+            return Math.atan2(aa, -ab) * 180 / Math.PI;
+          };
+          const est: { v: number; how: string }[] = [];
+          let sxx = 0, syy = 0, sxy = 0; for (const q of realPoly) { sxx += (q.x - mx) ** 2; syy += (q.y - my) ** 2; sxy += (q.x - mx) * (q.y - my); }
+          const common = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy), l1 = (sxx + syy) / 2 + common, l2 = (sxx + syy) / 2 - common;
+          if (l2 > 0 && l1 / l2 > 1.15) {
+            const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+            let ax = Math.cos(th), ay = Math.sin(th); if (ay > 0) { ax = -ax; ay = -ay; } // point up
+            est.push({ v: planeDeg(ax, ay), how: "moments" });
+          }
+          const yMax = Math.max(...ys);
+          const inc = realPoly.filter((q) => q.y >= yMax - 3);
+          const vx = inc.reduce((u, q) => u + q.x, 0) / inc.length - mx, vy = inc.reduce((u, q) => u + q.y, 0) / inc.length - my;
+          const vlen = Math.hypot(vx, vy);
+          // the incisal edge lies below the centroid in image coordinates, so the vector is flipped to point up before
+          // it is compared with the other two readings (without this, this estimate is 180 deg from the others)
+          if (vlen > 0.4 * bhR) est.push({ v: planeDeg(-vx / vlen, -vy / vlen), how: "incisal" });
+          // side borders: one x per row (leftmost and rightmost outline point), each fitted as x = a*y + b
+          const yMin = Math.min(...ys), nRows = Math.max(1, Math.round(bhR) + 1);
+          const rowL = new Float64Array(nRows).fill(NaN), rowR = new Float64Array(nRows).fill(NaN);
+          for (const q of realPoly) {
+            const k = Math.min(nRows - 1, Math.max(0, Math.round(q.y - yMin)));
+            if (!(rowL[k] <= q.x)) rowL[k] = q.x;
+            if (!(rowR[k] >= q.x)) rowR[k] = q.x;
+          }
+          const slope = (row: Float64Array) => {
+            let N = 0, sy = 0, sx = 0, syy = 0, sxy2 = 0;
+            for (let k = 0; k < nRows; k++) {
+              if (Number.isNaN(row[k])) continue;
+              const x = row[k], y = k; N++; sy += y; sx += x; syy += y * y; sxy2 += x * y;
+            }
+            const den = N * syy - sy * sy;
+            return N >= 8 && Math.abs(den) > 1e-6 ? (N * sxy2 - sx * sy) / den : null;
+          };
+          const al = slope(rowL), ar = slope(rowR);
+          if (al !== null && ar !== null) {
+            const deg = (a: number) => (Math.atan(a) * 180) / Math.PI;
+            if (Math.abs(deg(al) - deg(ar)) <= 25) est.push({ v: planeDeg(-(al + ar) / 2, -1), how: "borders" });
+          }
+          if (est.length) {
+            const vs = est.map((e) => e.v).sort((p, q) => p - q);
+            const med = vs.length % 2 ? vs[(vs.length - 1) / 2] : (vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2;
+            const spread = vs[vs.length - 1] - vs[0];
+            axisSpreadDeg = Math.round(spread * 10) / 10;
+            axisHow = est.map((e) => e.how).join("+");
+            if (spread <= 12 && Math.abs(med) <= 45) axisDeg = Math.round(med * 10) / 10;
+          }
         }
       }
       // How far the proposed outline sits from the traced tooth, measured at the biting edge (the point a design is
@@ -328,7 +367,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
-      const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg };
+      const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
       traced.push(tr);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
       if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`);
@@ -362,6 +401,11 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // width: the arch turns away from the camera with distance from the midline, by asin(a / R) with R the radius of
   // the fitted incisal arc, plus the head yaw from the landmark model's head transform. Drawn only where the finder
   // found nothing, dashed and labelled; never counted as measured.
+  // The predictions are computed and recorded, but they are not DRAWN until they have been checked against teeth the
+  // finder actually detected. On the dev photos the finder stops at the front six (plus an occasional seventh), so no
+  // predicted premolar has a detected counterpart: there is no position or width error to report, and an unvalidated
+  // outline does not go on a photo. Turn this on only when that validation exists and its error is acceptable.
+  const ARCH_DRAW_VALIDATED = false;
   const PM_RATIO = [0.84, 0.79];
   const c2fit = (edgeCurve.length > 2 ? 0 : 0);
   void c2fit;
@@ -384,10 +428,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     // outermost extent of what was detected on this side, in plane a
     const mineSide = up.filter((t) => (side === "R" ? x0 + t.cx < midX : x0 + t.cx >= midX));
     let outer = 0, detOuter: { w: number; c: number } | null = null;
+    const detCentres: { w: number; c: number }[] = [];
     for (const t of mineSide) {
-      const a = Math.abs((x0 + t.cx - midX) * cs + (y0 + t.by + t.bh - edgeY) * sn);
-      const c = a + t.bw / 2;
-      if (c > outer) { outer = c; detOuter = { w: t.bw, c }; }
+      const a = Math.abs((x0 + t.cx - midX) * cs + (y0 + t.by + t.bh - edgeY) * sn); // centre, in plane a
+      detCentres.push({ w: t.bw, c: a });
+      const edgeOut = a + t.bw / 2;
+      if (edgeOut > outer) { outer = edgeOut; detOuter = { w: t.bw, c: a }; }
     }
     let a0 = outer;
     for (let j = 0; j < 2; j++) {
@@ -411,7 +457,14 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         return pts;
       })();
       // was a tooth actually detected in this slot? compare with the outermost detected tooth on this side
-      const det = detOuter && j === 0 && Math.abs(Math.abs(detOuter.c) - centerAbs) < Math.max(6, w0 * 0.5) ? detOuter : null;
+      // A slot counts as occupied when a detected tooth's centre sits within half a predicted width of the prediction.
+      // That pair is the validation: predicted position and width against the tooth the finder actually found.
+      const det = detCentres.find((d) => Math.abs(d.c - centerAbs) < Math.max(6, w0 * 0.5)) ?? null;
+      // how far the nearest detected tooth of this side sits from the prediction: the validation record, and the reason
+      // a slot shows no pair when the finder simply stopped at the front six
+      const nearest = detCentres.length ? Math.min(...detCentres.map((d) => Math.abs(d.c - centerAbs))) : null;
+      // A prediction that runs off the photo is not a design: the outline is only drawn when every point of it is on the frame.
+      const onPhoto = !photo || poly.every((p) => p.x >= 0 && p.y >= 0 && p.x <= photo.width && p.y <= photo.height);
       arch.push({
         fdi: (side === "R" ? 10 : 20) + 4 + j,
         side,
@@ -422,9 +475,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         centerPx: Math.round((sgn2 > 0 ? midX + centerAbs : midX - centerAbs) * 10) / 10,
         edgeB: Math.round(bEdge * 10) / 10,
         poly,
-        drawn: !det && j === 0 ? true : !det && j > 0 && arch[arch.length - 1]?.drawn === true,
+        drawn: ARCH_DRAW_VALIDATED && onPhoto && !det && (j === 0 ? true : arch[arch.length - 1]?.drawn === true),
         detectedPx: det ? Math.round(det.w * 10) / 10 : undefined,
         detectedCenterPx: det ? Math.round((sgn2 > 0 ? midX + det.c : midX - det.c) * 10) / 10 : undefined,
+        nearestDetPx: nearest === null ? undefined : Math.round(nearest * 10) / 10,
       });
       a0 = centerAbs + w0 / 2;
     }

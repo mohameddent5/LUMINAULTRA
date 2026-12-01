@@ -27,6 +27,37 @@ let MIRROR = false;
 let K = 1; // canvas pixels per screen pixel, so lines and text keep the same on-screen size at any camera resolution
 const mir = (f: LM): LM => f.map((q) => ({ ...q, x: 1 - q.x }));
 
+/**
+ * The guided shutter's photo. The browser can hand back the camera's own still (ImageCapture.takePhoto), which is
+ * bigger than the preview the guide judges; when it cannot, the exact frozen preview frame is used instead. The
+ * landmarks were measured on the preview, so a still with a different field of view is refused: a bigger photo whose
+ * points no longer line up would be worse than a smaller one whose points do.
+ */
+async function fullResStill(stream: MediaStream | null, frame: HTMLCanvasElement): Promise<{ canvas: HTMLCanvasElement; source: "still" | "frame" }> {
+  const copy = (src: CanvasImageSource, w: number, h: number) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    c.getContext("2d")!.drawImage(src, 0, 0, w, h);
+    return c;
+  };
+  try {
+    const track = stream?.getVideoTracks?.()[0];
+    const IC = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => { takePhoto?: () => Promise<Blob> } }).ImageCapture;
+    if (track && IC) {
+      const cap = new IC(track);
+      if (typeof cap.takePhoto === "function") {
+        const blob = await cap.takePhoto();
+        const bmp = await createImageBitmap(blob);
+        const ar = bmp.width / bmp.height, fr = frame.width / frame.height;
+        const sameView = Math.abs(ar - fr) / fr <= 0.02;
+        if (sameView) { const c = copy(bmp, bmp.width, bmp.height); bmp.close?.(); return { canvas: c, source: "still" }; }
+        bmp.close?.();
+      }
+    }
+  } catch { /* no still on this browser or this camera: fall through to the frame */ }
+  return { canvas: copy(frame, frame.width, frame.height), source: "frame" };
+}
+
 function drawFacial(g: Ctx, f: LM, w: number, h: number, refs: boolean, left: number, yMin: number, yMax: number) {
   g.lineWidth = 2 * K;
   g.strokeStyle = "hsl(180, 100%, 50%)";
@@ -130,7 +161,6 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   const shotRef = useRef(shot); shotRef.current = shot;
   const fired = useRef(false);
   const mouthC = useRef<{ c: HTMLCanvasElement | null }>({ c: null });
-  const capC = useRef<HTMLCanvasElement | null>(null);
   // a phone can keep an old page for minutes: ask the server which build is current and say so if this one is older
   useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}build.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j?.id && j.id !== __BUILD_ID__) setStale(true); }).catch(() => {});
@@ -157,7 +187,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
 
   // tracking loop: same as the first build (rAF, overlay on every frame that has a face), plus retry and CPU fallback
   useEffect(() => {
-    const frame: { c: HTMLCanvasElement | null } = { c: null };
+    const frame: { c: HTMLCanvasElement | null; d?: HTMLCanvasElement | null } = { c: null };
     let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = localStorage.getItem("dbgGpu") ? "GPU" : "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false, guideAt = 0, prevLum: number[] | null = null;
     const load = async () => {
       for (let n = 0; !stop; n++) {
@@ -169,6 +199,14 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
     let det: any = null, detTs = 0, nCheck = 0;
     void getFaceDetector().then((d) => { det = d; }).catch(() => {});
     const sinceCheck = { t: 0 };
+    // The shutter. The photo is the camera's own still when the browser offers one, and the report is told which photo
+    // it got and at what size, because that decides how many pixels a small tooth is traced on.
+    const deliver = async (frameC: HTMLCanvasElement, f: LM, cond: CaptureConditions) => {
+      const still = await fullResStill(streamRef.current, frameC);
+      cond.capturePx = `${still.canvas.width}x${still.canvas.height}`;
+      cond.captureSource = still.source;
+      snapRef.current(still.canvas, f, cond);
+    };
     const tick = () => {
       if (stop) return;
       try {
@@ -183,12 +221,20 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
             if (!frame.c) frame.c = document.createElement("canvas");
             const fc = frame.c; if (fc.width !== v.videoWidth || fc.height !== v.videoHeight) { fc.width = v.videoWidth; fc.height = v.videoHeight; }
             fc.getContext("2d")!.drawImage(v, 0, 0);
+            // The face model reads a copy capped at 1280 px wide, so asking the camera for a 1080p frame does not make
+            // the guide any slower. Landmarks are normalised, so they still land on the full-size frame and on the photo.
+            if (!frame.d) frame.d = document.createElement("canvas");
+            const dc = frame.d;
+            const dsc = Math.min(1, 1280 / v.videoWidth);
+            const dw = Math.max(1, Math.round(v.videoWidth * dsc)), dh = Math.max(1, Math.round(v.videoHeight * dsc));
+            if (dc.width !== dw || dc.height !== dh) { dc.width = dw; dc.height = dh; }
+            dc.getContext("2d")!.drawImage(fc, 0, 0, dw, dh);
             let raw: LM | null = null;
-            try { const res = lm.detectForVideo(fc, ts); raw = res?.faceLandmarks?.[0] ?? null; mat.current = res?.facialTransformationMatrixes?.[0]?.data ?? null; } catch { if (delegate === "GPU") { delegate = "CPU"; lm = null; void load(); } }
+            try { const res = lm.detectForVideo(dc, ts); raw = res?.faceLandmarks?.[0] ?? null; mat.current = res?.facialTransformationMatrixes?.[0]?.data ?? null; } catch { if (delegate === "GPU") { delegate = "CPU"; lm = null; void load(); } }
             if (raw && det && now - sinceCheck.t > 1000) {
               sinceCheck.t = now;
               try {
-                const c = alignCheck(det, fc, raw, ++detTs * 40 + 1);
+                const c = alignCheck(det, dc, raw, ++detTs * 40 + 1);
                 if (c) { nCheck++; setAlign(`check eyes ${(c.eyeDx * 100).toFixed(0)},${(c.eyeDy * 100).toFixed(0)} mouth ${(c.mouthDx * 100).toFixed(0)},${(c.mouthDy * 100).toFixed(0)} (% of face, x,y)`); }
               } catch { /* detector failed: no check */ }
             }
@@ -295,11 +341,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                   fired.current = true;
                   const cond = conditionsOf(gi);
                   cond.sessionShot = shotRef.current?.sessionShot ?? null;
-                  if (!capC.current) capC.current = document.createElement("canvas");
-                  const cc = capC.current;
-                  if (cc.width !== W || cc.height !== H) { cc.width = W; cc.height = H; }
-                  cc.getContext("2d")!.drawImage(fc, 0, 0);
-                  snapRef.current(cc, f, cond);
+                  void deliver(fc, f, cond);
                 }
               }
             }
@@ -326,6 +368,8 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
     fired.current = true;
     const cond = conditionsOf({ pose: null, mouthWidth: 0, mouthCx: 0.5, mouthCy: 0.5, edge: false, teethShow: 0, luma: null, sharpness: null });
     cond.sessionShot = shotRef.current?.sessionShot ?? null;
+    cond.capturePx = `${c.width}x${c.height}`;
+    cond.captureSource = "frame";
     onSnapshot(c, lastRaw.current, cond);
   }, [guide?.ready, onSnapshot]);
   const T = (k: keyof typeof tog, label: string) => (

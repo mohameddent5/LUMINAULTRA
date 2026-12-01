@@ -6,7 +6,7 @@ export interface DentistReportInput {
   rows: Finding[]; goals: Record<string, string>; sources: Record<string, [string, string]>;
   design3: AutoDesign | null; flags: string[];
   clinic: string; patient: string; caseId: string; date: string;
-  captureLine: string; scaleLine: string; consentRecorded: boolean;
+  captureLine: string; scaleLine: string; consentRecorded: boolean; /** true only with caliper calibration: the mm column is then a measurement, otherwise it is the assumed 8.5 mm central */ calibrated: boolean;
 }
 
 const W = 1240, M = 56;
@@ -86,13 +86,13 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       y += 30;
       x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
-      x.fillText(`${t.wMm.toFixed(1)} mm`, M + 330, y);
+      x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : `${t.wMm.toFixed(1)} mm (assumed)`, M + 330, y);
       x.fillText(cw ? Math.round((t.wMm / cw) * 100) + " %" : "n/a", M + 560, y);
       x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
       x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : "unclear", M + 1020, y);
     }
     y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
-    y = wrap(x, `The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). Width vs central needs no scale. W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; from the shape moments of the mask, unclear when the tooth is too round to tell; + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
+    y = wrap(x, `The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). ${i.calibrated ? "The mm column is a measurement against the caliper width you entered." : "The mm column is NOT a measurement: it comes from assuming a central incisor is 8.5 mm wide, so it moves with that assumption (a 10% error in the real central width is a 10% error in every mm here). Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
     y += 24;
   }
 

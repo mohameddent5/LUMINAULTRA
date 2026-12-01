@@ -73,7 +73,11 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
         f.push({
           id: "refine-shift",
           label: "Tooth outline refinement (second reading)",
-          value: `outlines moved a mean ${rs.meanShiftPx} px, max ${rs.maxShiftPx} px`,
+          // A mean equal to the max is not a suspicious coincidence here: with one matched tooth they are the same
+          // number by definition, so the count is stated instead of leaving the reader to guess.
+          value: rs.matched < 2
+            ? `one tooth matched, moved ${rs.meanShiftPx} px (not an average)`
+            : `outlines moved a mean ${rs.meanShiftPx} px, max ${rs.maxShiftPx} px (${rs.matched} teeth matched)`,
           level: rs.flagged > 0 ? "note" : "ok",
           note: `The careful second reading adjusted the first reading's tooth outlines on ${rs.matched} teeth. ${rs.flagged} tooth/teeth moved more than ${rs.flagPx} px and are treated as less certain.${rs.added || rs.removed ? ` ${rs.added} tooth/teeth appear only in the careful read, ${rs.removed} only in the first.` : ""} The ${rs.flagPx} px threshold is our own choice, not validated.`,
         });

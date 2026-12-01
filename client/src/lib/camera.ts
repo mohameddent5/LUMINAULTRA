@@ -180,7 +180,10 @@ export function buildConstraintChain(options: {
 }): MediaStreamConstraints[] {
   const { deviceId, facingMode, portrait } = options;
   const chain: MediaStreamConstraints[] = [];
-  const W = portrait ? 720 : 1280, H = portrait ? 1280 : 720;
+  // Ask for a full-HD frame rather than 720p: the guide still judges every frame on a copy capped at 1280 px wide, so
+  // the live cost is unchanged, but the stored photo keeps the camera's own resolution and the tooth outlines are
+  // traced on more pixels. Every field stays `ideal`, so a camera that cannot do 1080p opens at whatever it offers.
+  const W = portrait ? 1080 : 1920, H = portrait ? 1920 : 1080;
 
   if (deviceId) {
     chain.push({

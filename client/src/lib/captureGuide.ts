@@ -310,6 +310,9 @@ export interface CaptureConditions {
   teethShow: number;
   targetYawDeg: number | null;
   sessionShot: string | null;
+  /** Resolution of the photo the report was measured on, and whether it is the camera's own still or the preview frame. */
+  capturePx?: string;
+  captureSource?: "still" | "frame";
 }
 export function conditionsOf(inp: GuideInput, at = new Date()): CaptureConditions {
   const p = inp.pose;
@@ -341,7 +344,7 @@ const round = (x: number, d = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** d
 /** One line describing a capture's conditions, for the report and the archive. */
 export function conditionsLine(c: CaptureConditions): string {
   const n = (v: number | null | undefined, u = "") => (v === null || v === undefined ? "n/a" : `${v}${u}`);
-  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, mouth movement ${n(c.jitterPct)}% of face width, width swing ${n(c.widthJitterPct)}%); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth.`;
+  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, mouth movement ${n(c.jitterPct)}% of face width, width swing ${n(c.widthJitterPct)}%); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth${c.capturePx ? `; photo ${c.capturePx}${c.captureSource === "still" ? " (the camera's own still)" : " (preview frame: this browser exposed no still capture)"}` : ""}.`;
 }
 
 /** Share of the mouth-area pixels that are luma, split left/right, with the clipped shares. Pure, so it is testable. */
