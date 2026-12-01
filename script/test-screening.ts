@@ -153,6 +153,25 @@ void row;
   const c = screen({ face: P(8), teeth: teeth(0, 14), region });
   check("yaw 8: midline still reported", !get(c, "midline").unreliable);
 }
+// M8.2 (partial): hardware inside the tooth masks marks the incisal-edge rows unreliable
+{
+  const px = (fn: (x: number, y: number) => [number, number, number], w = 60, h = 80): any => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b] = fn(x, y); const i = (y * w + x) * 4; data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255; }
+    return { data, width: w, height: h };
+  };
+  const smooth = px((x, y) => [225 + (x % 5), 222, 215 + (y % 4)]);
+  const checker = px((x, y) => (((x >> 1) + (y >> 1)) % 2 ? [250, 250, 250] : [20, 20, 20]));
+  const rowWith = (own: any) => teeth().map((t) => ({ ...t, own }));
+  const clean = screen({ face: face(), teeth: rowWith(smooth), region });
+  check("no hardware: no appliance row, incisal plane stays reliable", !get(clean, "appliance") && !get(clean, "incisal-plane").unreliable);
+  const hw = screen({ face: face(), teeth: rowWith(checker), region });
+  const ap = get(hw, "appliance");
+  check("hardware row is raised on an edge-heavy row", !!ap && ap.level === "note" && /unreliable/.test(ap.note));
+  check("hardware marks the incisal plane unreliable", /appliance hardware/.test(get(hw, "incisal-plane").unreliable || ""));
+  check("hardware leaves the eye line and midline alone", !get(hw, "eye-line").unreliable && !get(hw, "midline").unreliable);
+  check("hardware does not change the measured value", get(hw, "incisal-plane").value === get(clean, "incisal-plane").value);
+}
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));
 console.log(failed ? `screening: ${failed} FAILED` : "screening: all checks passed");
 process.exit(failed ? 1 : 0);

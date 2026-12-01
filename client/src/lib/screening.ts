@@ -8,8 +8,9 @@
 import { buildInventory, inventoryFinding, type FdiInventory } from "./fdiInventory";
 
 export type P2 = { x: number; y: number };
-export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number }
+export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number; /** the tooth's own mask pixels, when the finder provides them (M8.2 hardware check reads them) */ own?: { data: Uint8ClampedArray; width: number; height: number } }
 import { endSides, endSideText, type EndSide } from "./spacingGeometry";
+import { hardwareInTeeth } from "./bracesCheck";
 export interface ScreenInput {
   face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 }; pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean } } | null;
   /** tooth boxes in region coordinates; region.x0 and y0 convert them to canvas pixels */
@@ -286,6 +287,17 @@ export function screen(inp: ScreenInput): Finding[] {
   if (asym) out.push(asym);
   out.push(...smileArcFindings(inp));
   out.push(...endSideFindings(inp));
+  // M8.2 (partial): orthodontic hardware sits INSIDE the tooth masks, so the edges and the numbers built from them can
+  // be off. Masking the brackets out of the masks needs labelled bracket photos, which the set does not have; the rows
+  // are marked unreliable instead, so a hardware photo never reads as a clean measurement.
+  if (hardwareInTeeth(inp.teeth)) {
+    const hwText = "appliance hardware (brackets, wires or elastics) may sit on the incisal edges";
+    for (const row of out) if (row.id === "incisal-plane" || row.id === "incisal-asym" || row.id === "smile-arc") row.unreliable = hwText;
+    out.push({
+      id: "appliance", label: "Appliance hardware inside the tooth outlines", value: "braces or other hardware suspected", level: "note",
+      note: `Sharp edges or a blue cast inside most tooth masks read like brackets, wires or elastics. This is a guess from colour and edges, not a trained detector: on the M9 check it caught 2 of 3 braces photos and raised 1 false alarm on a mouth with no braces. The hardware stays inside the masks, so the incisal plane, the central edge difference and the smile arc are marked unreliable here. Masking it out of the outlines needs labelled bracket photos, which we do not have. Check those rows by eye.`,
+    });
+  }
   return out;
 }
 

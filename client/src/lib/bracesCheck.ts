@@ -43,12 +43,23 @@ export function box_blue(e: TeethEngine, t: TeethEngine["teeth"][number]): numbe
   return n < 80 ? 0 : b / n;
 }
 
+/**
+ * The hardware-share half of bracesSuspected, on a plain tooth list (no engine, no erased bitmap needed), so the
+ * report rows can carry the same caveat as the studio flags. Teeth without their own mask pixels count as clean.
+ */
+export function hardwareInTeeth(teeth: { own?: { data: Uint8ClampedArray; width: number; height: number } }[]): boolean {
+  if (teeth.length < 3) return false;
+  const shares = teeth.map((t) => (t.own ? tooth_hardware(t as TeethEngine["teeth"][number]) : 0));
+  const hit = shares.filter((s) => s >= 0.12).length;
+  return hit >= 3 && hit / shares.length >= 0.4;
+}
+
 export function bracesSuspected(e: TeethEngine | null): boolean {
   if (!e || e.teeth.length < 3) return false;
+  if (hardwareInTeeth(e.teeth)) return true;
   const shares = e.teeth.map(tooth_hardware);
-  const hit = shares.filter((s) => s >= 0.12).length;
   const blue = e.teeth.map((t) => box_blue(e, t)).filter((x) => x >= 0.07).length;
-  return (hit >= 3 && hit / shares.length >= 0.4) || (blue >= 3 && blue / shares.length >= 0.4);
+  return blue >= 3 && blue / shares.length >= 0.4;
 }
 
 /** Diagnostic: per-tooth hardware share at edge margins 1 and 3, and blue shares. */
