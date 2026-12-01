@@ -180,6 +180,34 @@ void row;
   check("all one type: nothing dropped", consensus([fr("posed", 1), fr("posed", 1), fr("posed", 1)])?.nUsed === 3);
   check("no type recorded: frames still pool as before", consensus([fr(undefined, 1), fr(undefined, 1), fr(undefined, 1)])?.nUsed === 3);
 }
+
+{
+  // Incisal edge fit: a straight row is exactly a quadratic, so every edge is inside the read's own error.
+  const a = screen({ face: null, teeth: teeth(), region });
+  const r = get(a, "incisal-edge-fit");
+  check("incisal edge fit: a straight row sits inside the read error", !!r && /6 of 6/.test(r.value) && r.level === "ok", r && r.value);
+  check("incisal edge fit: the row says the edges came from boxes, not masks", !!r && /no mask|none was kept/i.test(r.note));
+}
+{
+  // One edge 25% of a central width lower than the rest: the row must name it and raise the level.
+  const t = teeth();
+  t[3] = tooth(t[3].cx, 200 + 40 * 0.25);
+  const r = get(screen({ face: null, teeth: t, region }), "incisal-edge-fit");
+  check("incisal edge fit: a step is named by its place in the row", !!r && /4th tooth from the left/.test(r.value), r && r.value);
+  check("incisal edge fit: a step over the threshold is a note", !!r && r.level === "note");
+  check("incisal edge fit: a lower edge reads as lower in the photo", !!r && /lower in the photo/.test(r.value));
+}
+{
+  // A tooth whose own mask stops above its box bottom: the mask edge is the one used.
+  const t = teeth();
+  const w = 40, h = 52;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h - 12; y++) for (let x = 0; x < w; x++) data[(y * w + x) * 4 + 3] = 255; // mask stops 12 px above the box bottom
+  t[0] = { ...tooth(t[0].cx, 200, w, h), own: { data, width: w, height: h } };
+  const r = get(screen({ face: null, teeth: t, region }), "incisal-edge-fit");
+  check("incisal edge fit: a tooth's own mask bottom is used when it exists", !!r && /used here/.test(r.note), r && r.note.slice(0, 80));
+  check("incisal edge fit: the mask bottom moves that edge's deviation", !!r && !/6 of 6/.test(r.value), r && r.value);
+}
 check("fewer than 4 teeth: no dental values", !!get(screen({ face: null, teeth: teeth().slice(0, 3), region }), "no-teeth"));
 console.log(failed ? `screening: ${failed} FAILED` : "screening: all checks passed");
 process.exit(failed ? 1 : 0);

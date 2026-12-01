@@ -821,3 +821,27 @@ still passes on the edge measure at 20.4. Three photos of one mouth is a working
 
 Tests: scale invariance at 2x and 3x, the unresampled regression asserted as a fact, a soft frame scoring under half the
 sharp one, the real readings passing the gate, and the gate's own line naming both measures and their limits.
+
+## Batch 34: the incisal edge line as a fitted measurement, with the tooth that breaks it named
+
+The report already carried the incisal plane cant (a straight line through the edge points) and the height difference
+between the two centrals. What a design actually needs is the edge LINE and which tooth sits off it. New row:
+
+"Incisal edge line (fitted through the front teeth): <k> of <n> biting edges within 6% of a central width of the fitted
+curve; the furthest is the <rank> tooth from the left of the row, at <x>% lower/higher in the photo (fit residual <r>%)"
+
+Method: a quadratic fitted through each front tooth's biting edge, the residual per tooth as a share of a central width,
+the worst one named by its place in the row, the RMS residual stated, and how many edges are inside the read's own error.
+The edge is the bottom of the tooth's own mask when the finder kept one (a traced edge); otherwise the bottom of its box,
+and the row says which was used. Anything under 6% of a central width is inside the box-bottom error and is not called a
+step.
+
+Measured through the app path. Dev photos at his capture size: ex2 6 of 6 within 6% (residual 2.1%, level ok), ex3 3 of 5
+(9.8% worst, 5.7%), ex4 1 of 6 (20.8% worst, 12.4%, note), ex6 2 of 6 (14.1%, 8.2%, note). His own photos: 57ee5bed 4 of 6
+(9.9%, 6.1%), d908c963 6 of 6 (5.2%, 3.1%), 2df0b79f 6 of 6 (2.7%, 1.7%, and marked unreliable because the head was 30 deg
+up or down).
+
+Limits stated in the row itself: it describes the photo, not the bite (a high edge can be a short crown, wear or a tilted
+head), box bottoms are rough to about 5% of a central width, and with six points and three fitted parameters the residuals
+are somewhat larger than the underlying raggedness, which is why the count and the RMS residual are both given. The row is
+withheld with the other projected rows when the head pose is outside the limit it needs. 7 tests.

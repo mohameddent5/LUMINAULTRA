@@ -64,6 +64,11 @@ export interface RefLines {
   dmid?: [P2, P2];
   /** incisal plane */
   inc?: [P2, P2];
+  /**
+   * Per-tooth fit of the incisal edge line through the front upper teeth: how far the worst edge sits from a fitted
+   * quadratic, as a share of a central width, and how many of the teeth sit within the read's own error.
+   */
+  incEdge?: { n: number; worstRank: number; worstPct: number; rmsPct: number; within: number; tolPct: number; fromMask: boolean };
   /** width of a central incisor in pixels, the scale for percent and mm values */
   cw?: number;
   /** image y of the top of the two central tooth boxes (about the gingival margin) */
@@ -88,6 +93,7 @@ export const POSE_WITHHELD_IDS = new Set([
   "midline-angle",
   "incisal-plane",
   "incisal-asym",
+  "incisal-edge-fit",
   "gum-show",
   "buccal",
   "thirds",
@@ -179,6 +185,18 @@ export function measureLines(L: RefLines): Finding[] {
       const d = tilt - fm;
       out.push({ id: "midline-angle", label: "Dental midline angle vs facial midline", value: `${r1(d)}°`, level: Math.abs(d) > 4 ? "check" : Math.abs(d) > 2 ? "note" : "ok", note: "Cant is noticed by over 90% of raters at about 4° (evidence, PMC3668882), so 4° is the check threshold; 2° for a note is our own screening choice, not a published norm. Both midlines should be about parallel. The dental midline is vertical unless the dentist drags it, so this is not a measured tilt." });
     }
+  }
+  if (L.incEdge) {
+    const e = L.incEdge;
+    const dir = e.worstPct > 0 ? "lower in the photo (a longer crown shows)" : "higher in the photo (a shorter crown shows)";
+    const level = Math.abs(e.worstPct) > 12 ? "note" : "ok";
+    out.push({
+      id: "incisal-edge-fit",
+      label: "Incisal edge line (fitted through the front teeth)",
+      value: `${e.within} of ${e.n} biting edges within ${e.tolPct}% of a central width of the fitted curve; the furthest is the ${e.worstRank === 1 ? "first" : e.worstRank === 2 ? "second" : e.worstRank === 3 ? "third" : `${e.worstRank}th`} tooth from the left of the row, at ${r1(Math.abs(e.worstPct))}% ${dir} (fit residual ${e.rmsPct}%)`,
+      level,
+      note: `A quadratic fitted through the biting edge of each front tooth. The edge is the bottom of the tooth's own mask where the finder kept one${e.fromMask ? " (used here)" : " (none was kept on this photo, so the bottom of each box was used, which is rough to about 5% of a central width)"}, so a difference smaller than ${e.tolPct}% of a central width is inside the read's own error and is not a real step. This describes the photo, not the bite: an edge that sits high in the photo can be a short crown, wear, or a tilted head, and the same tooth can look different at another angle.`,
+    });
   }
   if (L.inc) {
     const rel = wrap90(ang(L.inc[0], L.inc[1]) - (ipl ?? 0));
@@ -274,6 +292,52 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
     const k = sxx ? sxy / sxx : 0;
     const x0 = Math.min(...pts.map((q) => q.x)), x1 = Math.max(...pts.map((q) => q.x));
     L.inc = [{ x: x0, y: my + k * (x0 - mx) }, { x: x1, y: my + k * (x1 - mx) }];
+  }
+  // Incisal edge line: a quadratic through the biting edge of each front tooth, and each tooth's distance from it.
+  // The edge is the bottom of the tooth's own mask when the finder kept one (a traced edge), otherwise the bottom of
+  // its box (rough, about 5% of a central width). A deviation smaller than that error is not reported as a deviation.
+  const cwPx = L.cw;
+  if (pts.length >= 4 && cwPx) {
+    const edgeOf = (t: ScreenTooth): { x: number; y: number; fromMask: boolean } => {
+      const own = t.own;
+      if (own && own.width > 4 && own.height > 4) {
+        const stride = Math.max(1, Math.round(own.data.length / (own.width * own.height)));
+        const ch = stride >= 4 ? 3 : 0;
+        const x0 = Math.floor(own.width * 0.2), x1 = Math.ceil(own.width * 0.8);
+        for (let y = own.height - 1; y >= 0; y--) {
+          let n = 0;
+          for (let x = x0; x < x1; x++) if (own.data[(y * own.width + x) * stride + ch] > 0) n++;
+          if (n >= 3) return { x: inp.region.x0 + t.bx + t.bw / 2, y: inp.region.y0 + t.by + y, fromMask: true };
+        }
+      }
+      return { x: inp.region.x0 + t.bx + t.bw / 2, y: inp.region.y0 + t.by + t.bh, fromMask: false };
+    };
+    const row = up.slice(lo, hi + 1);
+    const e = row.map(edgeOf);
+    const n = e.length;
+    const mx = e.reduce((s2, q) => s2 + q.x, 0) / n;
+    const xs = e.map((q) => q.x - mx), ys = e.map((q) => q.y);
+    const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];
+    for (let k = 0; k < n; k++) { const rr = [1, xs[k], xs[k] * xs[k]]; for (let i = 0; i < 3; i++) { v[i] += rr[i] * ys[k]; for (let j = 0; j < 3; j++) M[i][j] += rr[i] * rr[j]; } }
+    const det3 = (mm: number[][]) => mm[0][0] * (mm[1][1] * mm[2][2] - mm[1][2] * mm[2][1]) - mm[0][1] * (mm[1][0] * mm[2][2] - mm[1][2] * mm[2][0]) + mm[0][2] * (mm[1][0] * mm[2][1] - mm[1][1] * mm[2][0]);
+    const D = det3(M);
+    if (Math.abs(D) > 1e-9) {
+      const sol = [0, 1, 2].map((cc) => det3(M.map((r2, i) => r2.map((x2, j) => (j === cc ? v[i] : x2)))) / D);
+      const dev = ys.map((y, k) => y - (sol[0] + sol[1] * xs[k] + sol[2] * xs[k] * xs[k]));
+      let worst = 0;
+      for (let k = 1; k < n; k++) if (Math.abs(dev[k]) > Math.abs(dev[worst])) worst = k;
+      const rms = Math.sqrt(dev.reduce((s2, d) => s2 + d * d, 0) / n);
+      const tolPct = 6; // the box-bottom read is good to about 5% of a central width, so nothing under this is a deviation
+      L.incEdge = {
+        n,
+        worstRank: worst + 1,
+        worstPct: Math.round((dev[worst] / cwPx) * 1000) / 10,
+        rmsPct: Math.round((rms / cwPx) * 1000) / 10,
+        within: dev.filter((d) => Math.abs(d / cwPx) * 100 <= tolPct).length,
+        tolPct,
+        fromMask: e.some((q) => q.fromMask),
+      };
+    }
   }
   let asym: Finding | null = null;
   if (trusted) {
