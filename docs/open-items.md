@@ -555,3 +555,15 @@ The finder's own reading at his capture size, numbered, for him to correct:
 - image-d908c963: 7 upper teeth, region 286 px wide.
 - image-2df0b79f: 6 upper teeth, region 235 px wide.
 Files: /downloads/count-image-*.png, mouth crops only, no face beyond the mouth, his own mouth.
+
+## Batch 22: the agreement check now reaches the printed report
+
+`StabilityCheck` gained an optional `onResult` prop; the studio keeps the last result for the current photo and the report
+builder adds one line to the report flags when the check was actually run: "Agreement between re-reads (run by hand,
+optional): ..." followed by the existing `stabilityNote` wording, which already says it measures agreement between reads and
+not accuracy, and that the 4-of-5 bar is a working threshold from 16 dev photos, not validated.
+
+Nothing else changed: the check still runs only when the dentist presses it, it still costs 4 extra reads, and a photo where
+it was never run carries no line (the report does not imply a check that did not happen). Verified: `npx tsc --noEmit`
+clean, `npm test` all pass, production build clean. The studio page itself cannot be clicked through in this sandbox
+(headless Chrome hangs on the full studio page), so the wiring is verified by types and tests, not by a browser click.

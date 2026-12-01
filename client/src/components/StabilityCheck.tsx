@@ -3,14 +3,14 @@ import { runStability, stabilityNote, type StabilityResult, type StabilityRead }
 import { spreadVerdict, rangeOf, budgetLines } from "@/lib/repeatBudget";
 
 /** Optional, slower check: re-reads the photo under four small changes and says whether the tooth count holds. */
-export function StabilityCheck({ src, originalCount, read, originalCant, caseKey, muted }: { src: HTMLCanvasElement | null; originalCount: number; read: (c: HTMLCanvasElement) => Promise<StabilityRead>; originalCant?: number | null; caseKey: string; muted: string }) {
+export function StabilityCheck({ src, originalCount, read, originalCant, caseKey, muted, onResult }: { src: HTMLCanvasElement | null; originalCount: number; read: (c: HTMLCanvasElement) => Promise<StabilityRead>; originalCant?: number | null; caseKey: string; muted: string; onResult?: (r: StabilityResult | null) => void }) {
   const [res, setRes] = useState<StabilityResult | null>(null);
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
-  useEffect(() => { setRes(null); setBusy(null); }, [caseKey]);
+  useEffect(() => { setRes(null); setBusy(null); onResult?.(null); }, [caseKey]);
   const go = async () => {
     if (!src || busy) return;
     setBusy({ done: 0, total: 4 });
-    try { setRes(await runStability(src, originalCount, read, (done, total) => setBusy({ done, total }), originalCant)); }
+    try { const r = await runStability(src, originalCount, read, (done, total) => setBusy({ done, total }), originalCant); setRes(r); onResult?.(r); }
     finally { setBusy(null); }
   };
   return (

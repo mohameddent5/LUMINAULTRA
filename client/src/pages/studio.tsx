@@ -2,6 +2,7 @@ import { LogoMark, Wordmark } from "@/components/Logo";
 import Hero from "@/components/Hero";
 import { lesionFlags, INVESTIGATIONAL } from "@/lib/lesionFlags";
 import { StabilityCheck } from "@/components/StabilityCheck";
+import { stabilityNote, type StabilityResult } from "@/lib/stability";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
@@ -1222,6 +1223,8 @@ export default function Studio() {
   const [preset, setPreset] = useState<PresetKey | null>(null);
   const [thumbs, setThumbs] = useState<Partial<Record<PresetKey, string>>>({});
   const [photoVersion, setPhotoVersion] = useState(0);
+  /** last agreement-between-re-reads result for this photo, so the printed report can state it (null until the check is run) */
+  const [stability, setStability] = useState<StabilityResult | null>(null);
   const [frameStats, setFrameStats] = useState<FrameStats | null>(null);
   const [agree, setAgree] = useState<{ c: Consensus | null; running: boolean } | null>(null);
   const guideRef = useRef<HTMLCanvasElement>(null);
@@ -1788,6 +1791,11 @@ export default function Studio() {
       flags.push(`Braces or brackets look present on about ${nHw} of ${engine.teeth.length} teeth: outlines are less reliable there.${bracketProxy(engine).length ? ` Bracket-like marks (proxy, smoke test only, not validated localization) on ${bracketProxy(engine).length} teeth.` : ""}`);
     }
     if (engine && weakTeeth(engine).length) flags.push(`Weak outline on ${weakTeeth(engine).length} of ${engine.teeth.length} teeth (heuristic confidence under ${LOW_CONFIDENCE}, from mask solidity, edge contrast, size and grain): ${weakTeeth(engine).map((t) => `#${t.id}`).join(", ")}. Check those outlines by eye.`);
+    if (stability) {
+      // Only when the check was actually run on this photo: it measures agreement between re-reads, not accuracy, and the
+      // report says so rather than presenting a stable count as a verified one.
+      flags.push(`Agreement between re-reads (run by hand, optional): ${stabilityNote(stability)}`);
+    }
     if (engine) {
       // Our own geometry checks over the outlines we already have: a contradiction is named on the report instead of
       // passing as a clean result. Nothing here adds a tooth, moves an outline or changes a number.
@@ -2177,7 +2185,7 @@ export default function Studio() {
                       </span>
                     </p>
                     <p className={`text-base ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</p>
-                    <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted}
+                    <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted} onResult={setStability}
                       read={async (cv) => { const gg = await refineWithSam(await gradeFrame(cv)); if (!gg.engine) return null; const nn = gg.engine.teeth.filter((x) => x.incisalDown).length; const rr = gg.region ? measureLines(autoLines({ face: gg.analysis.face || null, teeth: gg.engine.teeth, region: gg.region }).lines).find((x) => x.id === "incisal-plane")?.num : undefined; return { n: nn, cant: rr ?? null }; }} originalCant={(() => { try { const rr = measureLines(autoLines({ face: analysis?.face || null, teeth: engine!.teeth, region: region! }).lines).find((x) => x.id === "incisal-plane")?.num; return rr ?? null; } catch { return null; } })()} />
                     {!bracesSuspected(engine) && quality.acceptable && spacingNotes(engine, weakTeeth(engine).map((w) => w.id)).filter((n) => !n.lowSide).length > 0 && (
                       <p className={`text-base ${muted}`} data-testid="flag-spacing">
