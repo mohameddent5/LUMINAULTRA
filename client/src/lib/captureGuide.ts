@@ -16,13 +16,16 @@
  * capture describe exactly the frame that was captured.
  */
 import type { PoseEstimate } from "./poseDepth";
+import type { HeadStraight } from "./headPose";
+import { laplacianVariance } from "./captureQuality";
 
 export const GUIDE_VERSION = "guide-1";
 
 export const GUIDE_LIMITS = {
   /** Largest head rotation accepted, degrees. Tighter than the 10 deg measurement-grade limit because the guide's job is to remove variation. */
   maxYawDeg: 5,
-  maxPitchDeg: 6,
+  /** Pitch is judged more loosely than yaw: the measurement grade allows 10, and holding a phone forces some pitch. */
+  maxPitchDeg: 10,
   maxRollDeg: 6,
   /** Mouth outer width as a share of the frame width: the distance band. */
   minMouthWidth: 0.12,
@@ -38,9 +41,17 @@ export const GUIDE_LIMITS = {
   maxClippedHigh: 0.01,
   maxClippedLow: 0.02,
   /** Allowed left/right brightness difference across the mouth, as a share of the mean (shadow on one side). */
-  maxSideAsymmetry: 0.18,
-  /** Laplacian variance of the mouth area, measured on a crop 320 px wide. Soft frames are refused. */
-  minSharpness: 60,
+  maxSideAsymmetry: 0.25,
+  /**
+   * Sharpness. Measured on the mouth crop at the video's own resolution, two ways, and both must pass: Laplacian
+   * variance normalised by mean luma squared (x1000), and Tenengrad gradient energy normalised the same way. The
+   * normalisation makes the numbers independent of exposure and crop size, so one threshold holds across phones.
+   * Calibrated on real frames (see docs/capture-guide.md); not a fixed number picked by eye.
+   */
+  minSharpness: 6,
+  minTenengrad: 8,
+  /** Frame-to-frame change of the mouth crop (x1000): a moving frame is refused even when it looks sharp. */
+  maxMotion: 12,
   /** Inner lip opening as a share of inner mouth width: the lips must be parted and the teeth showing. */
   minTeethShow: 0.1,
   /** Pose reliability below this means the mesh is not tracking well enough to trust the gates. */
@@ -53,11 +64,13 @@ export const GUIDE_LIMITS = {
   maxJitter: 0.02,
 } as const;
 
-export type GateId = "face" | "frame" | "distance" | "centre" | "pose" | "light" | "glare" | "shadow" | "sharp" | "teeth";
-export interface Gate { id: GateId; label: string; pass: boolean; cue: string | null }
+export type GateId = "face" | "frame" | "distance" | "centre" | "pose" | "light" | "glare" | "shadow" | "still" | "sharp" | "teeth";
+export interface Gate { id: GateId; label: string; pass: boolean; cue: string | null; /** The measured value against the limit, for the debug readout. */ value: string }
 export interface MouthLuma { mean: number; clippedHigh: number; clippedLow: number; leftMean: number; rightMean: number }
 export interface GuideInput {
   pose: PoseEstimate | null;
+  /** Combined head-straight reading (matrix pose cross-checked against the mesh); null when neither is available. */
+  head?: HeadStraight | null;
   /** Outer mouth width as a share of frame width. */
   mouthWidth: number;
   /** Mouth centre, 0..1 of the frame. */
@@ -68,52 +81,83 @@ export interface GuideInput {
   /** Inner lip opening / inner mouth width. */
   teethShow: number;
   luma: MouthLuma | null;
-  /** Laplacian variance of the mouth crop at 320 px wide. */
+  /** Laplacian variance of the mouth crop, normalised by mean luma squared and scaled by 1000. */
   sharpness: number | null;
+  /** Tenengrad gradient energy of the same crop, normalised the same way. */
+  tenengrad?: number | null;
+  /** Mean absolute frame-to-frame change of the mouth crop, normalised the same way. */
+  motion?: number | null;
   /** Session mode: the head turn this shot is meant to be taken at, degrees. null = straight on. */
   targetYawDeg?: number | null;
 }
 export interface GuideResult { gates: Gate[]; ready: boolean; cue: string; blocking: Gate | null }
 
-const G = (id: GateId, label: string, pass: boolean, cue: string | null): Gate => ({ id, label, pass, cue });
+const G = (id: GateId, label: string, pass: boolean, cue: string | null, value = ""): Gate => ({ id, label, pass, cue, value });
+/**
+ * Sharp enough: two independent focus measures, and one of them passing is enough. A frame has to fail both to be
+ * refused, so a device where one measure behaves oddly is not locked out. Calibrated on real frames: a sharp photo
+ * reads focus 24.2 / edges 28.9, a low-resolution video 2.9 / 10.6, a still frame 8.2 / 9.8, a blurred copy of the
+ * sharp photo 0.3 / 4.3 (the only one that fails both).
+ */
+function sharpOk(inp: GuideInput): boolean {
+  const L = GUIDE_LIMITS;
+  const hasS = inp.sharpness !== null && inp.sharpness !== undefined && Number.isFinite(inp.sharpness);
+  const hasT = inp.tenengrad !== null && inp.tenengrad !== undefined && Number.isFinite(inp.tenengrad);
+  if (!hasS && !hasT) return false;
+  return (hasS && (inp.sharpness as number) >= L.minSharpness) || (hasT && (inp.tenengrad as number) >= L.minTenengrad);
+}
+const fx = (v: number | null | undefined, d = 1) => (v === null || v === undefined || !Number.isFinite(v) ? "n/a" : v.toFixed(d));
 
 /** Evaluate every gate. `cue` is the single instruction to show, taken from the first failing gate in shooting order. */
 export function evaluateGuide(inp: GuideInput): GuideResult {
   const L = GUIDE_LIMITS;
   const p = inp.pose;
   const poseOk = !!p && p.reliability >= L.minPoseReliability;
-  const yawLimit = L.maxYawDeg;
   const target = inp.targetYawDeg ?? null;
-  const yawErr = p ? (target === null ? p.yawDeg : p.yawDeg - target) : NaN;
+  const head = inp.head ?? null;
+  const yaw = head ? head.yawDeg : p ? p.yawDeg : NaN;
+  const yawErr = target === null ? yaw : yaw - target;
+  const headOk = !!head && head.pass && (target === null || Math.abs(yawErr) <= L.maxYawDeg);
+  const headCue = !poseOk ? "Face the camera"
+    : !head ? "Face the camera"
+    : head.reason === "the two pose readings disagree" ? "Hold still, the head reading is unstable"
+    : Math.abs(yawErr) > L.maxYawDeg ? (target === null ? "Face the camera straight on" : Math.abs(yaw) < Math.abs(target) ? "Turn your head a little more" : "Turn your head back toward the camera")
+    : head.reason === "roll" ? "Level your head"
+    : head.reason === "pitch" ? "Raise the phone to your eye level" : "Keep your chin level";
   const gates: Gate[] = [
-    G("face", "Face found", poseOk, "Face the camera"),
-    G("frame", "Whole face in frame", !inp.edge, "Keep your whole face in view"),
+    G("face", "Face found", poseOk, "Face the camera", p ? `reliability ${fx(p.reliability, 2)} of ${L.minPoseReliability}` : "no face"),
+    G("frame", "Whole face in frame", !inp.edge, "Keep your whole face in view", inp.edge ? "a face point is against the frame edge" : "all face points inside the frame"),
     G("distance", "Distance", inp.mouthWidth >= L.minMouthWidth && inp.mouthWidth <= L.maxMouthWidth,
-      inp.mouthWidth < L.minMouthWidth ? "Move closer" : "Move back a little"),
+      inp.mouthWidth < L.minMouthWidth ? "Move closer" : "Move back a little",
+      `mouth ${Math.round(inp.mouthWidth * 100)}% of frame width (${Math.round(L.minMouthWidth * 100)}-${Math.round(L.maxMouthWidth * 100)}%)`),
     G("centre", "Centred", Math.abs(inp.mouthCx - 0.5) <= L.maxCentreOffsetX && inp.mouthCy >= L.minMouthCentreY && inp.mouthCy <= L.maxMouthCentreY,
       inp.mouthCx - 0.5 > L.maxCentreOffsetX ? "Move the camera to your right" : inp.mouthCx - 0.5 < -L.maxCentreOffsetX ? "Move the camera to your left"
-        : inp.mouthCy < L.minMouthCentreY ? "Raise the camera to mouth height" : "Lower the camera to mouth height"),
-    G("pose", "Head straight", poseOk && Math.abs(yawErr) <= yawLimit && Math.abs(p!.pitchDeg) <= L.maxPitchDeg && Math.abs(p!.rollDeg) <= L.maxRollDeg,
-      !poseOk ? "Face the camera"
-        : Math.abs(yawErr) > yawLimit ? (target === null ? "Face the camera straight on"
-          : Math.abs(p!.yawDeg) < Math.abs(target) ? "Turn your head a little more" : "Turn your head back toward the camera")
-        : Math.abs(p!.rollDeg) > L.maxRollDeg ? "Level your head" : "Keep your chin level"),
+        : inp.mouthCy < L.minMouthCentreY ? "Raise the camera to mouth height" : "Lower the camera to mouth height",
+      `x ${Math.round((inp.mouthCx - 0.5) * 100)}% from middle (+/-${Math.round(L.maxCentreOffsetX * 100)}), y ${Math.round(inp.mouthCy * 100)}% (${Math.round(L.minMouthCentreY * 100)}-${Math.round(L.maxMouthCentreY * 100)})`),
+    G("pose", "Head straight", headOk, headCue,
+      head ? `${head.value}${target !== null ? `, target ${target} deg` : ""}${head.source === "landmarks" ? " (mesh pose unavailable)" : ""}` : "no pose reading"),
     G("light", "Brightness", !!inp.luma && inp.luma.mean >= L.minMeanLuma && inp.luma.mean <= L.maxMeanLuma,
-      !inp.luma ? "More light" : inp.luma.mean < L.minMeanLuma ? "More light" : "Less light or move away from the lamp"),
+      !inp.luma ? "More light" : inp.luma.mean < L.minMeanLuma ? "More light" : "Less light or move away from the lamp",
+      inp.luma ? `mean ${Math.round(inp.luma.mean)} of 255 (${L.minMeanLuma}-${L.maxMeanLuma})` : "not measured"),
     G("glare", "Glare and crushed shadow", !!inp.luma && inp.luma.clippedHigh <= L.maxClippedHigh && inp.luma.clippedLow <= L.maxClippedLow,
-      !inp.luma ? "More light" : inp.luma.clippedHigh > L.maxClippedHigh ? "Glare on the teeth, tilt the light away" : "Lift the shadow, more light from the front"),
+      !inp.luma ? "More light" : inp.luma.clippedHigh > L.maxClippedHigh ? "Glare on the teeth, tilt the light away" : "Lift the shadow, more light from the front",
+      inp.luma ? `glare ${fx(inp.luma.clippedHigh * 100, 1)}% (max ${fx(L.maxClippedHigh * 100, 0)}%), black ${fx(inp.luma.clippedLow * 100, 1)}% (max ${fx(L.maxClippedLow * 100, 0)}%)` : "not measured"),
     G("shadow", "Even light", !!inp.luma && inp.luma.mean > 1 && Math.abs(inp.luma.leftMean - inp.luma.rightMean) / inp.luma.mean <= L.maxSideAsymmetry,
-      !inp.luma ? "More light" : "Light one side evenly, one side is in shadow"),
-    G("sharp", "Sharp", inp.sharpness !== null && inp.sharpness >= L.minSharpness, "Hold still, the photo is soft"),
-    G("teeth", "Teeth showing", inp.teethShow >= L.minTeethShow, "Smile and show your teeth"),
+      !inp.luma ? "More light" : "Light one side evenly, one side is in shadow",
+      inp.luma && inp.luma.mean > 1 ? `side difference ${Math.round((Math.abs(inp.luma.leftMean - inp.luma.rightMean) / inp.luma.mean) * 100)}% (max ${Math.round(L.maxSideAsymmetry * 100)}%)` : "not measured"),
+    G("still", "Holding still", inp.motion === null || inp.motion === undefined || inp.motion <= L.maxMotion,
+      "Hold still", inp.motion === null || inp.motion === undefined ? "not measured" : `frame change ${fx(inp.motion, 1)} (max ${L.maxMotion})`),
+    G("sharp", "Sharp", sharpOk(inp), "Hold still, the photo is soft",
+      `focus ${fx(inp.sharpness)} of ${L.minSharpness}, edges ${fx(inp.tenengrad, 2)} of ${L.minTenengrad} (one of the two is enough)`),
+    G("teeth", "Teeth showing", inp.teethShow >= L.minTeethShow, "Smile and show your teeth", `opening ${Math.round(inp.teethShow * 100)}% of the inner mouth (min ${Math.round(L.minTeethShow * 100)}%)`),
   ];
   const blocking = gates.find((g) => !g.pass) ?? null;
   return { gates, ready: !blocking, cue: blocking?.cue ?? "Hold still", blocking };
 }
 
 /** One line per gate for the on-screen checklist. */
-export function gateChecklist(r: GuideResult): { label: string; pass: boolean }[] {
-  return r.gates.map((g) => ({ label: g.label, pass: g.pass }));
+export function gateChecklist(r: GuideResult): { label: string; pass: boolean; value: string }[] {
+  return r.gates.map((g) => ({ label: g.label, pass: g.pass, value: g.value }));
 }
 
 /**
@@ -151,9 +195,13 @@ export class GuideLock {
 export interface CaptureConditions {
   guide: string;
   at: string;
+  /** Head angles as the gate judged them: the landmarker's own transform when it was available. */
   yawDeg: number | null;
   pitchDeg: number | null;
   rollDeg: number | null;
+  /** Where the head angles came from, and how far the two independent readings were apart. */
+  poseSource?: "matrix" | "landmarks";
+  poseGapDeg?: number | null;
   poseReliability: number | null;
   mouthWidth: number;
   mouthCx: number;
@@ -162,22 +210,33 @@ export interface CaptureConditions {
   clippedHigh: number | null;
   clippedLow: number | null;
   sideAsymmetry: number | null;
+  /** Focus measures as the gate judged them (normalised, x1000). */
   sharpness: number | null;
+  tenengrad?: number | null;
+  motion?: number | null;
   teethShow: number;
   targetYawDeg: number | null;
   sessionShot: string | null;
 }
 export function conditionsOf(inp: GuideInput, at = new Date()): CaptureConditions {
   const p = inp.pose;
+  const h = inp.head ?? null;
+  const useMatrix = !!h && h.source === "matrix";
   return {
     guide: GUIDE_VERSION, at: at.toISOString(),
-    yawDeg: p ? round(p.yawDeg) : null, pitchDeg: p ? round(p.pitchDeg) : null, rollDeg: p ? round(p.rollDeg) : null,
+    yawDeg: h ? round(h.yawDeg) : p ? round(p.yawDeg) : null,
+    pitchDeg: h ? round(h.pitchDeg) : p ? round(p.pitchDeg) : null,
+    rollDeg: h ? round(h.rollDeg) : p ? round(p.rollDeg) : null,
+    poseSource: h ? h.source : undefined,
+    poseGapDeg: h ? (h.disagreementDeg === null ? null : round(h.disagreementDeg)) : null,
     poseReliability: p ? round(p.reliability) : null,
     mouthWidth: round(inp.mouthWidth), mouthCx: round(inp.mouthCx), mouthCy: round(inp.mouthCy),
     meanLuma: inp.luma ? round(inp.luma.mean) : null, clippedHigh: inp.luma ? round(inp.luma.clippedHigh, 4) : null,
     clippedLow: inp.luma ? round(inp.luma.clippedLow, 4) : null,
     sideAsymmetry: inp.luma && inp.luma.mean > 1 ? round(Math.abs(inp.luma.leftMean - inp.luma.rightMean) / inp.luma.mean) : null,
     sharpness: inp.sharpness === null ? null : round(inp.sharpness),
+    tenengrad: inp.tenengrad === null || inp.tenengrad === undefined ? null : round(inp.tenengrad),
+    motion: inp.motion === null || inp.motion === undefined ? null : round(inp.motion),
     teethShow: round(inp.teethShow),
     targetYawDeg: inp.targetYawDeg ?? null, sessionShot: null,
   };
@@ -186,8 +245,8 @@ const round = (x: number, d = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** d
 
 /** One line describing a capture's conditions, for the report and the archive. */
 export function conditionsLine(c: CaptureConditions): string {
-  const n = (v: number | null, u = "") => (v === null ? "n/a" : `${v}${u}`);
-  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; sharpness ${n(c.sharpness)}; teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth.`;
+  const n = (v: number | null | undefined, u = "") => (v === null || v === undefined ? "n/a" : `${v}${u}`);
+  return `Captured under the guide (${c.guide}): head ${n(c.yawDeg, " deg yaw")}, ${n(c.pitchDeg, " deg pitch")}, ${n(c.rollDeg, " deg roll")}${c.poseSource === "landmarks" ? " (mesh pose unavailable, from the face landmarks)" : ""}; mouth ${Math.round(c.mouthWidth * 100)}% of frame width; brightness ${n(c.meanLuma)} of 255, side difference ${n(c.sideAsymmetry === null ? null : Math.round(c.sideAsymmetry * 100), "%")}; focus ${n(c.sharpness)} (edge energy ${n(c.tenengrad)}, frame change ${n(c.motion)}); teeth showing ${Math.round(c.teethShow * 100)}% of the inner mouth.`;
 }
 
 /** Share of the mouth-area pixels that are luma, split left/right, with the clipped shares. Pure, so it is testable. */
@@ -204,4 +263,46 @@ export function lumaStats(pixels: ArrayLike<number>, width: number, height: numb
     if (x < half) { ls += v; lc++; } else { rs += v; rc++; }
   }
   return { mean: sum / n, clippedHigh: hi / n, clippedLow: lo / n, leftMean: lc ? ls / lc : 0, rightMean: rc ? rs / rc : 0 };
+}
+
+/** Tenengrad gradient energy: mean of gx^2 + gy^2 over the interior. Raw units; normalise with `focusNumbers`. */
+export function gradientEnergy(lum: ArrayLike<number>, width: number, height: number): number {
+  const w = Math.floor(width), h = Math.floor(height);
+  if (w < 3 || h < 3 || lum.length < w * h) return 0;
+  let s = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    const gx = (lum[i + 1] as number) - (lum[i - 1] as number);
+    const gy = (lum[i + w] as number) - (lum[i - w] as number);
+    s += gx * gx + gy * gy; n++;
+  }
+  return n ? s / n : 0;
+}
+
+/** Mean absolute difference between two same-sized luma arrays, for the "holding still" gate. */
+export function meanAbsDiff(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  const n = Math.min(a.length, b.length);
+  if (!n) return 0;
+  let s = 0;
+  for (let i = 0; i < n; i++) s += Math.abs((a[i] as number) - (b[i] as number));
+  return s / n;
+}
+
+/**
+ * The three focus numbers the guide uses, all scaled by 1000 and divided by mean luma squared, so they do not change
+ * when the exposure or the crop size changes. `motion` needs the previous crop and is null on the first frame.
+ */
+export function focusNumbers(lum: ArrayLike<number>, width: number, height: number, prev: ArrayLike<number> | null): { mean: number; sharpness: number; tenengrad: number; motion: number | null } {
+  const w = Math.floor(width), h = Math.floor(height);
+  let sum = 0; const n = Math.min(lum.length, w * h);
+  for (let i = 0; i < n; i++) sum += lum[i] as number;
+  const mean = n ? sum / n : 0;
+  const norm = Math.max(1, mean * mean);
+  const lap = laplacianVariance(lum, w, h);
+  return {
+    mean,
+    sharpness: (1000 * lap) / norm,
+    tenengrad: (1000 * gradientEnergy(lum, w, h)) / norm,
+    motion: prev && prev.length === lum.length ? (1000 * meanAbsDiff(lum, prev)) / Math.max(1, mean) : null,
+  };
 }

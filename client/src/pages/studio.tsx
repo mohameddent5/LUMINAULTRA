@@ -2134,7 +2134,7 @@ export default function Studio() {
               <>
                 <p className={`rounded-xl p-3 text-sm ${cond ? "bg-emerald-300/10 text-emerald-200" : "bg-amber-200/10 text-amber-200"}`} data-testid="capture-source">
                   {cond
-                    ? `Captured under the guide (${cond.guide}). ${conditionsLine(cond)}`
+                    ? conditionsLine(cond)
                     : "This photo was not captured under the guide: it was imported. The existing photo checks still apply, but the conditions it was taken under are unknown."}
                 </p>
                 {quality && (

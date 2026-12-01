@@ -67,7 +67,9 @@ export function warmFace() {
 }
 
 /** Tolerant thresholds: the defaults (0.5) drop the face on a tilted phone or in dim light. */
-const CONF = { minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3, minTrackingConfidence: 0.3 };
+// outputFacialTransformationMatrixes gives the landmarker's own head pose (a rigid 4x4 face-to-camera transform), which
+// the capture guide uses as its primary "head straight" reading and cross-checks against the mesh geometry.
+const CONF = { minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3, minTrackingConfidence: 0.3, outputFacialTransformationMatrixes: true };
 
 const cache: Record<string, Promise<any>> = {};
 /**

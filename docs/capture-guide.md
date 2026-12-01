@@ -20,11 +20,12 @@ record instead of silently rewriting old captures.
 | Whole face in frame | no tracked face point within 2% of any frame edge | landmarks 10, 152, 234, 454, 61, 291, 33, 263 |
 | Distance | mouth outer width 12% to 50% of the frame width | landmarks 61 and 291 |
 | Centred | mouth centre within 12% of the middle horizontally, between 25% and 75% vertically | landmarks 61, 291, 13, 14 |
-| Head straight | yaw <= 5 deg, pitch <= 6 deg, roll <= 6 deg | `estimatePose` from the face mesh (the measurement grade limit is 10 deg; the guide is tighter on purpose) |
+| Head straight | yaw <= 5 deg, pitch <= 10 deg, roll <= 6 deg, and the two pose readings within 8 deg of each other (allowance grows with the turn) | the landmarker's own facial transformation matrix, cross-checked against the mesh geometry (cheek asymmetry, eye line with the frame aspect ratio). Pitch is looser than yaw: the measurement grade allows 10 and holding a phone forces some pitch |
 | Brightness | mean luma of the mouth area 70 to 195 of 255 | pixels of the frozen frame |
 | Glare and crushed shadow | pixels at 250+ <= 1%, pixels at 5 or below <= 2% | same |
-| Even light | left/right mean difference <= 18% of the mean | same |
-| Sharp | Laplacian variance of the mouth crop >= 60 (crop measured at 320 px wide) | same |
+| Even light | left/right mean difference <= 25% of the mean | same |
+| Holding still | frame-to-frame change of the mouth crop <= 12 (x1000, normalised) | same |
+| Sharp | focus >= 6 **or** edge energy >= 8 (both x1000, normalised by mean luma squared) | same |
 | Teeth showing | inner lip opening >= 10% of the inner mouth width | landmarks 13, 14, 78, 308 |
 
 The shutter fires when all ten hold for 1200 ms, at least 6 passing frames, with the mouth moving less than 2% of the
@@ -33,6 +34,33 @@ capture there is a 1.5 s cooldown.
 
 The head-turn sign convention for a session shot (which way is "10 degrees to the patient's left") is not verified on a
 phone. The cues are written so they never depend on it: they say "turn a little more" or "back toward the camera".
+
+## The sharp and head-straight fix (batch 13, Dec 1)
+
+Mohamed reported on his phone that "head straight" and "sharp" never passed. Both were real bugs, found by measuring
+real frames through the same code path (a real photo and a real video fed to the browser as a fake camera):
+
+| Frame | yaw / pitch / roll (deg) | focus | edge energy |
+| --- | --- | --- | --- |
+| sharp photo, 480x640 | -2.7 / -6.1 / -0.2 | 24.2 | 28.9 |
+| low-resolution video, 540x960 | -1.5 / -3.2 / -0.1 | 2.9 | 10.6 |
+| still frame, 720x768 | -10.8 / 15.0 / 1.5 | 8.2 | 9.8 |
+| blurred copy of the sharp photo | -2.5 / -2.5 / 0.0 | 0.3 | 4.3 |
+
+- **Head straight** used a pitch anchor that assumed every face puts the nose tip at 45% of the eye-to-chin span. Real
+  faces are not that, so pitch carried a per-person offset of several degrees and the 6 deg limit refused a straight
+  head. It now uses the landmarker's own transformation matrix, which is zero-centred, and cross-checks it against the
+  mesh geometry: when the two disagree the frame is refused rather than averaged. The mesh roll also ignored the frame
+  aspect ratio, which is why a level head could read several degrees off; the cross-check now applies it.
+- **Sharp** measured Laplacian variance with a fixed threshold of 60 on a crop whose size depends on the phone's video
+  resolution. The same mouth reads a different number on a 720p and a 1080p front camera, so the gate failed on
+  resolution rather than focus. It now measures two focus numbers, both normalised by mean luma squared, on a crop
+  capped at 480 px wide: Laplacian focus and Tenengrad edge energy. One of the two passing is enough, so a device where
+  one measure behaves oddly is not locked out, and the blurred frame above fails both by a wide margin.
+- A "holding still" gate was added: a moving frame is refused even when it looks sharp.
+
+Every gate now carries its measured value against its limit, shown in the details panel under "Measured values" and in
+the debug line, so a phone that still refuses can be diagnosed from a screenshot.
 
 ## What is stored with a capture
 
@@ -64,10 +92,15 @@ optional step in the Report tab; without it the values are pixels and percent of
 
 Tested (`npm run test:guide`, `npm run test:session`): every gate passes and fails on the inputs it should, the cue
 order, the target head turn, the shutter lock (hold window, restart on a failed gate, restart on movement, single fire,
-cooldown), the luma statistics, the stored conditions, and synthetic condition sweeps on a drawn mouth area: blur is
-refused as soft, a dark frame as too dark, a blown frame as too bright, a specular patch as glare, one shaded side as
-uneven light.
+cooldown), the luma statistics, the stored conditions, the matrix pose decomposition (level face reads zero, a 12 deg
+yaw reads 12), the pose cross-check (a disagreement is refused, not averaged), and synthetic condition sweeps on a drawn
+mouth area: blur is refused as soft, a dark frame as too dark, a blown frame as too bright, a specular patch as glare,
+one shaded side as uneven light.
 
-Not tested: the whole loop on a real phone camera. The gate has not been run against real captures, so the limits are
+Measured end to end in a real browser with a real photo and a real video as the camera feed: the sharp photo now
+passes all eleven gates and captures by itself (stored: yaw -2.7, pitch -6.1, roll -0.3, focus 24.5, edge energy 29.2),
+and a blurred copy of the same frame passes ten gates and is refused on sharpness only (focus 0.2, edge energy below 8).
+
+Not tested: a real phone camera (front camera, real room light, sensor noise). The gate has not been run against real captures, so the limits are
 unverified in practice, and no repeat spread from real guided captures exists yet. That needs Mohamed (or a colleague)
 to shoot one session on a phone; the panel produces the report from that session directly.

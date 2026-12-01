@@ -3,7 +3,8 @@ import { getVideoLandmarker, getFaceDetector, alignCheck, onFaceProgress, liveRe
 import { openCamera } from "@/lib/camera";
 import { estimatePose } from "@/lib/poseDepth";
 import { laplacianVariance } from "@/lib/captureQuality";
-import { evaluateGuide, GuideLock, conditionsOf, gateChecklist, lumaStats, GUIDE_VERSION, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
+import { evaluateGuide, GuideLock, conditionsOf, gateChecklist, focusNumbers, lumaStats, GUIDE_VERSION, GUIDE_LIMITS, type CaptureConditions, type GuideInput, type MouthLuma } from "@/lib/captureGuide";
+import { poseFromMatrix, rollFromEyeLine, headStraight } from "@/lib/headPose";
 
 /**
  * The live camera screen, restored from the first Lumina Ultra build (ARCanvas.tsx, commit 436007c).
@@ -114,7 +115,11 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   const [diag, setDiag] = useState("");
   const [align, setAlign] = useState("");
   const [stale, setStale] = useState(false);
-  const [guide, setGuide] = useState<{ cue: string; ready: boolean; progress: number; gates: { label: string; pass: boolean }[] } | null>(null);
+  const [guide, setGuide] = useState<{ cue: string; ready: boolean; progress: number; gates: { label: string; pass: boolean; value: string }[] } | null>(null);
+  const [dbg, setDbg] = useState("");
+  const [open, setOpen] = useState(false); // details panel, collapsed by default so the camera view stays big
+  const [showValues, setShowValues] = useState(false);
+  const mat = useRef<ArrayLike<number> | null>(null);
   const lock = useRef(new GuideLock());
   const snapRef = useRef(onSnapshot); snapRef.current = onSnapshot;
   const shotRef = useRef(shot); shotRef.current = shot;
@@ -148,7 +153,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   // tracking loop: same as the first build (rAF, overlay on every frame that has a face), plus retry and CPU fallback
   useEffect(() => {
     const frame: { c: HTMLCanvasElement | null } = { c: null };
-    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = localStorage.getItem("dbgGpu") ? "GPU" : "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false, guideAt = 0;
+    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = localStorage.getItem("dbgGpu") ? "GPU" : "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false, guideAt = 0, prevLum: number[] | null = null;
     const load = async () => {
       for (let n = 0; !stop; n++) {
         try { lm = await getVideoLandmarker(delegate); setLoading(false); return; } catch { await new Promise((r) => setTimeout(r, Math.min(4000, 700 * (n + 1)))); }
@@ -174,7 +179,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
             const fc = frame.c; if (fc.width !== v.videoWidth || fc.height !== v.videoHeight) { fc.width = v.videoWidth; fc.height = v.videoHeight; }
             fc.getContext("2d")!.drawImage(v, 0, 0);
             let raw: LM | null = null;
-            try { raw = lm.detectForVideo(fc, ts)?.faceLandmarks?.[0] ?? null; } catch { if (delegate === "GPU") { delegate = "CPU"; lm = null; void load(); } }
+            try { const res = lm.detectForVideo(fc, ts); raw = res?.faceLandmarks?.[0] ?? null; mat.current = res?.facialTransformationMatrixes?.[0]?.data ?? null; } catch { if (delegate === "GPU") { delegate = "CPU"; lm = null; void load(); } }
             if (raw && det && now - sinceCheck.t > 1000) {
               sinceCheck.t = now;
               try {
@@ -207,42 +212,56 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
               if (fl.dental) drawDental(g, f, W, H);
               if (fl.gingival) drawGingival(g, f, W, H);
 
-              // guided capture: pose and geometry from the mesh, lighting and sharpness from this exact frozen frame
+              // guided capture: pose from the landmarker's own transform cross-checked against the mesh, lighting and
+              // focus from the pixels of this exact frozen frame
               if (now - guideAt > 90 && !fired.current) {
                 guideAt = now;
                 const pose = estimatePose(f);
+                const aspect = H / W;
                 const mw = Math.hypot(f[291].x - f[61].x, (f[291].y - f[61].y) * (H / W));
                 const mcx = (f[61].x + f[291].x) / 2, mcy = (f[13].y + f[14].y) / 2;
                 const innerW = Math.hypot(f[308].x - f[78].x, (f[308].y - f[78].y) * (H / W));
                 const teethShow = innerW > 1e-4 ? Math.abs(f[14].y - f[13].y) * (H / W) / innerW : 0;
                 const fwNorm = Math.hypot(f[454].x - f[234].x, (f[454].y - f[234].y) * (H / W));
                 const edge = [10, 152, 234, 454, 61, 291, 33, 263].some((i) => Math.min(f[i].x, 1 - f[i].x, f[i].y, 1 - f[i].y) < 0.02);
+                const mp = poseFromMatrix(mat.current);
+                const head = headStraight({
+                  matrix: mp,
+                  landmarkYawDeg: Number.isFinite(pose.yawDeg) ? pose.yawDeg : null,
+                  landmarkRollDeg: rollFromEyeLine(f, 1 / aspect),
+                  limits: { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 },
+                  targetYawDeg: shotRef.current?.targetYawDeg ?? null,
+                });
+                // focus numbers on the mouth crop at the video's own resolution, capped at 480 px wide for speed
                 const mwPx = mw * W;
-                const bw = Math.max(24, Math.round(mwPx * 1.5)), bh = Math.max(16, Math.round(mwPx));
-                const bx = Math.max(0, Math.min(W - bw, Math.round(mcx * W - bw / 2)));
-                const by = Math.max(0, Math.min(H - bh, Math.round(mcy * H - bh / 2)));
-                let luma: MouthLuma | null = null, sharpness: number | null = null;
-                if (bw >= 8 && bh >= 8) {
+                const bwN = Math.max(24, Math.round(mwPx * 1.5)), bhN = Math.max(16, Math.round(mwPx));
+                const bx = Math.max(0, Math.min(W - bwN, Math.round(mcx * W - bwN / 2)));
+                const by = Math.max(0, Math.min(H - bhN, Math.round(mcy * H - bhN / 2)));
+                let luma: MouthLuma | null = null, sharpness: number | null = null, tenengrad: number | null = null, motion: number | null = null;
+                if (bwN >= 8 && bhN >= 8) {
                   if (!mouthC.current.c) mouthC.current.c = document.createElement("canvas");
                   const mc = mouthC.current.c;
-                  const sc = Math.min(1, 320 / bw);
-                  const cw = Math.max(8, Math.round(bw * sc)), ch = Math.max(6, Math.round(bh * sc));
+                  const sc = Math.min(1, 480 / bwN);
+                  // quantised to 16 px so consecutive frames share a size and the frame-to-frame change can be measured
+                  const cw = Math.max(16, Math.round((bwN * sc) / 16) * 16), ch = Math.max(16, Math.round((bhN * sc) / 16) * 16);
                   if (mc.width !== cw || mc.height !== ch) { mc.width = cw; mc.height = ch; }
                   try {
                     const mg = mc.getContext("2d", { willReadFrequently: true })!;
-                    mg.drawImage(fc, bx, by, bw, bh, 0, 0, cw, ch);
+                    mg.drawImage(fc, bx, by, bwN, bhN, 0, 0, cw, ch);
                     const d = mg.getImageData(0, 0, cw, ch).data;
                     const lum = new Array<number>(cw * ch);
                     for (let i = 0, k = 0; i < d.length; i += 4, k++) lum[k] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                    const fn = focusNumbers(lum, cw, ch, prevLum);
+                    prevLum = lum;
                     luma = lumaStats(lum, cw, ch);
-                    sharpness = laplacianVariance(lum, cw, ch);
-                  } catch { luma = null; sharpness = null; } // no pixel access, so the pixel gates stay closed
+                    sharpness = fn.sharpness; tenengrad = fn.tenengrad; motion = fn.motion;
+                  } catch { luma = null; sharpness = null; tenengrad = null; motion = null; } // no pixel access, so the pixel gates stay closed
                 }
-                // the selfie view is mirrored, so flip yaw into the person's own frame; the sign convention itself is unverified without a phone
-                const gi: GuideInput = { pose: { ...pose, yawDeg: facing === "user" ? -pose.yawDeg : pose.yawDeg }, mouthWidth: mw, mouthCx: mcx, mouthCy: mcy, edge, teethShow, luma, sharpness, targetYawDeg: shotRef.current?.targetYawDeg ?? null };
+                const gi: GuideInput = { pose, head, mouthWidth: mw, mouthCx: mcx, mouthCy: mcy, edge, teethShow, luma, sharpness, tenengrad, motion, targetYawDeg: shotRef.current?.targetYawDeg ?? null };
                 const gr = evaluateGuide(gi);
                 const lk = lock.current.push(gr.ready, { x: mcx, y: mcy }, Math.max(1e-4, fwNorm), now);
                 setGuide({ cue: gr.cue, ready: gr.ready, progress: lk.progress, gates: gateChecklist(gr) });
+                setDbg(`${GUIDE_VERSION} ${W}x${H} aspect ${aspect.toFixed(2)} | ${gr.gates.map((g) => `${g.id}${g.pass ? "+" : "-"} ${g.value}`).join(" | ")}`);
                 if (lk.fire) {
                   fired.current = true;
                   const cond = conditionsOf(gi);
@@ -299,74 +318,95 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
           </div>
         )}
         {(camErr || error) && <p role="alert" className="absolute inset-x-4 top-1/2 rounded-xl bg-black/70 p-4 text-center">The camera could not start. Allow camera access in the browser and try again.</p>}
-        {face && ro && tog.measures && (
-          <div className="pointer-events-none absolute inset-x-3 top-20 z-10 grid grid-cols-3 gap-2" data-testid="live-bars">
-            {([
-              ["Symmetry", `${ro.sym.toFixed(0)}%`, 100 - ro.sym, 10, 20],
-              ["Midline", `${Math.abs(ro.mid).toFixed(1)}%`, Math.abs(ro.mid), 2, 4],
-              ["Cant", `${Math.abs(ro.cant).toFixed(1)}°`, Math.abs(ro.cant), 2, 4],
-            ] as [string, string, number, number, number][]).map(([k, v, d, g1, g2]) => (
-              <div key={k} className="text-center text-xs font-medium drop-shadow-[0_1px_2px_rgba(0,0,0,.9)]">
-                <div className={`h-[3px] rounded ${d <= g1 ? "bg-emerald-400" : d <= g2 ? "bg-amber-400" : "bg-rose-400"}`} />
-                <div className="mt-1">{k} <b>{v}</b></div>
-              </div>
-            ))}
-          </div>
-        )}
-        {guide && !guide.ready && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/3 z-10 text-center" data-testid="guide-cue-big">
-            <span className="rounded-2xl bg-black/65 px-5 py-2.5 text-lg font-semibold text-white drop-shadow">{guide.cue}</span>
+
+        {/* the one thing to do right now */}
+        {guide && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 px-6 text-center" data-testid="guide-cue-big">
+            <span className={`inline-block rounded-2xl px-5 py-3 text-xl font-semibold ${guide.ready ? "bg-emerald-400 text-black" : "bg-black/70 text-white"}`}>
+              {guide.ready ? (guide.progress > 0 ? "Hold still" : "Ready") : guide.cue}
+            </span>
           </div>
         )}
         {stale && (
-          <button type="button" onClick={() => location.reload()} style={{ background: "#f59e0b", color: "#000" }} className="absolute inset-x-4 bottom-4 z-20 rounded-xl px-4 py-3 text-sm font-semibold">A newer version is ready. Tap to reload.</button>
+          <button type="button" onClick={() => location.reload()} style={{ background: "#f59e0b", color: "#000" }} className="absolute inset-x-4 bottom-24 z-20 rounded-xl px-4 py-3 text-sm font-semibold">A newer version is ready. Tap to reload.</button>
         )}
-        <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between bg-gradient-to-b from-black/80 to-transparent p-4">
+
+        <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between p-3">
           <div>
-            <h1 className="text-lg font-bold text-white">Lumina<span className="text-cyan-300">Ultra</span></h1>
-            <p className="text-xs text-white/70">Live guide</p>
-            {shot?.shotLabel && <p className="mt-1 max-w-[52vw] text-xs font-semibold text-cyan-200" data-testid="shot-label">{shot.shotLabel}</p>}
+            <p className="text-sm font-bold drop-shadow">Lumina<span className="text-cyan-300">Ultra</span></p>
+            {shot?.shotLabel && <p className="mt-0.5 max-w-[52vw] text-xs font-semibold text-cyan-200 drop-shadow" data-testid="shot-label">{shot.shotLabel}</p>}
           </div>
           <div className="flex gap-2">
-            <button type="button" aria-label="Flip camera" style={{ background: "rgba(0,0,0,.55)", color: "#fff" }} className="rounded-full px-4 py-2 text-sm font-medium" onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))}>Flip</button>
-            <button type="button" aria-label="Close" style={{ background: "rgba(0,0,0,.55)", color: "#fff" }} className="rounded-full px-4 py-2 text-sm font-medium" onClick={onClose}>Close</button>
+            <button type="button" aria-label="Flip camera" className="rounded-full bg-black/55 px-3 py-1.5 text-xs font-medium" onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))}>Flip</button>
+            <button type="button" aria-label="Close" className="rounded-full bg-black/55 px-3 py-1.5 text-xs font-medium" onClick={onClose}>Close</button>
           </div>
         </div>
-      </div>
-      <div className="relative z-30 space-y-3 rounded-t-3xl border-t border-white/10 bg-neutral-900/95 px-4 pb-5 pt-3">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Overlay layers">
-          {T("facial", "Facial")}{T("dental", "Dental")}{T("gingival", "Gingival")}{T("measures", "Numbers")}{T("refs", "Ref. lines")}
-        </div>
-        <div className="text-xs text-white/80" data-testid="live-readout">
-          {ro && face ? (
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              <span>Cant {Math.abs(ro.cant).toFixed(1)}°</span>
-              <span>Midline {Math.abs(ro.mid).toFixed(1)}%</span>
-              <span>Sym {ro.sym.toFixed(0)}%</span>
-              <span>Smile width {ro.width.toFixed(0)}%</span>
-              <span>Teeth show {ro.show.toFixed(0)}%</span>
-            </div>
-          ) : <span className="text-white/50">Looking for a face...</span>}
-          <p className="mt-1 text-[10px] leading-snug text-white/40">From face landmarks: degrees, % of face or pupil distance. A live guide, not a diagnosis. Colours are our own cut-offs.{perf ? ` Tracking: ${perf}.` : ""}</p>
-          <p className="mt-0.5 text-[10px] leading-snug text-white/35" data-testid="build-id">Build {__BUILD_ID__}{diag ? ` | ${diag}` : ""}{align ? ` | ${align}` : ""}</p>
-        </div>
-        {guide && (
-          <div className="rounded-xl border border-white/10 bg-white/5 p-2.5" data-testid="guide">
+
+        {/* compact gate indicator and shutter status */}
+        <div className="absolute inset-x-0 bottom-0 z-20 p-3" data-testid="guide">
+          <div className="rounded-2xl bg-black/60 px-3 py-2 backdrop-blur">
             <div className="flex items-center gap-2">
-              <span className={`h-2.5 w-2.5 rounded-full ${guide.ready ? "bg-emerald-400" : "bg-amber-400"}`} />
-              <span className="text-sm font-semibold" data-testid="guide-cue">{guide.ready ? (guide.progress > 0 ? "Hold still, taking the photo" : "Ready") : guide.cue}</span>
+              <div className="flex flex-wrap gap-1" aria-hidden>
+                {(guide?.gates ?? []).map((g, i) => <span key={i} className={`h-1.5 w-1.5 rounded-full ${g.pass ? "bg-emerald-400" : "bg-amber-400"}`} />)}
+              </div>
+              <span className="text-[11px] text-white/80" data-testid="guide-count">{guide ? `${guide.gates.filter((g) => g.pass).length}/${guide.gates.length} ready` : "starting"}</span>
+              <button type="button" className="ms-auto rounded-full border border-white/20 px-3 py-1 text-[11px]" onClick={() => setOpen((o) => !o)} data-testid="guide-details">{open ? "Hide details" : "Details"}</button>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] sm:grid-cols-5">
-              {guide.gates.map((g) => <span key={g.label} className={g.pass ? "text-emerald-300" : "text-white/45"}>{g.pass ? "\u2713" : "\u2022"} {g.label}</span>)}
-            </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded bg-white/10"><div className="h-full bg-cyan-400" style={{ width: `${Math.round(guide.progress * 100)}%` }} /></div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded bg-white/15"><div className="h-full bg-cyan-400" style={{ width: `${Math.round((guide?.progress ?? 0) * 100)}%` }} /></div>
+            <p className="mt-1.5 text-xs text-white/70" data-testid="guide-status">{guide?.ready ? "Taking the photo" : guide ? `Locked: ${guide.cue}` : "Looking for a face"}</p>
           </div>
-        )}
-        <button type="button" onClick={snap} data-testid="snapshot" disabled={!guide?.ready} style={{ background: guide?.ready ? "#22d3ee" : "rgba(255,255,255,.12)", color: guide?.ready ? "#000" : "rgba(255,255,255,.6)" }} className="w-full rounded-xl py-3.5 text-base font-semibold disabled:cursor-not-allowed">
-          {guide?.ready ? "Take the photo now" : "Locked until the guide passes"}
-        </button>
-        <p className="text-[10px] leading-snug text-white/40">Guide {GUIDE_VERSION}. The shutter opens only when every condition holds for about a second, then it takes the photo itself. This narrows the capture conditions; it does not make two sessions give identical numbers. To use a photo you already have, close this and choose a photo: it is marked as not captured under the guide.</p>
+        </div>
       </div>
+
+      {open && (
+        <div className="max-h-[52vh] space-y-3 overflow-auto border-t border-white/10 bg-neutral-900/95 px-3 pb-4 pt-3" data-testid="guide-panel">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Overlay layers">
+            {T("facial", "Facial")}{T("dental", "Dental")}{T("gingival", "Gingival")}{T("measures", "Numbers")}{T("refs", "Ref. lines")}
+          </div>
+          {face && ro && tog.measures && (
+            <div className="grid grid-cols-3 gap-2" data-testid="live-bars">
+              {([
+                ["Symmetry", `${ro.sym.toFixed(0)}%`, 100 - ro.sym, 10, 20],
+                ["Midline", `${Math.abs(ro.mid).toFixed(1)}%`, Math.abs(ro.mid), 2, 4],
+                ["Cant", `${Math.abs(ro.cant).toFixed(1)}°`, Math.abs(ro.cant), 2, 4],
+              ] as [string, string, number, number, number][]).map(([k, v, d, g1, g2]) => (
+                <div key={k} className="text-center text-xs font-medium">
+                  <div className={`h-[3px] rounded ${d <= g1 ? "bg-emerald-400" : d <= g2 ? "bg-amber-400" : "bg-rose-400"}`} />
+                  <div className="mt-1">{k} <b>{v}</b></div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="text-xs text-white/80" data-testid="live-readout">
+            {ro && face ? (
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                <span>Cant {Math.abs(ro.cant).toFixed(1)}°</span>
+                <span>Midline {Math.abs(ro.mid).toFixed(1)}%</span>
+                <span>Sym {ro.sym.toFixed(0)}%</span>
+                <span>Smile width {ro.width.toFixed(0)}%</span>
+                <span>Teeth show {ro.show.toFixed(0)}%</span>
+              </div>
+            ) : <span className="text-white/50">Looking for a face...</span>}
+          </div>
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px]" data-testid="guide-gates">
+            {(guide?.gates ?? []).map((g) => (
+              <li key={g.label} className={g.pass ? "text-emerald-300" : "text-amber-200"}>
+                <span>{g.pass ? "\u2713" : "\u2022"} {g.label}</span>
+                {showValues && <span className="block text-white/50">{g.value}</span>}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="rounded-full border border-white/20 px-3 py-1.5 text-xs" onClick={() => setShowValues((v) => !v)} data-testid="guide-values">{showValues ? "Hide measured values" : "Measured values"}</button>
+            <button type="button" onClick={snap} data-testid="snapshot" disabled={!guide?.ready} style={{ background: guide?.ready ? "#22d3ee" : "rgba(255,255,255,.12)", color: guide?.ready ? "#000" : "rgba(255,255,255,.6)" }} className="rounded-xl px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed">
+              {guide?.ready ? "Take the photo now" : "Locked until the guide passes"}
+            </button>
+          </div>
+          {showValues && <p className="break-all text-[10px] leading-snug text-white/45" data-testid="guide-debug">{dbg}</p>}
+          <p className="text-[10px] leading-snug text-white/40">Guide {GUIDE_VERSION}. The shutter opens only when every condition holds for about a second, then it takes the photo itself. This narrows the capture conditions; it does not make two sessions give identical numbers. To use a photo you already have, close this and choose a photo: it is marked as not captured under the guide.</p>
+          <p className="mt-0.5 text-[10px] leading-snug text-white/35" data-testid="build-id">Build {__BUILD_ID__}{perf ? ` | ${perf}` : ""}{diag ? ` | ${diag}` : ""}{align ? ` | ${align}` : ""}</p>
+        </div>
+      )}
     </div>
   );
 }

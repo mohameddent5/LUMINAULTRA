@@ -1,34 +1,65 @@
 /** Guided-capture gate and shutter-lock tests. Run with `npm run test:guide`. */
 import { laplacianVariance } from "../client/src/lib/captureQuality";
-import { evaluateGuide, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
+import { headStraight, poseFromMatrix, rollFromEyeLine } from "../client/src/lib/headPose";
+import { focusNumbers, evaluateGuide, GuideLock, lumaStats, conditionsOf, conditionsLine, gateChecklist, GUIDE_LIMITS, GUIDE_VERSION, type GuideInput } from "../client/src/lib/captureGuide";
 let f = 0; const check = (n: string, ok: boolean) => { console.log(ok ? "  ok  " : "  FAIL", n); if (!ok) f++; };
 const pose = (yaw: number, pitch = 0, roll = 0, reliability = 0.95) => ({ yawDeg: yaw, pitchDeg: pitch, rollDeg: roll, reliability, measurementGrade: true, reasons: [] as string[] });
+const LIM = { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 };
+const head = (yaw = 0, pitch = 0, roll = 0, target: number | null = null) => headStraight({ matrix: { yawDeg: yaw, pitchDeg: pitch, rollDeg: roll }, landmarkYawDeg: yaw, landmarkRollDeg: roll, limits: LIM, targetYawDeg: target });
 const base = (over: Partial<GuideInput> = {}): GuideInput => ({
-  pose: pose(0), mouthWidth: 0.25, mouthCx: 0.5, mouthCy: 0.5, edge: false, teethShow: 0.25,
-  luma: { mean: 130, clippedHigh: 0, clippedLow: 0, leftMean: 132, rightMean: 128 }, sharpness: 200, targetYawDeg: null, ...over,
+  pose: pose(0), head: head(), mouthWidth: 0.25, mouthCx: 0.5, mouthCy: 0.5, edge: false, teethShow: 0.25,
+  luma: { mean: 130, clippedHigh: 0, clippedLow: 0, leftMean: 132, rightMean: 128 }, sharpness: 200, tenengrad: 5, motion: 3, targetYawDeg: null, ...over,
 });
 const ok = evaluateGuide(base());
-check("a good frame passes every gate and is ready", ok.ready && ok.gates.every((g) => g.pass) && ok.gates.length === 10);
-check("checklist lists every gate", gateChecklist(ok).length === 10 && gateChecklist(ok).every((c) => c.pass));
+check("a good frame passes every gate and is ready", ok.ready && ok.gates.every((g) => g.pass) && ok.gates.length === 11);
+check("checklist lists every gate with its measured value", gateChecklist(ok).length === 11 && gateChecklist(ok).every((c) => c.pass && c.value.length > 0));
 check("version tag is recorded", GUIDE_VERSION === "guide-1");
 const far = evaluateGuide(base({ mouthWidth: 0.05 }));
 check("too far gives Move closer and blocks", !far.ready && far.cue === "Move closer" && far.blocking?.id === "distance");
 check("too close gives Move back a little", evaluateGuide(base({ mouthWidth: 0.7 })).cue === "Move back a little");
 check("off-centre gives a side cue", /right|left/.test(evaluateGuide(base({ mouthCx: 0.75 })).cue) && /camera/.test(evaluateGuide(base({ mouthCx: 0.75 })).cue));
 check("high mouth gives a height cue", /camera/.test(evaluateGuide(base({ mouthCy: 0.9 })).cue));
-check("yaw over the limit blocks with a head cue", evaluateGuide(base({ pose: pose(9) })).blocking?.id === "pose" && !evaluateGuide(base({ pose: pose(9) })).ready);
-check("roll over the limit blocks", evaluateGuide(base({ pose: pose(0, 0, 9) })).blocking?.id === "pose");
-check("yaw inside the limit passes", evaluateGuide(base({ pose: pose(GUIDE_LIMITS.maxYawDeg - 0.5) })).ready);
+check("yaw over the limit blocks with a head cue", evaluateGuide(base({ head: head(9) })).blocking?.id === "pose" && !evaluateGuide(base({ head: head(9) })).ready);
+check("pitch over its (looser) limit blocks", evaluateGuide(base({ head: head(0, 12) })).blocking?.id === "pose");
+check("a few degrees of pitch, which holding a phone forces, is accepted", evaluateGuide(base({ head: head(0, 9) })).ready);
+check("roll over the limit blocks", evaluateGuide(base({ head: head(0, 0, 9) })).blocking?.id === "pose");
+check("yaw inside the limit passes", evaluateGuide(base({ head: head(GUIDE_LIMITS.maxYawDeg - 0.5) })).ready);
+check("a head reading the two pose sources disagree on is refused, not averaged", (() => {
+  const h = headStraight({ matrix: { yawDeg: 1, pitchDeg: 1, rollDeg: 0 }, landmarkYawDeg: 14, landmarkRollDeg: 0, limits: LIM });
+  const r = evaluateGuide(base({ head: h }));
+  return !r.ready && r.blocking?.id === "pose" && /unstable/.test(r.cue);
+})());
+check("without the mesh pose the landmark reading is used and says so", (() => {
+  const h = headStraight({ matrix: null, landmarkYawDeg: 2, landmarkRollDeg: 1, limits: LIM });
+  return h.pass && h.source === "landmarks" && /mesh pose unavailable/.test(h.value);
+})());
+check("poseFromMatrix reads a level face as level", (() => {
+  const m = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+  const p = poseFromMatrix(m)!;
+  return Math.abs(p.yawDeg) < 0.01 && Math.abs(p.pitchDeg) < 0.01 && Math.abs(p.rollDeg) < 0.01;
+})());
+check("poseFromMatrix reads a yawed face as yawed", (() => {
+  const a = 12 * Math.PI / 180, c = Math.cos(a), s2 = Math.sin(a);
+  const m = [c,0,-s2,0, 0,1,0,0, s2,0,c,0, 0,0,0,1];
+  const p = poseFromMatrix(m)!;
+  return Math.abs(Math.abs(p.yawDeg) - 12) < 0.5 && Math.abs(p.pitchDeg) < 0.5;
+})());
+check("poseFromMatrix refuses a short or empty matrix", poseFromMatrix(null) === null && poseFromMatrix([1,2,3]) === null);
+check("a level eye line reads as zero roll at any aspect", Math.abs(rollFromEyeLine([{ x: 0.4, y: 0.5 }, { x: 0.6, y: 0.5 }] as any, 0.75)!) < 0.01);
 check("unreliable pose counts as no face", evaluateGuide(base({ pose: pose(0, 0, 0, 0.2) })).cue === "Face the camera");
 check("no pose at all counts as no face", evaluateGuide(base({ pose: null })).blocking?.id === "face");
-const turned = evaluateGuide(base({ pose: pose(10), targetYawDeg: 10 }));
+const turned = evaluateGuide(base({ head: head(10, 0, 0, 10), targetYawDeg: 10 }));
 check("session shot at 10 deg passes when the head is at 10 deg", turned.ready);
-check("the same head fails a straight-on shot", !evaluateGuide(base({ pose: pose(10), targetYawDeg: 0 })).ready);
-check("target shot too far turned says turn more", /more/.test(evaluateGuide(base({ pose: pose(2), targetYawDeg: 10 })).cue));
+check("the same head fails a straight-on shot", !evaluateGuide(base({ head: head(10), targetYawDeg: 0 })).ready);
+check("target shot too far turned says turn more", /more/.test(evaluateGuide(base({ head: head(2, 0, 0, 10), targetYawDeg: 10 })).cue));
 check("dark frame asks for more light", evaluateGuide(base({ luma: { mean: 40, clippedHigh: 0, clippedLow: 0, leftMean: 40, rightMean: 40 } })).blocking?.id === "light");
 check("blown highlights are glare", evaluateGuide(base({ luma: { mean: 150, clippedHigh: 0.2, clippedLow: 0, leftMean: 150, rightMean: 150 } })).blocking?.id === "glare");
 check("one dark side is a shadow", evaluateGuide(base({ luma: { mean: 130, clippedHigh: 0, clippedLow: 0, leftMean: 190, rightMean: 70 } })).blocking?.id === "shadow");
-check("soft frame is refused", evaluateGuide(base({ sharpness: 20 })).blocking?.id === "sharp");
+check("a frame soft by both measures is refused", evaluateGuide(base({ sharpness: 2, tenengrad: 3 })).blocking?.id === "sharp");
+check("one focus measure passing is enough (weak Laplacian, strong edges)", evaluateGuide(base({ sharpness: 2, tenengrad: 20 })).ready);
+check("one focus measure passing is enough (weak edges, strong Laplacian)", evaluateGuide(base({ sharpness: 20, tenengrad: 2 })).ready);
+check("a moving frame is refused", evaluateGuide(base({ motion: 40 })).blocking?.id === "still");
+check("an unmeasured motion or focus number does not block", evaluateGuide(base({ motion: null, tenengrad: null })).ready);
 check("closed lips are refused", evaluateGuide(base({ teethShow: 0.02 })).blocking?.id === "teeth");
 check("face against the edge is refused", evaluateGuide(base({ edge: true })).blocking?.id === "frame");
 check("cue order is shooting order: distance before light", evaluateGuide(base({ mouthWidth: 0.05, sharpness: 5 })).blocking?.id === "distance");
@@ -57,9 +88,13 @@ check("luma mean and clipped shares", stats.mean === 113.75 && stats.clippedHigh
 const sides = lumaStats(new Uint8Array([0, 0, 200, 200, 100, 100, 100, 100]), 4, 2);
 check("left and right means split the frame", sides.leftMean === 50 && sides.rightMean === 150 && sides.mean === 100);
 const c = conditionsOf(base({ pose: pose(2.345, 1, -1) }), new Date("2026-12-01T10:00:00Z"));
-check("conditions keep the guide version, time and measured values", c.guide === GUIDE_VERSION && c.at === "2026-12-01T10:00:00.000Z" && c.yawDeg === 2.35 && c.mouthWidth === 0.25);
-check("conditions line states what was captured", /guide-1/.test(conditionsLine(c)) && /head 2.35 deg yaw/.test(conditionsLine(c)) && /25% of frame width/.test(conditionsLine(c)));
-check("conditions with no pose say n/a rather than a number", /n\/a/.test(conditionsLine(conditionsOf(base({ pose: null })))));
+check("conditions keep the guide version, time and measured values", c.guide === GUIDE_VERSION && c.at === "2026-12-01T10:00:00.000Z" && c.mouthWidth === 0.25 && c.poseSource === "matrix");
+check("conditions line states what was captured", /guide-1/.test(conditionsLine(c)) && /head 0 deg yaw/.test(conditionsLine(c)) && /25% of frame width/.test(conditionsLine(c)) && /focus/.test(conditionsLine(c)));
+check("conditions with no pose say n/a rather than a number", /n\/a/.test(conditionsLine(conditionsOf(base({ pose: null, head: null })))));
+check("stored head angles are the ones the gate judged, not the mesh proxy", (() => {
+  const cc = conditionsOf(base({ pose: pose(7, -20, 3), head: head(1.5, 2, 0.5) }));
+  return cc.yawDeg === 1.5 && cc.pitchDeg === 2 && cc.rollDeg === 0.5 && cc.poseSource === "matrix";
+})());
 
 // --- synthetic condition sweeps: does the gate react the way it is meant to when the picture changes? ---
 // A synthetic mouth area (a bright tooth band with dark gaps), not a photo: this tests the gate's behaviour, not accuracy.
@@ -69,9 +104,9 @@ const mouthImg = (bright: number, contrast: number): number[] => {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a[y * W + x] = bright + (x % 20 < 10 ? contrast : 0);
   return a;
 };
-const blur3 = (src: number[]): number[] => {
+const blur3 = (src: number[], passes = 4): number[] => {
   let cur = src;
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < passes; pass++) {
     const out = new Array<number>(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       let s = 0, n = 0;
@@ -84,15 +119,15 @@ const blur3 = (src: number[]): number[] => {
 };
 const shadeLeft = (src: number[], k: number) => src.map((v, i) => ((i % W) < W / 2 ? v * k : v));
 const specular = (src: number[]) => src.map((v, i) => ((i % W) % 5 === 0 ? 255 : v));
-const fromPixels = (px: number[]) => evaluateGuide(base({ luma: lumaStats(px, W, H), sharpness: laplacianVariance(px, W, H) }));
+const fromPixels = (px: number[]) => { const f = focusNumbers(px, W, H, null); return evaluateGuide(base({ luma: lumaStats(px, W, H), sharpness: f.sharpness, tenengrad: f.tenengrad, motion: null })); };
 const sharpMouth = mouthImg(110, 90);
 check("a crisp synthetic mouth passes sharpness and light", fromPixels(sharpMouth).ready);
-check("the same mouth blurred is refused as soft", fromPixels(blur3(sharpMouth)).blocking?.id === "sharp");
+check("the same mouth blurred is refused as soft", fromPixels(blur3(sharpMouth, 40)).blocking?.id === "sharp");
 check("a dark frame is refused as too dark", fromPixels(mouthImg(20, 20)).blocking?.id === "light");
 check("a blown frame is refused as too bright", fromPixels(mouthImg(200, 60)).blocking?.id === "light");
 check("a blown highlight is refused as glare", fromPixels(specular(sharpMouth)).blocking?.id === "glare");
 check("a frame that is simply too bright is refused as brightness, not glare", fromPixels(mouthImg(252, 8)).blocking?.id === "light");
 check("one shaded side is refused as uneven light", fromPixels(shadeLeft(sharpMouth, 0.45)).blocking?.id === "shadow");
-check("the sharpness measure falls by more than half under blur", laplacianVariance(blur3(sharpMouth), W, H) < laplacianVariance(sharpMouth, W, H) / 2);
+check("the sharpness measure falls by more than half under blur", laplacianVariance(blur3(sharpMouth, 40), W, H) < laplacianVariance(sharpMouth, W, H) / 2);
 
 if (f) { console.log(`guide: ${f} FAILED`); process.exit(1); } else console.log("guide: all checks passed");
