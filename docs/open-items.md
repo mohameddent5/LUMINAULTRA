@@ -19,6 +19,41 @@
 - Units: mm values say "(assumed)" unless a caliper width was entered, and the note says the mm column is not a
   measurement without calibration. The outline-refinement row states how many teeth were compared.
 
+## Ruler scale validation (Dec 1, validation only, nothing tuned on it)
+
+Two frontal photos of Mohamed's own mouth with the blue endo ruler held just below the upper incisal edges
+(/downloads/image-12b9829f.jpg, /downloads/image-0c3c267e.jpg, 591x1280). Method: fit a line to the ruler's top edge,
+rotate the photo so that edge is level, sample the ruler face and the teeth into straight strips along it, then measure
+the printed period and the interproximal grooves.
+
+- Edge tilt 6.71 deg (photo 1) and 6.05 deg (photo 2). Rotation residual 0.5 deg changes lengths by 0.004%.
+- Printed period along the ruler face: 100 px and 105 px (autocorrelation 0.13 and 0.25, soft, plus or minus about 2 px).
+  No numeral is legible in either file, so "one period = 10 mm" is an assumption from Mohamed's description, not a
+  reading. Under it the scale is 10.0 and 10.5 px/mm. A finer comb at 8.5 to 10.5 px is consistent with 1 mm ticks but
+  too soft to count.
+- Interproximal grooves (rectified px): photo 1 at 156, 242, 327 -> centrals 86 and 85 px; photo 2 at 163, 253, 342 ->
+  90 and 89 px. At the scales above: 8.6 / 8.5 mm and 8.6 / 8.5 mm. Two distances agree to 0.1 mm.
+- Error budget: scale plus or minus 10% (tick scatter and the unverified 10 mm period), depth offset about 2% (ruler a
+  few mm in front of the tooth plane, so the teeth read small), ruler face angled out of the camera plane up to 1.5%,
+  groove position plus or minus 2 px (0.2 mm). Result: central incisor 8.5 mm plus or minus 0.9 mm.
+- Conclusion: consistent with the 8.5 mm the app assumes, does not prove it at better than plus or minus 10%. The two
+  centrals differ by 1 px, so no asymmetry is readable at this precision. Decisive evidence would be legible numerals or
+  his caliper readings.
+- Not usable: /downloads/image-0bd44dd9.jpg (side angle, ruler in front of and angled to the tooth plane, no legible
+  numeral).
+- App-side cross-check on these two photos is still pending: the eval run on them timed out.
+
+## Depth: decision (Dec 1)
+
+- Depth Anything V2 Small (24.8M params) is not usable: repo code is Apache-2.0 but the weights are listed
+  non-commercial and the repo has an open licensing-clarification issue.
+- Chosen order: (1) use the face mesh's own z (already in the app) for mouth-corner depth against the incisal edge, as
+  the arch-curvature and corner-foreshortening cue; (2) if that is not enough, MiDaS v2.1 small (Intel ISL, MIT, about
+  21M params, 256x256, ONNX int8 about 21 MB) loaded only after the shutter and run on the mouth crop, never live.
+  Phone speed is unmeasured and must be timed on a real phone before any claim.
+- Honest limit: monocular depth is relative, so it cannot give millimetres and cannot fix the ruler scale (that error is
+  plus or minus 10%, while the depth term it could correct is about 2%).
+
 Still open after this batch:
 - The missed outer tooth on guided captures (finder change; needs the dev border gate with no photo worse).
 - Gum line and buccal corridor are still not found on many captures: unchanged, not fixed.
