@@ -57,7 +57,7 @@ export function hardwareInTeeth(teeth: { own?: { data: Uint8ClampedArray; width:
   if (teeth.length < 3) return false;
   const shares = teeth.map((t) => (t.own ? tooth_hardware(t as TeethEngine["teeth"][number]) : 0));
   const hit = shares.filter((s) => s >= 0.12).length;
-  return hit >= 3 && hit / shares.length >= 0.4;}
+  return (hit >= 3 && hit / shares.length >= 0.4) || (shares.length > 0 && Math.max(...shares) >= 0.3);}
 
 export function bracesSuspected(e: TeethEngine | null): boolean {
   if (!e || e.teeth.length < 3) return false;
@@ -68,7 +68,13 @@ export function bracesSuspected(e: TeethEngine | null): boolean {
   if (measurable.length < 4) return false;
   const shares = measurable.map((t) => tooth_hardware(t));
   const blue = measurable.map((t) => box_blue(e, t)).filter((x) => x >= 0.07).length;
-  return (blue >= 3 && blue / shares.length >= 0.4) || (shares.filter((s) => s >= 0.12).length >= 3 && shares.filter((s) => s >= 0.12).length / shares.length >= 0.4);
+  const hit = shares.filter((s) => s >= 0.12).length;
+  const peak = shares.length ? Math.max(...shares) : 0;
+  // Cut-offs re-derived after the margin started scaling with the tooth, because the old ones were reading leakage.
+  // Measured on the dev photos at both sizes (25 px and 85 px per tooth): clean mouths peak at 0.156 on one tooth of
+  // one photo and stay under 0.08 everywhere else; the one braces photo puts a single tooth at 0.359. So either
+  // widespread hardware (3+ teeth) or one tooth clearly full of it counts. Our own cut-offs, not validated.
+  return (blue >= 3 && blue / shares.length >= 0.4) || (hit >= 3 && hit / shares.length >= 0.4) || peak >= 0.3;
 }
 
 /** Diagnostic: per-tooth hardware share at edge margins 1 and 3, the size-scaled margin, and blue shares. */

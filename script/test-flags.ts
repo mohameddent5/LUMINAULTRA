@@ -33,7 +33,12 @@ check("braces: clean row false", bracesSuspected(eng([1, 2, 3, 4, 5].map((i) => 
 check("braces: edge-heavy row true", bracesSuspected(eng([1, 2, 3, 4, 5].map((i) => tooth(i, checker)))) === true);
 check("braces: blue-cast row true", bracesSuspected(eng([1, 2, 3, 4, 5].map((i) => tooth(i, blue)))) === true);
 check("bracket proxy: null engine and non-braces row give none (cannot change non-braces output)", bracketProxy(null).length === 0 && bracketProxy(eng([1, 2, 3, 4, 5].map((i) => tooth(i, smooth)))).length === 0);
-check("braces: 1 of 5 edge-heavy false", bracesSuspected(eng([tooth(1, checker), ...[2, 3, 4, 5].map((i) => tooth(i, smooth))])) === false);
+// The single-tooth rule changed with the size-scaled margin: measured on the dev photos, clean mouths peak at 0.156 on
+// one tooth and stay under 0.08 elsewhere, while the one braces photo puts a single tooth at 0.359. So one tooth that is
+// overwhelmingly hardware-like (>= 0.30) now counts, which is what a partly inpainted braces photo leaves behind. The
+// cost is stated: a single very noisy tooth can also trip it. Open item in docs/open-items.md.
+check("braces: 1 of 5 edge-heavy now counts (single tooth at >= 0.30)", bracesSuspected(eng([tooth(1, checker), ...[2, 3, 4, 5].map((i) => tooth(i, smooth))])) === true);
+check("braces: 1 of 5 mildly noisy stays false", bracesSuspected(eng([tooth(1, (x, y) => ((x >> 1) + (y >> 1)) % 7 ? [225, 222, 215] : [150, 150, 150]), ...[2, 3, 4, 5].map((i) => tooth(i, smooth))])) === false);
 check("investigational label present in English and Arabic", /Investigational/.test(INVESTIGATIONAL.en) && /dentist/.test(INVESTIGATIONAL.en) && /[\u0600-\u06FF]/.test(INVESTIGATIONAL.ar));
 check("detection unchanged by the label: same flags as before", JSON.stringify(lesionFlags(eng([tooth(1, white), tooth(2, dark)])).map((x) => x.id)) === "[2]");
 {

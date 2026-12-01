@@ -86,7 +86,10 @@ let lastCanvas: HTMLCanvasElement | null = null;
     const top = t.poly.reduce((a, p) => (p.y < a.y ? p : a), t.poly[0]);
     const deg = Math.round((Math.atan2(top.x - t.edge.x, -(top.y - t.edge.y)) * 1800) / Math.PI) / 10;
     const xs = t.poly.map((p) => p.x), ys = t.poly.map((p) => p.y);
-    return { fdi: t.fdi, side: t.side, name: t.name, wPx: Math.round(Math.max(...xs) - Math.min(...xs)), hPx: Math.round(Math.max(...ys) - Math.min(...ys)), topDeg: deg, edge: { x: Math.round(t.edge.x), y: Math.round(t.edge.y) } };
+    const top3 = [...t.poly].sort((a, b) => a.y - b.y).slice(0, 3);
+    const cervX = top3.reduce((a, q) => a + q.x, 0) / top3.length;
+    const cervOffsetPx = Math.round((cervX - t.edge.x) * 10) / 10;
+    return { fdi: t.fdi, side: t.side, name: t.name, wPx: Math.round(Math.max(...xs) - Math.min(...xs)), hPx: Math.round(Math.max(...ys) - Math.min(...ys)), topDeg: deg, cervOffsetPx, edge: { x: Math.round(t.edge.x), y: Math.round(t.edge.y) } };
   });
   let overlapPairs = 0, overlapPts = 0;
   for (let i = 0; i + 1 < d.teeth.length; i++) {
@@ -145,6 +148,12 @@ let lastCanvas: HTMLCanvasElement | null = null;
     if (close) g.closePath(); g.stroke();
   };
   for (const t of d.teeth) line(t.poly, "#111111", true);
+  // vertical guide through each tooth's biting-edge midpoint: the outline's cervical end should sit on the midline
+  // side of it, by more for the canine than the central
+  for (const t of d.teeth) {
+    const h = Math.max(...t.poly.map((q) => t.edge.y - q.y));
+    line([{ x: t.edge.x, y: t.edge.y }, { x: t.edge.x, y: t.edge.y - h }], "#3aa0ff");
+  }
   line(d.midline, "#c8a000");
   line(d.gumCurve, "#d060a0");
   if (d.edgeCurve.length > 1) line(d.edgeCurve, "#20a040");
