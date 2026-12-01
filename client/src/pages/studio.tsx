@@ -1806,6 +1806,18 @@ export default function Studio() {
       // report says so rather than presenting a stable count as a verified one.
       flags.push(`Agreement between re-reads (run by hand, optional): ${stabilityNote(stability)}`);
     }
+    // Dental midline direction: the report used to say it is not measured. The two central outlines carry a trusted axis
+    // (three independent readings agreeing within 12 deg, otherwise null), so their mean is an estimate worth stating, with
+    // the spread, while the line drawn on the design stays vertical.
+    if (d3) {
+      const cents = d3.traced.filter((x) => (x.fdi === 11 || x.fdi === 21) && x.axisDeg !== null);
+      if (cents.length === 2) {
+        const a = cents[0].axisDeg as number, b = cents[1].axisDeg as number;
+        const mean = Math.round(((a + b) / 2) * 10) / 10;
+        const spread = Math.round(Math.abs(a - b) * 10) / 10;
+        flags.push(`Dental midline direction (estimate): the two central outlines lean ${a}° and ${b}° from the facial midline (mean ${mean}°, they differ by ${spread}°). Positive means the biting edge leans toward the image right. The midline line on the drawing is still drawn vertical, so check the tilt by eye against this number.`);
+      }
+    }
     if (lastEndProfileAdded > 0) {
       // The ends of the row came from a brightness profile, so their outlines are boxes rather than traced shapes.
       flags.push(`${lastEndProfileAdded} tooth/teeth at the ends of the row were found by a brightness profile, not by the tooth model: their outline is a box, so treat the shape and width of ${lastEndProfileAdded === 1 ? "that tooth" : "those teeth"} as approximate, and check the gum and contact edges by eye.`);

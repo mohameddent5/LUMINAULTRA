@@ -753,3 +753,24 @@ Checked by eye on his photo image-57ee5bed: the row now numbers 8, the two new b
 pink marks, and the second one sits over a shadowed area that is genuinely hard to call from the photo alone. His mark says
 tooth, the zoom says lip-or-tooth, so the report line above is the honest middle: it says the shape there is a box and asks
 for the gum and contact edges to be checked by eye.
+
+## Batch 31: the dental midline direction is stated as an estimate from the two central axes
+
+The midline row used to end with "the direction of the dental midline is not measured here". That was true of the drawn
+line, which stays vertical, but not of the reading: the two central outlines each carry an axis that only survives when
+three independent readings agree within 12 deg (otherwise it is null, as before). So when both centrals have one, the
+report now states their mean and their spread:
+
+"Dental midline direction (estimate): the two central outlines lean <a>° and <b>° from the facial midline (mean <m>°, they
+differ by <s>°). Positive means the biting edge leans toward the image right. The midline line on the drawing is still
+drawn vertical, so check the tilt by eye against this number."
+
+Why the line itself still does not tilt: a 12 deg agreement window on each axis leaves the mean's own error open, and the
+centrals are the two teeth most often partly covered by lip. Stating the number with the spread lets him use it and see its
+uncertainty, and it is labelled an estimate rather than a measurement. If a future batch makes the axis survive on more
+photos, the drawn line can follow the mean; that needs its own gate.
+
+Screening note corrected to match: it now points at the traced table's central axes instead of saying the direction is not
+measured at all.
+
+`npx tsc --noEmit` clean, 582 checks pass, build clean.
