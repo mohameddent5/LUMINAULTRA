@@ -320,7 +320,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                   matrix: mp,
                   landmarkYawDeg: Number.isFinite(pose.yawDeg) ? S.v("lyaw", pose.yawDeg) : null,
                   landmarkRollDeg: lRollRaw === null ? null : S.v("lroll", lRollRaw),
-                  limits: { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 8 },
+                  limits: { yawDeg: GUIDE_LIMITS.maxYawDeg, pitchDeg: GUIDE_LIMITS.maxPitchDeg, rollDeg: GUIDE_LIMITS.maxRollDeg, agreementDeg: 11 },
                   targetYawDeg: shotRef.current?.targetYawDeg ?? null,
                 });
                 // Focus numbers on the mouth crop, always resampled to a fixed size before measuring. Both focus measures

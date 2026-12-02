@@ -16,7 +16,7 @@ check("a good frame passes every gate and is ready", ok.ready && ok.gates.every(
 check("checklist lists every gate with its measured value", gateChecklist(ok).length === 11 && gateChecklist(ok).every((c) => c.pass && c.value.length > 0));
 check("version tag is recorded", GUIDE_VERSION === "guide-1");
 const far = evaluateGuide(base({ mouthWidth: 0.05 }));
-check("too far gives Move closer and blocks", !far.ready && far.cue === "Move closer" && far.blocking?.id === "distance");
+check("too far gives Move closer and blocks", !far.ready && /^Move a little closer/.test(far.cue) && far.blocking?.id === "distance");
 check("too close gives Move back a little", evaluateGuide(base({ mouthWidth: 0.7 })).cue === "Move back a little");
 check("off-centre gives a side cue", /right|left/.test(evaluateGuide(base({ mouthCx: 0.75 })).cue) && /camera/.test(evaluateGuide(base({ mouthCx: 0.75 })).cue));
 check("high mouth gives a height cue", /camera/.test(evaluateGuide(base({ mouthCy: 0.9 })).cue));
