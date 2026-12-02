@@ -349,6 +349,8 @@ export interface CaptureConditions {
   /** True when the person took the photo before every condition held. The values below are then the real readings at
    * that moment, and the report says the photo was not taken under the guide. */
   notUnderGuide?: boolean;
+  /** Diagnostics for the dentist's own device: per gate, in how many guide frames it failed and how often it was the first blocker, plus the gates failing at the moment of capture. */
+  gateTally?: { frames: number; gates: Record<string, { failed: number; firstBlocker: number }>; failingNow: { id: string; value: string }[] };
   /** Head angles as the gate judged them: the landmarker's own transform when it was available. */
   yawDeg: number | null;
   pitchDeg: number | null;

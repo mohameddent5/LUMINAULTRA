@@ -1,3 +1,4 @@
+import { samReport } from "./lib/samClient";
 /**
  * Eval-only entry (client/eval.html, vite.eval.config.ts): exposes the tooth
  * finder as window.__sam(canvas, roi) so tools/eval/regress_browser.mjs can
@@ -38,6 +39,7 @@ let lastCanvas: HTMLCanvasElement | null = null;
  * rows' ids, values and numbers so the M12 reproducibility harness can
  * compare metric spreads across photometric variants of one photo.
  */
+(globalThis as { __samReport?: unknown }).__samReport = samReport;
 (globalThis as { __metrics?: (c: HTMLCanvasElement) => Promise<unknown> }).__metrics = async (canvas: HTMLCanvasElement) => {
   const g0 = await gradeFrame(canvas);
   const g = await refineWithSam(g0);

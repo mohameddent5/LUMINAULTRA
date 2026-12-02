@@ -181,6 +181,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   const nowFocus = useRef<{ focus: number | null; edges: number | null }>({ focus: null, edges: null });
   const mouthBox = useRef<{ mcx: number; mcy: number; mw: number } | null>(null);
   const lastGi = useRef<GuideInput | null>(null);
+  const tally = useRef<{ frames: number; gates: Record<string, { failed: number; firstBlocker: number }>; failingNow: { id: string; value: string }[] }>({ frames: 0, gates: {}, failingNow: [] });
   const debounce = useRef(new GateDebounce(4, 2));
   const tracker = useRef(new MotionTracker(7));
   const cueHold = useRef<{ text: string; at: number }>({ text: "", at: 0 });
@@ -382,6 +383,12 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                 const gates = debounce.current.apply(raw.gates);
                 const blocking = gates.find((g) => !g.pass) ?? null;
                 const ready = !blocking;
+                {
+                  const ty = tally.current; ty.frames += 1;
+                  for (const g of gates) { const e = (ty.gates[g.id] ||= { failed: 0, firstBlocker: 0 }); if (!g.pass) e.failed += 1; }
+                  if (blocking) ty.gates[blocking.id].firstBlocker += 1;
+                  ty.failingNow = gates.filter((g) => !g.pass).map((g) => ({ id: g.id, value: String(g.value) }));
+                }
                 let cue = blocking?.cue ?? "Hold still";
                 // a cue that changes faster than the eye can read is a glitch: hold each one for a moment
                 if (cue !== cueHold.current.text) {
@@ -395,6 +402,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                   fired.current = true;
                   const cond = conditionsOf(gi);
                   cond.sessionShot = shotRef.current?.sessionShot ?? null;
+                  cond.gateTally = JSON.parse(JSON.stringify(tally.current));
                   const bf = best.current.read();
                   void deliver(bf?.payload.canvas ?? fc, bf?.payload.f ?? f, cond);
                 }
@@ -436,6 +444,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
     cond.sessionShot = shotRef.current?.sessionShot ?? null;
     cond.capturePx = `${c.width}x${c.height}`;
     cond.captureSource = "frame";
+    cond.gateTally = JSON.parse(JSON.stringify(tally.current));
     onSnapshot(c, bf ? bf.payload.f : lastRaw.current, cond);
   }, [guide?.ready, onSnapshot]);
   const T = (k: keyof typeof tog, label: string) => (
