@@ -205,7 +205,7 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
 }
 
 /** Display-only outline fullness for the clean layer, percent grown about each tooth centre (3 = the long-standing default). Does not touch any measurement. */
-let cleanIdeal = true;
+let cleanIdeal = false;
 export function getCleanIdeal(): boolean { return cleanIdeal; }
 export function setCleanIdeal(v: boolean): void { cleanIdeal = v; }
 let cleanFullnessPct = 3;
@@ -221,6 +221,10 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   const tc = [...tr0.map((t) => ({ pts: t.pts, dash: t === uncertain })), ...d.extra.map((pts) => ({ pts, dash: false }))];
   // idealized look (default): a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
+  // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
+  const ord0 = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
+  const xbR: (number | null)[] = tc.map(() => null), xbL: (number | null)[] = tc.map(() => null);
+  for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.25 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xbR[ord0[k]] = m; xbL[ord0[k + 1]] = m; } }
   if (cleanIdeal) {
     const ord = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
     for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
@@ -241,10 +245,20 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     const n = t.pts.length, cx = t.pts.reduce((a, q) => a + q.x, 0) / n, cy = t.pts.reduce((a, q) => a + q.y, 0) / n;
     // light smoothing passes (1-2-1 kernel, 3 times) then a closed Catmull-Rom spline: removes mask staircase without moving the outline more than about 1 px
     let sm = t.pts;
+    {
+      const e = ext[ti], wT = e.x1 - e.x0, band = 0.25 * wT;
+      sm = sm.map((q) => {
+        let x = q.x;
+        const bR = xbR[ti], bL = xbL[ti];
+        if (bR !== null) { const w = Math.max(0, Math.min(1, (q.x - (e.x1 - band)) / band)); x = x + (bR - e.x1) * w; }
+        if (bL !== null) { const w = Math.max(0, Math.min(1, ((e.x0 + band) - q.x) / band)); x = x + (bL - e.x0) * w; }
+        return { x, y: q.y };
+      });
+    }
     for (let k = 0; k < 3; k++) { const src = sm; sm = src.map((q, i) => { const a = src[(i + n - 1) % n], b = src[(i + 1) % n]; return { x: (a.x + 2 * q.x + b.x) / 4, y: (a.y + 2 * q.y + b.y) / 4 }; }); }
     const dense: Pt[] = [];
     for (let i = 0; i < n; i++) { const p0 = sm[(i + n - 1) % n], p1 = sm[i], p2 = sm[(i + 1) % n], p3 = sm[(i + 2) % n]; for (let u = 0; u < 4; u++) { const s = u / 4, s2 = s * s, s3 = s2 * s; dense.push({ x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * s + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * s2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * s3), y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * s + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * s2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * s3) }); } }
-    const big = dense.map((q) => ({ x: cx + (q.x - cx) * (1 + cleanFullnessPct / 300), y: cy + (q.y - cy) * (1 + cleanFullnessPct / 100) }));
+    const big = dense.map((q) => ({ x: q.x, y: cy + (q.y - cy) * (1 + cleanFullnessPct / 100) }));
     halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 0.8, t.dash ? [lw * 2, lw * 1.6] : []);
     // axial line per tooth (reference style): principal axis of the outline, limited to +-6 deg from vertical so a ragged mask cannot send it sideways
     let sxx = 0, syy = 0, sxy = 0; for (const q of big) { sxx += (q.x - cx) ** 2; syy += (q.y - cy) ** 2; sxy += (q.x - cx) * (q.y - cy); }
