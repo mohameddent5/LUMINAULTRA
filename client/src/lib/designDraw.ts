@@ -205,6 +205,9 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
 }
 
 /** Display-only outline fullness for the clean layer, percent grown about each tooth centre (3 = the long-standing default). Does not touch any measurement. */
+let cleanIdeal = true;
+export function getCleanIdeal(): boolean { return cleanIdeal; }
+export function setCleanIdeal(v: boolean): void { cleanIdeal = v; }
 let cleanFullnessPct = 3;
 export function getCleanFullness(): number { return cleanFullnessPct; }
 export function setCleanFullness(v: number): void { cleanFullnessPct = Math.max(0, Math.min(12, Number.isFinite(v) ? v : 3)); }
@@ -216,7 +219,25 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   const c1 = tr0.find((t) => t.fdi === 11), c2 = tr0.find((t) => t.fdi === 21);
   const uncertain = c1 && c2 && Math.max(c1.wPx, c2.wPx) / Math.max(1, Math.min(c1.wPx, c2.wPx)) > 1.15 ? (c1.wPx > c2.wPx ? c1 : c2) : null;
   const tc = [...tr0.map((t) => ({ pts: t.pts, dash: t === uncertain })), ...d.extra.map((pts) => ({ pts, dash: false }))];
-  for (const t of tc) {
+  // idealized look (default): a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
+  const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
+  if (cleanIdeal) {
+    const ord = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
+    for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
+  }
+  for (let ti = 0; ti < tc.length; ti++) {
+    const t = tc[ti];
+    if (cleanIdeal) {
+      const e = ext[ti], ecx = (e.x0 + e.x1) / 2, ecy = (e.y0 + e.y1) / 2, rx = (e.x1 - e.x0) / 2, ry = (e.y1 - e.y0) / 2 * 1.04;
+      const ncp = t.pts.length; let sxx = 0, syy = 0, sxy = 0; for (const q of t.pts) { sxx += (q.x - ecx) ** 2; syy += (q.y - ecy) ** 2; sxy += (q.x - ecx) * (q.y - ecy); }
+      let th = 0.5 * Math.atan2(2 * sxy, sxx - syy), ax = Math.cos(th), ay = Math.sin(th); if (ay < 0) { ax = -ax; ay = -ay; }
+      const lim = 6 * Math.PI / 180, tt = ncp ? Math.max(-lim, Math.min(lim, Math.atan2(ax, ay))) : 0, co = Math.cos(tt), si = Math.sin(tt);
+      const N = 2.6, dense: Pt[] = [];
+      for (let i = 0; i < 72; i++) { const a = (i / 72) * 2 * Math.PI, c = Math.cos(a), sn = Math.sin(a); const ux = Math.sign(c) * Math.abs(c) ** (2 / N) * rx, uy = Math.sign(sn) * Math.abs(sn) ** (2 / N) * ry; dense.push({ x: ecx + ux * co + uy * si, y: ecy - ux * si + uy * co }); }
+      halo(() => { g.beginPath(); g.moveTo(dense[0].x, dense[0].y); for (let i = 1; i < dense.length; i++) g.lineTo(dense[i].x, dense[i].y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 0.9, t.dash ? [lw * 2, lw * 1.6] : []);
+      halo(() => { g.beginPath(); g.moveTo(ecx - si * ry * 1.15, ecy - co * ry * 1.15); g.lineTo(ecx + si * ry * 1.15, ecy + co * ry * 1.15); }, "rgba(255,255,255,0.85)", lw * 0.45);
+      continue;
+    }
     const n = t.pts.length, cx = t.pts.reduce((a, q) => a + q.x, 0) / n, cy = t.pts.reduce((a, q) => a + q.y, 0) / n;
     // light smoothing passes (1-2-1 kernel, 3 times) then a closed Catmull-Rom spline: removes mask staircase without moving the outline more than about 1 px
     let sm = t.pts;
