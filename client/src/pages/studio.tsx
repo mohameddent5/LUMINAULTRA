@@ -8,7 +8,7 @@ import { rowContacts } from "@/lib/contacts";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
-import { autoDesign, type AutoDesign } from "@/lib/autoDesign";
+import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
 import { suggestCaptureType } from "@/lib/captureType";
@@ -33,6 +33,7 @@ import {
   ImagePlus,
   Languages,
   RefreshCw,
+  Ruler,
   Save,
   Share2,
   ShieldCheck,
@@ -1904,6 +1905,24 @@ export default function Studio() {
     a.click();
   };
 
+  /** Ruler calibration: tap two marks of a ruler in the photo, enter their distance in mm. Gives mm at the ruler's own depth only. */
+  const [rulerOpen, setRulerOpen] = useState(false);
+  const [rulerPts, setRulerPts] = useState<{ x: number; y: number }[]>([]);
+  const [rulerMm, setRulerMm] = useState("10");
+  const [rulerNote, setRulerNote] = useState("");
+  const rulerImg = useMemo(() => { const o = originalRef.current; if (!rulerOpen || !o) return ""; const t = toCanvas(o, o.width, o.height, 1200); return t.toDataURL("image/jpeg", 0.85); }, [rulerOpen]);
+  const applyRuler = () => {
+    const o = originalRef.current;
+    const mm = Number(rulerMm);
+    if (!o || rulerPts.length !== 2 || !(mm > 0.5 && mm < 200)) { setRulerNote("Tap two marks and enter a distance between 0.5 and 200 mm."); return; }
+    const k = o.width / Math.min(1200, o.width);
+    const px = Math.hypot(rulerPts[1].x - rulerPts[0].x, rulerPts[1].y - rulerPts[0].y) * k;
+    const ppm = px / mm;
+    if (px < 40) { setRulerNote("The two marks are too close together to give a reliable scale. Pick marks further apart (at least 40 px in the photo)."); return; }
+    setRulerScale(ppm);
+    setRulerNote(`Scale set: ${ppm.toFixed(1)} px per mm (${px.toFixed(0)} px for ${mm} mm). mm values are valid for teeth at the ruler's own depth; teeth set back from the ruler read slightly low.`);
+    setRulerOpen(false);
+  };
   /** One tap: save this capture's mouth crop and the finder's own log as a file on the device, so a failure can be replayed exactly. Nothing is uploaded. */
   const saveReadingData = async () => {
     const o = originalRef.current;
@@ -2378,6 +2397,10 @@ export default function Studio() {
                     <Download className="w-5 h-5" aria-hidden />
                     {repBusy || "Dentist report"}
                   </button>
+                  <button className={ghost} onClick={() => { setRulerPts([]); setRulerOpen(true); }} data-testid="ruler-open">
+                    <Ruler className="w-5 h-5" aria-hidden />
+                    {getRulerScale() ? "Ruler scale set (change)" : "Calibrate mm from a ruler in the photo"}
+                  </button>
                   <button className={ghost} onClick={() => void saveReadingData()} data-testid="save-reading-data">
                     <Download className="w-5 h-5" aria-hidden />
                     Save reading data (mouth only)
@@ -2386,6 +2409,27 @@ export default function Studio() {
                 <p role="status" className="min-h-[1.5rem] text-emerald-300">
                   {msg}
                 </p>
+                {rulerOpen && (
+                    <div className="fixed inset-0 z-50 bg-black/90 overflow-auto p-3" data-testid="ruler-modal">
+                      <div className="mx-auto max-w-3xl space-y-3 text-white">
+                        <p className="text-sm">Tap two marks of the ruler (for example 0 and 10 mm), then enter the distance between them. The ruler must lie at the teeth, in the same plane.</p>
+                        <div className="relative inline-block">
+                          <img src={rulerImg} alt="Photo for ruler calibration" className="max-w-full rounded select-none" data-testid="ruler-img"
+                            onClick={(e) => { const r = (e.currentTarget as HTMLImageElement).getBoundingClientRect(); const im = e.currentTarget as HTMLImageElement; const sx = im.naturalWidth / r.width; const pt = { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sx }; setRulerPts((p) => (p.length >= 2 ? [pt] : [...p, pt])); }} />
+                          {rulerPts.map((p, i) => { const im = document.querySelector('[data-testid="ruler-img"]') as HTMLImageElement | null; const f = im ? im.getBoundingClientRect().width / im.naturalWidth : 1; return <span key={i} className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-cyan-400" style={{ left: p.x * f, top: p.y * f }} />; })}
+                        </div>
+                        <label className="flex items-center gap-2 text-sm">Distance between the two marks (mm)
+                          <input value={rulerMm} onChange={(e) => setRulerMm(e.target.value)} inputMode="decimal" className="w-24 rounded bg-white/10 px-2 py-1" data-testid="ruler-mm" />
+                        </label>
+                        {rulerNote && <p className="text-xs text-amber-200">{rulerNote}</p>}
+                        <div className="flex gap-2">
+                          <button className={primary} onClick={applyRuler} data-testid="ruler-apply">Use this scale</button>
+                          <button className={ghost} onClick={() => { setRulerScale(null); setRulerNote(""); setRulerOpen(false); }}>Clear scale</button>
+                          <button className={ghost} onClick={() => setRulerOpen(false)}>Close</button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 {rep && (
                   <div className="fixed inset-0 z-50 bg-black/90 overflow-auto p-3" data-testid="report-view">
                     <div className="max-w-3xl mx-auto space-y-3">

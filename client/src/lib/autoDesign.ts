@@ -120,6 +120,10 @@ let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("design
 /** Design mode: "own" draws each tooth at its own detected width and position (shape still idealized); "ideal" uses the ratio ladder (papers) with a pull toward the real tooth. */
 export function getDesignFit(): "own" | "ideal" { return curFit; }
 export function setDesignFit(f: "own" | "ideal"): void { curFit = f; try { localStorage.setItem("designFit", f); } catch { /* private mode */ } }
+/** Scale from a ruler tapped on the photo, in pixels of the photo the design is computed on. Null when none. Valid only at the ruler's own depth. */
+let rulerPxPerMm: number | null = null;
+export function getRulerScale(): number | null { return rulerPxPerMm; }
+export function setRulerScale(v: number | null): void { rulerPxPerMm = v !== null && Number.isFinite(v) && v > 1 && v < 400 ? v : null; }
 let lastRefusal = "";
 export function getDesignRefusal(): string { return lastRefusal; }
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
@@ -128,7 +132,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   lastRefusal = "";
   if (up.length < 3) { lastRefusal = `Only ${up.length} upper teeth were found.`; return null; }
   const { lines: lines0 } = autoLines(inp);
-  const lines = calMm && lines0.cw && calMm > 3 && calMm < 15 ? { ...lines0, pxPerMm: lines0.cw / calMm } : lines0;
+  const lines = rulerPxPerMm ? { ...lines0, pxPerMm: rulerPxPerMm } : calMm && lines0.cw && calMm > 3 && calMm < 15 ? { ...lines0, pxPerMm: lines0.cw / calMm } : lines0;
   const x0 = inp.region.x0, y0 = inp.region.y0;
   const cxAll = up.reduce((s, t) => s + t.cx, 0) / up.length;
   const bottoms = up.map((t) => y0 + t.by + t.bh);

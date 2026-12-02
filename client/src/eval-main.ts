@@ -1,3 +1,4 @@
+import { setRulerScale } from "./lib/autoDesign";
 import { samReport } from "./lib/samClient";
 /**
  * Eval-only entry (client/eval.html, vite.eval.config.ts): exposes the tooth
@@ -40,6 +41,7 @@ let lastCanvas: HTMLCanvasElement | null = null;
  * compare metric spreads across photometric variants of one photo.
  */
 (globalThis as { __samReport?: unknown }).__samReport = samReport;
+(globalThis as { __setRuler?: unknown }).__setRuler = setRulerScale;
 (globalThis as { __metrics?: (c: HTMLCanvasElement) => Promise<unknown> }).__metrics = async (canvas: HTMLCanvasElement) => {
   const g0 = await gradeFrame(canvas);
   const g = await refineWithSam(g0);
