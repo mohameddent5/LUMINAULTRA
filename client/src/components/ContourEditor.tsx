@@ -22,11 +22,18 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
   useEffect(() => { { const ed = polys.filter((_, t) => cur[t] !== auto[t]); setManualContours(log.length && ed.length ? ed : null); } }, [polys, log.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setManualContours(null), [caseKey]);
+  const crop = useMemo(() => {
+    const xs = auto.flat().map((q) => q.x), ys = auto.flat().map((q) => q.y);
+    if (!xs.length) return { x: 0, y: 0, w: src.width, h: src.height };
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), m = 0.18 * (x1 - x0);
+    const x = Math.max(0, Math.floor(x0 - m)), y = Math.max(0, Math.floor(y0 - 1.2 * m)), w = Math.min(src.width, Math.ceil(x1 + m)) - x, h = Math.min(src.height, Math.ceil(y1 + 1.6 * m)) - y;
+    return w > 50 && h > 30 ? { x, y, w, h } : { x: 0, y: 0, w: src.width, h: src.height };
+  }, [auto, src]);
   useEffect(() => {
     const c = cv.current; if (!c) return;
-    c.width = src.width; c.height = src.height;
-    const g = c.getContext("2d")!; g.drawImage(src, 0, 0);
-    const lw = Math.max(1.5, src.width / 600), hr = Math.max(4, src.width / 190);
+    c.width = crop.w; c.height = crop.h;
+    const g = c.getContext("2d")!; g.translate(-crop.x, -crop.y); g.drawImage(src, 0, 0);
+    const lw = Math.max(1.5, crop.w / 600), hr = Math.max(4, crop.w / 190);
     auto.forEach((a) => { g.setLineDash([lw * 3, lw * 3]); g.strokeStyle = "rgba(148,163,184,0.7)"; g.lineWidth = lw; g.beginPath(); toPolygon(controlPoints(a, K)).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); });
     g.setLineDash([]);
     polys.forEach((poly, t) => {
@@ -35,10 +42,10 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
       cps[t].forEach((p) => { g.fillStyle = "#38bdf8"; g.strokeStyle = "#0f172a"; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x, p.y, hr, 0, Math.PI * 2); g.fill(); g.stroke(); });
     });
     c.dataset.state = JSON.stringify({ n: cur.length, flags, edits: log.length });
-  }, [src, auto, polys, cps, flags, cur.length, log.length]);
-  const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height }; };
+  }, [src, auto, polys, cps, flags, cur.length, log.length, crop]);
+  const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y }; };
   const down = (e: React.PointerEvent) => {
-    const p = pos(e), tol = Math.max(10, src.width / 60); let best: { t: number; i: number; d: number } | null = null;
+    const p = pos(e), tol = Math.max(10, crop.w / 60); let best: { t: number; i: number; d: number } | null = null;
     cps.forEach((cp, t) => cp.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < tol && (!best || d < best.d)) best = { t, i, d }; }));
     if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i }; undo.current.push(cur); (e.target as Element).setPointerCapture?.(e.pointerId); }
   };
