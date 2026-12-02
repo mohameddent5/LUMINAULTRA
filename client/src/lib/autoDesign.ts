@@ -70,6 +70,16 @@ export function exclusiveFull(t: { bx: number; by: number; bw: number; bh: numbe
   return out;
 }
 
+/** Mask used for the outline: the tooth's own pixels when they cover most of the filled shape (tighter to the crown), else the filled shape minus neighbours' pixels. */
+export function tightMask(t: { bx: number; by: number; bw: number; bh: number; full?: ImageData; own?: ImageData }, all: { bx: number; by: number; bw: number; bh: number; own?: ImageData }[]): ImageData | undefined {
+  const ex = exclusiveFull(t, all);
+  if (!t.own || !t.full) return ex;
+  let a = 0, b = 0;
+  for (let i = 3; i < t.own.data.length; i += 4) if (t.own.data[i] > 127) a++;
+  for (let i = 3; i < t.full.data.length; i += 4) if (t.full.data[i] > 127) b++;
+  return b > 0 && a / b >= 0.9 ? t.own : ex;
+}
+
 /**
  * Outline of one detected tooth from its mask: farthest mask pixel along 48 rays from the centroid, smoothed over 3 neighbours.
  * Star-shaped, so a ragged mask gives a clean closed contour that still follows the real incisal edge and the real side borders.
@@ -299,7 +309,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       }
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
-      const realPoly = det ? maskContour(exclusiveFull(det as never, inp.teeth as never) ?? (det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by) : null;
+      const realPoly = det ? maskContour(tightMask(det as never, inp.teeth as never), x0 + det.bx, y0 + det.by) : null;
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
       // Reported as the measured tilt of the traced tooth. It is only stated when the mask can carry it: a tooth a
       // few pixels across has no usable long axis. On a guided capture with 20-30 px teeth the principal axis of the
