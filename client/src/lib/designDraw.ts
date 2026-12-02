@@ -252,6 +252,8 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         const bR = xbR[ti], bL = xbL[ti];
         if (bR !== null) { const w = Math.max(0, Math.min(1, (q.x - (e.x1 - band)) / band)); x = x + (bR - e.x1) * w; }
         if (bL !== null) { const w = Math.max(0, Math.min(1, ((e.x0 + band) - q.x) / band)); x = x + (bL - e.x0) * w; }
+        if (bR !== null) x = Math.min(x, bR);
+        if (bL !== null) x = Math.max(x, bL);
         // reference style: the outline runs a little past the biting edge (about 5% of the crown height, fading in over the lower half)
         const hh0 = e.y1 - e.y0, w2 = Math.max(0, Math.min(1, (q.y - (e.y0 + 0.5 * hh0)) / (0.5 * hh0)));
         return { x, y: q.y + 0.05 * hh0 * w2 };
@@ -268,7 +270,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     let ax = Math.cos(th), ay = Math.sin(th); if (ay < 0) { ax = -ax; ay = -ay; }
     const tilt = Math.atan2(ax, ay), lim = 6 * Math.PI / 180, tt = Math.max(-lim, Math.min(lim, tilt));
     const hh = Math.max(...big.map((q) => q.y)) - Math.min(...big.map((q) => q.y));
-    halo(() => { g.beginPath(); g.moveTo(cx - Math.sin(tt) * hh * 0.85, cy - Math.cos(tt) * hh * 0.85); g.lineTo(cx + Math.sin(tt) * hh * 0.85, cy + Math.cos(tt) * hh * 0.85); }, "rgba(255,255,255,0.8)", lw * 0.4);
+    halo(() => { g.beginPath(); g.moveTo(cx - Math.sin(tt) * hh * 0.85, cy - Math.cos(tt) * hh * 0.85); g.lineTo(cx + Math.sin(tt) * hh * 0.85, cy + Math.cos(tt) * hh * 0.85); }, "rgba(255,255,255,0.95)", lw * 0.55);
   }
   { const pl = d.plane; halo(() => { g.beginPath(); g.moveTo(pl[0].x, pl[0].y); g.lineTo(pl[1].x, pl[1].y); }, "rgba(255,255,255,0.6)", lw * 0.5); }
   halo(() => { g.beginPath(); g.moveTo(d.midline[0].x, d.midline[0].y); g.lineTo(d.midline[1].x, d.midline[1].y); }, "rgba(252,211,77,0.95)", lw * 0.5);
