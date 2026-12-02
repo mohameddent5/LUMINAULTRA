@@ -2376,7 +2376,7 @@ export default function Studio() {
                     <button className={primary} data-testid="retry-reading" onClick={() => void process(originalRef.current!, quickLm.current)}>Re-run the tooth reading</button>
                   </div>
                 )}
-                {!shapeOk && <p role="status" className="rounded-xl p-3 bg-amber-200 text-black font-semibold">{t.shapeRefused}</p>}
+                {!shapeOk && <p role="status" className={`text-sm ${muted}`}>{t.shapeRefused}</p>}
 
               </>
             )}
