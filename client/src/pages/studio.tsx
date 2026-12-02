@@ -1935,7 +1935,14 @@ export default function Studio() {
     const data = {
       kind: "lumina-reading-data", version: 1, at: new Date().toISOString(), frame: { w: o.width, h: o.height }, crop: { x0, y0, w, h },
       source: sourceRef.current, conditions: cond,
-      teeth: engine?.teeth.map((t) => ({ id: t.id, bx: t.bx, by: t.by, bw: t.bw, bh: t.bh })) ?? [],
+      teeth: engine?.teeth.map((t) => {
+        // final mask: 1 bit per pixel of the tooth box (row by row), base64, plus the shape scores the gates use
+        const px = t.own.data, nb = Math.ceil((t.bw * t.bh) / 8), bits = new Uint8Array(nb);
+        for (let i = 0; i < t.bw * t.bh; i++) if (px[i * 4 + 3] > 127) bits[i >> 3] |= 1 << (i & 7);
+        let bin = ""; for (let i = 0; i < bits.length; i++) bin += String.fromCharCode(bits[i]);
+        return { id: t.id, bx: t.bx, by: t.by, bw: t.bw, bh: t.bh, area: t.area, solidity: Math.round(t.solidity * 100) / 100, maskBits: btoa(bin) };
+      }) ?? [],
+      refineShift: engine?.refineShift ?? null,
       finderLog: ((globalThis as { __samPerf?: string[] }).__samPerf ?? []).slice(-200),
       mouthCropJpegBase64: cc.toDataURL("image/jpeg", 0.92).split(",")[1],
     };

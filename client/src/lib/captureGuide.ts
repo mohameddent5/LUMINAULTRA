@@ -29,6 +29,8 @@ export const GUIDE_LIMITS = {
   maxRollDeg: 6,
   /** Mouth outer width as a share of the frame width: the distance band. */
   minMouthWidth: 0.12,
+  /** Mouth width in pixels of the captured frame: below this the tooth model has too little detail (a 288 px mouth gave 13 px teeth). Capped at 45% of the frame width so small frames can still pass. */
+  minMouthPx: 380,
   maxMouthWidth: 0.5,
   /** Mouth centre must sit inside this band of the frame. */
   maxCentreOffsetX: 0.12,
@@ -100,6 +102,8 @@ export interface GuideInput {
   head?: HeadStraight | null;
   /** Outer mouth width as a share of frame width. */
   mouthWidth: number;
+  /** Frame width in pixels, for the pixel-size floor on the mouth. */
+  frameW?: number;
   /** Mouth centre, 0..1 of the frame. */
   mouthCx: number;
   mouthCy: number;
@@ -175,9 +179,9 @@ export function evaluateGuide(inp: GuideInput): GuideResult {
   const gates: Gate[] = [
     G("face", "Face found", poseOk, "Face the camera", p ? `reliability ${fx(p.reliability, 2)} of ${L.minPoseReliability}` : "no face"),
     G("frame", "Whole face in frame", !inp.edge, "Keep your whole face in view", inp.edge ? "a face point is against the frame edge" : "all face points inside the frame"),
-    G("distance", "Distance", inp.mouthWidth >= L.minMouthWidth && inp.mouthWidth <= L.maxMouthWidth,
-      inp.mouthWidth < L.minMouthWidth ? "Move closer" : "Move back a little",
-      `mouth ${Math.round(inp.mouthWidth * 100)}% of frame width (${Math.round(L.minMouthWidth * 100)}-${Math.round(L.maxMouthWidth * 100)}%)`),
+    G("distance", "Distance", inp.mouthWidth >= Math.max(L.minMouthWidth, inp.frameW ? Math.min(L.minMouthPx, 0.45 * inp.frameW) / inp.frameW : 0) && inp.mouthWidth <= L.maxMouthWidth,
+      inp.mouthWidth < L.maxMouthWidth * 0.6 ? "Move closer" : "Move back a little",
+      `mouth ${Math.round(inp.mouthWidth * 100)}% of frame width${inp.frameW ? `, ${Math.round(inp.mouthWidth * inp.frameW)} px (min ${Math.round(Math.min(L.minMouthPx, 0.45 * inp.frameW))})` : ` (${Math.round(L.minMouthWidth * 100)}-${Math.round(L.maxMouthWidth * 100)}%)`}`),
     G("centre", "Centred", Math.abs(inp.mouthCx - 0.5) <= L.maxCentreOffsetX && inp.mouthCy >= L.minMouthCentreY && inp.mouthCy <= L.maxMouthCentreY,
       inp.mouthCx - 0.5 > L.maxCentreOffsetX ? "Move the camera to your right" : inp.mouthCx - 0.5 < -L.maxCentreOffsetX ? "Move the camera to your left"
         : inp.mouthCy < L.minMouthCentreY ? "Raise the camera to mouth height" : "Lower the camera to mouth height",

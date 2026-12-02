@@ -373,7 +373,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                 const mo = tracker.current.read();
                 const gi: GuideInput = {
                   pose, head,
-                  mouthWidth: mwS, mouthCx: mcxS, mouthCy: mcyS,
+                  mouthWidth: mwS, frameW: v.videoWidth, mouthCx: mcxS, mouthCy: mcyS,
                   edge, teethShow: S.v("teeth", teethShow), luma, sharpness, tenengrad, motion,
                   jitterPct: mo.jitterPct, widthJitterPct: mo.widthPct,
                   targetYawDeg: shotRef.current?.targetYawDeg ?? null,
