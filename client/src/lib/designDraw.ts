@@ -252,7 +252,9 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         const bR = xbR[ti], bL = xbL[ti];
         if (bR !== null) { const w = Math.max(0, Math.min(1, (q.x - (e.x1 - band)) / band)); x = x + (bR - e.x1) * w; }
         if (bL !== null) { const w = Math.max(0, Math.min(1, ((e.x0 + band) - q.x) / band)); x = x + (bL - e.x0) * w; }
-        return { x, y: q.y };
+        // reference style: the outline runs a little past the biting edge (about 5% of the crown height, fading in over the lower half)
+        const hh0 = e.y1 - e.y0, w2 = Math.max(0, Math.min(1, (q.y - (e.y0 + 0.5 * hh0)) / (0.5 * hh0)));
+        return { x, y: q.y + 0.05 * hh0 * w2 };
       });
     }
     for (let k = 0; k < 3; k++) { const src = sm; sm = src.map((q, i) => { const a = src[(i + n - 1) % n], b = src[(i + 1) % n]; return { x: (a.x + 2 * q.x + b.x) / 4, y: (a.y + 2 * q.y + b.y) / 4 }; }); }
