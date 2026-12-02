@@ -2392,6 +2392,13 @@ export default function Studio() {
                     {saved ? <Check className="w-5 h-5" aria-hidden /> : <Save className="w-5 h-5" aria-hidden />}
                     {saved ? t.saved : t.save}
                   </button>
+                  <button className={ghost} onClick={() => void openReport(true)} data-testid="report-pdf" disabled={!!repBusy}>
+                    <Download className="w-5 h-5" aria-hidden />
+                    {repBusy || "Dentist report"}
+                  </button>
+                </div>
+                <details className="rounded-xl" data-testid="more-actions"><summary className="cursor-pointer min-h-[44px] flex items-center underline">More</summary>
+                <div className="grid sm:grid-cols-2 gap-3">
                   <button className={ghost} onClick={download}>
                     <Download className="w-5 h-5" aria-hidden />
                     {t.download}
@@ -2399,10 +2406,6 @@ export default function Studio() {
                   <button className={ghost} onClick={share}>
                     <Share2 className="w-5 h-5" aria-hidden />
                     {t.share}
-                  </button>
-                  <button className={ghost} onClick={() => void openReport(true)} data-testid="report-pdf" disabled={!!repBusy}>
-                    <Download className="w-5 h-5" aria-hidden />
-                    {repBusy || "Dentist report"}
                   </button>
                   <button className={ghost} onClick={() => { setRulerPts([]); setRulerOpen(true); }} data-testid="ruler-open">
                     <Ruler className="w-5 h-5" aria-hidden />
@@ -2412,7 +2415,7 @@ export default function Studio() {
                     <Download className="w-5 h-5" aria-hidden />
                     Save reading data (mouth only)
                   </button>
-                </div>
+                </div></details>
                 <p role="status" className="min-h-[1.5rem] text-emerald-300">
                   {msg}
                 </p>
