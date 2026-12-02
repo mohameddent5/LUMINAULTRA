@@ -20,7 +20,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const cps = useMemo(() => cur.map((c) => controlPoints(c, K)), [cur]);
   const polys = useMemo(() => cps.map((c) => toPolygon(c)), [cps]);
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
-  useEffect(() => { setManualContours(log.length ? polys : null); }, [polys, log.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { { const ed = polys.filter((_, t) => cur[t] !== auto[t]); setManualContours(log.length && ed.length ? ed : null); } }, [polys, log.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setManualContours(null), [caseKey]);
   useEffect(() => {
     const c = cv.current; if (!c) return;
