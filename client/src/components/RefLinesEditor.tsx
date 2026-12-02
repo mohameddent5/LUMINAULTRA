@@ -175,11 +175,21 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
       a.click();
     }, "image/png");
   };
+  const zoomBox = (() => {
+    const T = input.teeth ?? [];
+    if (T.length < 2 || !src.width) return { Z: 1, ml: 0, mt: 0, ar: src.width / src.height };
+    const xs0 = Math.min(...T.map((t) => input.region.x0 + t.bx)), xs1 = Math.max(...T.map((t) => input.region.x0 + t.bx + t.bw));
+    const ys0 = Math.min(...T.map((t) => input.region.y0 + t.by)), ys1 = Math.max(...T.map((t) => input.region.y0 + t.by + t.bh));
+    const Wv = Math.min(src.width, Math.max(60, (xs1 - xs0) * 1.45)), Hv = Math.min(src.height, Math.max(40, Math.max(Wv * 0.5, (ys1 - ys0) * 1.9)));
+    const x = Math.max(0, Math.min(src.width - Wv, (xs0 + xs1) / 2 - Wv / 2)), y = Math.max(0, Math.min(src.height - Hv, (ys0 + ys1) / 2 - Hv * 0.5));
+    const Z = src.width / Wv;
+    return { Z, ml: -(x / src.width) * Z * 100, mt: -(y / src.width) * Z * 100, ar: Wv / Hv };
+  })();
   return (
     <section className={`rounded-2xl p-5 space-y-3 ${card}`} data-testid="dentist-screen" aria-label="Reference lines and screening for the dentist">
       <h2 className="font-semibold">Tracing</h2>
       <p className={`text-sm ${muted}`}>Drag a dot to correct a line. One 2D photo, so check by eye.</p>
-      <canvas ref={cv} data-testid="reflines-canvas" className="w-full rounded-xl touch-none" style={{ aspectRatio: `${src.width}/${src.height}` }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Photo with draggable reference lines" />
+      <div className="overflow-hidden rounded-xl" style={{ aspectRatio: `${zoomBox.ar}` }}><canvas ref={cv} data-testid="reflines-canvas" className="block touch-none" style={{ width: `${zoomBox.Z * 100}%`, maxWidth: "none", aspectRatio: `${src.width}/${src.height}`, marginLeft: `${zoomBox.ml}%`, marginTop: `${zoomBox.mt}%` }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Photo with draggable reference lines" /></div>
       <div className="flex flex-wrap gap-3 items-center">
         <button type="button" className="underline text-base min-h-[44px] disabled:opacity-40" onClick={undo} disabled={!undoStack.current.length} data-testid="reflines-undo">Undo</button>
         <button type="button" className="underline text-base min-h-[44px] disabled:opacity-40" onClick={redo} disabled={!redoStack.current.length} data-testid="reflines-redo">Redo</button>
