@@ -890,3 +890,9 @@ Found by review of 64ffd38: the gate read the best focus of the last 10 frames, 
 ## Batch 39: edge-pair shadow guard tried and reverted
 
 Dropped the outermost mask only when narrow (<0.6 of the middle four), dim (<0.8) AND with a weak step (<0.5 of the middle teeth's) at both side borders. Dev run at k=0.35: ex15 went from 7 to 6 teeth, every other dev photo unchanged (ex2 7, ex3 5, ex8 2, ex10 5, ex12 8, ex13 11, ex14 5, ex17 6, ex18 7, ex19 6). One photo lost a tooth, so it fails the gate. Reverted. Conclusion across batches 37 and 39: rules on a mask's own width, brightness and edge step cannot separate shadow shapes from real end teeth. The finder needs a learned or whole-arch prior, not another per-mask rule.
+
+## Batch 40: "Save reading data (mouth only)" button
+
+One tap on the result screen saves a JSON file on the device (share sheet when available, else download): the mouth crop (the finder's region only, no face), the traced tooth boxes, the capture conditions and the finder log. Nothing is uploaded and nothing goes to git. Purpose: his live end-tooth miss could not be reproduced from a screenshot (on the screenshot crop the finder outlined the tall yellow tooth, the live 1920x1080 path did not). Caveat: the finder log is empty if the worker's log is not relayed to the page; the crop and boxes are enough to replay.
+
+Data provenance note (his statement, Dec 2): three reference DSD example images (full tooth rows with tight reference outlines) are open-source material shared online by doctors; he allows them as quality bar and as training/dev data, never in the locked eval set. The images are kept out of git (private files only).

@@ -1904,6 +1904,29 @@ export default function Studio() {
     a.click();
   };
 
+  /** One tap: save this capture's mouth crop and the finder's own log as a file on the device, so a failure can be replayed exactly. Nothing is uploaded. */
+  const saveReadingData = async () => {
+    const o = originalRef.current;
+    if (!o) return;
+    const r = region as unknown as { x0: number; y0: number; w: number; h: number } | null;
+    const x0 = Math.max(0, Math.round(r?.x0 ?? 0)), y0 = Math.max(0, Math.round(r?.y0 ?? 0));
+    const w = Math.min(o.width - x0, Math.round(r?.w ?? o.width)), h = Math.min(o.height - y0, Math.round(r?.h ?? o.height));
+    const cc = document.createElement("canvas"); cc.width = Math.max(1, w); cc.height = Math.max(1, h);
+    cc.getContext("2d")!.drawImage(o, x0, y0, w, h, 0, 0, cc.width, cc.height);
+    const data = {
+      kind: "lumina-reading-data", version: 1, at: new Date().toISOString(), frame: { w: o.width, h: o.height }, crop: { x0, y0, w, h },
+      source: sourceRef.current, conditions: cond,
+      teeth: engine?.teeth.map((t) => ({ id: t.id, bx: t.bx, by: t.by, bw: t.bw, bh: t.bh })) ?? [],
+      finderLog: ((globalThis as { __samPerf?: string[] }).__samPerf ?? []).slice(-200),
+      mouthCropJpegBase64: cc.toDataURL("image/jpeg", 0.92).split(",")[1],
+    };
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    const file = new File([blob], `lumina-reading-${Date.now()}.json`, { type: "application/json" });
+    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+    try { if (nav.canShare?.({ files: [file] })) { await nav.share({ files: [file], title: "Lumina reading data" }); return; } } catch { /* fall back to download */ }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
   const share = async () => {
     const c = composite();
     if (!c) return;
@@ -2354,6 +2377,10 @@ export default function Studio() {
                   <button className={ghost} onClick={() => void openReport()} data-testid="report-pdf" disabled={!!repBusy}>
                     <Download className="w-5 h-5" aria-hidden />
                     {repBusy || "Dentist report"}
+                  </button>
+                  <button className={ghost} onClick={() => void saveReadingData()} data-testid="save-reading-data">
+                    <Download className="w-5 h-5" aria-hidden />
+                    Save reading data (mouth only)
                   </button>
                 </div>
                 <p role="status" className="min-h-[1.5rem] text-emerald-300">
