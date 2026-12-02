@@ -223,7 +223,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     for (let k = 0; k < 3; k++) { const src = sm; sm = src.map((q, i) => { const a = src[(i + n - 1) % n], b = src[(i + 1) % n]; return { x: (a.x + 2 * q.x + b.x) / 4, y: (a.y + 2 * q.y + b.y) / 4 }; }); }
     const dense: Pt[] = [];
     for (let i = 0; i < n; i++) { const p0 = sm[(i + n - 1) % n], p1 = sm[i], p2 = sm[(i + 1) % n], p3 = sm[(i + 2) % n]; for (let u = 0; u < 4; u++) { const s = u / 4, s2 = s * s, s3 = s2 * s; dense.push({ x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * s + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * s2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * s3), y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * s + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * s2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * s3) }); } }
-    const big = dense.map((q) => ({ x: cx + (q.x - cx) * (1 + cleanFullnessPct / 100), y: cy + (q.y - cy) * (1 + cleanFullnessPct / 100) }));
+    const big = dense.map((q) => ({ x: cx + (q.x - cx) * (1 + cleanFullnessPct / 300), y: cy + (q.y - cy) * (1 + cleanFullnessPct / 100) }));
     halo(toothPath(big), "rgba(255,255,255,0.95)", lw * 0.5, t.dash ? [lw * 2, lw * 1.6] : []);
   }
   { const pl = d.plane; halo(() => { g.beginPath(); g.moveTo(pl[0].x, pl[0].y); g.lineTo(pl[1].x, pl[1].y); }, "rgba(255,255,255,0.6)", lw * 0.5); }
