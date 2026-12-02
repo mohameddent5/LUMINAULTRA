@@ -496,6 +496,35 @@ export async function samTeeth(
     }
   }
 
+  // Interior gap fill: a bright strip between two neighbouring teeth that is wide enough to be a tooth (a narrow tooth the model
+  // skipped between two it kept). Needs the strip to be as bright as the row's median tooth in every column (a dark embrasure or
+  // shadow fails), and the same dup test as the ends. Gated on the dev border set (no photo worse).
+  let gapAdded = 0;
+  if ((globalThis as { __samGapFill?: number }).__samGapFill !== 0 && teeth.length >= 4) {
+    const medW2 = [...teeth.map((t) => t.x1 - t.x0 + 1)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
+    const medL2 = [...teeth.map((t) => t.lum)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
+    for (let i = 0; i + 1 < teeth.length; i++) {
+      const a = teeth[i], b = teeth[i + 1], gap = b.x0 - a.x1 - 1;
+      if (gap < 0.3 * medW2 || gap > 1.3 * medW2) continue;
+      const y0g = Math.round(Math.max(a.y0, b.y0)), y1g = Math.round(Math.min(a.y1, b.y1));
+      if (y1g - y0g < 6) continue;
+      let ok2 = true, sum = 0;
+      for (let x = a.x1 + 1; x <= b.x0 - 1; x++) {
+        let cs = 0; for (let y = y0g; y <= y1g; y++) cs += lum[y * ow + x];
+        const cm = cs / (y1g - y0g + 1); sum += cm;
+        if (cm < 0.7 * medL2) { ok2 = false; break; }
+      }
+      if (!ok2 || sum / Math.max(1, gap) < 0.85 * medL2) continue;
+      const gx0 = Math.max(0, a.x1 - 1), gx1 = Math.min(ow - 1, b.x0 + 1);
+      const m3 = new Uint8Array(n);
+      for (let y = Math.round(Math.min(a.y0, b.y0)); y <= Math.round(Math.max(a.y1, b.y1)); y++) for (let x = gx0 + 2; x <= gx1 - 2; x++) if (y >= 0 && y < oh) m3[y * ow + x] = 1;
+      const tooth: Cand = { m: m3, iou: 0.5, area: (gx1 - gx0 - 3) * (Math.round(Math.max(a.y1, b.y1)) - Math.round(Math.min(a.y0, b.y0)) + 1), x0: gx0 + 2, x1: gx1 - 2, y0: Math.round(Math.min(a.y0, b.y0)), y1: Math.round(Math.max(a.y1, b.y1)), cy: (a.cy + b.cy) / 2, lum: sum / Math.max(1, gap), red: a.red };
+      teeth = [...teeth.slice(0, i + 1), tooth, ...teeth.slice(i + 1)];
+      gapAdded++; i++;
+      perfLog(`gapfill: added box x${tooth.x0}-${tooth.x1} between x${a.x0}-${a.x1} and x${b.x0}-${b.x1} (gap ${gap}px of a ${medW2}px tooth)`);
+    }
+  }
+
   // the finder needs 3 teeth in the row, but only after the re-ask and the outward probe had a chance to find the rest (a decayed tooth often fails the first pass)
   perfLog(`pass ${sw}x${sh}: row has ${teeth.length}: ${teeth.map((t) => `x${t.x0}-${t.x1} y${t.y0}-${t.y1}`).join(" | ")}`);
   if (teeth.length < 3) { perfLog(`pass ${sw}x${sh}: refused, only ${teeth.length} tooth/teeth in the row (3 needed)`); return null; }
