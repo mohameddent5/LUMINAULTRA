@@ -21,7 +21,7 @@ check("too close gives Move back a little", evaluateGuide(base({ mouthWidth: 0.7
 check("off-centre gives a side cue", /right|left/.test(evaluateGuide(base({ mouthCx: 0.75 })).cue) && /camera/.test(evaluateGuide(base({ mouthCx: 0.75 })).cue));
 check("high mouth gives a height cue", /camera/.test(evaluateGuide(base({ mouthCy: 0.9 })).cue));
 check("yaw over the limit blocks with a head cue", evaluateGuide(base({ head: head(9) })).blocking?.id === "pose" && !evaluateGuide(base({ head: head(9) })).ready);
-check("pitch over its (looser) limit blocks", evaluateGuide(base({ head: head(0, 12) })).blocking?.id === "pose");
+check("pitch over its (looser) limit blocks", evaluateGuide(base({ head: head(0, 16) })).blocking?.id === "pose");
 check("a few degrees of pitch, which holding a phone forces, is accepted", evaluateGuide(base({ head: head(0, 9) })).ready);
 check("roll over the limit blocks", evaluateGuide(base({ head: head(0, 0, 9) })).blocking?.id === "pose");
 check("yaw inside the limit passes", evaluateGuide(base({ head: head(GUIDE_LIMITS.maxYawDeg - 0.5) })).ready);

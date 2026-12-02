@@ -25,7 +25,7 @@ export const GUIDE_LIMITS = {
   /** Largest head rotation accepted, degrees. Tighter than the 10 deg measurement-grade limit because the guide's job is to remove variation. */
   maxYawDeg: 5,
   /** Pitch is judged more loosely than yaw: the measurement grade allows 10, and holding a phone forces some pitch. */
-  maxPitchDeg: 10,
+  maxPitchDeg: 14,
   maxRollDeg: 6,
   /** Mouth outer width as a share of the frame width: the distance band. */
   minMouthWidth: 0.12,
@@ -77,7 +77,7 @@ export const GUIDE_LIMITS = {
    * sharp gate failed on none, and his one automatic capture passed at 0.38 and a near miss read 0.56. Real blur is still
    * caught by the sharp gate on the saved frame; the hold timer (1.2 s, 6 frames) and the pose gates are unchanged.
    */
-  maxJitterPct: 1.0,
+  maxJitterPct: 1.5,
   maxWidthJitterPct: 3,
   /** Diagnostic only (not a gate): the pixel frame-to-frame change, kept in the stored record. */
   maxMotion: 12,
