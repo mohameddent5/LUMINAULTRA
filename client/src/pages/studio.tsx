@@ -1853,12 +1853,12 @@ export default function Studio() {
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
-      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Overall confidence ${tier}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
+      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}.${cond && typeof cond.sharpness === "number" && cond.sharpness < 3 ? ` Focus reading is low (${cond.sharpness}); the photo may be soft, and only the edge-energy test passed.` : ""} Overall confidence ${tier}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
       scaleLine: sc, consentRecorded: !!consentAt.current, calibrated: !!d3 && d3.scaleTag === "calibrated", compact,
     });
   };
 
-  const [rep, setRep] = useState<{ url: string; pdf: Blob; full?: boolean } | null>(null);
+  const [rep, setRep] = useState<{ url: string; pdf: Blob; full?: boolean; pdfCompact?: Blob } | null>(null);
   const [repBusy, setRepBusy] = useState("");
   const openReport = async (compact = true) => {
     if (repBusy) return;
@@ -1871,16 +1871,16 @@ export default function Studio() {
       if (!jpg) throw new Error("could not encode the report image");
       const pdf = jpegToPdf(new Uint8Array(await jpg.arrayBuffer()), c.width, c.height, "Smile analysis report");
       if (rep) URL.revokeObjectURL(rep.url);
-      setRep({ url: URL.createObjectURL(jpg), pdf, full: !compact });
+      setRep({ url: URL.createObjectURL(jpg), pdf, full: !compact, pdfCompact: compact ? pdf : rep?.pdfCompact });
       setRepBusy("");
     } catch (e) {
       setRepBusy("");
       setMsg(`Report failed at the build step: ${String((e as Error)?.message ?? e)}. Tap Report to try again.`);
     }
   };
-  const downloadReport = () => {
+  const downloadReport = (full = false) => {
     if (!rep) return;
-    const url = URL.createObjectURL(rep.pdf);
+    const url = URL.createObjectURL(full ? rep.pdf : (rep.pdfCompact ?? rep.pdf));
     const a = document.createElement("a");
     a.href = url;
     a.download = `smile-report-${caseId || Date.now()}.pdf`;
@@ -1889,7 +1889,7 @@ export default function Studio() {
   };
   const shareReport = async () => {
     if (!rep) return;
-    const file = new File([rep.pdf], "smile-report.pdf", { type: "application/pdf" });
+    const file = new File([rep.pdfCompact ?? rep.pdf], "smile-report.pdf", { type: "application/pdf" });
     const nav: any = navigator;
     if (nav.canShare?.({ files: [file] })) {
       try { await nav.share({ files: [file], title: "Smile analysis report" }); } catch { /* cancelled */ }
@@ -2441,7 +2441,8 @@ export default function Studio() {
                   <div className="fixed inset-0 z-50 bg-black/90 overflow-auto p-3" data-testid="report-view">
                     <div className="max-w-3xl mx-auto space-y-3">
                       <div className="flex gap-2 sticky top-0 bg-black/80 py-2">
-                        <button className={primary} onClick={downloadReport} data-testid="report-download"><Download className="w-5 h-5" aria-hidden />Download PDF</button>
+                        <button className={primary} onClick={() => downloadReport()} data-testid="report-download"><Download className="w-5 h-5" aria-hidden />Download PDF</button>
+                        {rep.full && <button className={ghost} onClick={() => downloadReport(true)} data-testid="report-download-full">Download full</button>}
                         <button className={ghost} onClick={shareReport}><Share2 className="w-5 h-5" aria-hidden />Share</button>
                         <button className={ghost} onClick={() => void openReport(!!rep.full)} data-testid="report-toggle">{rep.full ? "Short view" : "Full details"}</button>
                         <button className={ghost} onClick={() => { URL.revokeObjectURL(rep.url); setRep(null); }}>Close</button>

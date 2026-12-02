@@ -192,6 +192,7 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     }
     y += 30;
   }
+  if (/Focus reading is low/.test(i.captureLine)) { x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif"; y = wrap(x, "Soft photo: focus reading was low, so outlines may sit loosely. A sharper capture would help.", M, y + 6, W - 2 * M, 26); }
   x.fillStyle = SUB; x.font = "19px sans-serif";
   y = wrap(x, `Software preview for dentist review, not a diagnosis. One 2D photo, expect 5 to 15% error.${i.calibrated ? "" : " Sizes are shown relative to the central incisor, no mm."} Tap "Full details" for every measure and note.`, M, y + 20, W - 2 * M, 26) + 20;
   const out = document.createElement("canvas");
