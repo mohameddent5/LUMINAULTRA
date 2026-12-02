@@ -1785,7 +1785,7 @@ export default function Studio() {
     return y;
   };
 
-  const buildReport = async (): Promise<HTMLCanvasElement | null> => {
+  const buildReport = async (compact = true): Promise<HTMLCanvasElement | null> => {
     const o0 = originalRef.current;
     const a0 = designExport.canvas || afterRef.current;
     if (!o0 || !a0) throw new Error("the design image is not ready yet (the tooth reading has not finished)");
@@ -1854,24 +1854,24 @@ export default function Studio() {
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
       captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}. Overall confidence ${tier}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
-      scaleLine: sc, consentRecorded: !!consentAt.current, calibrated: !!d3 && d3.scaleTag === "calibrated",
+      scaleLine: sc, consentRecorded: !!consentAt.current, calibrated: !!d3 && d3.scaleTag === "calibrated", compact,
     });
   };
 
-  const [rep, setRep] = useState<{ url: string; pdf: Blob } | null>(null);
+  const [rep, setRep] = useState<{ url: string; pdf: Blob; full?: boolean } | null>(null);
   const [repBusy, setRepBusy] = useState("");
-  const openReport = async () => {
+  const openReport = async (compact = true) => {
     if (repBusy) return;
     setRepBusy("Building the report...");
     try {
       await new Promise((r) => setTimeout(r, 30)); // let the status paint first
-      const c = await buildReport();
+      const c = await buildReport(compact);
       if (!c) throw new Error("nothing to report on");
       const jpg: Blob | null = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
       if (!jpg) throw new Error("could not encode the report image");
       const pdf = jpegToPdf(new Uint8Array(await jpg.arrayBuffer()), c.width, c.height, "Smile analysis report");
       if (rep) URL.revokeObjectURL(rep.url);
-      setRep({ url: URL.createObjectURL(jpg), pdf });
+      setRep({ url: URL.createObjectURL(jpg), pdf, full: !compact });
       setRepBusy("");
     } catch (e) {
       setRepBusy("");
@@ -2393,13 +2393,13 @@ export default function Studio() {
                     <Share2 className="w-5 h-5" aria-hidden />
                     {t.share}
                   </button>
-                  <button className={ghost} onClick={() => void openReport()} data-testid="report-pdf" disabled={!!repBusy}>
+                  <button className={ghost} onClick={() => void openReport(true)} data-testid="report-pdf" disabled={!!repBusy}>
                     <Download className="w-5 h-5" aria-hidden />
                     {repBusy || "Dentist report"}
                   </button>
                   <button className={ghost} onClick={() => { setRulerPts([]); setRulerOpen(true); }} data-testid="ruler-open">
                     <Ruler className="w-5 h-5" aria-hidden />
-                    {getRulerScale() ? "Ruler scale set (change)" : "Calibrate mm from a ruler in the photo"}
+                    {getRulerScale() ? "Ruler scale set (change)" : "Optional: mm from a ruler"}
                   </button>
                   <button className={ghost} onClick={() => void saveReadingData()} data-testid="save-reading-data">
                     <Download className="w-5 h-5" aria-hidden />
@@ -2436,6 +2436,7 @@ export default function Studio() {
                       <div className="flex gap-2 sticky top-0 bg-black/80 py-2">
                         <button className={primary} onClick={downloadReport} data-testid="report-download"><Download className="w-5 h-5" aria-hidden />Download PDF</button>
                         <button className={ghost} onClick={shareReport}><Share2 className="w-5 h-5" aria-hidden />Share</button>
+                        <button className={ghost} onClick={() => void openReport(!!rep.full)} data-testid="report-toggle">{rep.full ? "Short view" : "Full details"}</button>
                         <button className={ghost} onClick={() => { URL.revokeObjectURL(rep.url); setRep(null); }}>Close</button>
                       </div>
                       <img src={rep.url} alt="Dentist report" className="w-full rounded bg-white" data-testid="report-img" />

@@ -7,6 +7,7 @@ export interface DentistReportInput {
   design3: AutoDesign | null; flags: string[];
   clinic: string; patient: string; caseId: string; date: string;
   captureLine: string; scaleLine: string; consentRecorded: boolean; /** true only with caliper calibration: the mm column is then a measurement, otherwise it is the assumed 8.5 mm central */ calibrated: boolean;
+  /** default view: image first, a handful of key numbers, nothing failed or unreliable; false = every row and note */ compact?: boolean;
 }
 
 const W = 1240, M = 56;
@@ -31,6 +32,7 @@ function fit(x: CanvasRenderingContext2D, im: HTMLCanvasElement, px: number, py:
 
 /** Dentist-facing one-page report: measured data first, per-metric status and confidence, what could not be measured, full-smile images. English only. */
 export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
+  if (i.compact !== false) return renderCompact(i);
   const c = document.createElement("canvas");
   c.width = W; c.height = 4200;
   const x = c.getContext("2d")!;
@@ -136,6 +138,64 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
 
   const out = document.createElement("canvas");
   out.width = W; out.height = Math.max(1000, Math.ceil(y));
+  out.getContext("2d")!.drawImage(c, 0, 0);
+  return out;
+}
+
+const KEY: Array<[string, string]> = [
+  ["midline", "Dental midline"], ["midline-angle", "Midline tilt"], ["incisal-plane", "Incisal plane cant"],
+  ["smile-arc", "Smile arc"], ["gum-show", "Gum show"], ["incisal-asym", "Central edge height"],
+];
+const shortVal = (v: string) => v.replace(/\s*\(.*$/, "").replace(/ of central width/, " of a central").slice(0, 60);
+
+/** Default view: the design image large, up to six key numbers, a small tooth table. Failed or unreliable checks are not listed here. */
+function renderCompact(i: DentistReportInput): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = W; c.height = 3000;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W, c.height);
+  x.fillStyle = "#0b1220"; x.fillRect(0, 0, W, 100);
+  x.fillStyle = "#fff"; x.font = "bold 38px sans-serif"; x.fillText("Smile design", M, 54);
+  x.font = "22px sans-serif"; x.fillStyle = "#67e8f9";
+  x.fillText([i.date, i.caseId ? "Case " + i.caseId : ""].filter(Boolean).join("   |   "), M, 86);
+  let y = 124;
+  const iw = W - 2 * M, ih = Math.round(Math.min(760, iw * Math.min(i.design.height / i.design.width, 0.7)));
+  fit(x, i.design, M, y, iw, ih); y += ih + 36;
+
+  const cards: Array<[string, string, string]> = [];
+  for (const [id, lab] of KEY) {
+    const r = i.rows.find((q) => q.id === id);
+    if (r && !r.unreliable && r.value !== "n/a") cards.push([lab, shortVal(r.value), DOT[r.level]]);
+  }
+  const shown = cards.slice(0, 6), cw = (W - 2 * M - 24 * 2) / 3;
+  shown.forEach(([lab, val, col], k) => {
+    const cx = M + (k % 3) * (cw + 24), cy = y + Math.floor(k / 3) * 128;
+    x.fillStyle = "#f1f5f9"; x.fillRect(cx, cy, cw, 112);
+    x.fillStyle = col; x.fillRect(cx, cy, 8, 112);
+    x.fillStyle = SUB; x.font = "20px sans-serif"; x.fillText(lab, cx + 22, cy + 32);
+    x.fillStyle = INK; x.font = "bold 24px sans-serif"; wrap(x, val, cx + 22, cy + 68, cw - 36, 28);
+  });
+  y += Math.ceil(shown.length / 3) * 128 + 20;
+
+  const d = i.design3;
+  if (d && d.traced.length) {
+    const cen = d.traced.filter((t) => t.fdi % 10 === 1);
+    const cwm = cen.length ? cen.reduce((s, t) => s + t.wMm, 0) / cen.length : 0;
+    x.fillStyle = SUB; x.font = "bold 20px sans-serif";
+    x.fillText("Tooth", M, y); x.fillText(i.calibrated ? "Width" : "Width vs central", M + 300, y); x.fillText("W/H", M + 640, y); x.fillText("Axis tilt", M + 820, y); y += 10;
+    for (const t of d.traced) {
+      y += 32; x.font = "22px sans-serif"; x.fillStyle = INK;
+      x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
+      x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : cwm ? Math.round((t.wMm / cwm) * 100) + " %" : "n/a", M + 300, y);
+      x.fillText(t.wh ? t.wh.toFixed(2) : "-", M + 640, y);
+      x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : "-", M + 820, y);
+    }
+    y += 30;
+  }
+  x.fillStyle = SUB; x.font = "19px sans-serif";
+  y = wrap(x, `Software preview for dentist review, not a diagnosis. One 2D photo, expect 5 to 15% error.${i.calibrated ? "" : " Sizes are shown relative to the central incisor, no mm."} Tap "Full details" for every measure and note.`, M, y + 20, W - 2 * M, 26) + 20;
+  const out = document.createElement("canvas");
+  out.width = W; out.height = Math.ceil(y);
   out.getContext("2d")!.drawImage(c, 0, 0);
   return out;
 }
