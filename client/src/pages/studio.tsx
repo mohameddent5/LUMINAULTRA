@@ -2361,7 +2361,7 @@ export default function Studio() {
                 )}
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  {timing && <p className="text-xs opacity-60" data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` Detail: ${samReport.perf.join("; ")}.` : ""}</p>}
+                  {timing && <details className="text-xs opacity-60"><summary className="cursor-pointer min-h-[44px] flex items-center underline">Timing</summary><p data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` Detail: ${samReport.perf.join("; ")}.` : ""}</p></details>}
                   <DesignGuard><DsdFlow guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
