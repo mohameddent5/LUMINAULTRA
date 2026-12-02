@@ -181,7 +181,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   const nowFocus = useRef<{ focus: number | null; edges: number | null }>({ focus: null, edges: null });
   const mouthBox = useRef<{ mcx: number; mcy: number; mw: number } | null>(null);
   const lastGi = useRef<GuideInput | null>(null);
-  const tally = useRef<{ frames: number; gates: Record<string, { failed: number; firstBlocker: number }>; failingNow: { id: string; value: string }[] }>({ frames: 0, gates: {}, failingNow: [] });
+  const tally = useRef<{ frames: number; gates: Record<string, { failed: number; firstBlocker: number }>; failingNow: { id: string; value: string }[]; poseReasons?: Record<string, number> }>({ frames: 0, gates: {}, failingNow: [] });
   const debounce = useRef(new GateDebounce(4, 2));
   const tracker = useRef(new MotionTracker(7));
   const cueHold = useRef<{ text: string; at: number }>({ text: "", at: 0 });
@@ -387,6 +387,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
                   const ty = tally.current; ty.frames += 1;
                   for (const g of gates) { const e = (ty.gates[g.id] ||= { failed: 0, firstBlocker: 0 }); if (!g.pass) e.failed += 1; }
                   if (blocking) ty.gates[blocking.id].firstBlocker += 1;
+                  if (gates.some((g) => g.id === "pose" && !g.pass) && gi.head) { const pr = (ty.poseReasons ||= {}); pr[gi.head.reason] = (pr[gi.head.reason] || 0) + 1; }
                   ty.failingNow = gates.filter((g) => !g.pass).map((g) => ({ id: g.id, value: String(g.value) }));
                 }
                 let cue = blocking?.cue ?? "Hold still";

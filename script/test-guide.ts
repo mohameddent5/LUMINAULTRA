@@ -172,7 +172,7 @@ for (let i = 0; i < 7; i++) tr.push(0.5 + i * 1e-5, 0.5, 0.4, 0.1);
 const steadyM = tr.read();
 check("a steady mouth reads almost no movement", steadyM.jitterPct! < 0.05 && steadyM.widthPct === 0);
 const tr2 = new MotionTracker(7);
-for (let i = 0; i < 7; i++) tr2.push(0.5 + (i % 2 ? 0.004 : -0.004), 0.5, 0.4, 0.1);
+for (let i = 0; i < 7; i++) tr2.push(0.5 + (i % 2 ? 0.008 : -0.008), 0.5, 0.4, 0.1);
 check("a wobbling mouth reads movement", tr2.read().jitterPct! > GUIDE_LIMITS.maxJitterPct);
 const tr3 = new MotionTracker(7);
 for (let i = 0; i < 7; i++) tr3.push(0.25 + (i % 2 ? 0.002 : -0.002), 0.25, 0.2, 0.05);

@@ -71,8 +71,11 @@ export const GUIDE_LIMITS = {
    * What matters is whether the mouth moved relative to the face: the mouth centre's mean deviation from its median over
    * the last half second, as a percentage of the face width, and the swing in mouth width as a percentage of itself.
    * Both are scale-invariant, so distance from the camera does not change them.
+   * 0.6 -> 1.0 after his 3rd phone file: over 54 guide frames this gate failed on 28 (52%) and blocked first on 11, while the
+   * sharp gate failed on none, and his one automatic capture passed at 0.38 and a near miss read 0.56. Real blur is still
+   * caught by the sharp gate on the saved frame; the hold timer (1.2 s, 6 frames) and the pose gates are unchanged.
    */
-  maxJitterPct: 0.6,
+  maxJitterPct: 1.0,
   maxWidthJitterPct: 3,
   /** Diagnostic only (not a gate): the pixel frame-to-frame change, kept in the stored record. */
   maxMotion: 12,
@@ -350,7 +353,7 @@ export interface CaptureConditions {
    * that moment, and the report says the photo was not taken under the guide. */
   notUnderGuide?: boolean;
   /** Diagnostics for the dentist's own device: per gate, in how many guide frames it failed and how often it was the first blocker, plus the gates failing at the moment of capture. */
-  gateTally?: { frames: number; gates: Record<string, { failed: number; firstBlocker: number }>; failingNow: { id: string; value: string }[] };
+  gateTally?: { frames: number; gates: Record<string, { failed: number; firstBlocker: number }>; failingNow: { id: string; value: string }[]; poseReasons?: Record<string, number> };
   /** Head angles as the gate judged them: the landmarker's own transform when it was available. */
   yawDeg: number | null;
   pitchDeg: number | null;
