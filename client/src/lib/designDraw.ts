@@ -14,7 +14,7 @@ export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: numbe
 export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }, addReduce = false, clean = false) {
   const halo = (draw: () => void, color: string, w: number, dash: number[] = []) => {
     g.save(); g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash);
-    g.strokeStyle = "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * 1.6; draw(); g.stroke();
+    g.strokeStyle = clean ? "rgba(15,23,42,0.22)" : "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * (clean ? 0.7 : 1.6); draw(); g.stroke();
     g.strokeStyle = color; g.lineWidth = w; draw(); g.stroke(); g.restore();
   };
   const toothPath = (poly: { x: number; y: number }[]) => () => { g.beginPath(); g.moveTo(poly[0].x, poly[0].y); for (const s of smoothSegments(poly)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); g.closePath(); };
