@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { setManualContours } from "@/lib/designDraw";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, type Pt, type EditLogEntry } from "@/lib/contourEdit";
 
 /**
@@ -19,6 +20,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const cps = useMemo(() => cur.map((c) => controlPoints(c, K)), [cur]);
   const polys = useMemo(() => cps.map((c) => toPolygon(c)), [cps]);
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
+  useEffect(() => { setManualContours(log.length ? polys : null); }, [polys, log.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => setManualContours(null), [caseKey]);
   useEffect(() => {
     const c = cv.current; if (!c) return;
     c.width = src.width; c.height = src.height;
