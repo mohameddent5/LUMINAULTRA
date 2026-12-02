@@ -55,6 +55,21 @@ export interface AutoDesign {
   counts: { detected: number; inferred: number };
 }
 
+/** The tooth's filled mask minus any pixel that a neighbour owns outright: neighbours then share an edge instead of overlapping (the convex fill is what ran into the next tooth). */
+export function exclusiveFull(t: { bx: number; by: number; bw: number; bh: number; full?: ImageData; own?: ImageData }, all: { bx: number; by: number; bw: number; bh: number; own?: ImageData }[]): ImageData | undefined {
+  if (!t.full) return undefined;
+  const out = { data: new Uint8ClampedArray(t.full.data), width: t.full.width, height: t.full.height } as unknown as ImageData;
+  for (const o of all) {
+    if (o === t || !o.own) continue;
+    const ix0 = Math.max(t.bx, o.bx), ix1 = Math.min(t.bx + t.bw, o.bx + o.bw), iy0 = Math.max(t.by, o.by), iy1 = Math.min(t.by + t.bh, o.by + o.bh);
+    if (ix1 <= ix0 || iy1 <= iy0) continue;
+    for (let y = iy0; y < iy1; y++) for (let x = ix0; x < ix1; x++) {
+      if (o.own.data[((y - o.by) * o.own.width + (x - o.bx)) * 4 + 3] > 127 && !(t.own && t.own.data[((y - t.by) * t.own.width + (x - t.bx)) * 4 + 3] > 127)) out.data[((y - t.by) * out.width + (x - t.bx)) * 4 + 3] = 0;
+    }
+  }
+  return out;
+}
+
 /**
  * Outline of one detected tooth from its mask: farthest mask pixel along 48 rays from the centroid, smoothed over 3 neighbours.
  * Star-shaped, so a ragged mask gives a clean closed contour that still follows the real incisal edge and the real side borders.
@@ -284,7 +299,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       }
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
-      const realPoly = det ? maskContour((det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by) : null;
+      const realPoly = det ? maskContour(exclusiveFull(det as never, inp.teeth as never) ?? (det as unknown as { full?: ImageData }).full, x0 + det.bx, y0 + det.by) : null;
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
       // Reported as the measured tilt of the traced tooth. It is only stated when the mask can carry it: a tooth a
       // few pixels across has no usable long axis. On a guided capture with 20-30 px teeth the principal axis of the
