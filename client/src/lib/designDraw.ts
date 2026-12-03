@@ -2,6 +2,9 @@ import type { AutoDesign } from "./autoDesign";
 import { smoothSegments, openSegments } from "./designExport";
 import { fitCrown, crownPoly, crownSilhouette, type CrownKind } from "./crownShape";
 
+/** Following the mask silhouette instead of the fitted crown: measured on a real photo it reads as blobs, not crowns. */
+const CROWN_SILHOUETTE_ON = false;
+
 type G = CanvasRenderingContext2D;
 
 /** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
@@ -307,7 +310,11 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       }
       // the outline follows the mask's own silhouette where the mask is a plausible single crown, so it hugs the tooth
       // and meets its neighbour at the contact; the fitted crown polygon is the fallback for a merged or ragged mask
-      const sil = crownSilhouette(big, { left: xbL[ti], right: xbR[ti] });
+      // NOTE: following the mask silhouette directly was tried and is OFF: at 25 px crown widths the masks are too
+      // small and too noisy for it, and the outlines came out as rounded blobs that lost the flat incisal edge and the
+      // parallel sides the references show (Mohamed's own photo, build 6f8cb56). The crown polygon is the better shape
+      // at this pixel budget; the silhouette code stays for masks that are large enough to test it on.
+      const sil = CROWN_SILHOUETTE_ON ? crownSilhouette(big, { left: xbL[ti], right: xbR[ti] }) : null;
       if (sil) halo(toothPath(sil), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
       else {
         const cp = crownPoly(crownFit, kind);
