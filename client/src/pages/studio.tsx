@@ -836,7 +836,7 @@ function ModePicker({ onChange }: { onChange?: () => void }) {
   const pick = (v: "fast" | "accurate") => { setSamMode(v); setM(v); onChange?.(); };
   const b = (v: "fast" | "accurate", label: string) => (
     <button type="button" data-testid={`mode-${v}`} aria-pressed={m === v} onClick={() => pick(v)}
-      className={`flex-1 rounded-xl px-3 py-2 text-base font-semibold border ${m === v ? "bg-emerald-300 text-black border-emerald-300" : "border-white/30"}`}>{label}</button>
+      className={`flex-1 rounded-lg px-3 py-2 text-sm border ${m === v ? "border-white/60 font-semibold" : "border-white/15 opacity-70"}`}>{label}</button>
   );
   return (
     <div className="space-y-1" data-testid="mode-picker">
@@ -2147,7 +2147,6 @@ export default function Studio() {
           <section className="space-y-5">
             <h1 className="text-3xl sm:text-4xl font-bold">{t.p2Title}</h1>
             <p className={muted}>{t.p2Hint}</p>
-            <ModePicker />
 
             {cameraOn ? (
               <LiveCam
@@ -2189,6 +2188,7 @@ export default function Studio() {
                     {sessionOpen ? "Hide the guided session" : "Guided session: one mouth, several phones and lights"}
                   </button>
                 </div>
+                <div className="mt-6 max-w-sm"><ModePicker /></div>
                 <input
                   ref={fileRef}
                   type="file"
