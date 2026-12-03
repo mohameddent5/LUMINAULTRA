@@ -31,7 +31,7 @@ export type CrownKind = "central" | "lateral" | "canine";
 /** Corner rounding at the incisal corners, share of the crown width. */
 export const CROWN_CORNER = 0.16;
 /** How much narrower the crown is at the gingival end than at its widest point, share of the width. */
-export const CROWN_CERVICAL_TAPER = 0.09;
+export const CROWN_CERVICAL_TAPER = 0.13;
 /** Height of the widest point above the incisal edge, share of the crown height. Low, as the references show. */
 export const CROWN_WIDEST_AT = 0.26;
 /** Width of the incisal edge, share of the crown's widest width. The references dome the edge in. */
@@ -114,7 +114,7 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
   const { w, h } = f;
   const hw = w / 2;
   const tp = CROWN_CERVICAL_TAPER;
-  const dip = (kind === "canine" ? 0.13 : CROWN_EDGE_CURVE * 2) * h;
+  const dip = (kind === "canine" ? 0.2 : CROWN_EDGE_CURVE * 2) * h;
   // half-width at height t (t = 0 at the incisal edge, 1 at the cervical end), in units of the half-width
   const widestAt = prof ? Math.max(WIDEST_AT_RANGE[0], Math.min(WIDEST_AT_RANGE[1], prof.widestAt)) : CROWN_WIDEST_AT;
   const edgeHalf = prof ? Math.max(EDGE_HALF_RANGE[0], Math.min(EDGE_HALF_RANGE[1], prof.edgeHalf)) : CROWN_EDGE_HALF;
