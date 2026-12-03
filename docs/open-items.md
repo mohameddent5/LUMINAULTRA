@@ -1,5 +1,19 @@
 # Open items
 
+## Batch 20 (Dec 3, build 19db7c2-101015): the visual system, per his checklist
+
+- One flat accent (deep teal) replaces every gradient. Gone: the hero's gradient orbs, its moving grid, its gradient
+  text, the wordmark's gradient fill, the studio backdrop's two radial gradients, the coloured camera shadow, the
+  cyan-to-purple primary button, the cyan progress bar and the gradient brand tile.
+- Actions are ink (light theme) or the accent (dark theme), flat, no glow. Numbers are tabular everywhere.
+- The hero is one line, one sentence and one quiet plate that draws the design view's own vocabulary (crown outlines
+  from `crownPoly`, the incisal arc, the midline). The three steps are one inline list, not three cards. The plate is
+  hidden below the `sm` breakpoint so on a phone the task is not pushed off the first screen.
+- Verified at 390 and 1200 width, light and dark, on the live build.
+- Open: the hero has no real screenshot of the engine's output, because the only real mouths we have are patient photos
+  (never shipped) and Mohamed's own photos (private). That needs a mouth image he approves for public use, or a
+  synthetic render the engine has actually processed.
+
 ## Batch 19 (Dec 3, build d85b825-094129): the crown outline stops being a box
 
 - Shape, from image-5e52f7c6: the widest point sits 0.26 of the crown height above the incisal edge, the sides come in
