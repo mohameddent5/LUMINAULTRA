@@ -161,7 +161,7 @@ let lastCanvas: HTMLCanvasElement | null = null;
     for (const p of B) if (inside(p, A)) n++;
     if (n > 0) { overlapPairs++; overlapPts += n; }
   }
-  return { teeth, traced: d.traced, overlapPairs, overlapPts, corrections: d.corrections, modification: d.modification, basis: d.basis, arch: d.arch, counts: d.counts };
+  return { teeth, traced: d.traced, overlapPairs, overlapPts, corrections: d.corrections, modification: d.modification, basis: d.basis, arch: d.arch, counts: d.counts, extra: d.extra, bbox: d.bbox };
 };
 
 /** Face-only harness: the landmark model's pose (matrix) and the mesh-geometry pose on one image, fast (no finder). */

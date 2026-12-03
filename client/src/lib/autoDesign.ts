@@ -450,7 +450,18 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     return Number.isFinite(r) && r > S * 0.3 ? r : 4 * S;
   })();
   const yawDeg = Number(inp.face?.matrixPose?.yawDeg ?? 0);
-  const extraContours = up.filter((t) => !sel.includes(t)).map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6);
+  const extraAll = up.filter((t) => !sel.includes(t)).map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6);
+  // A contour the finder returns well outside the detected row is not a tooth in the picture: on his photo it returns one
+  // out on the cheek and one on the corner of the mouth. Drawn, they read as stray boxes on the face; counted, they make the
+  // report say "further teeth" that are not there. Dropped here, so the drawing, the count and the report all agree. No
+  // measurement, width, ratio or coverage number uses an extra contour, so nothing measured changes.
+  const rowX0 = Math.min(...sel.map((t) => x0 + t.bx)), rowX1 = Math.max(...sel.map((t) => x0 + t.bx + t.bw));
+  const wMed = sel.length ? [...sel.map((t) => t.bw)].sort((a, b) => a - b)[Math.floor(sel.length / 2)] : 0;
+  const extraContours = extraAll.filter((c) => {
+    if (!(wMed > 0) || !sel.length) return true;
+    const xs = c.map((q) => q.x), cx2 = (Math.min(...xs) + Math.max(...xs)) / 2;
+    return cx2 > rowX0 - 1.2 * wMed && cx2 < rowX1 + 1.2 * wMed;
+  });
   const arch: AutoDesign["arch"] = [];
   for (const side of ["R", "L"] as const) {
     const sgn2 = side === "R" ? -1 : 1;
