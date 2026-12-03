@@ -386,6 +386,8 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     } else {
       halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
     }
+    // TEMP: contact probe -- magenta = a shared contact was found for this crown, cyan = none
+    g.save(); g.fillStyle = (xpL[ti] !== null || xpR[ti] !== null) ? "#ff00ff" : "#00ffff"; g.fillRect(cx - 2, cy - 2, 5, 5); g.restore();
     // no per-tooth axis line in this layer: the reference look is the outlines, the midline and the incisal arc.
     // At 25 px tooth widths a line inside every crown is the clutter the references do not have. The axis stays in the
     // proposal and traced layers, where it is the thing being judged.
