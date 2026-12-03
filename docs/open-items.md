@@ -1279,16 +1279,3 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   before the Share step in the harness ("no report-view"), so either the app refuses a soft frame before that step or the
   flow stalls on it. The owner's own card (case 4da4641507) shows the warning line, so the path is reachable in the app.
   Next attempt: find the refusal reason in the page text at that step rather than guessing at blur strength.
-
-## Border table: the edge trim now reaches the darker embrasure column
-
-Masks overshoot the contact into the darker interproximal column. The existing edge trim (drop edge columns whose mean luma
-is under 0.72 of the tooth's median, at most 20% of the width) now uses 0.82 and at most 30%. Dev table, 10 photos, 100
-hand-marked borders, matched within 12 px: recall 66/100 -> 68/100, false borders 31 -> 28. Per photo the move is not
-uniform: ex6 +3 hits, ex8 +1, ex4 +1, ex3 -1, ex7 -1, ex10 -1, the rest unchanged. Kept because pooled recall rises and
-false borders fall; revert this one commit if the per-photo losses matter more.
-
-Tried and rejected the same day, both measured on the same table: splitting a mask that holds two teeth at its interior
-interproximal column (no mask in the table carries a column that is both a local minimum and a sharp step, so it never
-fires: 66/100 and 31 false, unchanged), and emitting both edges of every contact band (recall 67/100 but false borders
-103, because most photos mark one line per contact).
