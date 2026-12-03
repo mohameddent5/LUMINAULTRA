@@ -42,6 +42,10 @@ export const CROWN_EDGE_HALF = 0.87;
  * a tenth of the crown height; the 4% used by the silhouette path was invisible on a 30 px crown.
  */
 export const CROWN_CERVICAL_SCALLOP = 0.11;
+/** A canine's cusp: how far its tip reaches below the corners, share of the crown height, and how wide its edge is as a
+ * share of the crown's widest width. Narrower and deeper than a central, which is what reads as a point. */
+export const CROWN_CANINE_DIP = 0.26;
+export const CROWN_CANINE_EDGE_HALF = 0.58;
 /** Incisal edge curvature depth (centre below the corners), share of the crown height. A canine gets a cusp instead. */
 export const CROWN_EDGE_CURVE = 0.05;
 
@@ -145,10 +149,13 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
   const { w, h } = f;
   const hw = w / 2;
   const tp = CROWN_CERVICAL_TAPER;
-  const dip = (kind === "canine" ? 0.2 : CROWN_EDGE_CURVE * 2) * h;
+  const dip = (kind === "canine" ? CROWN_CANINE_DIP : CROWN_EDGE_CURVE * 2) * h;
   // half-width at height t (t = 0 at the incisal edge, 1 at the cervical end), in units of the half-width
   const widestAt = prof ? Math.max(WIDEST_AT_RANGE[0], Math.min(WIDEST_AT_RANGE[1], prof.widestAt)) : CROWN_WIDEST_AT;
-  const edgeHalf = prof ? Math.max(EDGE_HALF_RANGE[0], Math.min(EDGE_HALF_RANGE[1], prof.edgeHalf)) : CROWN_EDGE_HALF;
+  // a canine ends in a single cusp: its edge is much narrower than the body, and the cusp reaches further down than a
+  // central's dome. His plates draw 13 and 23 that way; with the shared proportions they came out as rounded corners.
+  const edgeHalfRaw = prof ? Math.max(EDGE_HALF_RANGE[0], Math.min(EDGE_HALF_RANGE[1], prof.edgeHalf)) : CROWN_EDGE_HALF;
+  const edgeHalf = kind === "canine" ? Math.min(edgeHalfRaw, CROWN_CANINE_EDGE_HALF) : edgeHalfRaw;
   const halfAt = (t: number) => {
     if (t <= widestAt) return edgeHalf + (1 - edgeHalf) * Math.pow(t / widestAt, 0.62);
     return 1 - tp * Math.pow((t - widestAt) / (1 - widestAt), 1.25);
