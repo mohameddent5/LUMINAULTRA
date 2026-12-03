@@ -28,8 +28,10 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     // the wide crop because their width numbers and gum line sit above and beside the row.
     // the clean layer also draws the further detected teeth beyond the front six, so the crop takes them in: a row
     // cropped to the front six alone cuts the last outline at the edge of the picture
-    let kx0 = bb.x0, kx1 = bb.x1, ky0 = bb.y0, ky1 = bb.y1;
-    if (layer === "clean") for (const poly of d.extra) for (const q of poly) { kx0 = Math.min(kx0, q.x); kx1 = Math.max(kx1, q.x); ky0 = Math.min(ky0, q.y); ky1 = Math.max(ky1, q.y); }
+    // The crop is the front row itself. An extra contour outside the row is still drawn, but it does not widen the picture:
+    // on his photo the two extras stretch the crop by more than half its width, which shrinks the six front teeth to about
+    // 20 px tall on a phone. Cropping to the row lets that outline run off the edge, which is what a reference close-up does.
+    const kx0 = bb.x0, kx1 = bb.x1, ky0 = bb.y0, ky1 = bb.y1;
     const kw = kx1 - kx0, kh = ky1 - ky0;
     const padX = kw * (layer === "clean" ? 0.08 : 0.18), padY = kh * (layer === "clean" ? 0.16 : 0.5);
     const sx = Math.max(0, kx0 - padX), sy = Math.max(0, ky0 - padY);
