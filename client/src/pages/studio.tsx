@@ -2257,6 +2257,16 @@ export default function Studio() {
                     ? conditionsLine(cond)
                     : "This photo was not captured under the guide: it was imported. The existing photo checks still apply, but the conditions it was taken under are unknown."}
                 </p>
+                {samOk && engine && region && originalRef.current && (
+                  <>
+                  <DesignGuard><DsdFlow guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                    flags={[
+                      ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
+                      ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
+                      ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
+                    ]} /></DesignGuard>
+                  </>
+                )}
                 {quality && (
                   <div
                     role="status"
@@ -2361,17 +2371,7 @@ export default function Studio() {
                     </details>
                   </div>
                 )}
-                {samOk && engine && region && originalRef.current && (
-                  <>
                   {timing && <details className="text-xs opacity-60"><summary className="cursor-pointer min-h-[44px] flex items-center underline">Timing</summary><p data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` Detail: ${samReport.perf.join("; ")}.` : ""}</p></details>}
-                  <DesignGuard><DsdFlow guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
-                    flags={[
-                      ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
-                      ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
-                      ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
-                    ]} /></DesignGuard>
-                  </>
-                )}
                 {!samOk && !refining && originalRef.current && (
                   <div className="space-y-2">
                     <ModePicker />
