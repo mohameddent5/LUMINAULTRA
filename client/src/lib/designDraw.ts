@@ -322,6 +322,10 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     if (crownFit) {
       const fdi = t.fdi ?? 0;
       const kind: CrownKind = fdi % 10 === 3 ? "canine" : fdi % 10 === 2 ? "lateral" : "central";
+      // a mask can run up into the gum, which draws a crown taller than the tooth and is what made 23 read as tall on his
+      // test card. Where the real gum margin was found for this tooth, the crown stops at it instead of at the mask top.
+      const gumPt = fdi ? d.teeth.find((x) => x.fdi === fdi)?.gumReal : undefined;
+      if (gumPt) { const topY = crownFit.cy - crownFit.h / 2; if (gumPt.y > topY) crownFit.h = Math.max(0.6 * crownFit.h, crownFit.h - (gumPt.y - topY)); }
       // anchor the biting edge to the design's own detected incisal edge: a mask that stops short of the edge would
       // otherwise lift the whole crown off the tooth
       // NOTE: anchoring the bottom to the design's detected incisal edge was tried and reverted: on a tooth whose mask
