@@ -2108,10 +2108,9 @@ export default function Studio() {
         {step === 0 && (
           <section className="space-y-5">
             <Hero lang={lang === "ar" ? "ar" : "en"} />
-            <h2 className="text-2xl sm:text-3xl font-bold rise">{t.p1Title}</h2>
-            <div className={`rounded-2xl p-5 ${card}`}>
-              <label htmlFor="pname" className="flex items-center gap-2 font-semibold mb-2">
-                <UserRound className="w-5 h-5" aria-hidden />
+            <div className="mt-8">
+              <h2 className="text-2xl sm:text-3xl font-bold rise">{t.p1Title}</h2>
+              <label htmlFor="pname" className="mt-5 block text-sm font-semibold">
                 {t.p1Name}
               </label>
               <input
@@ -2120,15 +2119,12 @@ export default function Studio() {
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t.p1NamePh}
                 autoComplete="off"
-                className="w-full min-h-[56px] rounded-xl px-4 bg-black/40 border-2 border-white/30 focus:border-sky-200 focus:outline-none text-white placeholder:text-slate-400"
+                className="mt-1 w-full min-h-[56px] rounded-none border-0 border-b-2 border-white/25 bg-transparent px-0 text-2xl focus:border-[var(--lu-accent)] focus:outline-none placeholder:text-slate-400"
               />
             </div>
-            <div className={`rounded-2xl p-5 ${card}`}>
-              <h2 className="flex items-center gap-2 font-semibold mb-2">
-                <ShieldCheck className="w-5 h-5" aria-hidden />
-                {t.p1ConsentTitle}
-              </h2>
-              <label className="flex items-start gap-4 cursor-pointer">
+            <div className="mt-10 border-t border-white/10 pt-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] lhero-kicker">{t.p1ConsentTitle}</p>
+              <label className="mt-3 flex items-start gap-3 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={consent}
@@ -2136,12 +2132,12 @@ export default function Studio() {
                     setConsent(e.target.checked);
                     consentAt.current = e.target.checked ? new Date().toISOString() : null;
                   }}
-                  className="mt-1 w-8 h-8 shrink-0 accent-sky-300"
+                  className="mt-0.5 w-6 h-6 shrink-0 accent-[var(--lu-accent)]"
                 />
-                <span className={muted}>{t.p1Consent}</span>
+                <span className={`text-sm ${muted}`}>{t.p1Consent}</span>
               </label>
-              <p className={`mt-4 text-base ${muted}`}>{t.p1Assist}</p>
-              {!consent && <p className="mt-3 text-base text-amber-200">{t.p1Need}</p>}
+              <p className={`mt-2 text-xs ${muted}`}>{t.p1Assist}</p>
+              {!consent && <p className="mt-2 text-sm text-amber-200">{t.p1Need}</p>}
             </div>
           </section>
         )}
