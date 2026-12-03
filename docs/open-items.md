@@ -1209,3 +1209,17 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   aspect in range) whose mask fills under ~0.45 of that box, re-prompt once at the mask's own centroid; a partial outline
   usually completes from a point inside it. Gate the rescued mask on the same shape/luma/overlap tests and run the full dev
   gate before shipping. Lowering the brightness floor alone would admit the dark cheek corner (see the end-tooth notes).
+
+### ex10 right side: the blocker is the brightness floor, not the mask shape (Dec 3, 12:09)
+
+- Tested the sparse-mask rescue behind `window.__samSparse` (re-prompt once at the centroid of a tooth-sized box whose mask
+  fills under 45%): ex10 is unchanged, count 5, identical borders. Reason: the partial outline that does come back there is
+  also dark - luma 59 against a floor of 77 - so the completed mask fails on brightness anyway. The rescue is reverted.
+- So for ex10-type frames the missing right-side tooth is a DARK tooth (shadowed corner), and the gate that rejects it is
+  the same one that keeps the cheek corner out. Position, width and aspect are all fine. Separating a shadowed tooth from
+  the cheek needs the mouth polygon (see the end-tooth notes: only polygon containment separated the two on his photos),
+  and `endTeeth.ts` already does the luma-profile end reading but is off because its wiring into the worker path is
+  unproven: on the main thread it adds the right teeth, in the app it does not.
+- Next experiment, in this order: (1) prove the worker wiring of the end-teeth path (that is the known-good reading), then
+  (2) mouth-polygon containment as the gate that lets a dark outer mask in without letting the cheek in. Both need the full
+  dev gate against /tmp/reg_endp0 before shipping.
