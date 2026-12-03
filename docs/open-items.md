@@ -960,3 +960,17 @@ Left end of this reading: boxes 49 to 68 and 62 to 80 are both present (two narr
   vertical uniformity (cheek bright above and below the band) and the buccal-corridor dark gap.
 - Harness: reg2.mjs also takes PERF=1 to print endprofile/outerprobe/row perf lines per photo; eval exposes
   window.__perf(). Perf lines accumulate across internal passes and photos: attribute by the "pass WxH" line.
+
+### End-profile containment + capture gate (Dec 3)
+
+- Mouth containment resolves the corner-tooth vs cheek ambiguity. When the caller has the face reading, the inner-lip
+  polygon is plumbed to the reading (samRead -> worker -> samTeethRobust -> samTeeth, optional `mouth` argument) and a
+  bump vetoed as cheek-like is admitted when its centre lies inside the polygon. Dev harness passes no polygon, so the
+  dev gate is unchanged (ex2 9, ex14 11, ex8 5/9, ex10 7/9, ex13 10/15). His three own photos: 2df0b79f 8 teeth (both
+  marked ends), 57ee5bed 7, d908c963 8.
+- Guided capture is guide-2: maxYawDeg 5 -> 8, maxJitterPct 1.5 -> 3. Evidence: his Dec 2 stored capture was refused at
+  yaw -5.02 and 2.71% movement and the forced frame still read 8 teeth. Guide unit tests updated to the new limits.
+- Post-capture quality gate checked end-to-end (new eval hook `window.__quality(canvas, refine)` + e2e/qcheck.mjs): the
+  pre-SAM grade rejects his photos only because the keypoint engine finds 1 tooth, but the app judges the REFINED grade,
+  which accepts all three (8/7/8 teeth). No false rejection to fix there; do not relax minTeeth on the strength of the
+  pre-SAM number alone.

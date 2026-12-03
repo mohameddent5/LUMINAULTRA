@@ -41,6 +41,12 @@ let lastCanvas: HTMLCanvasElement | null = null;
  * rows' ids, values and numbers so the M12 reproducibility harness can
  * compare metric spreads across photometric variants of one photo.
  */
+(globalThis as { __quality?: (c: HTMLCanvasElement, refine?: boolean) => Promise<unknown> }).__quality = async (canvas: HTMLCanvasElement, refine?: boolean) => {
+  const g0 = await gradeFrame(canvas);
+  const g = refine ? await refineWithSam(g0) : g0;
+  const q = (v: typeof g0) => ({ acceptable: v.quality.acceptable, score: v.quality.score, reasons: v.quality.reasons, teeth: v.engine ? v.engine.teeth.length : 0, signals: v.quality.signals.map((x) => ({ id: x.id, value: x.value, unit: x.unit, ok: x.ok })) });
+  return refine ? { pre: q(g0), post: q(g) } : q(g0);
+};
 (globalThis as { __samReport?: unknown }).__samReport = samReport;
 (globalThis as { __setRuler?: unknown }).__setRuler = setRulerScale;
 (globalThis as { __metrics?: (c: HTMLCanvasElement) => Promise<unknown> }).__metrics = async (canvas: HTMLCanvasElement) => {
