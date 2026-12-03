@@ -347,7 +347,19 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       else {
         // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
         // long lateral do not get the same template. Clamped inside crownProportions.
-        const cp = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
+        const cp0 = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
+        // the references let neighbouring outlines cross a little at the contact, so the row reads as one drawing instead
+        // of six boxes with the photo's own tooth gap showing between them; the facing side stretches by this share of
+        // the crown's half-width, and only where a contact was found
+        const OVERLAP = 0.08;
+        const cp = (xbL[ti] !== null || xbR[ti] !== null)
+          ? cp0.map((q) => {
+              const half = crownFit!.w / 2;
+              if (q.x > crownFit!.cx && xbR[ti] !== null) return { x: crownFit!.cx + (q.x - crownFit!.cx) * (1 + OVERLAP), y: q.y };
+              if (q.x < crownFit!.cx && xbL[ti] !== null) return { x: crownFit!.cx - (crownFit!.cx - q.x) * (1 + OVERLAP), y: q.y };
+              return q;
+            })
+          : cp0;
         halo(polyPath(g, cp), "rgba(255,255,255,0.97)", lw * 0.75, t.dash ? [lw * 2, lw * 1.6] : []);
       }
     } else {
