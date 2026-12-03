@@ -1,5 +1,6 @@
 import type { AutoDesign } from "./autoDesign";
 import { smoothSegments, openSegments } from "./designExport";
+import { fitCrown, crownPoly, type CrownKind } from "./crownShape";
 
 type G = CanvasRenderingContext2D;
 
@@ -213,6 +214,12 @@ let manualAdds: Pt0[][] = [];
 /** Outlines the dentist added by hand for a tooth the finder missed. Drawn dashed (an estimate), never counted in any measurement. */
 export function setManualAdds(c: Pt0[][]): void { manualAdds = c; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
 let cleanIdeal = false;
+/** Crown-model outlines (OFF until it is verified visually against the references and the PDF export): the clean outline is drawn from a fitted crown instead of a spline through the raw
+ * mask, which turned crowns into pointed balloons wherever the mask was deformed by a dark gap or a merged neighbour.
+ * Set false to fall back to the spline. */
+let cleanCrown = false;
+export function getCleanCrown(): boolean { return cleanCrown; }
+export function setCleanCrown(v: boolean): void { cleanCrown = v; }
 export function getCleanIdeal(): boolean { return cleanIdeal; }
 export function setCleanIdeal(v: boolean): void { cleanIdeal = v; }
 let cleanFullnessPct = 3;
@@ -278,7 +285,17 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     const dense: Pt[] = [];
     for (let i = 0; i < n; i++) { const p0 = sm[(i + n - 1) % n], p1 = sm[i], p2 = sm[(i + 1) % n], p3 = sm[(i + 2) % n]; for (let u = 0; u < 4; u++) { const s = u / 4, s2 = s * s, s3 = s2 * s; dense.push({ x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * s + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * s2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * s3), y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * s + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * s2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * s3) }); } }
     const big = dense.map((q) => ({ x: q.x, y: cy + (q.y - cy) * (1 + cleanFullnessPct / 100) }));
-    halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+    // crown model: position, width, height and tilt come from the mask; the outline itself is a crown. Manual contours
+    // are the operator's own drawing and are never replaced.
+    const crownFit = cleanCrown && !manualContours ? fitCrown(big, (d.angle * 180) / Math.PI) : null;
+    if (crownFit) {
+      const fdi = tr0[ti]?.fdi ?? 0;
+      const kind: CrownKind = fdi % 10 === 3 ? "canine" : fdi % 10 === 2 ? "lateral" : "central";
+      const cp = crownPoly(crownFit, kind);
+      halo(() => { g.beginPath(); g.moveTo(cp[0].x, cp[0].y); for (const q of cp) g.lineTo(q.x, q.y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+    } else {
+      halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+    }
     // axial line per tooth (reference style): principal axis of the outline, limited to +-6 deg from vertical so a ragged mask cannot send it sideways
     let sxx = 0, syy = 0, sxy = 0; for (const q of big) { sxx += (q.x - cx) ** 2; syy += (q.y - cy) ** 2; sxy += (q.x - cx) * (q.y - cy); }
     let th = 0.5 * Math.atan2(2 * sxy, sxx - syy); // angle of the major axis from +x

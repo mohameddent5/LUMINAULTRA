@@ -16,6 +16,7 @@ import { bracesSuspected, bracketProxy, bracesDiag, tooth_hardware } from "./lib
 import { engineConfidence } from "./lib/toothConfidence";
 import { autoDesign } from "./lib/autoDesign";
 import { drawDesignOverlay, setCleanIdeal } from "./lib/designDraw";
+import { fitCrown, crownPoly } from "./lib/crownShape";
 import { rowContacts } from "./lib/contacts";
 import type { ScreenInput } from "./lib/screening";
 import type { TeethEngine } from "./lib/smileEngine";
@@ -96,6 +97,29 @@ let lastCanvas: HTMLCanvasElement | null = null;
   g.drawImage(lastCanvas, 0, 0);
   drawDesignOverlay(g, d, c.width, c.height, Math.max(1.1, c.width / 420), false, false, false, { w: c.width, h: c.height }, false, true);
   setCleanIdeal(false);
+  return c.toDataURL("image/png");
+};
+/** Visual harness: crown-model outlines over the last __metrics frame (white only, no overlay), for comparison with the references. */
+(globalThis as { __drawCrown?: () => string | null }).__drawCrown = () => {
+  if (!lastInp || !lastCanvas) return null;
+  const d = autoDesign(lastInp, lastCanvas, undefined);
+  if (!d) return null;
+  const c = document.createElement("canvas");
+  c.width = lastCanvas.width; c.height = lastCanvas.height;
+  const g = c.getContext("2d")!;
+  g.drawImage(lastCanvas, 0, 0);
+  g.save(); g.lineWidth = Math.max(1.2, c.width / 520); g.strokeStyle = "rgba(255,255,255,0.97)"; g.lineJoin = "round";
+  let drawn = 0;
+  for (const t of d.teeth) {
+    const f = fitCrown(t.poly, (d.angle * 180) / Math.PI);
+    if (!f) continue;
+    const kind = /Canine/.test(t.name) ? "canine" : /Lateral/.test(t.name) ? "lateral" : "central";
+    const poly = crownPoly(f, kind);
+    g.beginPath(); g.moveTo(poly[0].x, poly[0].y); for (const q of poly) g.lineTo(q.x, q.y); g.closePath(); g.stroke();
+    drawn++;
+  }
+  g.restore();
+  (globalThis as { __crownCount?: number }).__crownCount = drawn;
   return c.toDataURL("image/png");
 };
 (globalThis as { __design?: () => unknown }).__design = () => {

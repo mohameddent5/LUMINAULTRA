@@ -29,9 +29,9 @@ export interface CrownFit {
 export type CrownKind = "central" | "lateral" | "canine";
 
 /** Corner rounding at the incisal corners, share of the crown width. */
-export const CROWN_CORNER = 0.13;
+export const CROWN_CORNER = 0.16;
 /** How much narrower the crown is at the gingival end than at its widest point, share of the width. */
-export const CROWN_CERVICAL_TAPER = 0.12;
+export const CROWN_CERVICAL_TAPER = 0.18;
 /** Height of the widest point above the incisal edge, share of the crown height. */
 export const CROWN_WIDEST_AT = 0.62;
 /** Incisal edge curvature depth (centre below the corners), share of the crown height. A canine gets a cusp instead. */
@@ -63,30 +63,33 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
 
 /**
  * The crown outline for a fitted crown, as a closed polygon in photo coordinates.
- * Order: incisal edge left to right, up the distal side, across the gingival end, down the mesial side.
- * The shape is normalised to the fitted box, so a drawing can never balloon past the tooth's own bounding box.
+ * Walk: incisal edge left to right, up the right side to the widest point and on to the cervical corner,
+ * across the gingival end, then down the left side back to the edge.
+ * Everything is built in crown-local units (x in [-w/2, w/2], y from 0 at the edge to -h at the top), normalised to
+ * exactly the fitted box, then tilted and placed.
  */
 export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 6): P2[] {
   const { w, h } = f;
   const hw = w / 2;
   const r = Math.min(CROWN_CORNER * w, 0.45 * hw, 0.3 * h);
-  const taper = CROWN_CERVICAL_TAPER * hw;
-  // incisal edge in local units: y = 0 at the corners, positive (lower on the photo) toward the centre.
-  // A central is nearly flat; a canine carries a cusp, so its centre sits lower still.
+  const tp = CROWN_CERVICAL_TAPER;
   const dip = (kind === "canine" ? 0.14 : CROWN_EDGE_CURVE * 2) * h;
-  const edge = (u: number) => dip * (1 - u * u);
+  const edge = (u: number) => dip * (1 - u * u) - dip * 0.15; // u in [-1,1]; +y is down, so the centre sits lower
   const local: P2[] = [];
-  const push = (u: number, v: number) => local.push({ x: u * hw, y: v });
   const cu = 1 - r / hw;
-  for (let i = 0; i <= n; i++) { const u = -cu + (2 * cu * i) / n; push(u, edge(u) - dip * 0.15); }
-  push(1, -r * 0.35);
-  for (let i = 1; i <= n; i++) { const t = i / n; push(1, -r * 0.35 - (h - r) * CROWN_WIDEST_AT * t); }
-  for (let i = 1; i <= n; i++) { const t = i / n; push(1 - taper * t, -h * (CROWN_WIDEST_AT + (1 - CROWN_WIDEST_AT) * t)); }
-  for (let i = 0; i <= n; i++) { const u = 1 - (2 * i) / n; push(u * (1 - CROWN_CERVICAL_TAPER), -h - (1 - u * u) * 0.04 * h); }
-  for (let i = 1; i <= n; i++) { const t = i / n; push(-(1 - CROWN_CERVICAL_TAPER) + taper * t, -h * (1 - (1 - CROWN_WIDEST_AT) * t)); }
-  for (let i = 1; i <= n; i++) { const t = i / n; push(-1, -r * 0.35 - (h - r) * CROWN_WIDEST_AT * (1 - t)); }
-  push(-1, -r * 0.35);
-  push(-cu, edge(-cu) - dip * 0.15);
+  // 1. incisal edge, left to right
+  for (let i = 0; i <= n; i++) { const u = -cu + (2 * cu * i) / n; local.push({ x: u * hw, y: edge(u) }); }
+  // 2. right incisal corner, then the right side out to the widest point and in to the cervical corner
+  local.push({ x: hw, y: -r * 0.35 });
+  const yWide = -h * CROWN_WIDEST_AT;
+  for (let i = 1; i <= n; i++) { const t = i / n; local.push({ x: hw, y: -r * 0.35 + (yWide + r * 0.35) * t }); }
+  for (let i = 1; i <= n; i++) { const t = i / n; local.push({ x: hw * (1 - tp * t), y: yWide + (-h - yWide) * t }); }
+  // 3. gingival end, right to left, highest at the centre (the zenith)
+  for (let i = 0; i <= n; i++) { const u = 1 - (2 * i) / n; local.push({ x: u * hw * (1 - tp), y: -h - (1 - u * u) * 0.04 * h }); }
+  // 4. left side down to the widest point, then to the incisal corner
+  for (let i = 1; i <= n; i++) { const t = i / n; local.push({ x: -hw * (1 - tp * (1 - t)), y: -h + (h + yWide) * t }); }
+  for (let i = 1; i <= n; i++) { const t = i / n; local.push({ x: -hw, y: yWide + (-r * 0.35 - yWide) * t }); }
+  local.push({ x: -hw, y: -r * 0.35 });
   // normalise to exactly the fitted box, then tilt and place
   const xs = local.map((q) => q.x), ys = local.map((q) => q.y);
   const sx = w / Math.max(1e-6, Math.max(...xs) - Math.min(...xs));

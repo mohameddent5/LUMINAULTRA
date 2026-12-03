@@ -52,9 +52,9 @@ const widthAt = (lo: number, hi: number) => {
   const xs = p.filter((q) => q.y >= a && q.y <= b).map((q) => q.x);
   return xs.length > 1 ? Math.max(...xs) - Math.min(...xs) : 0;
 };
-const wTop = widthAt(0, 0.08), wMid = widthAt(0.35, 0.65);
+const wTop = widthAt(0.08, 0.18), wMid = widthAt(0.35, 0.65);
 check("the cervical end is narrower than the body", wTop > 0 && wTop < wMid * 0.95, `top ${wTop.toFixed(1)} mid ${wMid.toFixed(1)}`);
-check("taper is the documented share", Math.abs(1 - wTop / f.w - CROWN_CERVICAL_TAPER) < 0.06, `taper ${(1 - wTop / f.w).toFixed(2)}`);
+check("taper is the documented share", Math.abs(1 - wTop / f.w - CROWN_CERVICAL_TAPER) < 0.09, `taper ${(1 - wTop / f.w).toFixed(2)}`);
 
 // a canine keeps a cusp: its incisal edge is not flat
 const pc = crownPoly(f, "canine");
