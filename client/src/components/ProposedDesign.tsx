@@ -21,17 +21,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   useEffect(() => {
     if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
     const bb = d.bbox, w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
-    // the clean layer draws only the outlines, the midline and the incisal arc, all inside the row's own box, so its
-    // crop hugs the teeth and the design reads at the size of a reference close-up; the labelled layers keep the wide
-    // crop because their width numbers and gum line sit above and beside the row
-    let cx0 = bb.x0, cy0 = bb.y0, cx1 = bb.x1, cy1 = bb.y1;
-    if (layer === "clean") {
-      for (const q of [d.midline[0], d.midline[1], ...(d.edgeCurve || [])]) { cx0 = Math.min(cx0, q.x); cx1 = Math.max(cx1, q.x); cy0 = Math.min(cy0, q.y); cy1 = Math.max(cy1, q.y); }
-    }
-    const cw = cx1 - cx0, chh = cy1 - cy0;
-    const padX = cw * (layer === "clean" ? 0.06 : 0.18), padY = chh * (layer === "clean" ? 0.12 : 0.5);
-    const sx = Math.max(0, cx0 - padX), sy = Math.max(0, cy0 - padY);
-    const sw = Math.min(src.width - sx, cw + 2 * padX), sh = Math.min(src.height - sy, chh + 2 * padY);
+    // the clean layer draws only the outlines, the midline and the incisal arc, so its crop is the row's own box with a
+    // small margin: the design reads at the size of a reference close-up. The midline and the arc are not allowed to
+    // widen the crop; they run off the edge instead, which is how a reference drawing crops. The labelled layers keep
+    // the wide crop because their width numbers and gum line sit above and beside the row.
+    const padX = w * (layer === "clean" ? 0.06 : 0.18), padY = h * (layer === "clean" ? 0.16 : 0.5);
+    const sx = Math.max(0, bb.x0 - padX), sy = Math.max(0, bb.y0 - padY);
+    const sw = Math.min(src.width - sx, w + 2 * padX), sh = Math.min(src.height - sy, h + 2 * padY);
     const scale = Math.min(2.6, 900 / sw);
     for (const [c, after] of [[a.current, false], [b.current, true]] as const) {
       c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);

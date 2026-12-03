@@ -310,15 +310,9 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     } else {
       halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
     }
-    // axial line per tooth (reference style): principal axis of the outline, limited to +-6 deg from vertical so a ragged mask cannot send it sideways
-    let sxx = 0, syy = 0, sxy = 0; for (const q of big) { sxx += (q.x - cx) ** 2; syy += (q.y - cy) ** 2; sxy += (q.x - cx) * (q.y - cy); }
-    let th = 0.5 * Math.atan2(2 * sxy, sxx - syy); // angle of the major axis from +x
-    let ax = Math.cos(th), ay = Math.sin(th); if (ay < 0) { ax = -ax; ay = -ay; }
-    const tilt = Math.atan2(ax, ay), lim = 6 * Math.PI / 180, tt = Math.max(-lim, Math.min(lim, tilt));
-    const hh = Math.max(...big.map((q) => q.y)) - Math.min(...big.map((q) => q.y));
-    // the axis cue stays inside the crown plus a little: a line that runs half a crown past each end reads as clutter
-    const half = hh * (cleanCrown ? 0.56 : 0.85);
-    halo(() => { g.beginPath(); g.moveTo(cx - Math.sin(tt) * half, cy - Math.cos(tt) * half); g.lineTo(cx + Math.sin(tt) * half, cy + Math.cos(tt) * half); }, "rgba(255,255,255,0.95)", lw * 0.75);
+    // no per-tooth axis line in this layer: the reference look is the outlines, the midline and the incisal arc.
+    // At 25 px tooth widths a line inside every crown is the clutter the references do not have. The axis stays in the
+    // proposal and traced layers, where it is the thing being judged.
   }
   // the incisal plane line is skipped here: the arc already carries that information, and two near-parallel lines
   // crossing the crowns is the clutter the references do not have. It stays in the proposal and traced layers.
