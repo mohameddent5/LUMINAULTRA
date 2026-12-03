@@ -477,7 +477,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const nearRow = cx2 > rowX0 - 1.2 * wMed && cx2 < rowX1 + 1.2 * wMed;
     const plausibleWidth = w2 > 0.5 * wMed && w2 < 1.33 * wMed;
     const inBand = cy2 > rowY0 - 0.6 * hMed && cy2 < rowY1 + 0.6 * hMed && h2 > 0.5 * hMed;
-    return nearRow && plausibleWidth && inBand;
+    // and it has to sit next to the row, not out on the corner of the mouth: the gap to the nearest outer front tooth is
+    // under 0.6 of a tooth, and its biting edge is close to the row's own incisal line
+    const gapL = rowX0 - Math.max(...xs), gapR = Math.min(...xs) - rowX1;
+    const adjacent = Math.max(gapL, gapR) < 0.6 * wMed;
+    const edgeNear = Math.abs(Math.max(...ys) - rowY1) < 0.5 * hMed;
+    return nearRow && plausibleWidth && inBand && adjacent && edgeNear;
   }) : [];
   const arch: AutoDesign["arch"] = [];
   for (const side of ["R", "L"] as const) {
