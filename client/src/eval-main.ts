@@ -15,6 +15,7 @@ import { lesionFlags } from "./lib/lesionFlags";
 import { bracesSuspected, bracketProxy, bracesDiag, tooth_hardware } from "./lib/bracesCheck";
 import { engineConfidence } from "./lib/toothConfidence";
 import { autoDesign } from "./lib/autoDesign";
+import { drawDesignOverlay, setCleanIdeal } from "./lib/designDraw";
 import { rowContacts } from "./lib/contacts";
 import type { ScreenInput } from "./lib/screening";
 import type { TeethEngine } from "./lib/smileEngine";
@@ -83,6 +84,20 @@ let lastCanvas: HTMLCanvasElement | null = null;
 
 /** Diagnostics: the studio's own ROI, finder on the main thread (worker perf logs are invisible), returns the perf log. */
 /** Design harness: the proposal on the last __metrics frame, with the tilt of each proposed outline and any overlap between neighbours. */
+/** Visual harness: the clean design overlay on the last __metrics frame, as a PNG data URL (for side-by-side with references). */
+(globalThis as { __drawDesign?: (ideal?: boolean) => string | null }).__drawDesign = (ideal = false) => {
+  if (!lastInp || !lastCanvas) return null;
+  const d = autoDesign(lastInp, lastCanvas, undefined);
+  if (!d) return null;
+  setCleanIdeal(ideal);
+  const c = document.createElement("canvas");
+  c.width = lastCanvas.width; c.height = lastCanvas.height;
+  const g = c.getContext("2d")!;
+  g.drawImage(lastCanvas, 0, 0);
+  drawDesignOverlay(g, d, c.width, c.height, Math.max(1.1, c.width / 420), false, false, false, { w: c.width, h: c.height }, false, true);
+  setCleanIdeal(false);
+  return c.toDataURL("image/png");
+};
 (globalThis as { __design?: () => unknown }).__design = () => {
   if (!lastInp || !lastCanvas) return null;
   const d = autoDesign(lastInp, lastCanvas, undefined);

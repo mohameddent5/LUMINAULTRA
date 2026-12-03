@@ -974,3 +974,29 @@ Left end of this reading: boxes 49 to 68 and 62 to 80 are both present (two narr
   pre-SAM grade rejects his photos only because the keypoint engine finds 1 tooth, but the app judges the REFINED grade,
   which accepts all three (8/7/8 teeth). No false rejection to fix there; do not relax minTeeth on the strength of the
   pre-SAM number alone.
+
+## Design rendering vs Mohamed's reference standard (Dec 3, gap list from his own photo)
+
+Evidence: live app screenshot of the Design tab on his own photo (private, /tmp/design_2df-page.png) next to his
+references (/downloads/image-b262ced3.jpg, image-a0ed7769.jpg). Harness: eval hook `window.__drawDesign(ideal)` draws
+the clean overlay on the last __metrics frame; e2e/drawcheck.mjs writes both modes.
+
+Reference style (what "acceptable" looks like): thin single-weight outlines that hug each crown, sides following the
+proximal contacts, a flat-ish incisal edge with rounded corners, scalloped gingival margin, one vertical midline, one
+smooth incisal/smile arc below the edges, no boxes, no per-tooth axes, no text.
+
+Current output gaps, worst first:
+1. Outline SHAPE: crowns read as pointed arches/balloons rather than a crown (sides bow outward, the top comes to a
+   zenith spike). Cause: the traced contour is smoothed (7 passes on end teeth) then splined through few points, and the
+   real mask merges two teeth where the interproximal gap is dark. This is the biggest visual difference from the
+   references and needs its own session: fit the outline to a crown model (near-vertical sides, flat edge, rounded
+   corners) anchored to the detected contact points, not a spline through the raw mask.
+2. Outlines extend above the real crowns into the gum (the "5% past the biting edge" plus vertical fullness), and the
+   end outlines run past the lip corner. Clamp drawing to the inner-lip polygon where it is available (same containment
+   idea as the end-profile veto) and check the top against the detected gum margin.
+3. Clutter in the default view: a per-tooth axial line on all 8 teeth plus the plane line and the arc line crossing
+   through the crowns at mid-height. His clean references carry only midline + arc.
+4. The design canvas crop (bbox + 0.5h vertical pad) leaves a lot of lip in frame and makes the overlay read as floating.
+
+Not changed this run (deliberate): shape rendering is a rendering change that must be verified against the PDF export
+and the 11 references before shipping, and a half-applied spline change would be worse than none.
