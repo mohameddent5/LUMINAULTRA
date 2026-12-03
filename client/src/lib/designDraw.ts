@@ -259,7 +259,19 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     for (const m of manualContours) { const c1 = cen(m), dd = Math.hypot(c1.x - c0.x, c1.y - c0.y); if (dd < bd) { bd = dd; best = m; } }
     return best && bd < 0.5 * wd ? best : pts;
   };
-  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain, fdi: t.fdi })), ...d.extra.map((pts) => ({ pts: swapManual(pts), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
+  // Extra contours are teeth the finder detected outside the front six. Only the ones that sit next to the row are drawn:
+  // on his photo the finder also returns one contour out on the cheek, and drawn as an outline it reads as a stray box on
+  // the face rather than as a tooth. An extra more than about one tooth-width beyond the row's edge is not drawn at all -
+  // it is not counted in any measurement either way, so nothing measured changes.
+  const rowXs = d.teeth.flatMap((t) => t.poly.map((q) => q.x));
+  const rowW = [...d.teeth.map((t) => { const xs = t.poly.map((q) => q.x); return Math.max(...xs) - Math.min(...xs); })].sort((a, b) => a - b);
+  const medW = rowW.length ? rowW[Math.floor(rowW.length / 2)] : 0;
+  const nearRow = (pts: Pt[]) => {
+    if (!rowXs.length || !(medW > 0)) return true;
+    const xs = pts.map((q) => q.x), c = (Math.min(...xs) + Math.max(...xs)) / 2;
+    return c > Math.min(...rowXs) - 1.2 * medW && c < Math.max(...rowXs) + 1.2 * medW;
+  };
+  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain, fdi: t.fdi })), ...d.extra.filter(nearRow).map((pts) => ({ pts: swapManual(pts), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
   // idealized look (default): a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
