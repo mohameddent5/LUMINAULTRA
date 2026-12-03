@@ -1,5 +1,41 @@
 # Open items
 
+## Acceptance bar, Mohamed 9:27 AM Dec 3: the whole app at the level of the reference set
+
+He sent 5 more images (in /downloads, kept out of git like the other references) and said every detail has to be at
+that level: landing page, hero, design, UI, UX, the whole system, detection, the tooth system, how the system
+understands anatomy, and the output. No overstuffing with words, logos or tech talk, and no "AI design" look. They are
+the quality bar, not eval data; the locked set is untouched.
+
+What each one adds:
+
+- image-a1d5f3d9.jpg: the anterior row with a ruler over every tooth, crown widths written above (3, 3.5, 4, 3.5, 3,
+  2.5 mm), the central's 80% width-to-height label, and the gingival margin offsets in mm (+3.5, +3, +2.5, -0.5, -1)
+  along the top. The overlays are thin, straight and evenly spaced; nothing is boxy, nothing is labelled twice.
+- image-5e52f7c6.jpg: the same row twice, each outline hugging its own crown and meeting its neighbour at the contact,
+  with a small millimetre ruler standing under every tooth. The outlines follow the real crown silhouette: a rounded
+  cervical shoulder, near-parallel sides, a slightly rounded incisal corner, and no corner anywhere as square as a box.
+- image-d4acdf68.jpg: outlines plus the inner enamel/dentin lines inside each crown (the "enamel cap" lines), small
+  blue dashes on the gingival zeniths, red marks on the incisal edges and two green smile-arc lines. Detail sits inside
+  the crown, not around it.
+- image-66d16e54.jpg: the anatomy-aware layout. A face with its landmark points and midline arcs on one side and the
+  intraoral smile with a yellow measurement grid on the other: the face, the smile and the tooth row are one drawing.
+- image-2408ee17.jpg: a five-panel plate. Smile with midline, a retracted frontal with the gingival margin heights
+  written per tooth (1.5, 1.9, 1.8, 1.7 mm and 0.5, 1.0, 1.0, 1.1 mm), the same with a pink wax-up and per-tooth
+  rulers, and a profile smile with the incisal arc drawn as one smooth curve.
+
+What it means for the build, in order:
+
+1. Crown shape. Our outlines are superellipses with a fixed corner radius, which reads as a box next to
+   image-5e52f7c6. The outline should follow the traced mask's own silhouette (smoothed, with the contacts opened)
+   and let the crown model correct only the corners and the cervical taper, instead of replacing the shape.
+2. Per-tooth gingival margin height. Three of the five images carry it in mm. We have no independent gum measurement
+   (the mask top includes gum on 5 of 6 teeth), so we cannot print those numbers yet. Until we can, the app must not
+   show a gingival-margin number, and the design's crown row height stays as it is.
+3. Inner enamel/dentin lines and zenith marks: a later layer, only once the outline itself is right.
+4. Visual system: the landing page, the hero and the step screens have to read clinical and quiet, the way these
+   plates do: white space, one accent, thin lines, no marketing paragraphs, no badge soup.
+
 ## Batch 18 (Dec 3, build 0b9276d-091113): capture screen opens on the design
 
 - Step 2 (the screen a capture lands on) now starts with the design: the Design / Tracing / Report tabs and the clean
