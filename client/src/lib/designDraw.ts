@@ -220,6 +220,10 @@ const EXTRA_MIN_PTS = 24;
 /** How far the outline runs past the biting edge, share of the crown height. His reference plates draw the line on the
  * edge itself, so this is 0: the 0.05 that was here put every outline visibly below the tooth on his own plate. */
 const EDGE_PAST = 0;
+/** How much of the crown's width the drawn outline keeps, per side. The mask runs a little wider than the tooth - a soft
+ * edge and a shadow sit inside it - and his plates draw the line inside that edge, so the outline is pulled in by 4% of
+ * the width on each side. Drawing only: no measurement reads this. */
+const DRAW_INSET = 0.92;
 let manualAdds: Pt0[][] = [];
 /** Outlines the dentist added by hand for a tooth the finder missed. Drawn dashed (an estimate), never counted in any measurement. */
 export function setManualAdds(c: Pt0[][]): void { manualAdds = c; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
@@ -394,7 +398,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       else {
         // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
         // long lateral do not get the same template. Clamped inside crownProportions.
-        const cp0 = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
+        const cp0 = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined).map((q) => ({ x: crownFit!.cx + (q.x - crownFit!.cx) * DRAW_INSET, y: q.y }));
         // the references let neighbouring outlines cross a little at the contact, so the row reads as one drawing instead
         // of six boxes with the photo's own tooth gap showing between them; the facing side stretches by this share of
         // the crown's half-width, and only where a contact was found
