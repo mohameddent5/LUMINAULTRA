@@ -9,6 +9,25 @@ import { controlPoints, toPolygon, applyEdit, recheckOverlaps, type Pt, type Edi
  * logged with its shift in px. Edits are the dentist's own marks, not findings.
  */
 const K = 12;
+/** Corrections are the only real labels the finder can learn from, so every edit is kept on this device and can be
+ *  exported by hand. Nothing is uploaded: the store is localStorage and the export is a local file. */
+const EDIT_STORE = "outlineEdits";
+function saveEdits(entries: EditLogEntry[], caseKey: string): void {
+  try {
+    const prev = JSON.parse(window.localStorage.getItem(EDIT_STORE) || "[]") as unknown[];
+    const rows = entries.map((e) => ({ case: caseKey, at: new Date().toISOString(), ...e }));
+    window.localStorage.setItem(EDIT_STORE, JSON.stringify([...prev, ...rows].slice(-2000)));
+  } catch { /* private mode or quota: the on-screen log still works */ }
+}
+function exportEdits(): void {
+  try {
+    const data = window.localStorage.getItem(EDIT_STORE) || "[]";
+    const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "outline-corrections.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  } catch { /* nothing to export */ }
+}
 export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
@@ -62,7 +81,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     setCur((c) => c.map((x, t) => (t === d.t ? r.poly : x)));
     (drag.current as { last?: EditLogEntry }) && ((drag.current as unknown as { last: EditLogEntry }).last = r.entry);
   };
-  const up = () => { const d = drag.current as (typeof drag.current & { last?: EditLogEntry }) | null; drag.current = null; if (d && d.last) setLog((l) => [...l, d.last!]); };
+  const up = () => { const d = drag.current as (typeof drag.current & { last?: EditLogEntry }) | null; drag.current = null; if (d && d.last) { setLog((l) => [...l, d.last!]); saveEdits([d.last], caseKey); } };
   const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
   const undoOne = () => { const p = undo.current.pop(); if (p && p.length === cur.length) setCur(p); };
   const addEnd = (side: "L" | "R") => {
@@ -84,6 +103,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
         <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("L")} data-testid="contour-add-left">Add tooth on left</button>
         <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("R")} data-testid="contour-add-right">Add tooth on right</button>
         <button type="button" className="underline min-h-[44px]" onClick={reset} data-testid="contour-reset">Back to automatic</button>
+        {log.length > 0 && <button type="button" className="underline min-h-[44px]" onClick={exportEdits} data-testid="contour-export">Save my corrections</button>}
         {log.length > 0 && <span data-testid="contour-adjusted">Adjusted by hand: {log.length} edit{log.length > 1 ? "s" : ""}, largest shift {worst} px</span>}
         {flags.length > 0 && <span data-testid="contour-overlap">Overlap between {flags.map((f) => `teeth ${f.a + 1} and ${f.b + 1} (${Math.round(f.fraction * 100)}%)`).join(", ")}</span>}
       </div>
