@@ -348,10 +348,10 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
         // long lateral do not get the same template. Clamped inside crownProportions.
         const cp = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
-        halo(polyPath(g, cp), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+        halo(polyPath(g, cp), "rgba(255,255,255,0.97)", lw * 0.75, t.dash ? [lw * 2, lw * 1.6] : []);
       }
     } else {
-      halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+      halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 0.75, t.dash ? [lw * 2, lw * 1.6] : []);
     }
     // no per-tooth axis line in this layer: the reference look is the outlines, the midline and the incisal arc.
     // At 25 px tooth widths a line inside every crown is the clutter the references do not have. The axis stays in the
