@@ -52,8 +52,9 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
-    <section className={card} data-testid="proposed-design">
-      <div className="flex items-center justify-between gap-2"><h3 className="text-xl font-semibold">Design outline</h3>
+    <section className="space-y-2 pt-1" data-testid="proposed-design">
+      <div className="flex items-baseline justify-between gap-2"><h3 className="text-xl font-semibold">Design outline</h3>
+        <span className={`text-xs ${muted}`}>proposal, not a result</span>
       </div>
       <details data-testid="more-menu"><summary className="cursor-pointer min-h-[40px] flex items-center text-sm text-white/70">More</summary><div className="flex flex-col gap-2 pt-1">
         <div className="flex gap-1" role="group" aria-label="Photo or design">

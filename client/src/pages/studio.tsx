@@ -2268,31 +2268,19 @@ export default function Studio() {
                   </>
                 )}
                 {quality && (
-                  <div
-                    role="status"
-                    className={`rounded-2xl p-4 border-2 ${
-                      quality.acceptable
-                        ? hc ? "border-white" : "border-emerald-300/70 bg-emerald-300/10"
-                        : hc ? "border-amber-200" : "border-amber-200/80 bg-amber-200/10"
-                    }`}
-                  >
-                    <p className="font-bold flex items-center gap-2">
-                      {tier !== "C" ? (
-                        <ShieldCheck className="w-6 h-6 text-emerald-300" aria-hidden />
-                      ) : (
-                        <span aria-hidden>⚠</span>
-                      )}
-                      {tier !== "C" ? t.relGood : t.relLow}
+                  <div role="status" className="py-1">
+                    <p className="flex items-center gap-2 text-base">
                       <span
-                        className={`ms-auto rounded-full px-3 py-1 text-base font-bold ${
+                        className={`rounded px-2 py-0.5 text-sm font-bold ${
                           tier === "A" ? "bg-emerald-300 text-black" : tier === "B" ? "bg-amber-200 text-black" : "bg-red-300 text-black"
                         }`}
                       >
                         {tier}
                       </span>
+                      <span className="font-semibold">{tier !== "C" ? t.relGood : t.relLow}</span>
+                      <span className={`text-sm ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
                     </p>
-                    <p className={`text-base ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</p>
-                    <details className="mt-2" open={!quality.acceptable} data-testid="photo-notes"><summary className="cursor-pointer min-h-[44px] flex items-center underline">Photo notes</summary>
+                    <details className="mt-1" open={!quality.acceptable} data-testid="photo-notes"><summary className="cursor-pointer min-h-[44px] flex items-center text-sm underline">Photo notes</summary>
                     <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted} onResult={setStability}
                       read={async (cv) => { const gg = await refineWithSam(await gradeFrame(cv)); if (!gg.engine) return null; const nn = gg.engine.teeth.filter((x) => x.incisalDown).length; const rr = gg.region ? measureLines(autoLines({ face: gg.analysis.face || null, teeth: gg.engine.teeth, region: gg.region }).lines).find((x) => x.id === "incisal-plane")?.num : undefined; return { n: nn, cant: rr ?? null }; }} originalCant={(() => { try { const rr = measureLines(autoLines({ face: analysis?.face || null, teeth: engine!.teeth, region: region! }).lines).find((x) => x.id === "incisal-plane")?.num; return rr ?? null; } catch { return null; } })()} />
                     {!bracesSuspected(engine) && quality.acceptable && spacingNotes(engine, weakTeeth(engine).map((w) => w.id)).filter((n) => !n.lowSide).length > 0 && (
