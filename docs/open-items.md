@@ -1,5 +1,20 @@
 # Open items
 
+## Batch 19 (Dec 3, build d85b825-094129): the crown outline stops being a box
+
+- Shape, from image-5e52f7c6: the widest point sits 0.26 of the crown height above the incisal edge, the sides come in
+  below it to a domed incisal edge 82% of the body width, and above it they taper 15% to the cervical neck, which is
+  scalloped with the zenith at the centre. Before, the crown was widest from the edge all the way up with a flat edge
+  and rounded corners, which is what read as a box. `test:crown` still passes (fill 0.86, taper, canine cusp).
+- Verified on his own photo at a 390x844 phone viewport: outlines now read as tapered crowns rather than rectangles
+  (crown-before-after comparison sent to main). Second photo of his: same shape, row of 9 read.
+- Tried and turned off, measured on the same photo: following the mask silhouette directly (per-band left/right edges
+  off the traced contour, `crownSilhouette`, with tests) read as rounded blobs at 25 px crown widths, losing the flat
+  edge and the parallel sides. It stays in the code behind `CROWN_SILHOUETTE_ON = false` for masks large enough to
+  test it on.
+- Still open: the crown row sits a few px high where the mask includes gum (no independent gum measurement), and the
+  outlines are a fixed shape rather than fitted per tooth beyond width, height, tilt.
+
 ## Acceptance bar, Mohamed 9:27 AM Dec 3: the whole app at the level of the reference set
 
 He sent 5 more images (in /downloads, kept out of git like the other references) and said every detail has to be at
