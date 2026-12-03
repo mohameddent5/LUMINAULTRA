@@ -1,9 +1,11 @@
 import type { AutoDesign } from "./autoDesign";
 import { smoothSegments, openSegments } from "./designExport";
-import { fitCrown, crownPoly, crownSilhouette, crownProportions, type CrownKind } from "./crownShape";
+import { fitCrown, crownPoly, crownSilhouette, crownProportions, clampCrownRatio, type CrownKind } from "./crownShape";
 
 /** Following the mask silhouette instead of the fitted crown: measured on a real photo it reads as blobs, not crowns. */
 const CROWN_SILHOUETTE_ON = false;
+/** Hold each central's width-to-height ratio inside CENTRAL_WH_RANGE before the outline is drawn. */
+const CROWN_WH_CLAMP_ON = true;
 
 type G = CanvasRenderingContext2D;
 
@@ -348,6 +350,9 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         // keep the crown from collapsing: a boundary may not take more than a fifth of the detected width
         if (Math.abs(wNew - crownFit.w) < 0.2 * crownFit.w) { crownFit.cx = (lft + rgt) / 2; crownFit.w = wNew; }
       }
+      // central proportion: the mask's own width-to-height ratio is pulled inside the range a central can be, keeping the
+      // biting edge and the contact width; see clampCrownRatio. Off by a flag so it can be compared against the plain fit.
+      if (CROWN_WH_CLAMP_ON) clampCrownRatio(crownFit, kind);
       // the outline follows the mask's own silhouette where the mask is a plausible single crown, so it hugs the tooth
       // and meets its neighbour at the contact; the fitted crown polygon is the fallback for a merged or ragged mask
       // NOTE: following the mask silhouette directly was tried and is OFF: at 25 px crown widths the masks are too

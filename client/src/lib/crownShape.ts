@@ -63,6 +63,31 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
   return { cx: mx * cb - my * sb, cy: mx * sb + my * cb, w, h, tiltDeg: tilt };
 }
 
+/**
+ * Width-to-height ratio a central incisor is held to, as width / height. A maxillary central sits near 0.78-0.80; the
+ * bounds leave room for a worn or a long crown and only pull in what the mask cannot be telling us.
+ */
+export const CENTRAL_WH_RANGE: [number, number] = [0.70, 0.88];
+
+/**
+ * Hold a central's width-to-height ratio inside CENTRAL_WH_RANGE. A mask that runs short of the gum or swallows a
+ * neighbour's shadow gives a central that is wider than tall (his own marks read up to 1.06) or a tall narrow one; the
+ * width comes from the contacts and is kept, the height is what changes, and the biting edge stays where it is so the
+ * crown grows or shrinks toward the gum. Returns true when the fit was changed.
+ */
+export function clampCrownRatio(f: CrownFit, kind: CrownKind, range: [number, number] = CENTRAL_WH_RANGE): boolean {
+  if (kind !== "central") return false;
+  if (!(f.w > 2 && f.h > 2)) return false;
+  const r = f.w / f.h;
+  const target = Math.max(range[0], Math.min(range[1], r));
+  if (Math.abs(target - r) < 0.01) return false;
+  const hNew = f.w / target;
+  if (Math.abs(hNew - f.h) > 0.45 * f.h) return false; // too far to be a proportion fix; leave the mask alone
+  const bottom = f.cy + f.h / 2;
+  f.h = hNew; f.cy = bottom - hNew / 2;
+  return true;
+}
+
 /** Where a crown is widest and how wide its incisal edge is, as shares of its own height and width. */
 export interface CrownProportions {
   /** height of the widest point above the incisal edge, share of the crown height */
