@@ -189,6 +189,10 @@ html.hc .lhero { background:#000; border:2px solid #fff; box-shadow:none; color:
 /* flow screens */
 .lu-btn { background: var(--lu-primary); color: var(--lu-primary-ink); transition: background-color .18s ease; }
 .lu-btn:hover { background: var(--lu-primary-hover); } .lu-btn:disabled { opacity: .45; }
+/* the light theme repaints .text-white to near-black for the page; inside a filled primary action the label has to stay
+   legible on the fill, so it keeps the fill's own ink */
+html.light:not(.hc) button.lu-btn, html.light:not(.hc) a.lu-btn { color: var(--lu-primary-ink); }
+html.hc button.lu-btn { color: #000; }
 .lu-accent-bg { background: var(--lu-accent); }
 .lu-seg { background: hsl(0 0% 100% / .08); border: 1px solid hsl(0 0% 100% / .14); backdrop-filter: blur(14px); }
 html.light:not(.hc) .lu-seg { background: hsl(0 0% 100% / .85); border-color: hsl(220 15% 82%); }
