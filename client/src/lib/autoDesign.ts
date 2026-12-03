@@ -461,11 +461,23 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // read as loose boxes beside the outer teeth. The table names six teeth and every number comes from those six, so the
   // drawing shows those six. A contour beyond them (a premolar at the edge of the picture, a fold of lip or a shadow) is
   // not drawn and not counted; the report says so in words. Nothing measured uses an extra contour either way.
-  const DRAW_EXTRA = false;
+  // Mohamed's references and his own annotations cover all eight to ten teeth, so a real tooth next to the row is drawn and
+  // counted again. The test card showed why the plain position test was not enough: it let through a fold of lip and a
+  // cheek contour that read as loose boxes. An extra contour is kept only when it looks like a tooth beside the row:
+  // within about one tooth width of the row, a width between half and one and a third of the row's median tooth, and a
+  // vertical centre inside the row's own crown band. Everything else (lip, cheek, shadow) stays out.
+  const DRAW_EXTRA = true;
+  const rowY0 = Math.min(...sel.map((t) => y0 + t.by)), rowY1 = Math.max(...sel.map((t) => y0 + t.by + t.bh));
+  const hMed = sel.length ? [...sel.map((t) => t.bh)].sort((a, b) => a - b)[Math.floor(sel.length / 2)] : 0;
   const extraContours = DRAW_EXTRA ? extraAll.filter((c) => {
     if (!(wMed > 0) || !sel.length) return true;
-    const xs = c.map((q) => q.x), cx2 = (Math.min(...xs) + Math.max(...xs)) / 2;
-    return cx2 > rowX0 - 1.2 * wMed && cx2 < rowX1 + 1.2 * wMed;
+    const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
+    const cx2 = (Math.min(...xs) + Math.max(...xs)) / 2, cy2 = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const w2 = Math.max(...xs) - Math.min(...xs), h2 = Math.max(...ys) - Math.min(...ys);
+    const nearRow = cx2 > rowX0 - 1.2 * wMed && cx2 < rowX1 + 1.2 * wMed;
+    const plausibleWidth = w2 > 0.5 * wMed && w2 < 1.33 * wMed;
+    const inBand = cy2 > rowY0 - 0.6 * hMed && cy2 < rowY1 + 0.6 * hMed && h2 > 0.5 * hMed;
+    return nearRow && plausibleWidth && inBand;
   }) : [];
   const arch: AutoDesign["arch"] = [];
   for (const side of ["R", "L"] as const) {
