@@ -610,9 +610,29 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const A = teeth[i].poly, B = teeth[i + 1].poly;
     if (A.some((p) => inside(p, B)) || B.some((p) => inside(p, A))) overlaps++;
   }
+  // Smile arc through the incisal midpoints of the crowns as drawn. The curve above is fitted to the traced mask bottoms,
+  // which sit a few pixels away from the biting edge of the outline that is actually drawn (the crown model and the
+  // width/height clamp move it). The same clamped quadratic fitted through each drawn crown's own edge point puts the arc
+  // on the outlines it is meant to follow; same curvature limits, so it cannot zigzag.
+  let edgeCurveDrawn: P2[] | null = null;
+  let incBasisDrawn = incBasis;
+  if (teeth.length >= 4) {
+    const pd = teeth.map((t) => { const dx = t.edge.x - midX, dy = t.edge.y - edgeY; return { a: dx * cs + dy * sn, b: -dx * sn + dy * cs }; });
+    const Md = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], vd = [0, 0, 0];
+    for (const p of pd) { const r = [1, p.a, p.a * p.a]; for (let i = 0; i < 3; i++) { vd[i] += r[i] * p.b; for (let j = 0; j < 3; j++) Md[i][j] += r[i] * r[j]; } }
+    const det3d = (m: number[][]) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    const Dd = det3d(Md);
+    if (Math.abs(Dd) > 1e-9) {
+      const sd = [0, 1, 2].map((c) => det3d(Md.map((row, i) => row.map((x, j) => (j === c ? vd[i] : x)))) / Dd);
+      const c2d = Math.max(c2Lo, Math.min(c2Hi, sd[2]));
+      const eAt = (a: number) => sd[0] + sd[1] * a + c2d * a * a;
+      const out: P2[] = []; for (let j = 0; j <= 40; j++) { const a = -(xk + W[0] / 2) + (j / 40) * 2 * (xk + W[0] / 2); out.push(to(a, eAt(a))); }
+      edgeCurveDrawn = out; incBasisDrawn = "smooth curve fitted through the drawn incisal edges";
+    }
+  }
   return {
     extra: extraContours,
-    teeth, gum, gumCurve, edgeCurve, incBasis, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
