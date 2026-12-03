@@ -195,6 +195,22 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     // An outline is drawn dashed when we do not trust it. The card used to leave the reader to guess why, so it says it:
     // one central reading much wider than the other means one of the two masks is probably merged with a neighbour or
     // clipped at its distal edge, and the wider of the two is the one drawn dashed.
+    // Homologous teeth should not differ by more than the capture explains. A 2D photo carries 5 to 15%, so a pair that
+    // differs by more than 20% is beyond the capture: say so instead of printing two confident widths side by side.
+    {
+      const pairs: [number, number][] = [[11, 21], [12, 22], [13, 23]];
+      const wide: string[] = [];
+      for (const [a, b] of pairs) {
+        const ta = d.traced.find((t) => t.fdi === a), tb = d.traced.find((t) => t.fdi === b);
+        if (!ta || !tb) continue;
+        const mx = Math.max(ta.wMm, tb.wMm), mn = Math.min(ta.wMm, tb.wMm);
+        if (mn > 0 && mx / mn > 1.2) wide.push(`${a} and ${b} differ by ${Math.round((mx / mn - 1) * 100)}% in width`);
+      }
+      if (wide.length) {
+        x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
+        y = wrap(x, `Left and right do not match: ${wide.join("; ")}. A 2D photo explains 5 to 15%, so this is beyond what the capture explains: check both outlines in Trace before using either width.`, M, y + 6, W - 2 * M, 26);
+      }
+    }
     const c11 = d.traced.find((t) => t.fdi === 11), c21 = d.traced.find((t) => t.fdi === 21);
     if (c11 && c21) {
       const wide = Math.max(c11.wMm, c21.wMm), narrow = Math.min(c11.wMm, c21.wMm);
