@@ -394,7 +394,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         // the references let neighbouring outlines cross a little at the contact, so the row reads as one drawing instead
         // of six boxes with the photo's own tooth gap showing between them; the facing side stretches by this share of
         // the crown's half-width, and only where a contact was found
-        const OVERLAP = 0.08;
+        const OVERLAP = 0.14;
         const cp = (xbL[ti] !== null || xbR[ti] !== null)
           ? cp0.map((q) => {
               const half = crownFit!.w / 2;
