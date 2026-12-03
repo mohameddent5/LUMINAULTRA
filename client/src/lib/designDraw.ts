@@ -290,6 +290,10 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
   const ord0 = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
+  // the contact each crown shares with its neighbour, found on a wider reach than the whole-crown move: the drawing only
+  // stretches the facing side (bounded by CONTACT_PIN_MAX), so it can reach contacts the whole-crown move must refuse
+  const xpR: (number | null)[] = tc.map(() => null), xpL: (number | null)[] = tc.map(() => null);
+  for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.6 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xpR[ord0[k]] = m; xpL[ord0[k + 1]] = m; } }
   const xbR: (number | null)[] = tc.map(() => null), xbL: (number | null)[] = tc.map(() => null);
   for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.25 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xbR[ord0[k]] = m; xbL[ord0[k + 1]] = m; } }
   if (cleanIdeal) {
@@ -362,8 +366,8 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
         // long lateral do not get the same template. Clamped inside crownProportions.
         const cp0 = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
-        const cp = xbL[ti] !== null || xbR[ti] !== null
-          ? pinContacts(cp0, crownFit.cx, xbL[ti] ?? crownFit.cx - crownFit.w / 2, xbR[ti] ?? crownFit.cx + crownFit.w / 2, crownFit.w)
+        const cp = xpL[ti] !== null || xpR[ti] !== null
+          ? pinContacts(cp0, crownFit.cx, xpL[ti] ?? crownFit.cx - crownFit.w / 2, xpR[ti] ?? crownFit.cx + crownFit.w / 2, crownFit.w)
           : cp0;
         halo(polyPath(g, cp), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
       }
