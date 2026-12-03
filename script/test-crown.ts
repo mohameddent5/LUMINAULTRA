@@ -1,5 +1,5 @@
 /** Crown-shape fitting: the outline must recover the mask's size and tilt, and stay a crown, not a balloon. */
-import { fitCrown, crownPoly, CROWN_CERVICAL_TAPER, crownSilhouette } from "../client/src/lib/crownShape";
+import { fitCrown, crownPoly, CROWN_CERVICAL_TAPER, crownSilhouette, crownProportions, WIDEST_AT_RANGE, EDGE_HALF_RANGE } from "../client/src/lib/crownShape";
 
 let fails = 0;
 const check = (name: string, ok: boolean, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? " :: " + extra : ""}`); if (!ok) fails++; };
@@ -97,6 +97,24 @@ check("a ragged edge is refused", crownSilhouette(ragged) === null);
 // contacts: where the neighbours nearly touch, the crown ends on the shared boundary on that side
 const cs = crownSilhouette(p, { right: Math.max(...p.map((q) => q.x)) - 3, left: Math.min(...p.map((q) => q.x)) + 3 });
 check("contacts clamp both sides", !!cs && Math.max(...cs.map((q) => q.x)) <= Math.max(...p.map((q) => q.x)) - 2.5 && Math.min(...cs.map((q) => q.x)) >= Math.min(...p.map((q) => q.x)) + 2.5);
+
+const profCrown = crownProportions(p);
+check("a crown-shaped mask gives proportions", !!profCrown, profCrown ? `widestAt ${profCrown.widestAt.toFixed(2)} edgeHalf ${profCrown.edgeHalf.toFixed(2)}` : "null");
+if (profCrown) {
+  check("widest point is inside the allowed range", profCrown.widestAt >= WIDEST_AT_RANGE[0] && profCrown.widestAt <= WIDEST_AT_RANGE[1]);
+  check("incisal edge width is inside the allowed range", profCrown.edgeHalf >= EDGE_HALF_RANGE[0] && profCrown.edgeHalf <= EDGE_HALF_RANGE[1]);
+}
+// a trapezoid: 6 px half-width at the top, 15 px at the incisal end, 44 px tall
+const taperMask: { x: number; y: number }[] = [];
+for (let i = 0; i <= 20; i++) { const t = i / 20; taperMask.push({ x: 100 - (6 + 9 * t), y: 178 + 44 * t }); }
+for (let i = 0; i <= 20; i++) { const t = 1 - i / 20; taperMask.push({ x: 100 + (6 + 9 * t), y: 178 + 44 * t }); }
+const pt2 = crownProportions(taperMask);
+check("a bottom-wide mask reads its widest point low", !!pt2 && pt2.widestAt < 0.35, pt2 ? `widestAt ${pt2.widestAt.toFixed(2)}` : "null");
+const wide = crownPoly(f, "central", 10, { widestAt: 0.26, edgeHalf: 0.92 });
+const narrow = crownPoly(f, "central", 10, { widestAt: 0.26, edgeHalf: 0.70 });
+check("the fitted edge width changes the drawing", spanAt(wide, 0.94, 1.0) > spanAt(narrow, 0.94, 1.0) + 1, `wide ${spanAt(wide, 0.94, 1.0).toFixed(1)} narrow ${spanAt(narrow, 0.94, 1.0).toFixed(1)}`);
+check("a fitted outline still stays inside the fitted box", Math.max(...wide.map((q) => q.x)) - Math.min(...wide.map((q) => q.x)) <= f.w + 0.5 && Math.max(...wide.map((q) => q.y)) - Math.min(...wide.map((q) => q.y)) <= f.h + 0.5);
+check("a mask too small to read gives no proportions", crownProportions([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 3 }]) === null);
 
 console.log(fails ? `crown: ${fails} FAILED` : "crown: all checks passed");
 process.exit(fails ? 1 : 0);

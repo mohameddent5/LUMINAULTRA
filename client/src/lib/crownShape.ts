@@ -63,6 +63,44 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
   return { cx: mx * cb - my * sb, cy: mx * sb + my * cb, w, h, tiltDeg: tilt };
 }
 
+/** Where a crown is widest and how wide its incisal edge is, as shares of its own height and width. */
+export interface CrownProportions {
+  /** height of the widest point above the incisal edge, share of the crown height */
+  widestAt: number;
+  /** width of the incisal edge, share of the crown's widest width */
+  edgeHalf: number;
+}
+
+/** Bounds for the per-tooth fit: outside these a mask is telling us about a shadow or a neighbour, not about a crown. */
+export const WIDEST_AT_RANGE: [number, number] = [0.18, 0.45];
+export const EDGE_HALF_RANGE: [number, number] = [0.70, 0.92];
+
+/**
+ * Read the two proportions the shape can vary by off the traced mask's own width profile: the height at which the mask is
+ * widest, and how wide the mask still is in its incisal band. A worn central and a long lateral then keep their own
+ * shape instead of one template. Both values are clamped; a mask too small or too ragged to read returns null and the
+ * default proportions are used.
+ */
+export function crownProportions(pts: readonly P2[], bands = 16): CrownProportions | null {
+  if (!pts || pts.length < 12) return null;
+  const ys = pts.map((p) => p.y);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys), h = y1 - y0;
+  if (!(h > 8)) return null;
+  const at = (y: number) => Math.min(bands - 1, Math.max(0, Math.floor(((y - y0) / h) * bands)));
+  const L: (number | null)[] = Array(bands).fill(null), R: (number | null)[] = Array(bands).fill(null);
+  for (const p of pts) { const i = at(p.y); L[i] = L[i] === null ? p.x : Math.min(L[i]!, p.x); R[i] = R[i] === null ? p.x : Math.max(R[i]!, p.x); }
+  for (let i = 0; i < bands; i++) if (L[i] === null) { const j = i === 0 ? 1 : -1; L[i] = L[i + j]; R[i] = R[i + j]; }
+  if (L.some((x) => x === null) || R.some((x) => x === null)) return null;
+  const W = R.map((r, i) => r! - L[i]!);
+  const wMax = Math.max(...W);
+  if (!(wMax > 4)) return null;
+  const iMax = W.indexOf(wMax);
+  const widestAt = Math.max(WIDEST_AT_RANGE[0], Math.min(WIDEST_AT_RANGE[1], (bands - 1 - iMax) / (bands - 1)));
+  const iEdge = Math.max(0, Math.floor(bands * 0.8));
+  const edgeHalf = Math.max(EDGE_HALF_RANGE[0], Math.min(EDGE_HALF_RANGE[1], Math.max(...W.slice(iEdge)) / wMax));
+  return { widestAt, edgeHalf };
+}
+
 /**
  * The crown outline for a fitted crown, as a closed polygon in photo coordinates.
  * Shape, from the reference plates (image-5e52f7c6): the widest point sits low, about a third of the height above the
@@ -72,19 +110,21 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
  * Everything is built in crown-local units (y from 0 at the edge to -h at the top), normalised to exactly the fitted
  * box, then tilted and placed.
  */
-export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10): P2[] {
+export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof?: CrownProportions): P2[] {
   const { w, h } = f;
   const hw = w / 2;
   const tp = CROWN_CERVICAL_TAPER;
   const dip = (kind === "canine" ? 0.13 : CROWN_EDGE_CURVE * 2) * h;
   // half-width at height t (t = 0 at the incisal edge, 1 at the cervical end), in units of the half-width
+  const widestAt = prof ? Math.max(WIDEST_AT_RANGE[0], Math.min(WIDEST_AT_RANGE[1], prof.widestAt)) : CROWN_WIDEST_AT;
+  const edgeHalf = prof ? Math.max(EDGE_HALF_RANGE[0], Math.min(EDGE_HALF_RANGE[1], prof.edgeHalf)) : CROWN_EDGE_HALF;
   const halfAt = (t: number) => {
-    if (t <= CROWN_WIDEST_AT) return CROWN_EDGE_HALF + (1 - CROWN_EDGE_HALF) * Math.pow(t / CROWN_WIDEST_AT, 0.62);
-    return 1 - tp * Math.pow((t - CROWN_WIDEST_AT) / (1 - CROWN_WIDEST_AT), 1.25);
+    if (t <= widestAt) return edgeHalf + (1 - edgeHalf) * Math.pow(t / widestAt, 0.62);
+    return 1 - tp * Math.pow((t - widestAt) / (1 - widestAt), 1.25);
   };
   const local: P2[] = [];
   // 1. incisal edge, left to right: a dome, its centre below the corners
-  for (let i = 0; i <= n; i++) { const u = -1 + (2 * i) / n; local.push({ x: u * CROWN_EDGE_HALF * hw, y: dip * (1 - u * u) }); }
+  for (let i = 0; i <= n; i++) { const u = -1 + (2 * i) / n; local.push({ x: u * edgeHalf * hw, y: dip * (1 - u * u) }); }
   // 2. up the right side: out to the widest point, then in to the cervical neck
   for (let i = 1; i <= n * 2; i++) { const t = i / (n * 2); local.push({ x: halfAt(t) * hw, y: -h * t }); }
   // 3. cervical end, right to left, highest at the centre (the zenith)

@@ -1,6 +1,6 @@
 import type { AutoDesign } from "./autoDesign";
 import { smoothSegments, openSegments } from "./designExport";
-import { fitCrown, crownPoly, crownSilhouette, type CrownKind } from "./crownShape";
+import { fitCrown, crownPoly, crownSilhouette, crownProportions, type CrownKind } from "./crownShape";
 
 /** Following the mask silhouette instead of the fitted crown: measured on a real photo it reads as blobs, not crowns. */
 const CROWN_SILHOUETTE_ON = false;
@@ -317,7 +317,9 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       const sil = CROWN_SILHOUETTE_ON ? crownSilhouette(big, { left: xbL[ti], right: xbR[ti] }) : null;
       if (sil) halo(toothPath(sil), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
       else {
-        const cp = crownPoly(crownFit, kind);
+        // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
+        // long lateral do not get the same template. Clamped inside crownProportions.
+        const cp = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
         halo(() => { g.beginPath(); g.moveTo(cp[0].x, cp[0].y); for (const q of cp) g.lineTo(q.x, q.y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
       }
     } else {
