@@ -296,6 +296,15 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       // NOTE: anchoring the bottom to the design's detected incisal edge was tried and reverted: on a tooth whose mask
       // runs long into the gum the anchor lifted the crown off the photo (Mohamed's 2nd tooth). The mask's own box keeps
       // every crown on its tooth; the remaining offset is the gum margin, which the references draw too.
+      // flat shared contacts: where the neighbours' masks nearly touch, both crowns meet on the middle of that gap, so
+      // the row reads as touching teeth instead of a string of separate boxes (the references all show shared contacts)
+      const lft = xbL[ti] !== null ? xbL[ti]! : crownFit.cx - crownFit.w / 2;
+      const rgt = xbR[ti] !== null ? xbR[ti]! : crownFit.cx + crownFit.w / 2;
+      if (xbL[ti] !== null || xbR[ti] !== null) {
+        const wNew = Math.max(2, rgt - lft);
+        // keep the crown from collapsing: a boundary may not take more than a fifth of the detected width
+        if (Math.abs(wNew - crownFit.w) < 0.2 * crownFit.w) { crownFit.cx = (lft + rgt) / 2; crownFit.w = wNew; }
+      }
       const cp = crownPoly(crownFit, kind);
       halo(() => { g.beginPath(); g.moveTo(cp[0].x, cp[0].y); for (const q of cp) g.lineTo(q.x, q.y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
     } else {
