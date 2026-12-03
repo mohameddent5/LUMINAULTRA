@@ -402,8 +402,6 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`);
       if (photo) {
         const gy = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
-        // TEMP GUM PROBE
-        try { console.log("GUMDBG " + JSON.stringify({ fdi, bx: Math.round(det.bx), by: Math.round(det.by), bw: Math.round(det.bw), bh: Math.round(det.bh), gy: gy === null ? null : Math.round(gy - y0), topAbs: Math.round(y0 + det.by), lo: Math.round(y0 + det.by - 0.02 * det.bh), hi: Math.round(y0 + det.by + 0.4 * det.bh) })); } catch {}
         if (gy !== null && gy >= y0 + det.by - 0.02 * det.bh && gy <= y0 + det.by + 0.4 * det.bh) {
           const hm = (y0 + det.by + det.bh - gy) * mmPerPx, hi = hIdeal * mmPerPx;
           tr.hMm = hm; tr.wh = dw / hm;
