@@ -149,6 +149,14 @@ export function setDesignFit(f: "own" | "ideal"): void { curFit = f; try { local
 let rulerPxPerMm: number | null = null;
 export function getRulerScale(): number | null { return rulerPxPerMm; }
 export function setRulerScale(v: number | null): void { rulerPxPerMm = v !== null && Number.isFinite(v) && v > 1 && v < 400 ? v : null; }
+/** Mean brightness inside a tooth mask, 0-255: enamel reads bright, gum, lip and shadow read dark. */
+export function maskLuma(t: { full?: ImageData }): number | null {
+  if (!t.full) return null;
+  const d = t.full.data; let s = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 127) { s += (d[i] + d[i + 1] + d[i + 2]) / 3; n++; }
+  return n ? s / n : null;
+}
+
 let lastRefusal = "";
 export function getDesignRefusal(): string { return lastRefusal; }
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
@@ -450,7 +458,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     return Number.isFinite(r) && r > S * 0.3 ? r : 4 * S;
   })();
   const yawDeg = Number(inp.face?.matrixPose?.yawDeg ?? 0);
-  const extraAll = up.filter((t) => !sel.includes(t)).map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6);
+  const extraMasks = up.filter((t) => !sel.includes(t));
+  const extraAll = extraMasks.map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6);
   // A contour the finder returns well outside the detected row is not a tooth in the picture: on his photo it returns one
   // out on the cheek and one on the corner of the mouth. Drawn, they read as stray boxes on the face; counted, they make the
   // report say "further teeth" that are not there. Dropped here, so the drawing, the count and the report all agree. No
@@ -484,6 +493,17 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const edgeNear = Math.abs(Math.max(...ys) - rowY1) < 0.5 * hMed;
     return nearRow && plausibleWidth && inBand && adjacent && edgeNear;
   }) : [];
+  // opt-in diagnostics: what each extra contour looks like, beside the row's own brightness
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("whlog")) {
+    const rl = sel.map((t) => maskLuma(t as unknown as { full?: ImageData })).filter((v): v is number => v !== null).sort((a, b) => a - b);
+    const rowLuma = rl.length ? rl[Math.floor(rl.length / 2)] : null;
+    for (const t of extraMasks) {
+      const c = maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by);
+      if (!c) continue;
+      const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
+      console.log(`EXTRA x0=${Math.min(...xs).toFixed(0)} x1=${Math.max(...xs).toFixed(0)} w=${(Math.max(...xs) - Math.min(...xs)).toFixed(0)} h=${(Math.max(...ys) - Math.min(...ys)).toFixed(0)} luma=${(maskLuma(t as unknown as { full?: ImageData }) ?? -1).toFixed(1)} rowLuma=${rowLuma === null ? "na" : rowLuma.toFixed(1)}`);
+    }
+  }
   const arch: AutoDesign["arch"] = [];
   for (const side of ["R", "L"] as const) {
     const sgn2 = side === "R" ? -1 : 1;
