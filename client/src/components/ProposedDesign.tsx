@@ -73,10 +73,15 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         <button type="button" className={btn(layer === "traced")} aria-pressed={layer === "traced"} data-testid="layer-traced" onClick={() => setLayer("traced")}>Traced outline</button>
         <button type="button" className={btn(layer === "map")} aria-pressed={layer === "map"} data-testid="layer-map" onClick={() => setLayer("map")}>Add / reduce</button>
         </div>
+      {/* Fit mode changes the PROPOSED outlines (and the corrections list), not the clean Outline layer, which is always
+          fitted to the photographed teeth. Shown only where it applies, so it cannot read as a switch over the default
+          view; the clean layer's own control is "Idealized ovals" below. */}
+      {layer !== "clean" && (
       <div className="flex gap-1" role="group" aria-label="Design mode" data-testid="fit-mode">
         <button type="button" className={btn(fit === "own")} aria-pressed={fit === "own"} data-testid="fit-own" onClick={() => { setDesignFit("own"); setFit("own"); }}>Fitted to each tooth</button>
         <button type="button" className={btn(fit === "ideal")} aria-pressed={fit === "ideal"} data-testid="fit-ideal" onClick={() => { setDesignFit("ideal"); setFit("ideal"); }}>Ideal proportions</button>
       </div>
+      )}
       {layer === "clean" && d && d.traced.length + d.extra.length < 6 && <p className="text-amber-200 text-sm" data-testid="few-teeth">Only {d.traced.length + d.extra.length} teeth outlined. Check the ends of the row. Use Trace to fix or add an outline.</p>}
       {layer === "clean" && <button type="button" className={btn(ideal)} aria-pressed={ideal} data-testid="tight-crown" onClick={() => { setCleanIdeal(!ideal); setIdeal(!ideal); }}>Idealized ovals</button>}
       {layer === "clean" && false && <label className="flex items-center gap-2 min-h-[44px] text-sm" data-testid="fullness"><span>Outline fullness</span><input type="range" min={0} max={12} step={1} value={full} onChange={(e) => { const v = Number(e.target.value); setCleanFullness(v); setFull(v); }} className="flex-1" aria-label="Outline fullness percent" /><span>{full}%</span></label>}
