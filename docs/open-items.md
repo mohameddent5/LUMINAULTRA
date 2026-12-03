@@ -1,5 +1,20 @@
 # Open items
 
+## Batch 18 (Dec 3, build 0b9276d-091113): capture screen opens on the design
+
+- Step 2 (the screen a capture lands on) now starts with the design: the Design / Tracing / Report tabs and the clean
+  outline are the first thing under the heading, and the photo-check card, the timing line and the retake tips sit
+  below them. Measured on a 390x844 phone viewport with a dev photo: the design canvas top moved from y 788 to y 504,
+  so the whole outline is on the first screen instead of under the fixed bottom bar.
+- The clean layer's crop is the detected row box (plus the further detected teeth beyond the front six, which that
+  layer draws) with 8% side and 16% height margin, instead of 18% and 50%. On a 390 px phone the row now fills the
+  canvas instead of sitting in a band of lip. The labelled layers keep the wide crop: their width numbers and gum line
+  sit outside the row. The midline and the incisal arc are not allowed to widen the clean crop; they run off the edge.
+- The per-tooth axis line is gone from the clean layer. The references draw the outlines, the midline and the arc, and
+  at 25 px tooth widths a line inside every crown is clutter. The axis stays in the proposal and traced layers.
+- Still open from the same gap list: the crowns are boxier than the references (superellipse corner radius is a fixed
+  fraction of the mask box), and the crown row sits a few px high where the mask includes gum.
+
 ## Batch 17 (Dec 1, build a70837c-152919)
 
 - Guided capture now asks the camera for 1080p (1920x1080 / 1080x1920 portrait) and stores the camera's own still
