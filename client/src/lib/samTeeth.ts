@@ -138,6 +138,25 @@ export async function samTeeth(
       console.log("[sam] exposure guard, clipped share", frac.toFixed(3));
     }
   }
+  if ((globalThis as { __enh?: number }).__enh === 1) {
+    // enhanced pass: percentile stretch of luma (p2..p98) plus a gamma lift, so dark mouth corridors and pale end teeth gain contrast. Used as a second pass whose extra teeth are merged in.
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < sw * sh; i++) hist[Math.round(0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2])]++;
+    let acc = 0, lo = 0, hi = 255;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= 0.02 * sw * sh) { lo = v; break; } }
+    acc = 0;
+    for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= 0.02 * sw * sh) { hi = v; break; } }
+    const span = Math.max(40, hi - lo);
+    for (let i = 0; i < sw * sh; i++) {
+      const l = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+      const t = Math.max(0, Math.min(1, (l - lo) / span));
+      const l2 = 255 * Math.pow(t, 0.8);
+      const g = l2 / (l + 1);
+      for (let c3 = 0; c3 < 3; c3++) px[i * 4 + c3] = Math.max(0, Math.min(255, px[i * 4 + c3] * g));
+    }
+    cx.putImageData(idat, 0, 0);
+    perfLog("enhanced pass");
+  }
   if ((globalThis as { __sharpen?: boolean }).__sharpen === true) {
     // retry-only pre-step: used after a first pass found no usable tooth row. A soft crop gets an unsharp mask (3x3 box blur, gain 1.2). Never runs on a photo that already read.
     const o = new Float32Array(px.length);
@@ -624,12 +643,46 @@ function autoToothRoi(canvas: Cvs): SamBox | null {
  */
 export function perfLog(s: string): void { const g = globalThis as { __samPerf?: string[] }; (g.__samPerf ||= []).push(s); }
 export function getPerf(): string[] { return (globalThis as { __samPerf?: string[] }).__samPerf || []; }
+
+/** Adds teeth the enhanced pass found that sit clear of every tooth already found (under 25% box overlap), in the same row band. Never moves or removes a tooth from the first pass. */
+function mergeExtra(a: SamTeeth, b: SamTeeth): SamTeeth {
+  if (a.w !== b.w || a.h !== b.h) return a;
+  const medW = [...a.boxes].map((x) => x.x1 - x.x0).sort((p, q) => p - q)[Math.floor(a.boxes.length / 2)];
+  const rowY0 = Math.min(...a.boxes.map((x) => x.y0)), rowY1 = Math.max(...a.boxes.map((x) => x.y1));
+  const add: number[] = [];
+  b.boxes.forEach((bx, i) => {
+    const w = bx.x1 - bx.x0;
+    if (w < 0.35 * medW || w > 1.5 * medW) return;
+    const cy = (bx.y0 + bx.y1) / 2;
+    const cxm = (bx.x0 + bx.x1) / 2;
+    if (cxm > Math.min(...a.boxes.map((x) => x.x0)) + 0.2 * medW && cxm < Math.max(...a.boxes.map((x) => x.x1)) - 0.2 * medW) return; // end teeth only
+    if (cy < rowY0 - 0.1 * (rowY1 - rowY0) || cy > rowY1) return;
+    for (const ab of a.boxes) { const ov = Math.min(ab.x1, bx.x1) - Math.max(ab.x0, bx.x0); if (ov > 0.25 * Math.min(w, ab.x1 - ab.x0)) return; }
+    for (const j of add) { const o = b.boxes[j]; const ov = Math.min(o.x1, bx.x1) - Math.max(o.x0, bx.x0); if (ov > 0.25 * Math.min(w, o.x1 - o.x0)) return; }
+    add.push(i);
+  });
+  if (!add.length) return a;
+  const recs = a.boxes.map((bx, i) => ({ bx, src: a, id: i + 1 })).concat(add.map((i) => ({ bx: b.boxes[i], src: b, id: i + 1 })));
+  recs.sort((p, q) => p.bx.x0 - q.bx.x0);
+  const labels = new Int32Array(a.labels.length);
+  recs.forEach((r, k) => { const L = r.src.labels; for (let p = 0; p < L.length; p++) if (L[p] === r.id && !labels[p]) labels[p] = k + 1; });
+  const ext = recs.flatMap((r) => [r.bx.x0, r.bx.x1]).sort((p, q) => p - q);
+  const tol = 6 * (a.w / 1280);
+  const groups: number[][] = [];
+  for (const x of ext) { if (groups.length && x - groups[groups.length - 1][groups[groups.length - 1].length - 1] <= tol) groups[groups.length - 1].push(x); else groups.push([x]); }
+  perfLog(`enhanced merge added ${add.length} tooth/teeth`);
+  return { ...a, labels, count: recs.length, boxes: recs.map((r) => r.bx), borders: groups.map((g) => g.reduce((p, q) => p + q, 0) / g.length) };
+}
 export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
   (globalThis as { __samPerf?: string[] }).__samPerf = [];
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
   const first = await samTeeth(canvas, roi, onProgress);
+  if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
+    const g = globalThis as { __enh?: number }; g.__enh = 1;
+    try { const e = await samTeeth(canvas, roi); if (e) return mergeExtra(first, e); } catch { /* keep the first result */ } finally { g.__enh = 0; }
+  }
   if (first) return first;
   if (underBudget()) {
     onProgress?.(1.5);
