@@ -192,6 +192,18 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
       x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : t.axisSpreadDeg !== undefined ? `readings ${Math.round(t.axisSpreadDeg)}° apart` : "outline too soft", M + 820, y);
     }
     y += 30;
+    // An outline is drawn dashed when we do not trust it. The card used to leave the reader to guess why, so it says it:
+    // one central reading much wider than the other means one of the two masks is probably merged with a neighbour or
+    // clipped at its distal edge, and the wider of the two is the one drawn dashed.
+    const c11 = d.traced.find((t) => t.fdi === 11), c21 = d.traced.find((t) => t.fdi === 21);
+    if (c11 && c21) {
+      const wide = Math.max(c11.wMm, c21.wMm), narrow = Math.min(c11.wMm, c21.wMm);
+      if (narrow > 0 && wide / narrow > 1.15) {
+        const who = c11.wMm > c21.wMm ? "11" : "21";
+        x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
+        y = wrap(x, `Dashed outline: ${who} is drawn dashed because it reads ${Math.round((wide / narrow - 1) * 100)}% wider than the other central. One of the two is probably merged with its neighbour or clipped at its distal edge, so check it in Trace before using either width.`, M, y + 6, W - 2 * M, 26);
+      }
+    }
   }
   if (/Focus reading is low/.test(i.captureLine)) { x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif"; y = wrap(x, "Soft photo: focus reading was low. The outlines may sit loosely, and the widths, W/H and axis tilt above are low confidence: treat them as a rough read, not a measurement. A sharper capture would help.", M, y + 6, W - 2 * M, 26); }
   x.fillStyle = SUB; x.font = "19px sans-serif";
