@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { setManualContours } from "@/lib/designDraw";
+import { setManualContours, setManualAdds } from "@/lib/designDraw";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, type Pt, type EditLogEntry } from "@/lib/contourEdit";
 
 /**
@@ -10,18 +10,25 @@ import { controlPoints, toPolygon, applyEdit, recheckOverlaps, type Pt, type Edi
  */
 const K = 12;
 export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string }) {
-  const auto = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
-  const [cur, setCur] = useState<Pt[][]>(auto);
+  const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
+  const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
+  const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
+  const auto = useMemo(() => [...addL, ...auto0, ...addR], [auto0, addL, addR]);
+  const [cur, setCur] = useState<Pt[][]>(auto0);
   const [log, setLog] = useState<EditLogEntry[]>([]);
   const cv = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ t: number; i: number } | null>(null);
   const undo = useRef<Pt[][][]>([]);
-  useEffect(() => { setCur(auto); setLog([]); undo.current = []; }, [auto, caseKey]);
+  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); setLog([]); undo.current = []; }, [auto0, caseKey]);
   const cps = useMemo(() => cur.map((c) => controlPoints(c, K)), [cur]);
   const polys = useMemo(() => cps.map((c) => toPolygon(c)), [cps]);
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
-  useEffect(() => { { const ed = polys.filter((_, t) => cur[t] !== auto[t]); setManualContours(log.length && ed.length ? ed : null); } }, [polys, log.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => setManualContours(null), [caseKey]);
+  useEffect(() => {
+    const ed = polys.filter((_, t) => t >= nL && t < cur.length - nR && cur[t] !== auto[t]);
+    setManualContours(log.length && ed.length ? ed : null);
+    setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR));
+  }, [polys, log.length, nL, nR]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { setManualContours(null); setManualAdds([]); }, [caseKey]);
   const crop = useMemo(() => {
     const xs = auto.flat().map((q) => q.x), ys = auto.flat().map((q) => q.y);
     if (!xs.length) return { x: 0, y: 0, w: src.width, h: src.height };
@@ -56,16 +63,26 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     (drag.current as { last?: EditLogEntry }) && ((drag.current as unknown as { last: EditLogEntry }).last = r.entry);
   };
   const up = () => { const d = drag.current as (typeof drag.current & { last?: EditLogEntry }) | null; drag.current = null; if (d && d.last) setLog((l) => [...l, d.last!]); };
-  const reset = () => { setCur(auto); undo.current = []; setLog((l) => [...l]); };
-  const undoOne = () => { const p = undo.current.pop(); if (p) setCur(p); };
+  const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
+  const undoOne = () => { const p = undo.current.pop(); if (p && p.length === cur.length) setCur(p); };
+  const addEnd = (side: "L" | "R") => {
+    const e = side === "L" ? cur[0] : cur[cur.length - 1]; if (!e || (side === "L" ? nL : nR) >= 2) return;
+    const xs = e.map((q) => q.x), ys = e.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = x1 - x0, h = y1 - y0;
+    const nw = 0.7 * w, nx1 = side === "L" ? x0 + 0.1 * w : x1 + nw - 0.1 * w, nx0 = nx1 - nw, ny0 = y0 + 0.08 * h, ny1 = y1 - 0.05 * h;
+    const poly: Pt[] = Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return { x: (nx0 + nx1) / 2 + Math.cos(a) * nw / 2, y: (ny0 + ny1) / 2 + Math.sin(a) * (ny1 - ny0) / 2 }; });
+    if (side === "L") { setAddL((l) => [poly, ...l]); setNL((n) => n + 1); setCur((c) => [poly, ...c]); } else { setAddR((l) => [...l, poly]); setNR((n) => n + 1); setCur((c) => [...c, poly]); }
+    undo.current = [];
+  };
   const worst = log.reduce((m, e) => Math.max(m, e.maxShiftPx), 0);
   return (
     <div className={`rounded-2xl p-5 space-y-3 ${card}`} data-testid="contour-editor">
       <h3 className="font-semibold">Tooth outlines</h3>
-      <p className={`${muted} text-sm`}>Drag a blue point to correct an outline. The dashed grey line is the automatic outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
+      <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. An added tooth is drawn dashed: it is your estimate, not a finding. Drag a blue point to correct an outline. The dashed grey line is the automatic outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
       <canvas ref={cv} className="w-full h-auto rounded-xl touch-none" data-testid="contour-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       <div className="flex flex-wrap gap-2 items-center text-sm">
         <button type="button" className="underline min-h-[44px]" onClick={undoOne} data-testid="contour-undo">Undo</button>
+        <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("L")} data-testid="contour-add-left">Add tooth on left</button>
+        <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("R")} data-testid="contour-add-right">Add tooth on right</button>
         <button type="button" className="underline min-h-[44px]" onClick={reset} data-testid="contour-reset">Back to automatic</button>
         {log.length > 0 && <span data-testid="contour-adjusted">Adjusted by hand: {log.length} edit{log.length > 1 ? "s" : ""}, largest shift {worst} px</span>}
         {flags.length > 0 && <span data-testid="contour-overlap">Overlap between {flags.map((f) => `teeth ${f.a + 1} and ${f.b + 1} (${Math.round(f.fraction * 100)}%)`).join(", ")}</span>}

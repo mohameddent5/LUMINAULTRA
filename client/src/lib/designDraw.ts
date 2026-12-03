@@ -209,6 +209,9 @@ type Pt0 = { x: number; y: number };
 let manualContours: Pt0[][] | null = null;
 /** The dentist's hand-edited outlines (from the Trace step). Used in the default view in place of the automatic outline of the same tooth. */
 export function setManualContours(c: Pt0[][] | null): void { manualContours = c && c.length ? c : null; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
+let manualAdds: Pt0[][] = [];
+/** Outlines the dentist added by hand for a tooth the finder missed. Drawn dashed (an estimate), never counted in any measurement. */
+export function setManualAdds(c: Pt0[][]): void { manualAdds = c; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
 let cleanIdeal = false;
 export function getCleanIdeal(): boolean { return cleanIdeal; }
 export function setCleanIdeal(v: boolean): void { cleanIdeal = v; }
@@ -230,7 +233,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     for (const m of manualContours) { const c1 = cen(m), dd = Math.hypot(c1.x - c0.x, c1.y - c0.y); if (dd < bd) { bd = dd; best = m; } }
     return best && bd < 0.5 * wd ? best : pts;
   };
-  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain })), ...d.extra.map((pts) => ({ pts: swapManual(pts), dash: false }))];
+  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain })), ...d.extra.map((pts) => ({ pts: swapManual(pts), dash: false })), ...manualAdds.map((pts) => ({ pts, dash: true }))];
   // idealized look (default): a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
