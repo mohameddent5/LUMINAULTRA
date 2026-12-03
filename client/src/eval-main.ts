@@ -99,6 +99,17 @@ let lastCanvas: HTMLCanvasElement | null = null;
   setCleanIdeal(false);
   return c.toDataURL("image/png");
 };
+/** Numbers behind the crown preview: the fitted box per tooth against the design's own incisal edge. */
+(globalThis as { __crownDiag?: () => unknown }).__crownDiag = () => {
+  if (!lastInp || !lastCanvas) return null;
+  const d = autoDesign(lastInp, lastCanvas, undefined);
+  if (!d) return null;
+  return d.teeth.map((t) => {
+    const ys = t.poly.map((q) => q.y);
+    const f = fitCrown(t.poly, (d.angle * 180) / Math.PI);
+    return { name: t.name, maskTop: Math.round(Math.min(...ys)), maskBottom: Math.round(Math.max(...ys)), edgeY: Math.round(t.edge.y), fitH: f ? Math.round(f.h) : null, fitCy: f ? Math.round(f.cy) : null };
+  });
+};
 /** Visual harness: crown-model outlines over the last __metrics frame (white only, no overlay), for comparison with the references. */
 (globalThis as { __drawCrown?: () => string | null }).__drawCrown = () => {
   if (!lastInp || !lastCanvas) return null;
@@ -249,8 +260,8 @@ let lastCanvas: HTMLCanvasElement | null = null;
   };
 };
 
-/** Design harness: the proposal drawn on the photo, so the outlines can be looked at, not just measured. */
-(globalThis as { __drawDesign?: () => string | null }).__drawDesign = () => {
+/** Design harness: the raw PROPOSAL polygons drawn on the photo, so the shapes can be looked at, not just measured. */
+(globalThis as { __drawProposal?: () => string | null }).__drawProposal = () => {
   if (!lastInp || !lastCanvas) return null;
   const d = autoDesign(lastInp, lastCanvas, undefined);
   if (!d) return null;

@@ -217,7 +217,7 @@ let cleanIdeal = false;
 /** Crown-model outlines (OFF until it is verified visually against the references and the PDF export): the clean outline is drawn from a fitted crown instead of a spline through the raw
  * mask, which turned crowns into pointed balloons wherever the mask was deformed by a dark gap or a merged neighbour.
  * Set false to fall back to the spline. */
-let cleanCrown = false;
+let cleanCrown = true;
 export function getCleanCrown(): boolean { return cleanCrown; }
 export function setCleanCrown(v: boolean): void { cleanCrown = v; }
 export function getCleanIdeal(): boolean { return cleanIdeal; }
@@ -240,7 +240,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     for (const m of manualContours) { const c1 = cen(m), dd = Math.hypot(c1.x - c0.x, c1.y - c0.y); if (dd < bd) { bd = dd; best = m; } }
     return best && bd < 0.5 * wd ? best : pts;
   };
-  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain })), ...d.extra.map((pts) => ({ pts: swapManual(pts), dash: false })), ...manualAdds.map((pts) => ({ pts, dash: true }))];
+  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain, fdi: t.fdi })), ...d.extra.map((pts) => ({ pts: swapManual(pts), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
   // idealized look (default): a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
@@ -289,8 +289,13 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     // are the operator's own drawing and are never replaced.
     const crownFit = cleanCrown && !manualContours ? fitCrown(big, (d.angle * 180) / Math.PI) : null;
     if (crownFit) {
-      const fdi = tr0[ti]?.fdi ?? 0;
+      const fdi = t.fdi ?? 0;
       const kind: CrownKind = fdi % 10 === 3 ? "canine" : fdi % 10 === 2 ? "lateral" : "central";
+      // anchor the biting edge to the design's own detected incisal edge: a mask that stops short of the edge would
+      // otherwise lift the whole crown off the tooth
+      // NOTE: anchoring the bottom to the design's detected incisal edge was tried and reverted: on a tooth whose mask
+      // runs long into the gum the anchor lifted the crown off the photo (Mohamed's 2nd tooth). The mask's own box keeps
+      // every crown on its tooth; the remaining offset is the gum margin, which the references draw too.
       const cp = crownPoly(crownFit, kind);
       halo(() => { g.beginPath(); g.moveTo(cp[0].x, cp[0].y); for (const q of cp) g.lineTo(q.x, q.y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
     } else {
@@ -302,7 +307,9 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     let ax = Math.cos(th), ay = Math.sin(th); if (ay < 0) { ax = -ax; ay = -ay; }
     const tilt = Math.atan2(ax, ay), lim = 6 * Math.PI / 180, tt = Math.max(-lim, Math.min(lim, tilt));
     const hh = Math.max(...big.map((q) => q.y)) - Math.min(...big.map((q) => q.y));
-    halo(() => { g.beginPath(); g.moveTo(cx - Math.sin(tt) * hh * 0.85, cy - Math.cos(tt) * hh * 0.85); g.lineTo(cx + Math.sin(tt) * hh * 0.85, cy + Math.cos(tt) * hh * 0.85); }, "rgba(255,255,255,0.95)", lw * 0.75);
+    // the axis cue stays inside the crown plus a little: a line that runs half a crown past each end reads as clutter
+    const half = hh * (cleanCrown ? 0.56 : 0.85);
+    halo(() => { g.beginPath(); g.moveTo(cx - Math.sin(tt) * half, cy - Math.cos(tt) * half); g.lineTo(cx + Math.sin(tt) * half, cy + Math.cos(tt) * half); }, "rgba(255,255,255,0.95)", lw * 0.75);
   }
   { const pl = d.plane; halo(() => { g.beginPath(); g.moveTo(pl[0].x, pl[0].y); g.lineTo(pl[1].x, pl[1].y); }, "rgba(255,255,255,0.6)", lw * 0.65); }
   halo(() => { g.beginPath(); g.moveTo(d.midline[0].x, d.midline[0].y); g.lineTo(d.midline[1].x, d.midline[1].y); }, "rgba(252,211,77,0.95)", lw * 0.65);
