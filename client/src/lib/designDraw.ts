@@ -318,7 +318,11 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     const big = dense.map((q) => ({ x: q.x, y: cy + (q.y - cy) * (1 + cleanFullnessPct / 100) }));
     // crown model: position, width, height and tilt come from the mask; the outline itself is a crown. Manual contours
     // are the operator's own drawing and are never replaced.
-    const crownFit = cleanCrown && !manualContours ? fitCrown(big, (d.angle * 180) / Math.PI) : null;
+    let crownFit = cleanCrown && !manualContours ? fitCrown(big, (d.angle * 180) / Math.PI) : null;
+    // the fit is taken on the smoothed contour, which pulls the extremes in by a pixel or two each side, so the drawn
+    // crown comes out narrower than the tooth it sits on and a dark band is left between neighbours. Put the width back
+    // to the traced contour's own box, capped so a ragged mask cannot blow a crown up.
+    if (crownFit) { const bw = ext[ti].x1 - ext[ti].x0; if (bw > crownFit.w) crownFit.w = Math.min(bw, crownFit.w * 1.12); }
     if (crownFit) {
       const fdi = t.fdi ?? 0;
       const kind: CrownKind = fdi % 10 === 3 ? "canine" : fdi % 10 === 2 ? "lateral" : "central";
