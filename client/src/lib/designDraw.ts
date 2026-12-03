@@ -352,7 +352,18 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       }
       // central proportion: the mask's own width-to-height ratio is pulled inside the range a central can be, keeping the
       // biting edge and the contact width; see clampCrownRatio. Off by a flag so it can be compared against the plain fit.
-      if (CROWN_WH_CLAMP_ON) clampCrownRatio(crownFit, kind);
+      // only a maxillary central incisor is held to that proportion: the kind above falls back to "central" for every
+      // tooth that is not a lateral or a canine, and clamping a premolar or a molar to an incisor's ratio drew crowns
+      // taller than their teeth (his own photo, build 15a4ea5)
+      if (CROWN_WH_CLAMP_ON && (fdi === 11 || fdi === 21)) {
+        const r0 = crownFit.w / crownFit.h;
+        if (clampCrownRatio(crownFit, kind)) {
+          const r1 = crownFit.w / crownFit.h;
+          if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("whlog")) {
+            console.log(`WHCLAMP fdi=${fdi} ${r0.toFixed(2)} -> ${r1.toFixed(2)} w=${crownFit.w.toFixed(1)} h=${crownFit.h.toFixed(1)}`);
+          }
+        }
+      }
       // the outline follows the mask's own silhouette where the mask is a plausible single crown, so it hugs the tooth
       // and meets its neighbour at the contact; the fitted crown polygon is the fallback for a merged or ragged mask
       // NOTE: following the mask silhouette directly was tried and is OFF: at 25 px crown widths the masks are too
