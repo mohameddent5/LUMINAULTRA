@@ -1,5 +1,17 @@
 # Open items
 
+## Batch 23 (Dec 3, builds e12eab6, e9db445, df77b0f): the photo step
+
+- Two equal 140 px blocks asked the user to choose between the guided camera and an import, with the camera's rules in a
+  paragraph above them. The camera is one full-width ink action now, its rule in one sentence under it, and "Choose a
+  photo" plus the guided session are quiet underlined links. The reading state lost its card as well.
+- The reading-mode picker (Accurate / Fast) was a bright mint pill pair above the camera, as loud as the action. It sits
+  below the links now, smaller, with a quiet selected state (a lighter border, no fill).
+- Bug caught by looking at the live page in the light theme: the filled primary button's label went invisible, because
+  the light theme repaints `.text-white` to near-black and the button carries `text-white`. The button keeps its own ink
+  now (`html.light:not(.hc) button.lu-btn`).
+- Verified at 390 and 1200 width on the live build.
+
 ## Batch 22 (Dec 3, builds c743e15-104940 and f3a46eb-105231): the patient step's hierarchy
 
 - The patient step was two identical rounded cards with the same padding. The name is the subject now: a large field
