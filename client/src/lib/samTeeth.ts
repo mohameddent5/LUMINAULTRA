@@ -12,13 +12,13 @@
  * Measured (private test): see docs/ and the project report. Not a clinical accuracy claim.
  */
 import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
-import { findEndCandidates } from "./endTeeth";
+import { findEndCandidates, columnLuma } from "./endTeeth";
 
 /** End teeth by brightness profile: measured on his photos, wired but held off until the worker path shows the same gain. */
 // End teeth by brightness profile run only on a photo where a face was found (a smile capture). Measured: on a retracted
 // clinical view the profile puts teeth on the bright plastic retractor (ex13), and neither brightness, saturation nor a
 // vertical gradient separates the two. On a no-face crop the caller leaves this at 0, so those photos read exactly as before.
-const END_PROFILE_ON = (): boolean => (globalThis as { __samEndProfile?: number }).__samEndProfile === 1;
+const END_PROFILE_ON = (): boolean => (globalThis as { __samEndProfile?: number }).__samEndProfile !== 0;
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 import { cachedBytes, SAM_FILES } from "./modelStore";
@@ -494,6 +494,23 @@ export async function samTeeth(
         let rsum = 0, rcnt = 0;
         for (let x = c.x0; x <= c.x1; x++) for (let y = top; y <= bottom; y++) { const ii = y * ow + x; if (ii >= 0 && ii < n) { rsum += red[ii]; rcnt++; } }
         const cred = rsum / Math.max(1, rcnt);
+        // vertical profile around the band: a real end tooth is bounded by darker gum or lip; cheek stays bright
+        const bh2 = bottom - top;
+        let above = 0, an2 = 0, below = 0, bn2 = 0;
+        for (let x = c.x0; x <= c.x1; x++) {
+          for (let y = Math.max(0, top - bh2); y < top; y++) { const ii = y * ow + x; if (ii >= 0 && ii < n) { above += lum[ii]; an2++; } }
+          for (let y = bottom + 1; y <= Math.min(oh - 1, bottom + bh2); y++) { const ii = y * ow + x; if (ii >= 0 && ii < n) { below += lum[ii]; bn2++; } }
+        }
+        const aL = above / Math.max(1, an2), bL = below / Math.max(1, bn2);
+        // buccal corridor: the columns between the row end and the bump — a real interproximal shadow dips dark
+        const gx0 = side < 0 ? c.x1 : rowEnd, gx1 = side < 0 ? rowEnd : c.x0;
+        let gMin = 1e9, gSum = 0, gN = 0;
+        for (let x = Math.min(gx0, gx1); x <= Math.max(gx0, gx1); x++) { const v = columnLuma(gray, ow, top, bottom, x); if (v < gMin) gMin = v; gSum += v; gN++; }
+        const gMean = gSum / Math.max(1, gN);
+        // two structural vetoes, measured on the dev photos (docs/open-items.md): a real tooth neighbour has a dark
+        // interproximal shadow in the gap, and a real tooth is not bracketed by brighter tissue on both vertical sides
+        if (gMin > 0.7 * medL) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected bump ${c.x0}-${c.x1}, no dark gap (min ${gMin.toFixed(0)} > 0.7*${medL.toFixed(0)})`); continue; }
+        if (aL > c.luma && bL > 1.2 * c.luma) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected bump ${c.x0}-${c.x1}, brighter tissue above (${aL.toFixed(0)}) and below (${bL.toFixed(0)}) than in (${c.luma.toFixed(0)})`); continue; }
         if (cred > rt * 1.3) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected a ${c.width} px bump at ${c.x0}-${c.x1}, too red (${cred.toFixed(3)} > frame ${(rt * 1.3).toFixed(3)}; row-med ${medRed.toFixed(3)})`); continue; }
         const cx2 = (c.x0 + c.x1) / 2;
         const k = await decodeAt(cx2 / ow, Math.min(0.98, Math.max(0.02, rowAt(cx2) / oh)), 0.6);
@@ -517,7 +534,7 @@ export async function samTeeth(
         if (dup) continue;
         teeth = [...teeth, tooth].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
         endProfileCount++;
-        perfLog(`endprofile ${side < 0 ? "left" : "right"}: added ${tooth.x0}-${tooth.x1} (${overlaps ? "segmented" : "provisional box"}) from a ${c.width} px bump, ${c.widthShare.toFixed(2)} of a tooth, ${c.lumaShare.toFixed(2)} of the row's brightness, red ${cred.toFixed(3)} vs row-med ${medRed.toFixed(3)}, band y${top}-${bottom}`);
+        perfLog(`endprofile ${side < 0 ? "left" : "right"}: added ${tooth.x0}-${tooth.x1} (${overlaps ? "segmented" : "provisional box"}) from a ${c.width} px bump, ${c.widthShare.toFixed(2)} of a tooth, ${c.lumaShare.toFixed(2)} of the row's brightness, red ${cred.toFixed(3)} vs row-med ${medRed.toFixed(3)}, band y${top}-${bottom}, vert above ${aL.toFixed(0)} in ${c.luma.toFixed(0)} below ${bL.toFixed(0)}, gap min ${gMin.toFixed(0)} mean ${gMean.toFixed(0)} vs medL ${medL.toFixed(0)}`);
       }
     }
   }
