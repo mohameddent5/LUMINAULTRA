@@ -14,7 +14,7 @@ const base = (over: Partial<GuideInput> = {}): GuideInput => ({
 const ok = evaluateGuide(base());
 check("a good frame passes every gate and is ready", ok.ready && ok.gates.every((g) => g.pass) && ok.gates.length === 11);
 check("checklist lists every gate with its measured value", gateChecklist(ok).length === 11 && gateChecklist(ok).every((c) => c.pass && c.value.length > 0));
-check("version tag is recorded", GUIDE_VERSION === "guide-1");
+check("version tag is recorded", GUIDE_VERSION === "guide-2");
 const far = evaluateGuide(base({ mouthWidth: 0.05 }));
 check("too far gives Move closer and blocks", !far.ready && /^Move a little closer/.test(far.cue) && far.blocking?.id === "distance");
 check("too close gives Move back a little", evaluateGuide(base({ mouthWidth: 0.7 })).cue === "Move back a little");
@@ -52,14 +52,14 @@ check("no pose at all counts as no face", evaluateGuide(base({ pose: null })).bl
 const turned = evaluateGuide(base({ head: head(10, 0, 0, 10), targetYawDeg: 10 }));
 check("session shot at 10 deg passes when the head is at 10 deg", turned.ready);
 check("the same head fails a straight-on shot", !evaluateGuide(base({ head: head(10), targetYawDeg: 0 })).ready);
-check("target shot too far turned says turn more", /more/.test(evaluateGuide(base({ head: head(2, 0, 0, 10), targetYawDeg: 10 })).cue));
+check("target shot too far turned says turn more", /more/.test(evaluateGuide(base({ head: head(0, 0, 0, 10), targetYawDeg: 12 })).cue));
 check("dark frame asks for more light", evaluateGuide(base({ luma: { mean: 40, clippedHigh: 0, clippedLow: 0, leftMean: 40, rightMean: 40 } })).blocking?.id === "light");
 check("blown highlights are glare", evaluateGuide(base({ luma: { mean: 150, clippedHigh: 0.2, clippedLow: 0, leftMean: 150, rightMean: 150 } })).blocking?.id === "glare");
 check("one dark side is a shadow", evaluateGuide(base({ luma: { mean: 130, clippedHigh: 0, clippedLow: 0, leftMean: 190, rightMean: 70 } })).blocking?.id === "shadow");
 check("a frame soft by both measures is refused", evaluateGuide(base({ sharpness: 2, tenengrad: 3 })).blocking?.id === "sharp");
 check("one focus measure passing is enough (weak Laplacian, strong edges)", evaluateGuide(base({ sharpness: 2, tenengrad: 20 })).ready);
 check("one focus measure passing is enough (weak edges, strong Laplacian)", evaluateGuide(base({ sharpness: 20, tenengrad: 2 })).ready);
-check("a mouth that moves relative to the face is refused", evaluateGuide(base({ jitterPct: 3 })).blocking?.id === "still");
+check("a mouth that moves relative to the face is refused", evaluateGuide(base({ jitterPct: GUIDE_LIMITS.maxJitterPct + 1 })).blocking?.id === "still");
 check("a mouth whose width keeps changing is refused", evaluateGuide(base({ widthJitterPct: 9 })).blocking?.id === "still");
 check("handheld micro-motion is not treated as movement", evaluateGuide(base({ jitterPct: 0.45, widthJitterPct: 2 })).ready);
 check("with no motion samples yet the gate does not block", evaluateGuide(base({ jitterPct: null, widthJitterPct: null })).ready);
@@ -103,7 +103,7 @@ const sides = lumaStats(new Uint8Array([0, 0, 200, 200, 100, 100, 100, 100]), 4,
 check("left and right means split the frame", sides.leftMean === 50 && sides.rightMean === 150 && sides.mean === 100);
 const c = conditionsOf(base({ pose: pose(2.345, 1, -1) }), new Date("2026-12-01T10:00:00Z"));
 check("conditions keep the guide version, time and measured values", c.guide === GUIDE_VERSION && c.at === "2026-12-01T10:00:00.000Z" && c.mouthWidth === 0.25 && c.poseSource === "matrix");
-check("conditions line states what was captured", /guide-1/.test(conditionsLine(c)) && /head 0 deg yaw/.test(conditionsLine(c)) && /25% of frame width/.test(conditionsLine(c)) && /focus/.test(conditionsLine(c)));
+check("conditions line states what was captured", /guide-2/.test(conditionsLine(c)) && /head 0 deg yaw/.test(conditionsLine(c)) && /25% of frame width/.test(conditionsLine(c)) && /focus/.test(conditionsLine(c)));
 check("conditions with no pose say n/a rather than a number", /n\/a/.test(conditionsLine(conditionsOf(base({ pose: null, head: null })))));
 check("stored head angles are the ones the gate judged, not the mesh proxy", (() => {
   const cc = conditionsOf(base({ pose: pose(7, -20, 3), head: head(1.5, 2, 0.5) }));
@@ -155,10 +155,10 @@ check("median ignores a single spike", medianOf([1, 1, 1, 50, 1]) === 1 && media
 const db = new GateDebounce(4, 2);
 const st = (gates: Gate[]) => gates.find((g) => g.id === "still")!.pass;
 db.apply(ok.gates);
-const blip = db.apply(evaluateGuide(base({ jitterPct: 3 })).gates);
+const blip = db.apply(evaluateGuide(base({ jitterPct: GUIDE_LIMITS.maxJitterPct + 1 })).gates);
 check("one bad frame does not flip a passing gate", st(blip) === true);
 let after3 = blip;
-for (let i = 0; i < 3; i++) after3 = db.apply(evaluateGuide(base({ jitterPct: 3 })).gates);
+for (let i = 0; i < 3; i++) after3 = db.apply(evaluateGuide(base({ jitterPct: GUIDE_LIMITS.maxJitterPct + 1 })).gates);
 check("a gate that stays bad flips after the debounce", st(after3) === false);
 const rec1 = db.apply(ok.gates);
 check("one good frame does not flip it straight back", st(rec1) === false);
@@ -172,7 +172,7 @@ for (let i = 0; i < 7; i++) tr.push(0.5 + i * 1e-5, 0.5, 0.4, 0.1);
 const steadyM = tr.read();
 check("a steady mouth reads almost no movement", steadyM.jitterPct! < 0.05 && steadyM.widthPct === 0);
 const tr2 = new MotionTracker(7);
-for (let i = 0; i < 7; i++) tr2.push(0.5 + (i % 2 ? 0.008 : -0.008), 0.5, 0.4, 0.1);
+for (let i = 0; i < 7; i++) tr2.push(0.5 + (i % 2 ? 0.024 : -0.024), 0.5, 0.4, 0.1);
 check("a wobbling mouth reads movement", tr2.read().jitterPct! > GUIDE_LIMITS.maxJitterPct);
 const tr3 = new MotionTracker(7);
 for (let i = 0; i < 7; i++) tr3.push(0.25 + (i % 2 ? 0.002 : -0.002), 0.25, 0.2, 0.05);

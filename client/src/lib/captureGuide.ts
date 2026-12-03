@@ -19,11 +19,13 @@ import type { PoseEstimate } from "./poseDepth";
 import type { HeadStraight } from "./headPose";
 import { laplacianVariance } from "./captureQuality";
 
-export const GUIDE_VERSION = "guide-1";
+export const GUIDE_VERSION = "guide-2";
 
 export const GUIDE_LIMITS = {
-  /** Largest head rotation accepted, degrees. Tighter than the 10 deg measurement-grade limit because the guide's job is to remove variation. */
-  maxYawDeg: 5,
+  /** Largest head rotation accepted, degrees. Tighter than the 10 deg measurement-grade limit because the guide's job is to remove variation.
+   * 5 -> 8 (guide-2): his Dec 2 guided attempt was locked out at -5.02 deg and the photo he then took by hand still read 8 teeth;
+   * a gate that refuses a usable frame over 0.02 deg is friction, not repeatability. 8 stays well inside the 10 deg grade. */
+  maxYawDeg: 8,
   /** Pitch is judged more loosely than yaw: the measurement grade allows 10, and holding a phone forces some pitch. */
   maxPitchDeg: 14,
   maxRollDeg: 6,
@@ -76,8 +78,11 @@ export const GUIDE_LIMITS = {
    * 0.6 -> 1.0 after his 3rd phone file: over 54 guide frames this gate failed on 28 (52%) and blocked first on 11, while the
    * sharp gate failed on none, and his one automatic capture passed at 0.38 and a near miss read 0.56. Real blur is still
    * caught by the sharp gate on the saved frame; the hold timer (1.2 s, 6 frames) and the pose gates are unchanged.
+   * 1.5 -> 3 (guide-2): his Dec 2 attempt sat at 2.71% with the shutter locked, and the hand-taken frame was sharp enough
+   * for a full 8-tooth reading. The still gate is a proxy for motion blur; the sharp gate plus the best-of-ten buffer catch
+   * real blur, so the proxy now only blocks a genuinely unsteady hold.
    */
-  maxJitterPct: 1.5,
+  maxJitterPct: 3,
   maxWidthJitterPct: 3,
   /** Diagnostic only (not a gate): the pixel frame-to-frame change, kept in the stored record. */
   maxMotion: 12,
