@@ -1,5 +1,15 @@
 # Open items
 
+## Batch 22 (Dec 3, builds c743e15-104940 and f3a46eb-105231): the patient step's hierarchy
+
+- The patient step was two identical rounded cards with the same padding. The name is the subject now: a large field
+  on a single rule, no box, at 2xl. Consent sits under a hairline with its label in the accent's small caps, checkbox
+  and text at reading size, and the assist line at xs. Verified at 390 and 1200 width.
+- Light theme: a borderless field on a rule was painting a full-width white bar across the page (the light theme's input
+  rule). It is transparent now.
+- Open: the photo step's two big buttons (open camera, choose photo) are still a symmetric pair of equal blocks; the
+  guided capture is the intended path and should be the one subject there.
+
 ## Batch 21 (Dec 3, build eb42be7-102901): the design is the subject, the check is a line
 
 - The photo-check card was a large bordered panel in green or amber, with a shield icon and a headline, sitting under the
