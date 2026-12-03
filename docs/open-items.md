@@ -1,5 +1,16 @@
 # Open items
 
+## Batch 21 (Dec 3, build eb42be7-102901): the design is the subject, the check is a line
+
+- The photo-check card was a large bordered panel in green or amber, with a shield icon and a headline, sitting under the
+  design and competing with it. It is one quiet line now: the tier chip, the one-line verdict, and the details behind
+  Photo notes, which opens by itself only when the photo did not pass.
+- The design outline lost its card chrome: the canvas sits on the page, with a small "proposal, not a result" note beside
+  its title. On a 390x844 phone the page height dropped from 1310 to 1196 px and the design is the loudest thing on the
+  screen (canvas top at y 479, fully above the fold).
+- Open: the remaining rounded cards on the photo step (name, consent) still share one radius and padding; the design
+  step is done.
+
 ## Batch 20 (Dec 3, build 19db7c2-101015): the visual system, per his checklist
 
 - One flat accent (deep teal) replaces every gradient. Gone: the hero's gradient orbs, its moving grid, its gradient
