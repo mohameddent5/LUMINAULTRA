@@ -31,11 +31,11 @@ export type CrownKind = "central" | "lateral" | "canine";
 /** Corner rounding at the incisal corners, share of the crown width. */
 export const CROWN_CORNER = 0.16;
 /** How much narrower the crown is at the gingival end than at its widest point, share of the width. */
-export const CROWN_CERVICAL_TAPER = 0.15;
+export const CROWN_CERVICAL_TAPER = 0.09;
 /** Height of the widest point above the incisal edge, share of the crown height. Low, as the references show. */
 export const CROWN_WIDEST_AT = 0.26;
 /** Width of the incisal edge, share of the crown's widest width. The references dome the edge in. */
-export const CROWN_EDGE_HALF = 0.82;
+export const CROWN_EDGE_HALF = 0.87;
 /** Incisal edge curvature depth (centre below the corners), share of the crown height. A canine gets a cusp instead. */
 export const CROWN_EDGE_CURVE = 0.05;
 
