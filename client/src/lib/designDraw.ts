@@ -290,6 +290,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
   }
   const WHLOG = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("whlog");
+  if (WHLOG) console.log(`EXTRAS n=${d.extra.length} pts=${d.extra.map((q) => q.length).join(",")}`);
   if (WHLOG) for (let ti = 0; ti < tc.length; ti++) {
     const q = tc[ti].pts, xs = q.map((v) => v.x), ys = q.map((v) => v.y);
     const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
