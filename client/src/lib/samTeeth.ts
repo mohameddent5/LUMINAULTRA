@@ -509,7 +509,9 @@ export async function samTeeth(
         const gMean = gSum / Math.max(1, gN);
         // two structural vetoes, measured on the dev photos (docs/open-items.md): a real tooth neighbour has a dark
         // interproximal shadow in the gap, and a real tooth is not bracketed by brighter tissue on both vertical sides
-        if (gMin > 0.7 * medL) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected bump ${c.x0}-${c.x1}, no dark gap (min ${gMin.toFixed(0)} > 0.7*${medL.toFixed(0)})`); continue; }
+        const gapCols = Math.abs(gx1 - gx0) + 1;
+        const gapMinCols = Math.max(4, Math.round(0.15 * medW));
+        if (gapCols >= gapMinCols && gMin > 0.7 * medL) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected bump ${c.x0}-${c.x1}, no dark gap (min ${gMin.toFixed(0)} > 0.7*${medL.toFixed(0)})`); continue; }
         if (aL > c.luma && bL > 1.2 * c.luma) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected bump ${c.x0}-${c.x1}, brighter tissue above (${aL.toFixed(0)}) and below (${bL.toFixed(0)}) than in (${c.luma.toFixed(0)})`); continue; }
         if (cred > rt * 1.3) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected a ${c.width} px bump at ${c.x0}-${c.x1}, too red (${cred.toFixed(3)} > frame ${(rt * 1.3).toFixed(3)}; row-med ${medRed.toFixed(3)})`); continue; }
         const cx2 = (c.x0 + c.x1) / 2;
