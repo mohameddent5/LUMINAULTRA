@@ -8,7 +8,7 @@ photos, never on the locked frames (ex20-27).
 
 | Set | Source | Count | Labels |
 |---|---|---|---|
-| Synthetic training | synth.py mouths (seeds 0-35), run through the real finder | 36 mouths, 360 candidate masks, 219 teeth | exact: a candidate is a tooth when its centre falls inside a synthetic tooth box and its width is within 0.55-1.6 of that box |
+| Synthetic training | synth.py mouths (seeds 0-49), run through the real finder | 50 mouths, 495 candidate masks, 299 teeth | exact: a candidate is a tooth when its centre falls inside a synthetic tooth box and its width is within 0.55-1.6 of that box |
 | Real test | dev photos ex2-ex12 (10 frames) | 116 candidate masks, 37 teeth | a candidate is a tooth when its left and right edges each land within 16 px of a dev truth border |
 
 Coordinates: the finder stores candidate masks in the mouth crop's frame. The diagnostic dump
@@ -30,19 +30,23 @@ the synthetic candidates only, then applied to the real candidates.
 | Gate | Precision | Recall | Selected |
 |---|---|---|---|
 | Hand gate | 0.516 | 0.865 | 62 of 116 |
-| Learned, threshold 0.3 | 0.439 | 0.973 | 82 |
-| Learned, threshold 0.4 | 0.455 | 0.946 | 77 |
-| Learned, threshold 0.5 | 0.466 | 0.919 | 73 |
-| Learned, threshold 0.6 | 0.478 | 0.865 | 67 |
-| Learned, threshold 0.7 | 0.491 | 0.757 | 57 |
-| Learned, threshold 0.8 | 0.520 | 0.703 | 50 |
+| Learned, threshold 0.3 | 0.432 | 0.946 | 81 |
+| Learned, threshold 0.4 | 0.449 | 0.946 | 78 |
+| Learned, threshold 0.5 | 0.473 | 0.946 | 74 |
+| Learned, threshold 0.6 | 0.462 | 0.811 | 65 |
+| Learned, threshold 0.7 | 0.500 | 0.811 | 60 |
+| Learned, threshold 0.8 | 0.435 | 0.541 | 46 |
 
 The model above includes the neighbour features (gap to the nearest candidate on each side, how
 many candidates share the vertical band, width ratio to those neighbours). At the same recall as
 the hand gate (0.865) it reaches precision 0.478 against 0.516; the only point above the hand
-gate's precision (0.520 at threshold 0.8) gives up 16 points of recall. Growing the training set
-from 21 to 36 mouths moved precision at matched recall from 0.467 to 0.478, so the trend is
-upward but slow, and the hand gate is still ahead.
+gate's precision (0.520 at threshold 0.8) gives up 16 points of recall. Data volume does not close the gap. Precision at matched recall was 0.467 at 21 mouths, 0.478 at
+36 and 0.473 at 50: flat within noise. The hand gate stays ahead at 0.516.
+
+Verdict after three sizes: the learned gate does not beat the hand gate on real photos, and more
+synthetic mouths do not change that. The limit is the synthetic-to-real gap, not the amount of
+training data. This item is closed; the effort is better spent where the measured gap is larger
+(candidate generation and contour snapping), and the hand gate stays.
 
 ## Conclusion
 
