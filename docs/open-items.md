@@ -1262,3 +1262,20 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
 - What the right-hand contour actually is, is a judgement: it is about one tooth width beyond the canine, isolated, sitting
   at the mouth corner, and could be a partly visible premolar or the corner shadow. A distance rule cannot tell those apart,
   and these outlines are display-only (never measured), so the right move is to ask rather than hide a possible tooth.
+
+### Gate training: closed at 50 synthetic mouths (Dec 3, 15:35)
+
+- Built the honest training set: synth.py mouths run through the real finder, candidates labelled exactly from the
+  synthetic masks (50 mouths, 495 candidates, 299 teeth), tested on 10 real dev photos (116 candidates, 37 teeth).
+- Result: precision at matched recall 0.467 (21 mouths), 0.478 (36), 0.473 (50). Flat. Hand gate 0.516 with the same
+  recall. The learned gate never wins on both, so it is closed and the hand gate stays. Details in docs/gate-training.md.
+- What would reopen it: real-photo textures in the renderer, or enough of the owner's own labelled frames to fine-tune on.
+  Until then, candidate generation and contour snapping are where the measured gap actually is.
+
+### Verification debt after the reason-code change (Dec 3, 15:40)
+
+- The reason codes and the six-outline design were verified on a phone capture of the live card (build 0766a97-143143).
+- The soft-photo sentence is NOT yet seen rendered. Two attempts with a deliberately softened copy of a photo both stopped
+  before the Share step in the harness ("no report-view"), so either the app refuses a soft frame before that step or the
+  flow stalls on it. The owner's own card (case 4da4641507) shows the warning line, so the path is reachable in the app.
+  Next attempt: find the refusal reason in the page text at that step rather than guessing at blur strength.
