@@ -5,12 +5,6 @@ import { fitCrown, crownPoly, crownSilhouette, crownProportions, type CrownKind 
 /** Following the mask silhouette instead of the fitted crown: measured on a real photo it reads as blobs, not crowns. */
 const CROWN_SILHOUETTE_ON = false;
 
-/** Where two neighbouring crowns leave a gap narrower than this fraction of the narrower crown, both sides move to the
- * middle of the gap so the pair shares one contact, as the references draw it. Raised from 0.25 after the design view
- * still read as six separate boxes against the reference plates: on his photos the interproximal gaps sit between a
- * quarter and a third of a crown width, so the old threshold left most contacts open. */
-const CONTACT_CLOSE_FRAC = 0.4;
-
 type G = CanvasRenderingContext2D;
 
 /** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
@@ -283,10 +277,10 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
   const ord0 = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
   const xbR: (number | null)[] = tc.map(() => null), xbL: (number | null)[] = tc.map(() => null);
-  for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < CONTACT_CLOSE_FRAC * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xbR[ord0[k]] = m; xbL[ord0[k + 1]] = m; } }
+  for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.25 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xbR[ord0[k]] = m; xbL[ord0[k + 1]] = m; } }
   if (cleanIdeal) {
     const ord = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
-    for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < CONTACT_CLOSE_FRAC * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
+    for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
   }
   for (let ti = 0; ti < tc.length; ti++) {
     const t = tc[ti];

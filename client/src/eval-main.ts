@@ -100,37 +100,6 @@ let lastCanvas: HTMLCanvasElement | null = null;
   return c.toDataURL("image/png");
 };
 /** Numbers behind the crown preview: the fitted box per tooth against the design's own incisal edge. */
-/** Prototype only: the clean drawing plus a thin inner enamel line per crown, to judge whether it reads at this size. */
-(globalThis as { __innerTest?: () => string | null }).__innerTest = () => {
-  if (!lastInp || !lastCanvas) return null;
-  const d = autoDesign(lastInp, lastCanvas, undefined);
-  if (!d) return null;
-  setCleanIdeal(true);
-  const c = document.createElement("canvas");
-  c.width = lastCanvas.width; c.height = lastCanvas.height;
-  const g = c.getContext("2d")!;
-  g.drawImage(lastCanvas, 0, 0);
-  drawDesignOverlay(g, d, c.width, c.height, Math.max(1.1, c.width / 420), false, false, false, { w: c.width, h: c.height }, false, true);
-  setCleanIdeal(false);
-  const lw = Math.max(1.1, c.width / 420);
-  g.save(); g.strokeStyle = "rgba(255,255,255,0.55)"; g.lineWidth = lw * 0.5; g.lineJoin = "round";
-  for (const t of d.teeth) {
-    // the line the reference plates draw: one inner enamel line per crown, down its own long axis, bowed slightly
-    const xs = t.poly.map((q) => q.x);
-    const w = Math.max(...xs) - Math.min(...xs);
-    const ax = t.edge.x - t.zenith.x, ay = t.edge.y - t.zenith.y, L = Math.hypot(ax, ay) || 1;
-    const ux = ax / L, uy = ay / L, nx = -uy, ny = ux;
-    const p1x = t.zenith.x + ux * 0.22 * L, p1y = t.zenith.y + uy * 0.22 * L;
-    const p2x = t.edge.x - ux * 0.18 * L, p2y = t.edge.y - uy * 0.18 * L;
-    const c1x = p1x + (p2x - p1x) * 0.45 + nx * 0.14 * w, c1y = p1y + (p2y - p1y) * 0.45 + ny * 0.14 * w;
-    const c2x = p1x + (p2x - p1x) * 0.85 - nx * 0.05 * w, c2y = p1y + (p2y - p1y) * 0.85 - ny * 0.05 * w;
-    g.beginPath(); g.moveTo(p1x + nx * 0.10 * w, p1y + ny * 0.10 * w);
-    g.bezierCurveTo(c1x, c1y, c2x, c2y, p2x - nx * 0.02 * w, p2y - ny * 0.02 * w); g.stroke();
-  }
-  g.restore();
-  return c.toDataURL("image/png");
-};
-
 (globalThis as { __crownDiag?: () => unknown }).__crownDiag = () => {
   if (!lastInp || !lastCanvas) return null;
   const d = autoDesign(lastInp, lastCanvas, undefined);
