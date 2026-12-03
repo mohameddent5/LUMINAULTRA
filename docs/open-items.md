@@ -1174,3 +1174,14 @@ and the 11 references before shipping, and a half-applied spline change would be
 - The crown polygon was drawn with straight lineTo between its ~30 points, so every joint read as a corner at 25-35 px crown
   widths. It is now drawn as a quadratic through each vertex (half-segment cut), which rounds the incisal and cervical
   corners; the sides and the incisal edge stay where the crown model put them. Shape and measurements unchanged.
+
+### Eval harness: wasm backend unreachable on a fresh vite dev server (Dec 3, 11:50)
+
+- `node ~/e2e/outerneg.mjs` (and any script calling `window.__sam` directly) fails on a fresh `npx vite dev --port 5058`
+  with "no available backend found ... Failed to fetch dynamically imported module: /ort/ort-wasm-simd-threaded.mjs?import",
+  even after clearing `node_modules/.vite`. The earlier successful runs on :5058 were answered by a server left over from a
+  previous session, not by a freshly started one. So a finder experiment cannot be run until the eval page is served the way
+  it was before: either keep one long-lived eval server up for the whole session, or find how the ort wasm path was set.
+- Consequence: the outer-probe negatives experiment (name the accepted teeth as negatives when probing outward, plus two
+  extra vertical offsets) is written down here but NOT implemented or measured. It is the next finder experiment: the
+  merge-gap pass already uses negatives and took a row from nothing to complete, and the outer probe does not use them.
