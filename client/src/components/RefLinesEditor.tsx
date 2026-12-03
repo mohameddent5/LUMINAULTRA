@@ -93,15 +93,18 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         const fs = Math.min(base, t.bw / 4.8);
         const wh = t.bw / Math.max(1, t.bh);
         const w1 = ppm ? `${(t.bw / ppm).toFixed(1)}mm` : cwPx ? `${Math.round((t.bw / cwPx) * 100)}%` : "";
-        const two = fs >= 8;
-        const f2 = Math.max(6, Math.min(base, two ? fs : t.bw / 3.2));
+        const f2 = Math.max(6, Math.min(base, fs));
         g.font = `600 ${f2}px sans-serif`;
+        // One number per tooth on the photo: the width. The width/height ratio used to be printed as a second line under
+        // every tooth, which put two stacked numbers under each of six teeth on top of a clinical photo. It is not lost:
+        // the same ratio, per tooth, is in the "Per-tooth widths and heights" table right under this picture, and the
+        // colour of the width still flags a ratio outside the normal band.
         g.fillStyle = "rgba(15,23,42,0.75)";
-        g.fillRect(cxp - t.bw / 2 + 1, yb + 3, t.bw - 2, (two ? 2 : 1) * f2 + 4);
+        g.fillRect(cxp - t.bw / 2 + 1, yb + 3, t.bw - 2, f2 + 4);
         g.fillStyle = Math.abs(wh - 0.75) > 0.12 ? "#fcd34d" : "#e2e8f0";
         g.fillText(w1, cxp, yb + 3 + f2);
         const odd = wh < 0.5 || wh > 1.15; // box is probably merged, split or includes gum: not a usable ratio
-        if (odd) { g.fillStyle = "#f87171"; g.fillText("check by eye", cxp, yb + 3 + (two ? 2 : 1) * f2 + (two ? 0 : f2)); } else if (two) g.fillText(`W/H ${Math.round(wh * 100)}%`, cxp, yb + 3 + 2 * f2);
+        if (odd) { g.fillStyle = "#f87171"; g.fillText("check by eye", cxp, yb + 3 + 2 * f2 + 2); }
       }
     }
   }, [lines, src, showW, mm]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -195,7 +198,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         <button type="button" className="underline text-base min-h-[44px] disabled:opacity-40" onClick={redo} disabled={!redoStack.current.length} data-testid="reflines-redo">Redo</button>
         <button type="button" className="underline text-base min-h-[44px]" onClick={reset} data-testid="reflines-reset">Reset</button>
         <button type="button" className="underline text-base min-h-[44px]" onClick={exportPng} data-testid="reflines-export">Save image</button>
-        <label className="text-base flex items-center gap-2"><input type="checkbox" checked={showW} onChange={(e) => setShowW(e.target.checked)} data-testid="reflines-widths" />Tooth widths and W/H</label>
+        <label className="text-base flex items-center gap-2"><input type="checkbox" checked={showW} onChange={(e) => setShowW(e.target.checked)} data-testid="reflines-widths" />Tooth widths (W/H per tooth is in the table below)</label>
       </div>
       {adjusted && (
         <p className="text-base text-amber-600" data-testid="reflines-adjusted">
