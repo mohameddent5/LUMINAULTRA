@@ -1000,3 +1000,15 @@ Current output gaps, worst first:
 
 Not changed this run (deliberate): shape rendering is a rendering change that must be verified against the PDF export
 and the 11 references before shipping, and a half-applied spline change would be worse than none.
+
+### Crown-model outline: state at handoff (Dec 3, 07:50)
+
+- `client/src/lib/crownShape.ts` + `script/test-crown.ts` (test:crown) are in and tested: fitCrown (position, width,
+  height, tilt from a mask, tilt clamped +-6 deg) and crownPoly (near-vertical sides, flat edge with rounded corners,
+  18% cervical taper, scalloped top, cusp for a canine), normalised to the fitted box.
+- Visual check that works: eval hook `window.__drawCrown()` draws the fitted crowns over the last __metrics frame
+  (e2e/drawcheck.mjs writes it). On Mohamed's photo the crowns look like his references, unlike the current spline.
+- `drawClean` has the switch (`cleanCrown`, default OFF, manual contours always win) but when it was flipped ON the
+  eval preview looked unchanged, so the preview is not reaching that branch (or the flag is not read where expected).
+  Debug there first: log inside the branch, or check whether the preview draws through `drawDesignOverlay(..., clean)`
+  at all. Do not ship the flag until the preview and the PDF export both show crowns.
