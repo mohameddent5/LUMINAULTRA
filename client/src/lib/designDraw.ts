@@ -284,6 +284,12 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     const ord = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
     for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
   }
+  const WHLOG = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("whlog");
+  if (WHLOG) for (let ti = 0; ti < tc.length; ti++) {
+    const q = tc[ti].pts, xs = q.map((v) => v.x), ys = q.map((v) => v.y);
+    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+    console.log(`OUTL i=${ti} fdi=${tc[ti].fdi} n=${q.length} x0=${Math.min(...xs).toFixed(0)} x1=${Math.max(...xs).toFixed(0)} y0=${Math.min(...ys).toFixed(0)} y1=${Math.max(...ys).toFixed(0)} w=${w.toFixed(0)} h=${h.toFixed(0)} wh=${(w / h).toFixed(2)}`);
+  }
   for (let ti = 0; ti < tc.length; ti++) {
     const t = tc[ti];
     if (cleanIdeal) {
