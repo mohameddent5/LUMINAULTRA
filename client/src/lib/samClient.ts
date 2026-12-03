@@ -44,7 +44,7 @@ function plans(): Plan[] {
   ];
 }
 
-function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
+function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
   resetSam();
   const w = get();
   if (!w) return Promise.reject(Object.assign(new Error("workers unavailable"), { stage: "start" }));
@@ -63,7 +63,7 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
     const onErr = (e: ErrorEvent) => { done(); reject(Object.assign(new Error(`worker crashed: ${e.message || "no message"}`), { stage: "worker" })); };
     w.addEventListener("message", on);
     w.addEventListener("error", onErr);
-    w.postMessage({ type: "run", id, bitmap, roi }, [bitmap]);
+    w.postMessage({ type: "run", id, bitmap, roi, mouth: mouth || null }, [bitmap]);
   }));
 }
 
@@ -86,7 +86,7 @@ function withStall<T>(start: (touch: () => void) => Promise<T>, firstMs: number,
  * input, then the page itself at the smallest input. The first try that finishes wins. Every failure is recorded
  * in samReport with its stage. Throws only when all tries failed (the last error carries the report).
  */
-export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
+export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
   // test hook for the failure states: localStorage dbgSamFail = "fail" (engine error) or "hang" (never finishes)
   const dbg = typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamFail") : null;
   if (dbg === "fail") throw new Error("test: engine failed");
@@ -102,12 +102,12 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
     try {
       if (i < Number(typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamAttemptFail") : 0)) throw Object.assign(new Error("test: simulated failure"), { stage: "encoding the photo (test)" });
       let res: SamTeeth | null;
-      if (p.worker) res = await withStall((touch) => runInWorker(p, canvas, roi, (f) => { touch(); onProgress?.(f); }), p.limitMs, 40000, HARD_MS);
+      if (p.worker) res = await withStall((touch) => runInWorker(p, canvas, roi, (f) => { touch(); onProgress?.(f); }, mouth), p.limitMs, 40000, HARD_MS);
       else {
         resetSam();
         const g = globalThis as { __samThreads?: number; __samSide?: number };
         g.__samSide = p.side; (globalThis as { __samDF?: number }).__samDF = curDf(); if (p.threads) g.__samThreads = p.threads;
-        res = await withStall((touch) => samTeethRobust(canvas, roi, (f) => { touch(); onProgress?.(f); }), p.limitMs, 40000, HARD_MS);
+        res = await withStall((touch) => samTeethRobust(canvas, roi, (f) => { touch(); onProgress?.(f); }, mouth), p.limitMs, 40000, HARD_MS);
         samReport.perf = getPerf();
       }
       samReport.attempts.push({ label: p.label, ok: true, ms: Math.round(performance.now() - t0) });

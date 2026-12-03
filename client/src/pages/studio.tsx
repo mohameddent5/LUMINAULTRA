@@ -794,7 +794,9 @@ export async function refineWithSam(g: Graded, onProgress?: (f: number) => void)
     // bright plastic retractors exactly where the row ends, and the profile cannot tell them from a shadowed premolar
     // (measured on ex13: it added three teeth on the retractor). So that case keeps the old reading.
     (globalThis as { __samEndProfile?: number }).__samEndProfile = g.analysis.face && !g.analysis.close ? 1 : 0;
-    const sam = await samRead(sc, roi, onProgress);
+    // the inner-lip contour lets the reading tell a shadowed corner tooth from cheek past the lip corner
+    const mouth = g.analysis.face && !g.analysis.close ? g.analysis.polygon.map((p) => ({ x: p.x * k0, y: p.y * k0 })) : null;
+    const sam = await samRead(sc, roi, onProgress, mouth);
     lastEndProfileAdded = sam?.endProfileAdded ?? 0;
     const k = k0 * (sam?.scale ?? 1);
     if (!sam) { perfLog("reading ended with no usable tooth row on any pass"); return { ...g, sam: null }; }

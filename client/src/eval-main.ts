@@ -262,7 +262,7 @@ let lastCanvas: HTMLCanvasElement | null = null;
   const xs = g.analysis.polygon.map((p) => p.x * k0), ys = g.analysis.polygon.map((p) => p.y * k0);
   const mw = Math.max(...xs) - Math.min(...xs), mh = Math.max(...ys) - Math.min(...ys);
   const roi = g.analysis.close ? null : { x: Math.min(...xs) - mw * 0.1, y: Math.min(...ys) - mh * 0.3, w: mw * 1.2, h: mh * 1.6 };
-  const r = await samTeethRobust(c, roi);
+  const r = await samTeethRobust(c, roi, undefined, g.analysis.close ? null : g.analysis.polygon);
   return { roi, count: r?.count ?? null, boxes: r?.boxes ?? null, perf: ((globalThis as { __samPerf?: string[] }).__samPerf || []).filter((x) => /outer|pool|pass|row/.test(x)) };
 };
 

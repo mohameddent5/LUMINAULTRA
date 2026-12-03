@@ -109,6 +109,7 @@ export async function samTeeth(
   canvas: Cvs,
   roi?: SamBox | null,
   onProgress?: (f: number) => void,
+  mouth?: { x: number; y: number }[] | null,
 ): Promise<SamTeeth | null> {
   const t0 = performance.now();
   const { enc, dec } = await load();
@@ -177,6 +178,18 @@ export async function samTeeth(
   // masks are produced at half size: 4x less work in the decoder, the gates and the dedupe
   const Q = 0.5;
   const ow = Math.round(sw * Q), oh = Math.round(sh * Q);
+  // inner-lip contour in working space, when the caller has a face reading: the one reliable cheek/tooth separator at the
+  // mouth corner. A shadowed end tooth sits inside the mouth opening; a bright cheek bump past the corner does not.
+  const mouthC = mouth && mouth.length >= 3 ? mouth.map((p) => ({ x: ((p.x - rx) * ow) / rw, y: (p.y - ry) * oh / rh })) : null;
+  const inMouth = (x: number, y: number): boolean => {
+    if (!mouthC) return false;
+    let inside = false;
+    for (let i = 0, j = mouthC.length - 1; i < mouthC.length; j = i++) {
+      const a = mouthC[i], b = mouthC[j];
+      if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    }
+    return inside;
+  };
   const n = ow * oh;
   const hc = mkCanvas();
   hc.width = ow; hc.height = oh;
@@ -512,7 +525,7 @@ export async function samTeeth(
         const gapCols = Math.abs(gx1 - gx0) + 1;
         const gapMinCols = Math.max(4, Math.round(0.15 * medW));
         if (gapCols >= gapMinCols && gMin > 0.7 * medL) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected bump ${c.x0}-${c.x1}, no dark gap (min ${gMin.toFixed(0)} > 0.7*${medL.toFixed(0)})`); continue; }
-        if (aL > c.luma && bL > 1.2 * c.luma) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected bump ${c.x0}-${c.x1}, brighter tissue above (${aL.toFixed(0)}) and below (${bL.toFixed(0)}) than in (${c.luma.toFixed(0)})`); continue; }
+        if (aL > c.luma && bL > 1.2 * c.luma && !inMouth((c.x0 + c.x1) / 2, rowAt((c.x0 + c.x1) / 2))) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected bump ${c.x0}-${c.x1}, brighter tissue above (${aL.toFixed(0)}) and below (${bL.toFixed(0)}) than in (${c.luma.toFixed(0)}), outside the mouth`); continue; }
         if (cred > rt * 1.3) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected a ${c.width} px bump at ${c.x0}-${c.x1}, too red (${cred.toFixed(3)} > frame ${(rt * 1.3).toFixed(3)}; row-med ${medRed.toFixed(3)})`); continue; }
         const cx2 = (c.x0 + c.x1) / 2;
         const k = await decodeAt(cx2 / ow, Math.min(0.98, Math.max(0.02, rowAt(cx2) / oh)), 0.6);
@@ -699,12 +712,12 @@ function mergeExtra(a: SamTeeth, b: SamTeeth): SamTeeth {
   perfLog(`enhanced merge added ${add.length} tooth/teeth`);
   return { ...a, labels, count: recs.length, boxes: recs.map((r) => r.bx), borders: groups.map((g) => g.reduce((p, q) => p + q, 0) / g.length) };
 }
-export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void): Promise<SamTeeth | null> {
+export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
   (globalThis as { __samPerf?: string[] }).__samPerf = [];
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
-  const first = await samTeeth(canvas, roi, onProgress);
+  const first = await samTeeth(canvas, roi, onProgress, mouth);
   if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
     const g = globalThis as { __enh?: number }; g.__enh = 1;
     try { const e = await samTeeth(canvas, roi); if (e) return mergeExtra(first, e); } catch { /* keep the first result */ } finally { g.__enh = 0; }
@@ -713,7 +726,7 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
   if (underBudget()) {
     onProgress?.(1.5);
     const g = globalThis as { __sharpen?: boolean }; g.__sharpen = true;
-    try { const sh = await samTeeth(canvas, roi); if (sh && sh.count >= MIN_FALLBACK_TEETH) return sh; } finally { g.__sharpen = false; }
+    try { const sh = await samTeeth(canvas, roi, undefined, mouth); if (sh && sh.count >= MIN_FALLBACK_TEETH) return sh; } finally { g.__sharpen = false; }
   }
   const scaled = (f: number) => {
     const c2 = mkCanvas();
@@ -724,7 +737,7 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
   for (const f of [0.8, 1.25]) {
     if (!underBudget()) break;
     onProgress?.(1.5); // sentinel: the first pass is over and a retry has started (the screen says so instead of sitting on 100%)
-    const r = await samTeeth(scaled(f), roi ? { x: roi.x * f, y: roi.y * f, w: roi.w * f, h: roi.h * f } : null);
+    const r = await samTeeth(scaled(f), roi ? { x: roi.x * f, y: roi.y * f, w: roi.w * f, h: roi.h * f } : null, undefined, mouth ? mouth.map((p) => ({ x: p.x * f, y: p.y * f })) : null);
     if (r && r.count >= MIN_FALLBACK_TEETH) return { ...r, scale: f };
   }
   if (!roi && underBudget()) {
