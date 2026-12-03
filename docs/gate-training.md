@@ -8,7 +8,7 @@ photos, never on the locked frames (ex20-27).
 
 | Set | Source | Count | Labels |
 |---|---|---|---|
-| Synthetic training | synth.py mouths (seeds 0-20), run through the real finder | 21 mouths, 184 candidate masks, 117 teeth | exact: a candidate is a tooth when its centre falls inside a synthetic tooth box and its width is within 0.55-1.6 of that box |
+| Synthetic training | synth.py mouths (seeds 0-35), run through the real finder | 36 mouths, 360 candidate masks, 219 teeth | exact: a candidate is a tooth when its centre falls inside a synthetic tooth box and its width is within 0.55-1.6 of that box |
 | Real test | dev photos ex2-ex12 (10 frames) | 116 candidate masks, 37 teeth | a candidate is a tooth when its left and right edges each land within 16 px of a dev truth border |
 
 Coordinates: the finder stores candidate masks in the mouth crop's frame. The diagnostic dump
@@ -30,10 +30,19 @@ the synthetic candidates only, then applied to the real candidates.
 | Gate | Precision | Recall | Selected |
 |---|---|---|---|
 | Hand gate | 0.516 | 0.865 | 62 of 116 |
-| Learned, threshold 0.4 | 0.420 | 1.000 | 88 |
-| Learned, threshold 0.5 | 0.444 | 0.973 | 81 |
-| Learned, threshold 0.6 | 0.467 | 0.946 | 75 |
-| Learned, threshold 0.7 | 0.472 | 0.919 | 72 |
+| Learned, threshold 0.3 | 0.439 | 0.973 | 82 |
+| Learned, threshold 0.4 | 0.455 | 0.946 | 77 |
+| Learned, threshold 0.5 | 0.466 | 0.919 | 73 |
+| Learned, threshold 0.6 | 0.478 | 0.865 | 67 |
+| Learned, threshold 0.7 | 0.491 | 0.757 | 57 |
+| Learned, threshold 0.8 | 0.520 | 0.703 | 50 |
+
+The model above includes the neighbour features (gap to the nearest candidate on each side, how
+many candidates share the vertical band, width ratio to those neighbours). At the same recall as
+the hand gate (0.865) it reaches precision 0.478 against 0.516; the only point above the hand
+gate's precision (0.520 at threshold 0.8) gives up 16 points of recall. Growing the training set
+from 21 to 36 mouths moved precision at matched recall from 0.467 to 0.478, so the trend is
+upward but slow, and the hand gate is still ahead.
 
 ## Conclusion
 
