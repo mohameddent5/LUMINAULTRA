@@ -1,99 +1,76 @@
-import { useEffect, useRef } from "react";
-// Lumina Ultra landing hero. Pure SVG/CSS + one pointer handler (CSS variables, no re-render).
-// Abstract smile only: no photos, no faces. Reduced-motion: static. Arabic copy not natively reviewed.
+import { crownPoly } from "@/lib/crownShape";
+
+// Landing hero (Dec 3): one line about what the tool does, and the drawing vocabulary the design view actually uses,
+// drawn by the same crown code the app draws with. No gradient, no glow, no orbs, no scan animation, no marketing
+// paragraph, no three-card row: Mohamed's rule is nothing overstuffed and nothing that reads as AI-designed. Arabic
+// copy is carried over unchanged and not re-authored.
 const COPY = {
   en: {
     kicker: "Digital smile design",
-    words: ["Design", "the", "smile.", "Read", "it", "in", "seconds."],
+    head: "Design the smile. Read it in seconds.",
     sub: "Point the camera. Lumina Ultra traces the teeth, proposes a design and prints the report. A visual aid for the dentist, who reviews every result.",
     steps: [
-      ["01", "Trace", "Tooth borders, midline and smile line from the live camera."],
-      ["02", "Design", "An idealized proposal, with the measured differences listed apart."],
-      ["03", "Report", "Ranges with their basis, one printable page, PNG and SVG export."],
+      ["01", "Trace", "tooth borders, midline, smile line"],
+      ["02", "Design", "a proposal, with the differences listed apart"],
+      ["03", "Report", "one page, PNG and SVG"],
     ],
-    live: "Live trace",
+    live: "The outline, the midline and the smile arc, as the design view draws them",
   },
   ar: {
     kicker: "تصميم الابتسامة الرقمي",
-    words: ["صمّم", "الابتسامة.", "اقرأها", "في", "ثوانٍ."],
+    head: "صمّم الابتسامة. اقرأها في ثوانٍ.",
     sub: "وجّه الكاميرا. لومينا ألترا تتتبّع الأسنان وتقترح تصميمًا وتطبع التقرير. أداة بصرية مساعدة للطبيب، والطبيب يراجع كل نتيجة.",
     steps: [
-      ["01", "التتبّع", "حدود الأسنان والخط الأوسط وخط الابتسامة من الكاميرا المباشرة."],
-      ["02", "التصميم", "اقتراح مثالي، مع الفروق المقاسة في قائمة منفصلة."],
-      ["03", "التقرير", "نطاقات مع أساسها، صفحة واحدة للطباعة، وتصدير PNG وSVG."],
+      ["01", "التتبّع", "حدود الأسنان والخط الأوسط وخط الابتسامة"],
+      ["02", "التصميم", "اقتراح مثالي، مع الفروق المقاسة في قائمة منفصلة"],
+      ["03", "التقرير", "صفحة واحدة للطباعة، وتصدير PNG وSVG"],
     ],
-    live: "تتبّع مباشر",
+    live: "الحدود والخط الأوسط وقوس الابتسامة، كما يرسمها عرض التصميم",
   },
 } as const;
 
+const TEETH: { cx: number; w: number; h: number }[] = [
+  { cx: 60, w: 26, h: 44 },
+  { cx: 92, w: 24, h: 40 },
+  { cx: 124, w: 30, h: 48 },
+  { cx: 158, w: 30, h: 48 },
+  { cx: 190, w: 24, h: 40 },
+  { cx: 222, w: 26, h: 44 },
+];
+
+const path = (cx: number, w: number, h: number) => {
+  const pts = crownPoly({ cx, cy: 74, w, h, tiltDeg: 0 }, "central", 8);
+  return `M${pts.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" L")} Z`;
+};
+
 export default function Hero({ lang }: { lang: "en" | "ar" }) {
   const c = COPY[lang] ?? COPY.en;
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const mv = (e: PointerEvent) => {
-      const r = el.getBoundingClientRect();
-      el.style.setProperty("--px", String(((e.clientX - r.left) / r.width - 0.5).toFixed(3)));
-      el.style.setProperty("--py", String(((e.clientY - r.top) / r.height - 0.5).toFixed(3)));
-    };
-    el.addEventListener("pointermove", mv);
-    const io = new IntersectionObserver((es) => es.forEach((x) => x.isIntersecting && x.target.classList.add("in")), { threshold: 0.2 });
-    el.querySelectorAll(".reveal").forEach((n) => io.observe(n));
-    return () => { el.removeEventListener("pointermove", mv); io.disconnect(); };
-  }, [lang]);
-  const teeth = [[88, 112, 22, 42, "6.1"], [114, 100, 26, 54, "7.0"], [146, 92, 32, 64, "8.4"], [186, 92, 32, 64, "8.5"], [222, 100, 26, 54, "7.0"], [252, 112, 22, 42, "6.0"]] as const;
   return (
-    <div ref={ref} className="lhero relative overflow-hidden rounded-[2rem] mb-8" data-testid="hero">
-      <div className="lhero-grid" aria-hidden />
-      <div className="lhero-orb a" aria-hidden /><div className="lhero-orb b" aria-hidden /><div className="lhero-orb c" aria-hidden />
-      <div className="relative grid gap-8 lg:grid-cols-[1.15fr_1fr] items-center p-6 sm:p-12">
+    <section className="lhero rounded-lg mb-8 px-5 py-6 sm:px-8 sm:py-7" data-testid="hero">
+      <div className="grid gap-6 lg:grid-cols-[1.05fr_1fr] items-center">
         <div>
-          <p className="lhero-kicker inline-flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase">
-            <span className="lhero-dot" aria-hidden />{c.kicker}
-          </p>
-          <h1 className="mt-4 font-heading font-extrabold text-[2.6rem] sm:text-7xl leading-[0.98] tracking-tight">
-            {c.words.map((w, i) => (
-              <span key={i} className="inline-block overflow-hidden align-bottom me-[0.25em]">
-                <span className="kin inline-block" style={{ animationDelay: `${0.1 + i * 0.09}s` }}>
-                  <span className={i === c.words.length - 1 || w === "smile." || w === "الابتسامة." ? "lhero-grad" : ""}>{w}</span>
-                </span>
-              </span>
-            ))}
-          </h1>
-          <p className="mt-5 text-base sm:text-lg lhero-sub max-w-prose rise" style={{ animationDelay: ".9s" }}>{c.sub}</p>
+          <p className="lhero-kicker text-xs font-semibold tracking-[0.2em] uppercase">{c.kicker}</p>
+          <h1 className="mt-3 font-heading text-2xl sm:text-[2.1rem] font-semibold leading-tight tracking-tight">{c.head}</h1>
+          <p className="mt-3 text-base lhero-sub max-w-prose">{c.sub}</p>
         </div>
-        <div className="lhero-stage" style={{ transform: "perspective(900px) rotateX(calc(var(--py,0)*-6deg)) rotateY(calc(var(--px,0)*8deg))" }}>
-          <svg viewBox="0 0 340 190" className="w-full h-auto" aria-hidden>
-            <defs>
-              <linearGradient id="lg1" x1="0" x2="1"><stop offset="0" stopColor="#22d3ee" /><stop offset=".6" stopColor="#8b5cf6" /><stop offset="1" stopColor="#f0abfc" /></linearGradient>
-              <linearGradient id="scan" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#22d3ee" stopOpacity="0" /><stop offset=".5" stopColor="#22d3ee" stopOpacity=".55" /><stop offset="1" stopColor="#22d3ee" stopOpacity="0" /></linearGradient>
-              <clipPath id="clipT">{teeth.map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={w / 2.3} />)}</clipPath>
-            </defs>
-            <path className="draw" pathLength={1} d="M24 128 Q170 16 316 128" stroke="url(#lg1)" strokeWidth="3" fill="none" strokeLinecap="round" />
-            <path className="draw d3" pathLength={1} d="M60 136 H280" stroke="#f87171" strokeWidth="1.3" fill="none" />
-            <line className="fadeline" x1="170" y1="30" x2="170" y2="172" stroke="#fde68a" strokeWidth="1.4" strokeDasharray="4 5" />
-            {teeth.map(([x, y, w, h, m], i) => (
-              <g key={i}>
-                <rect className="tooth" style={{ animationDelay: `${0.6 + i * 0.12}s` }} x={x} y={y} width={w} height={h} rx={w / 2.3} fill="rgba(255,255,255,.14)" stroke="url(#lg1)" strokeWidth="1.6" />
-                <text className="mm" style={{ animationDelay: `${1.4 + i * 0.12}s` }} x={x + w / 2} y={y + h + 14} textAnchor="middle" fontSize="9" fill="currentColor">{m}</text>
-              </g>
+        <figure className="lhero-stage m-0">
+          <svg viewBox="0 0 280 150" className="w-full h-auto" aria-hidden>
+            {TEETH.map((t) => (
+              <path key={t.cx} d={path(t.cx, t.w, t.h)} fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
             ))}
-            <g clipPath="url(#clipT)"><rect className="scanbar" x="70" y="80" width="210" height="46" fill="url(#scan)" /></g>
-            <rect className="scanline" x="70" y="0" width="210" height="1.5" fill="#22d3ee" />
+            <path d="M34 108 Q141 96 248 108" fill="none" stroke="#c9a227" strokeWidth="1.2" />
+            <line x1="141" y1="34" x2="141" y2="122" stroke="#c9a227" strokeWidth="1" strokeDasharray="3 4" />
           </svg>
-          <span className="lhero-live"><span className="lhero-dot" aria-hidden />{c.live}</span>
-        </div>
+          <figcaption className="mt-2 text-xs lhero-live">{c.live}</figcaption>
+        </figure>
       </div>
-      <ol className="relative grid gap-3 sm:grid-cols-3 px-6 sm:px-12 pb-8">
-        {c.steps.map(([n, h, d], i) => (
-          <li key={n} className="reveal lstep rounded-2xl p-4" style={{ transitionDelay: `${i * 90}ms` }}>
-            <span className="lstep-n font-heading font-bold">{n}</span>
-            <h3 className="mt-1 font-semibold text-lg">{h}</h3>
-            <p className="text-sm lhero-sub mt-1">{d}</p>
+      <ol className="mt-5 flex flex-wrap gap-x-6 gap-y-1 text-sm lhero-sub">
+        {c.steps.map(([n, h, d]) => (
+          <li key={n}>
+            <span className="lhero-kicker font-semibold">{n}</span> {h} <span className="lhero-live">· {d}</span>
           </li>
         ))}
       </ol>
-    </div>
+    </section>
   );
 }
