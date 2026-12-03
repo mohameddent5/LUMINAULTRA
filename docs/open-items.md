@@ -1251,3 +1251,14 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   tooth at all - it returns the whole region or a partial outline over two teeth) or a tooth-count/pitch model that says a
   tooth must be there and draws it as an inferred outline, labelled as inferred. The second one is honest and already has
   machinery (the arch-model teeth drawn dashed and labelled "inferred").
+
+### Extra contours on his photo, and why a distance filter does not settle it (Dec 3, 12:47)
+
+- The finder returns two contours outside the front six on image-57ee5bed: one at x451-497 (centre 474) and one at x868-892
+  (centre 880). The front six span about x545-828.
+- Tried drawing an extra only when it sits within 1.2 median tooth widths of the row edge: the left one is filtered, the
+  right one (52 px out, 24 px wide) is kept, so the visible canvas does not change and the stray box stays. Reverted - it
+  changed nothing on screen, so it is not a fix.
+- What the right-hand contour actually is, is a judgement: it is about one tooth width beyond the canine, isolated, sitting
+  at the mouth corner, and could be a partly visible premolar or the corner shadow. A distance rule cannot tell those apart,
+  and these outlines are display-only (never measured), so the right move is to ask rather than hide a possible tooth.
