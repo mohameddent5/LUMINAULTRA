@@ -2250,10 +2250,18 @@ export default function Studio() {
             )}
             {step === 2 && !refining && (
               <>
+                {/* One line, not a paragraph: the caveat is kept word for word behind the disclosure, but on a phone the
+                    block used to push the design canvas a third of a screen down the page. */}
                 <p className={`text-sm ${muted}`} data-testid="capture-source">
-                  {cond
-                    ? conditionsLine(cond)
-                    : "This photo was not captured under the guide: it was imported. The existing photo checks still apply, but the conditions it was taken under are unknown."}
+                  {cond ? conditionsLine(cond) : (
+                    <span>
+                      Imported photo, not captured under the guide.{" "}
+                      <details className="inline">
+                        <summary className="inline cursor-pointer underline decoration-dotted">What that means</summary>
+                        <span className="block">The existing photo checks still apply, but the conditions it was taken under are unknown.</span>
+                      </details>
+                    </span>
+                  )}
                 </p>
                 {samOk && engine && region && originalRef.current && (
                   <>
