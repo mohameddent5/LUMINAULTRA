@@ -101,3 +101,67 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 6): P2[]
     return { x: f.cx + x * ct - y * st, y: f.cy + x * st + y * ct };
   });
 }
+
+/** How much narrower the silhouette is at the gingival end, share of its own width, when the mask is followed directly. */
+export const CROWN_SIL_TAPER = 0.10;
+/** Depth of the gingival scallop at the centre of the facial surface, share of the crown height. */
+export const CROWN_SIL_SCALLOP = 0.04;
+
+export interface CrownBounds { left?: number | null; right?: number | null }
+
+/**
+ * The crown outline that follows the traced mask's own silhouette, with the crown model correcting only what the mask
+ * gets wrong: the incisal corners (rounded by a short smoothing pass), the cervical third (narrowed toward the gum) and
+ * the gingival end (a shallow scallop, highest at the centre). Left and right edges are read per horizontal band off
+ * the contour, so the outline hugs the tooth and meets its neighbour where the mask does.
+ *
+ * Returns null when the mask cannot be a single crown - merged with a neighbour at the gum, pointed at the incisal end,
+ * or ragged - and the caller then draws the plain crown polygon, which is regular but boxier.
+ */
+export function crownSilhouette(pts: readonly P2[], bounds: CrownBounds = {}, bands = 26): P2[] | null {
+  if (!pts || pts.length < 12) return null;
+  const ys = pts.map((p) => p.y);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys), h = y1 - y0;
+  if (!(h > 6)) return null;
+  const at = (y: number) => Math.min(bands - 1, Math.max(0, Math.floor(((y - y0) / h) * bands)));
+  const L: (number | null)[] = Array(bands).fill(null), R: (number | null)[] = Array(bands).fill(null);
+  for (const p of pts) { const i = at(p.y); L[i] = L[i] === null ? p.x : Math.min(L[i]!, p.x); R[i] = R[i] === null ? p.x : Math.max(R[i]!, p.x); }
+  // a band with no contour point takes the nearest filled band's edges
+  for (let i = 0; i < bands; i++) if (L[i] === null) { let j = 1; while (j < bands && L[i - j] === null && L[i + j] === null) j++; const a = L[i - j] ?? null, b = L[i + j] ?? null; L[i] = a ?? b; R[i] = R[i - j] ?? R[i + j] ?? null; }
+  if (L.some((x) => x === null) || R.some((x) => x === null)) return null;
+  const sm = (arr: number[]) => { let a = arr; for (let k = 0; k < 2; k++) a = a.map((v, i) => (a[Math.max(0, i - 1)] + 2 * v + a[Math.min(a.length - 1, i + 1)]) / 4); return a; };
+  let lf = sm(L as number[]), rf = sm(R as number[]);
+  const W = rf.map((r, i) => r - lf[i]);
+  const wMax = Math.max(...W);
+  if (!(wMax > 4)) return null;
+  const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const wTop = avg(W.slice(0, 3)), wBot = avg(W.slice(-3));
+  if (wTop > 1.12 * wMax) return null; // the gum end is wider than the body: merged with a neighbour
+  if (wBot < 0.55 * wMax) return null; // pinched at the incisal end: a balloon, not a crown
+  let jump = 0;
+  for (let i = 1; i < bands; i++) jump = Math.max(jump, Math.abs(lf[i] - lf[i - 1]), Math.abs(rf[i] - rf[i - 1]));
+  if (jump > 0.22 * wMax) return null; // ragged edge
+  // contacts: where the neighbours nearly touch, this crown ends on the shared boundary
+  if (bounds.left != null || bounds.right != null) {
+    for (let i = 0; i < bands; i++) { if (bounds.left != null) lf[i] = Math.max(lf[i], bounds.left); if (bounds.right != null) rf[i] = Math.min(rf[i], bounds.right); }
+  }
+  // cervical third: narrow toward the gum about the band's own centre
+  const zone = Math.max(2, Math.round(bands * 0.3));
+  for (let i = 0; i < zone; i++) {
+    const k = i / zone, shrink = 1 - CROWN_SIL_TAPER * (1 - k), c = (lf[i] + rf[i]) / 2, half = ((rf[i] - lf[i]) / 2) * shrink;
+    lf[i] = c - half; rf[i] = c + half;
+  }
+  const yAt = (i: number) => y0 + (h * (i + 0.5)) / bands;
+  const out: P2[] = [];
+  for (let i = bands - 1; i >= 0; i--) out.push({ x: rf[i], y: yAt(i) }); // up the right side, incisal to cervical
+  const cxT = (lf[0] + rf[0]) / 2, hT = (rf[0] - lf[0]) / 2, dep = CROWN_SIL_SCALLOP * h;
+  for (let i = 1; i <= 6; i++) { const u = 1 - (2 * i) / 7; out.push({ x: cxT + u * hT, y: y0 - dep * (1 - u * u) }); } // gingival scallop
+  for (let i = 0; i < bands; i++) out.push({ x: lf[i], y: yAt(i) }); // down the left side
+  const low = pts.filter((p) => p.y > y1 - 0.12 * h).sort((a, b) => a.x - b.x)
+    .map((p) => ({ x: Math.min(bounds.right ?? Infinity, Math.max(bounds.left ?? -Infinity, p.x)), y: p.y }));
+  if (low.length >= 3) { const step = Math.max(1, Math.floor(low.length / 8)); for (let i = 0; i < low.length; i += step) out.push({ x: low[i].x, y: low[i].y }); }
+  else { out.push({ x: lf[bands - 1], y: y1 }, { x: rf[bands - 1], y: y1 }); }
+  // one short smoothing pass rounds the incisal corners without flattening the edge
+  const n = out.length;
+  return out.map((q, i) => ({ x: (out[(i + n - 1) % n].x + 2 * q.x + out[(i + 1) % n].x) / 4, y: (out[(i + n - 1) % n].y + 2 * q.y + out[(i + 1) % n].y) / 4 }));
+}

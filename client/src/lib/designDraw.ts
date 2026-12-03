@@ -1,6 +1,6 @@
 import type { AutoDesign } from "./autoDesign";
 import { smoothSegments, openSegments } from "./designExport";
-import { fitCrown, crownPoly, type CrownKind } from "./crownShape";
+import { fitCrown, crownPoly, crownSilhouette, type CrownKind } from "./crownShape";
 
 type G = CanvasRenderingContext2D;
 
@@ -305,8 +305,14 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         // keep the crown from collapsing: a boundary may not take more than a fifth of the detected width
         if (Math.abs(wNew - crownFit.w) < 0.2 * crownFit.w) { crownFit.cx = (lft + rgt) / 2; crownFit.w = wNew; }
       }
-      const cp = crownPoly(crownFit, kind);
-      halo(() => { g.beginPath(); g.moveTo(cp[0].x, cp[0].y); for (const q of cp) g.lineTo(q.x, q.y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+      // the outline follows the mask's own silhouette where the mask is a plausible single crown, so it hugs the tooth
+      // and meets its neighbour at the contact; the fitted crown polygon is the fallback for a merged or ragged mask
+      const sil = crownSilhouette(big, { left: xbL[ti], right: xbR[ti] });
+      if (sil) halo(toothPath(sil), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+      else {
+        const cp = crownPoly(crownFit, kind);
+        halo(() => { g.beginPath(); g.moveTo(cp[0].x, cp[0].y); for (const q of cp) g.lineTo(q.x, q.y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+      }
     } else {
       halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
     }

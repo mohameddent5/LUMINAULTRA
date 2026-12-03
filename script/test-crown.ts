@@ -1,5 +1,5 @@
 /** Crown-shape fitting: the outline must recover the mask's size and tilt, and stay a crown, not a balloon. */
-import { fitCrown, crownPoly, CROWN_CERVICAL_TAPER } from "../client/src/lib/crownShape";
+import { fitCrown, crownPoly, CROWN_CERVICAL_TAPER, crownSilhouette } from "../client/src/lib/crownShape";
 
 let fails = 0;
 const check = (name: string, ok: boolean, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? " :: " + extra : ""}`); if (!ok) fails++; };
@@ -63,6 +63,40 @@ check("a canine keeps a cusp", lowest(pc) >= lowest(p) - 0.5);
 
 check("a contour that is too small to be a tooth is refused", fitCrown([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }]) === null);
 check("an empty contour is refused", fitCrown([]) === null);
+
+// ---- silhouette: the outline follows the mask where the mask is a single crown, and refuses where it is not ----
+const spanAt = (poly: { x: number; y: number }[], lo: number, hi: number) => {
+  const ys = poly.map((q) => q.y), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const a = y0 + (y1 - y0) * lo, b = y0 + (y1 - y0) * hi;
+  const xs = poly.filter((q) => q.y >= a && q.y <= b).map((q) => q.x);
+  return xs.length > 1 ? Math.max(...xs) - Math.min(...xs) : 0;
+};
+
+const sil = crownSilhouette(p);
+check("a crown-shaped mask gets a silhouette", !!sil, sil ? `${sil.length} points` : "null");
+if (sil) {
+  const wIn = spanAt(p, 0.4, 0.6), wOut = spanAt(sil, 0.4, 0.6);
+  check("the silhouette hugs the mask width at mid height", Math.abs(wOut - wIn) < 0.12 * wIn, `in ${wIn.toFixed(1)} out ${wOut.toFixed(1)}`);
+  const yIn = p.map((q) => q.y), yOut = sil.map((q) => q.y);
+  check("the silhouette stays inside the mask box vertically", Math.min(...yOut) >= Math.min(...yIn) - 3 && Math.max(...yOut) <= Math.max(...yIn) + 1.5, `in ${Math.min(...yIn).toFixed(0)}-${Math.max(...yIn).toFixed(0)} out ${Math.min(...yOut).toFixed(0)}-${Math.max(...yOut).toFixed(0)}`);
+  check("the silhouette keeps the cervical end narrower than the body", spanAt(sil, 0.06, 0.16) < spanAt(sil, 0.4, 0.6) * 0.98, `top ${spanAt(sil, 0.06, 0.16).toFixed(1)} mid ${spanAt(sil, 0.4, 0.6).toFixed(1)}`);
+}
+
+// a mask merged with a neighbour at the gum: the crown widens at its upper end, which no single crown does
+const merged = p.map((q) => { const t = (Math.max(...p.map((z) => z.y)) - q.y) / f.h; return t > 0.6 ? { x: f.cx + (q.x - f.cx) * 1.7, y: q.y } : { x: q.x, y: q.y }; });
+check("a mask merged with a neighbour at the gum is refused", crownSilhouette(merged) === null);
+
+// pinched at the incisal end: a balloon, not a crown
+const balloon = rect(34, 44).map((q) => (q.y > 210 ? { x: 100 + (q.x - 100) * 0.35, y: q.y } : q));
+check("a balloon pinched at the incisal end is refused", crownSilhouette(balloon) === null);
+
+// a ragged spike on one side
+const ragged = rect(30, 44, 100, 200, 0, 0).map((q, i) => (i % 5 === 0 && q.x > 110 ? { x: q.x + 9, y: q.y } : q));
+check("a ragged edge is refused", crownSilhouette(ragged) === null);
+
+// contacts: where the neighbours nearly touch, the crown ends on the shared boundary on that side
+const cs = crownSilhouette(p, { right: Math.max(...p.map((q) => q.x)) - 3, left: Math.min(...p.map((q) => q.x)) + 3 });
+check("contacts clamp both sides", !!cs && Math.max(...cs.map((q) => q.x)) <= Math.max(...p.map((q) => q.x)) - 2.5 && Math.min(...cs.map((q) => q.x)) >= Math.min(...p.map((q) => q.x)) + 2.5);
 
 console.log(fails ? `crown: ${fails} FAILED` : "crown: all checks passed");
 process.exit(fails ? 1 : 0);
