@@ -36,6 +36,12 @@ export const CROWN_CERVICAL_TAPER = 0.13;
 export const CROWN_WIDEST_AT = 0.26;
 /** Width of the incisal edge, share of the crown's widest width. The references dome the edge in. */
 export const CROWN_EDGE_HALF = 0.87;
+/**
+ * Depth of the cervical scallop on the drawn crown, share of the crown height: the outline's top edge is highest at the
+ * middle of the tooth and drops toward both corners, the way the gum sits between two teeth. His plates show it at about
+ * a tenth of the crown height; the 4% used by the silhouette path was invisible on a 30 px crown.
+ */
+export const CROWN_CERVICAL_SCALLOP = 0.11;
 /** Incisal edge curvature depth (centre below the corners), share of the crown height. A canine gets a cusp instead. */
 export const CROWN_EDGE_CURVE = 0.05;
 
@@ -153,7 +159,7 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
   // 2. up the right side: out to the widest point, then in to the cervical neck
   for (let i = 1; i <= n * 2; i++) { const t = i / (n * 2); local.push({ x: halfAt(t) * hw, y: -h * t }); }
   // 3. cervical end, right to left, highest at the centre (the zenith)
-  for (let i = 1; i <= n; i++) { const u = 1 - (2 * i) / n; local.push({ x: u * halfAt(1) * hw, y: -h - (1 - u * u) * CROWN_SIL_SCALLOP * h }); }
+  for (let i = 1; i <= n; i++) { const u = 1 - (2 * i) / n; local.push({ x: u * halfAt(1) * hw, y: -h - (1 - u * u) * CROWN_CERVICAL_SCALLOP * h }); }
   // 4. down the left side, cervical neck to the widest point, then in to the incisal corner
   for (let i = n * 2 - 1; i >= 1; i--) { const t = i / (n * 2); local.push({ x: -halfAt(t) * hw, y: -h * t }); }
   // normalise to exactly the fitted box, then tilt and place
