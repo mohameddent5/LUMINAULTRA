@@ -1038,3 +1038,7 @@ and the 11 references before shipping, and a half-applied spline change would be
     Reverted rather than shipped blind.
 - Next for ex10-type frames: raise the grid density (G 14 -> 20) behind a perf budget and re-gate, or seed the grid from
   the detected tooth row's spacing so proposals land per tooth.
+
+- Grid density G=14 -> 20 tested via `window.__samG` (GRID=20 in reg2.mjs): ex10 unchanged (7/9), ex8 returned no reading
+  and the runs took long enough to hit the harness limit. No gain, large cost. Do not raise G; the ex10 right side needs
+  a different proposal strategy (seed per tooth from the row's spacing), not a denser uniform grid.
