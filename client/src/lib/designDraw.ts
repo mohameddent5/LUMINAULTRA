@@ -215,6 +215,8 @@ type Pt0 = { x: number; y: number };
 let manualContours: Pt0[][] | null = null;
 /** The dentist's hand-edited outlines (from the Trace step). Used in the default view in place of the automatic outline of the same tooth. */
 export function setManualContours(c: Pt0[][] | null): void { manualContours = c && c.length ? c : null; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
+/** Fewest points an extra contour needs before it is drawn as a tooth: a coarse trace is a blob, not an outline. */
+const EXTRA_MIN_PTS = 24;
 let manualAdds: Pt0[][] = [];
 /** Outlines the dentist added by hand for a tooth the finder missed. Drawn dashed (an estimate), never counted in any measurement. */
 export function setManualAdds(c: Pt0[][]): void { manualAdds = c; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
@@ -273,7 +275,10 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     const xs = pts.map((q) => q.x), c = (Math.min(...xs) + Math.max(...xs)) / 2;
     return c > Math.min(...rowXs) - 1.2 * medW && c < Math.max(...rowXs) + 1.2 * medW;
   };
-  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain, fdi: t.fdi })), ...d.extra.filter(nearRow).map((pts) => ({ pts: swapManual(pts), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
+  // An extra contour is only a usable outline when its own trace is dense enough to be a tooth. On his photo the contour
+  // beyond the last front tooth traced 16 points against 36-44 on every real tooth, and drawn as a crown it read as a box
+  // on the gum. A coarse trace is not drawn; extras are not measured either way, so no number changes.
+  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain, fdi: t.fdi })), ...d.extra.filter((pts) => pts.length >= EXTRA_MIN_PTS && nearRow(pts)).map((pts) => ({ pts: swapManual(pts), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
   // idealized look (default): a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
