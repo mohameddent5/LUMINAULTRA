@@ -32,8 +32,10 @@ export type CrownKind = "central" | "lateral" | "canine";
 export const CROWN_CORNER = 0.16;
 /** How much narrower the crown is at the gingival end than at its widest point, share of the width. */
 export const CROWN_CERVICAL_TAPER = 0.18;
-/** Height of the widest point above the incisal edge, share of the crown height. */
-export const CROWN_WIDEST_AT = 0.62;
+/** Height of the widest point above the incisal edge, share of the crown height. Low, as the references show. */
+export const CROWN_WIDEST_AT = 0.30;
+/** Width of the incisal edge, share of the crown's widest width. The references dome the edge in. */
+export const CROWN_EDGE_HALF = 0.74;
 /** Incisal edge curvature depth (centre below the corners), share of the crown height. A canine gets a cusp instead. */
 export const CROWN_EDGE_CURVE = 0.05;
 
@@ -63,39 +65,38 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
 
 /**
  * The crown outline for a fitted crown, as a closed polygon in photo coordinates.
- * Walk: incisal edge left to right, up the right side to the widest point and on to the cervical corner,
- * across the gingival end, then down the left side back to the edge.
- * Everything is built in crown-local units (x in [-w/2, w/2], y from 0 at the edge to -h at the top), normalised to
- * exactly the fitted box, then tilted and placed.
+ * Shape, from the reference plates (image-5e52f7c6): the widest point sits low, about a third of the height above the
+ * incisal edge; below it the sides come in to a domed incisal edge that is narrower than the body; above it the sides
+ * taper to the cervical neck, and the cervical end is scalloped with the zenith at the centre. That is what stops the
+ * outline reading as a box: a box is widest all the way down and flat across the edge.
+ * Everything is built in crown-local units (y from 0 at the edge to -h at the top), normalised to exactly the fitted
+ * box, then tilted and placed.
  */
-export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 6): P2[] {
+export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10): P2[] {
   const { w, h } = f;
   const hw = w / 2;
-  const r = Math.min(CROWN_CORNER * w, 0.45 * hw, 0.3 * h);
   const tp = CROWN_CERVICAL_TAPER;
-  const dip = (kind === "canine" ? 0.14 : CROWN_EDGE_CURVE * 2) * h;
-  const edge = (u: number) => dip * (1 - u * u) - dip * 0.15; // u in [-1,1]; +y is down, so the centre sits lower
+  const dip = (kind === "canine" ? 0.13 : CROWN_EDGE_CURVE * 2) * h;
+  // half-width at height t (t = 0 at the incisal edge, 1 at the cervical end), in units of the half-width
+  const halfAt = (t: number) => {
+    if (t <= CROWN_WIDEST_AT) return CROWN_EDGE_HALF + (1 - CROWN_EDGE_HALF) * Math.pow(t / CROWN_WIDEST_AT, 0.62);
+    return 1 - tp * Math.pow((t - CROWN_WIDEST_AT) / (1 - CROWN_WIDEST_AT), 1.25);
+  };
   const local: P2[] = [];
-  const cu = 1 - r / hw;
-  // 1. incisal edge, left to right
-  for (let i = 0; i <= n; i++) { const u = -cu + (2 * cu * i) / n; local.push({ x: u * hw, y: edge(u) }); }
-  // 2. right incisal corner, then the right side out to the widest point and in to the cervical corner
-  local.push({ x: hw, y: -r * 0.35 });
-  const yWide = -h * CROWN_WIDEST_AT;
-  for (let i = 1; i <= n; i++) { const t = i / n; local.push({ x: hw, y: -r * 0.35 + (yWide + r * 0.35) * t }); }
-  for (let i = 1; i <= n; i++) { const t = i / n; local.push({ x: hw * (1 - tp * t), y: yWide + (-h - yWide) * t }); }
-  // 3. gingival end, right to left, highest at the centre (the zenith)
-  for (let i = 0; i <= n; i++) { const u = 1 - (2 * i) / n; local.push({ x: u * hw * (1 - tp), y: -h - (1 - u * u) * 0.04 * h }); }
-  // 4. left side down to the widest point, then to the incisal corner
-  for (let i = 1; i <= n; i++) { const t = i / n; local.push({ x: -hw * (1 - tp * (1 - t)), y: -h + (h + yWide) * t }); }
-  for (let i = 1; i <= n; i++) { const t = i / n; local.push({ x: -hw, y: yWide + (-r * 0.35 - yWide) * t }); }
-  local.push({ x: -hw, y: -r * 0.35 });
+  // 1. incisal edge, left to right: a dome, its centre below the corners
+  for (let i = 0; i <= n; i++) { const u = -1 + (2 * i) / n; local.push({ x: u * CROWN_EDGE_HALF * hw, y: dip * (1 - u * u) }); }
+  // 2. up the right side: out to the widest point, then in to the cervical neck
+  for (let i = 1; i <= n * 2; i++) { const t = i / (n * 2); local.push({ x: halfAt(t) * hw, y: -h * t }); }
+  // 3. cervical end, right to left, highest at the centre (the zenith)
+  for (let i = 1; i <= n; i++) { const u = 1 - (2 * i) / n; local.push({ x: u * halfAt(1) * hw, y: -h - (1 - u * u) * CROWN_SIL_SCALLOP * h }); }
+  // 4. down the left side, cervical neck to the widest point, then in to the incisal corner
+  for (let i = n * 2 - 1; i >= 1; i--) { const t = i / (n * 2); local.push({ x: -halfAt(t) * hw, y: -h * t }); }
   // normalise to exactly the fitted box, then tilt and place
   const xs = local.map((q) => q.x), ys = local.map((q) => q.y);
   const sx = w / Math.max(1e-6, Math.max(...xs) - Math.min(...xs));
   const sy = h / Math.max(1e-6, Math.max(...ys) - Math.min(...ys));
   const ox = (Math.max(...xs) + Math.min(...xs)) / 2, oy = (Math.max(...ys) + Math.min(...ys)) / 2;
-  const t = f.tiltDeg * DEG, ct = Math.cos(t), st = Math.sin(t);
+  const t0 = f.tiltDeg * DEG, ct = Math.cos(t0), st = Math.sin(t0);
   return local.map((q) => {
     const x = (q.x - ox) * sx, y = (q.y - oy) * sy;
     return { x: f.cx + x * ct - y * st, y: f.cy + x * st + y * ct };
