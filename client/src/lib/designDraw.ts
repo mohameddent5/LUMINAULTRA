@@ -5,20 +5,6 @@ import { fitCrown, crownPoly, crownSilhouette, crownProportions, type CrownKind 
 /** Following the mask silhouette instead of the fitted crown: measured on a real photo it reads as blobs, not crowns. */
 const CROWN_SILHOUETTE_ON = false;
 
-/** A crown's facing side is stretched to the contact it shares with its neighbour, and no further: the reference plates
- * draw neighbouring outlines meeting at the interproximal contact, and moving whole crowns to meet (the older approach)
- * was refused by the width guard whenever the gap was wide. Only the side that faces the neighbour moves, by at most a
- * quarter of the crown's own width, so the other side stays exactly on the fitted tooth. */
-const CONTACT_PIN_MAX = 0.25;
-function pinContacts(cp: Pt[], cx: number, lft: number, rgt: number, w: number): Pt[] {
-  const half = Math.max(1e-6, w / 2), maxOut = CONTACT_PIN_MAX * w;
-  return cp.map((q) => {
-    if (q.x > cx) { const reach = Math.min(rgt, cx + half + maxOut) - cx; return { x: cx + ((q.x - cx) / half) * reach, y: q.y }; }
-    if (q.x < cx) { const reach = cx - Math.max(lft, cx - half - maxOut); return { x: cx - ((cx - q.x) / half) * reach, y: q.y }; }
-    return q;
-  });
-}
-
 type G = CanvasRenderingContext2D;
 
 /** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
@@ -290,25 +276,9 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
   const ord0 = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
-  // the contact each crown shares with its neighbour, found on a wider reach than the whole-crown move: the drawing only
-  // stretches the facing side (bounded by CONTACT_PIN_MAX), so it can reach contacts the whole-crown move must refuse
-  const xpR: (number | null)[] = tc.map(() => null), xpL: (number | null)[] = tc.map(() => null);
-  for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.6 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xpR[ord0[k]] = m; xpL[ord0[k + 1]] = m; } }
   const xbR: (number | null)[] = tc.map(() => null), xbL: (number | null)[] = tc.map(() => null);
   for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.25 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xbR[ord0[k]] = m; xbL[ord0[k + 1]] = m; } }
-  // the idealized look draws its own superellipse from the extent box, so the shared contact has to reach it here too:
-  // each facing side stretches toward the contact by at most CONTACT_PIN_MAX of the crown's own width
-  const pinExt = () => {
-    for (let k = 0; k + 1 < ord0.length; k++) {
-      const A = ext[ord0[k]], B = ext[ord0[k + 1]];
-      const wA = A.x1 - A.x0, wB = B.x1 - B.x0, m = xpR[ord0[k]] ?? xpL[ord0[k + 1]];
-      if (m === null || m === undefined) continue;
-      A.x1 = Math.min(m, A.x1 + CONTACT_PIN_MAX * wA);
-      B.x0 = Math.max(m, B.x0 - CONTACT_PIN_MAX * wB);
-    }
-  };
   if (cleanIdeal) {
-    pinExt();
     const ord = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
     for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
   }
@@ -377,17 +347,12 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       else {
         // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
         // long lateral do not get the same template. Clamped inside crownProportions.
-        const cp0 = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
-        const cp = xpL[ti] !== null || xpR[ti] !== null
-          ? pinContacts(cp0, crownFit.cx, xpL[ti] ?? crownFit.cx - crownFit.w / 2, xpR[ti] ?? crownFit.cx + crownFit.w / 2, crownFit.w)
-          : cp0;
+        const cp = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
         halo(polyPath(g, cp), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
       }
     } else {
       halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
     }
-    // TEMP: contact probe -- magenta = a shared contact was found for this crown, cyan = none
-    g.save(); g.fillStyle = (xpL[ti] !== null || xpR[ti] !== null) ? "#ff00ff" : "#00ffff"; g.fillRect(cx - 2, cy - 2, 5, 5); g.restore();
     // no per-tooth axis line in this layer: the reference look is the outlines, the midline and the incisal arc.
     // At 25 px tooth widths a line inside every crown is the clutter the references do not have. The axis stays in the
     // proposal and traced layers, where it is the thing being judged.
