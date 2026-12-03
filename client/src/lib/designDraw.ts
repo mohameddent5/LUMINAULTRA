@@ -362,8 +362,12 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       const rgt = xbR[ti] !== null ? xbR[ti]! : crownFit.cx + crownFit.w / 2;
       if (xbL[ti] !== null || xbR[ti] !== null) {
         const wNew = Math.max(2, rgt - lft);
-        // keep the crown from collapsing: a boundary may not take more than a fifth of the detected width
-        if (Math.abs(wNew - crownFit.w) < 0.2 * crownFit.w) { crownFit.cx = (lft + rgt) / 2; crownFit.w = wNew; }
+        // The contact span is where the outline should end: his plates draw the crown from contact to contact, while the
+        // mask's own box runs a little wider (shadow and a soft edge are inside it). The crown keeps the contact span as
+        // long as that is not more than a third of the detected width, which is the point where a boundary would be
+        // moving the crown rather than trimming it.
+        if (WHLOG) console.log(`SPAN fdi=${fdi} maskW=${crownFit.w.toFixed(1)} span=${wNew.toFixed(1)} d=${(wNew - crownFit.w).toFixed(1)}`);
+        if (Math.abs(wNew - crownFit.w) < 0.33 * crownFit.w) { crownFit.cx = (lft + rgt) / 2; crownFit.w = wNew; }
       }
       // central proportion: the mask's own width-to-height ratio is pulled inside the range a central can be, keeping the
       // biting edge and the contact width; see clampCrownRatio. Off by a flag so it can be compared against the plain fit.
