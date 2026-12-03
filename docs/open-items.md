@@ -1236,3 +1236,18 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   inside the accepted row's own band (top not above the row's top, bottom within the row's bottom plus a small margin) and
   its width is within 0.3-1.6 of the row's mean pitch. That is headless-testable on ex10 and on the dev set, and it is the
   next experiment. Reverted the containment version: it could not be measured, so it does not ship.
+
+### Row-band gate for dark outer masks: measured, no recall gain (Dec 3, 12:24)
+
+- Implemented behind `window.__samRowBand`: a mask that fails only the luma floor is accepted in the outward probe when its
+  box sits inside the accepted row's band (top not above the row top, bottom within the row bottom plus 25% of the band,
+  and overlapping the band at all).
+- ex10: found 9 -> 10, hits 7 -> 7 (recall 0.583 both, precision 0.778 -> 0.700). The extra mask lands at x250 where the
+  nearest hand-read border is 272, i.e. 22 px off, and it overlaps the tooth at x348. So it is an extra mask, not the
+  missing tooth: the shadowed tooth and its neighbour bleed into one another and the band gate lets the bleed through.
+- Reverted. A gate that adds a mask without adding a hit is not progress, and there is no variant of it I can justify
+  without a real separation cue - which for a face-less close-up we do not have.
+- Where that leaves ex10-type frames: the missing side needs either a different proposal (the model is not outlining that
+  tooth at all - it returns the whole region or a partial outline over two teeth) or a tooth-count/pitch model that says a
+  tooth must be there and draws it as an inferred outline, labelled as inferred. The second one is honest and already has
+  machinery (the arch-model teeth drawn dashed and labelled "inferred").
