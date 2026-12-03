@@ -32,3 +32,25 @@ Note on the engine: `lumina_dental_net.onnx`, `visibility_gate.json` and all num
 | Roboflow "AI in Dentistry ... Yang Dental" | https://universe.roboflow.com/ai-in-dentistry/ai-in-dentistry-images-using-intraoral-cam-at-yang-dental | Public Domain (as listed) | Not usable | 167 images, tooth-crack classes, not tooth instances. |
 
 Result: no confirmed commercial-OK dataset for frontal tooth instance segmentation was found. Other Roboflow sets seen (1.2k, 267, 156, 52 images) show no confirmed licence in the fetched pages and are not approved.
+
+## Re-check 2026-12-03 (owner asked for a training set from licence-clean open data)
+
+Same rule as above: a set is used only if its licence is confirmed on the source page and allows commercial use.
+
+| Dataset | Source | Licence (as seen today) | Status | Why |
+|---|---|---|---|---|
+| IOP-Compass (5,000 intraoral photos, FDI instance masks) | https://github.com/AImageLab-zip/IOP-Compass and https://iris.unimore.it/handle/11380/1416248 | No LICENSE file in the repo (LICENSE, LICENSE.md, LICENSE.txt all 404). Dataset is request-only by email to the author. Its source collection Bite2Text is listed CC BY-NC-SA on the ODIN 2026 challenge page. | NOT approved | Request-only, and the source images are non-commercial. The owner said skip the request. |
+| Annotated intraoral caries (6,313 photos, caries boxes) | https://zenodo.org/records/14827784 | CC BY 4.0 (Zenodo API metadata, checked today) | Licence fine, not usable | Zenodo answers 403 from this environment (curl verified 2026-12-03), and the labels are caries boxes, not tooth masks. |
+| MIO intraoral (765 photos, healthy/gingivitis/periodontitis) | https://zenodo.org/records/22047269 | Open access; no licence stated on the record | Not usable | Zenodo 403 here, and the labels are image-level only. |
+| Hugging Face dental sets (searches: teeth, dental, intraoral) | https://huggingface.co/datasets | Licence unstated in the card data for every tooth/segmentation set found; MouthCare/intraoral-sample is "other" and gated for manual approval | NOT approved | No confirmed licence. |
+| Roboflow intraoral tooth detection (1,213 images, 34 FDI classes) | https://universe.roboflow.com/dental-cdueb/intraoral-tooth-detection-rohlq | Licence not shown on the fetched page; download needs a Roboflow account | NOT approved | Unconfirmed licence. |
+
+Result: no licence-clean, easily downloadable frontal tooth-mask dataset exists for this project today. The training set we can build honestly is therefore:
+
+1. The owner's own annotated photos, kept off GitHub, training only, never the locked eval frames (ex20-27). Coarse supervision: his marks are +-10-30 px.
+2. Our own synthetic renders (synth.py). No third-party licence, full mask truth, and the only source where we control variation of arch, crown length and lighting.
+3. Real-photo robustness data: none accessible today, because the only open sets are behind a 403 or an unstated licence.
+
+What can be trained in this environment: there is no torch and no onnx runtime, and one CPU, so a deep segmenter cannot be trained here. A small feature-based gate can be: the finder already computes per-candidate features (solidity, edge contrast, size, aspect, position in the row, vertical band overlap). Fit a logistic regression or a shallow tree on those features, using accept/reject labels derived from the dev border truth, and measure on the same dev gate as every other finder change. Keep it only if it beats the current hand thresholds on the dev set.
+
+Where the gap is, measured: dev gate on ex10 with the current finder is 9 found / 7 hits, recall 0.583, precision 0.778. The gate is the part that decides which candidates are teeth, so that is where a trained model can help. The segmenter itself stays MobileSAM, pretrained and unchanged.
