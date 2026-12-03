@@ -1023,3 +1023,18 @@ and the 11 references before shipping, and a half-applied spline change would be
   measurement to clamp the top with. The remaining "sits a little high" is the mask including some gum; do not clamp
   on the design's detected incisal edge (tried, lifted a crown off the tooth, reverted).
 - Next design items: contact handling where two masks merge, and the design canvas crop.
+
+### Finder recall: failed separators and the ex10 finding (Dec 3)
+
+- ex10 (close-up, 5 of ~11 teeth): the pool holds masks only over the LEFT half (x135-415 of a 512-wide region); the
+  right side yields only degenerate masks (one covering the whole region, two touching the right border). So the loss
+  is at DECODE/proposal time, not in row assembly: the grid's skip filter (`lum < pct50*0.95 || red > pct70`) and the
+  decoder itself never produce tooth-sized masks there. A denser grid is the lever, not a row heuristic.
+- Tried and reverted (both fail the "no photo worse" gate or show no gain):
+  - Allow border-touching masks when tooth-sized (width < 25% of the region): ex8 found 9 -> 11 with hits unchanged,
+    i.e. two spurious border masks (cheek/lip) were admitted. Reverted.
+  - Coverage rescue (extra fine grid over the uncovered side when candidates span < 60% of the region): never fires on
+    the dev set (ex10's candidates DO span the region; it is the masks that are degenerate), so no demonstrated gain.
+    Reverted rather than shipped blind.
+- Next for ex10-type frames: raise the grid density (G 14 -> 20) behind a perf budget and re-gate, or seed the grid from
+  the detected tooth row's spacing so proposals land per tooth.
