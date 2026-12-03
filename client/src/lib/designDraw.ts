@@ -354,7 +354,6 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       // small and too noisy for it, and the outlines came out as rounded blobs that lost the flat incisal edge and the
       // parallel sides the references show (Mohamed's own photo, build 6f8cb56). The crown polygon is the better shape
       // at this pixel budget; the silhouette code stays for masks that are large enough to test it on.
-      try { console.log("CROWNDBG " + JSON.stringify({ fdi, w: Math.round(crownFit.w), h: Math.round(crownFit.h), wh: +(crownFit.w / crownFit.h).toFixed(3) })); } catch {}
       const sil = CROWN_SILHOUETTE_ON ? crownSilhouette(big, { left: xbL[ti], right: xbR[ti] }) : null;
       if (sil) halo(toothPath(sil), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
       else {
