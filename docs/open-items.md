@@ -1223,3 +1223,16 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
 - Next experiment, in this order: (1) prove the worker wiring of the end-teeth path (that is the known-good reading), then
   (2) mouth-polygon containment as the gate that lets a dark outer mask in without letting the cheek in. Both need the full
   dev gate against /tmp/reg_endp0 before shipping.
+
+### What the eval harness cannot test (Dec 3, 12:10)
+
+- `__sam(c, null)` passes no mouth polygon, so every containment-based gate is untestable headless: `inMouth` returns false
+  and the gate silently never fires. Any experiment of that kind has to run in the app (flowmeas/diag scripts), or the
+  harness has to be given mouth points.
+- ex10 is a close-up with no face in frame, so there is no mouth polygon for it at all: containment cannot separate its
+  shadowed right-side tooth from the cheek either. The "only polygon containment separates them" finding applies to face
+  photos, not to this frame.
+- So the next testable version is a ROW-BAND gate that needs no face: accept a dark outer mask only when its box sits
+  inside the accepted row's own band (top not above the row's top, bottom within the row's bottom plus a small margin) and
+  its width is within 0.3-1.6 of the row's mean pitch. That is headless-testable on ex10 and on the dev set, and it is the
+  next experiment. Reverted the containment version: it could not be measured, so it does not ship.
