@@ -314,6 +314,9 @@ export async function samTeeth(
     const dg = globalThis as { __samDiagOut?: unknown };
     dg.__samDiagOut = {
       region: { rx, ry, rw, rh, ow, oh },
+      // masks below are in the working crop's coordinates: canvas = rx + x * k, ry + y * k. Needed to line a
+      // candidate up with anything measured in image coordinates (truth borders, a synthetic tooth mask).
+      toCanvas: { rx, ry, k: 1 / (sc * Q) },
       grid: { G, rows, fx0: 0.04, fx1: 0.96, fy0: 0.08, fy1: 0.92 },
       floors: { absArea: 75, relSmall: 0.004 * n, relBig: 0.2 * n },
       lt, rt,
