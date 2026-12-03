@@ -217,6 +217,9 @@ let manualContours: Pt0[][] | null = null;
 export function setManualContours(c: Pt0[][] | null): void { manualContours = c && c.length ? c : null; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
 /** Fewest points an extra contour needs before it is drawn as a tooth: a coarse trace is a blob, not an outline. */
 const EXTRA_MIN_PTS = 24;
+/** How far the outline runs past the biting edge, share of the crown height. His reference plates draw the line on the
+ * edge itself, so this is 0: the 0.05 that was here put every outline visibly below the tooth on his own plate. */
+const EDGE_PAST = 0;
 let manualAdds: Pt0[][] = [];
 /** Outlines the dentist added by hand for a tooth the finder missed. Drawn dashed (an estimate), never counted in any measurement. */
 export function setManualAdds(c: Pt0[][]): void { manualAdds = c; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
@@ -323,7 +326,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         if (bL !== null) x = Math.max(x, bL);
         // reference style: the outline runs a little past the biting edge (about 5% of the crown height, fading in over the lower half)
         const hh0 = e.y1 - e.y0, w2 = Math.max(0, Math.min(1, (q.y - (e.y0 + 0.5 * hh0)) / (0.5 * hh0)));
-        return { x, y: q.y + 0.05 * hh0 * w2 };
+        return { x, y: q.y + EDGE_PAST * hh0 * w2 };
       });
     }
     for (let k = 0; k < (ti === 0 || ti === tc.length - 1 ? 7 : 3); k++) { const src = sm; sm = src.map((q, i) => { const a = src[(i + n - 1) % n], b = src[(i + 1) % n]; return { x: (a.x + 2 * q.x + b.x) / 4, y: (a.y + 2 * q.y + b.y) / 4 }; }); }
