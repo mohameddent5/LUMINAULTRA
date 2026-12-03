@@ -457,11 +457,16 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // measurement, width, ratio or coverage number uses an extra contour, so nothing measured changes.
   const rowX0 = Math.min(...sel.map((t) => x0 + t.bx)), rowX1 = Math.max(...sel.map((t) => x0 + t.bx + t.bw));
   const wMed = sel.length ? [...sel.map((t) => t.bw)].sort((a, b) => a - b)[Math.floor(sel.length / 2)] : 0;
-  const extraContours = extraAll.filter((c) => {
+  // Mohamed's own test card showed the cost of drawing them: eight outlines on a six-tooth table, and the two extra ones
+  // read as loose boxes beside the outer teeth. The table names six teeth and every number comes from those six, so the
+  // drawing shows those six. A contour beyond them (a premolar at the edge of the picture, a fold of lip or a shadow) is
+  // not drawn and not counted; the report says so in words. Nothing measured uses an extra contour either way.
+  const DRAW_EXTRA = false;
+  const extraContours = DRAW_EXTRA ? extraAll.filter((c) => {
     if (!(wMed > 0) || !sel.length) return true;
     const xs = c.map((q) => q.x), cx2 = (Math.min(...xs) + Math.max(...xs)) / 2;
     return cx2 > rowX0 - 1.2 * wMed && cx2 < rowX1 + 1.2 * wMed;
-  });
+  }) : [];
   const arch: AutoDesign["arch"] = [];
   for (const side of ["R", "L"] as const) {
     const sgn2 = side === "R" ? -1 : 1;

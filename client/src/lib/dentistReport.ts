@@ -104,7 +104,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     const b = d.basis;
     const nOut = d.traced.length + d.extra.length;
     const lines = [
-      `Tooth outlines: each thin outline is the outline of one tooth detected in the photo (smoothed, small contact gaps closed, drawn 3% larger). ${nOut} upper ${nOut === 1 ? "tooth was" : "teeth were"} outlined (${d.extra.length ? `${d.traced.length} of the front six plus ${d.extra.length} further ${d.extra.length === 1 ? "tooth" : "teeth"}` : "the front six"}). A contour the finder returns outside the tooth row (lip or cheek) is not drawn and not counted. A tooth that was not detected has no outline; none is drawn from a template.`,
+      `Tooth outlines: each thin outline is the outline of one tooth detected in the photo (smoothed, small contact gaps closed, drawn 3% larger). ${nOut} upper ${nOut === 1 ? "tooth was" : "teeth were"} outlined (${d.extra.length ? `${d.traced.length} of the front six plus ${d.extra.length} further ${d.extra.length === 1 ? "tooth" : "teeth"}` : "the front six"}). Outlines are drawn for the front six teeth only, the same six the table names: a further contour the finder returns (a premolar at the edge of the picture, a fold of lip, a shadow) is not drawn and not counted. A tooth that was not detected has no outline; none is drawn from a template.`,
       `Midline: ${b.midline}`,
       `Incisal curve: ${d.incBasis}`,
       `Horizontal line: ${b.plane}`,
