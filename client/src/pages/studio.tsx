@@ -2088,7 +2088,7 @@ export default function Studio() {
               <li key={s} className="flex-1" aria-current={i === step ? "step" : undefined}>
                 <div
                   className={`h-2 rounded-full ${
-                    i <= step ? (hc ? "bg-amber-200" : "bg-sky-300") : hc ? "bg-white/30" : "bg-white/15"
+                    i <= step ? (hc ? "bg-amber-200" : "lu-accent-bg") : hc ? "bg-white/30" : "bg-white/15"
                   }`}
                 />
                 <p className={`mt-1 text-sm ${i === step ? "font-bold text-white" : muted}`}>{s}</p>

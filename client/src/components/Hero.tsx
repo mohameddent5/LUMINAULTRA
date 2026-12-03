@@ -30,16 +30,16 @@ const COPY = {
 } as const;
 
 const TEETH: { cx: number; w: number; h: number }[] = [
-  { cx: 60, w: 26, h: 44 },
-  { cx: 92, w: 24, h: 40 },
-  { cx: 124, w: 30, h: 48 },
-  { cx: 158, w: 30, h: 48 },
-  { cx: 190, w: 24, h: 40 },
-  { cx: 222, w: 26, h: 44 },
+  { cx: 62, w: 27, h: 54 },
+  { cx: 94, w: 24, h: 48 },
+  { cx: 126, w: 31, h: 58 },
+  { cx: 159, w: 31, h: 58 },
+  { cx: 191, w: 24, h: 48 },
+  { cx: 223, w: 27, h: 54 },
 ];
 
 const path = (cx: number, w: number, h: number) => {
-  const pts = crownPoly({ cx, cy: 74, w, h, tiltDeg: 0 }, "central", 8);
+  const pts = crownPoly({ cx, cy: 78, w, h, tiltDeg: 0 }, "central", 10);
   return `M${pts.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" L")} Z`;
 };
 
@@ -53,15 +53,14 @@ export default function Hero({ lang }: { lang: "en" | "ar" }) {
           <h1 className="mt-3 font-heading text-2xl sm:text-[2.1rem] font-semibold leading-tight tracking-tight">{c.head}</h1>
           <p className="mt-3 text-base lhero-sub max-w-prose">{c.sub}</p>
         </div>
-        <figure className="lhero-stage m-0">
+        <figure className="lhero-stage m-0 hidden sm:block">
           <svg viewBox="0 0 280 150" className="w-full h-auto" aria-hidden>
             {TEETH.map((t) => (
-              <path key={t.cx} d={path(t.cx, t.w, t.h)} fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+              <path key={t.cx} d={path(t.cx, t.w, t.h)} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
             ))}
             <path d="M34 108 Q141 96 248 108" fill="none" stroke="#c9a227" strokeWidth="1.2" />
             <line x1="141" y1="34" x2="141" y2="122" stroke="#c9a227" strokeWidth="1" strokeDasharray="3 4" />
           </svg>
-          <figcaption className="mt-2 text-xs lhero-live">{c.live}</figcaption>
         </figure>
       </div>
       <ol className="mt-5 flex flex-wrap gap-x-6 gap-y-1 text-sm lhero-sub">
