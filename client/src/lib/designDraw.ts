@@ -229,6 +229,22 @@ let cleanFullnessPct = 3;
 export function getCleanFullness(): number { return cleanFullnessPct; }
 export function setCleanFullness(v: number): void { cleanFullnessPct = Math.max(0, Math.min(12, Number.isFinite(v) ? v : 3)); }
 
+/** Closed polygon drawn as a quadratic through each vertex, so every joint is cut by half a segment. That rounds the
+ * incisal corners and the cervical corners of the crown polygon - the references have no sharp corner anywhere - while
+ * the sides and the incisal edge stay where the crown model put them (the curve cuts inside by well under a pixel at
+ * this point density). Straight lineTo left every joint as a visible corner at 25-35 px crown widths. */
+function polyPath(g: G, poly: Pt[]): () => void {
+  return () => {
+    const n = poly.length;
+    if (n < 3) return;
+    const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const m0 = mid(poly[0], poly[1]);
+    g.beginPath(); g.moveTo(m0.x, m0.y);
+    for (let i = 1; i <= n; i++) { const p = poly[i % n], q = mid(p, poly[(i + 1) % n]); g.quadraticCurveTo(p.x, p.y, q.x, q.y); }
+    g.closePath();
+  };
+}
+
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
   const tr0 = tracedContours(d);
@@ -320,7 +336,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
         // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
         // long lateral do not get the same template. Clamped inside crownProportions.
         const cp = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
-        halo(() => { g.beginPath(); g.moveTo(cp[0].x, cp[0].y); for (const q of cp) g.lineTo(q.x, q.y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
+        halo(polyPath(g, cp), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
       }
     } else {
       halo(toothPath(big), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);

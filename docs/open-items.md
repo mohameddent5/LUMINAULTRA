@@ -1155,3 +1155,22 @@ and the 11 references before shipping, and a half-applied spline change would be
 - Grid density G=14 -> 20 tested via `window.__samG` (GRID=20 in reg2.mjs): ex10 unchanged (7/9), ex8 returned no reading
   and the runs took long enough to hit the harness limit. No gain, large cost. Do not raise G; the ex10 right side needs
   a different proposal strategy (seed per tooth from the row's spacing), not a denser uniform grid.
+
+### Crown top vs the measured gum margin (Dec 3, 11:45)
+
+- Measured, not eyeballed, with the eval probe `__gumLine` (colour step down the middle of each tooth box, Lab a*), on the
+  two dev frames that have a usable row: ex6 8 teeth, rise from mask top to the colour step 1,1,3,4,6,7,8,12 px (median 4);
+  ex8 5 teeth, 1,2,2,5,17 px (median 2). Crown heights on ex6 are 31-45 px, so the mask top sits about 10% of the crown
+  height above the colour step, with a wide spread.
+- The two independent gum readings we have disagree by more than that offset: `__crownDiag` finds a traced gum margin on 3
+  of 6 teeth on ex6 and one of those (lateral L) sits 27 px above the mask top. The colour step's own error against the one
+  hand-labelled frame is 8-9% of crown height, i.e. the same order as the offset being corrected.
+- Decision: do NOT shift the crown top. Every available gum measurement is noisier than the few px it would move, so a shift
+  would be tuning to a detector, not measuring. The design layer keeps the mask box top and says so. Revisit only if a
+  second hand-labelled frame with gum marks turns up (n=1 today).
+
+### Crown outline joints (Dec 3, 11:46)
+
+- The crown polygon was drawn with straight lineTo between its ~30 points, so every joint read as a corner at 25-35 px crown
+  widths. It is now drawn as a quadratic through each vertex (half-segment cut), which rounds the incisal and cervical
+  corners; the sides and the incisal edge stay where the crown model put them. Shape and measurements unchanged.
