@@ -2167,26 +2167,28 @@ export default function Studio() {
                 }}
               />
             ) : busy ? (
-              <div className={`rounded-2xl p-10 text-center ${card}`} role="status">
-                <div className="mx-auto mb-4 w-12 h-12 rounded-full border-4 border-sky-200 border-t-transparent animate-spin" />
+              <div className="py-12 text-center" role="status">
+                <div className="mx-auto mb-4 w-10 h-10 rounded-full border-2 border-white/20 border-t-[var(--lu-accent)] animate-spin" />
                 {msg || t.reading}
               </div>
             ) : (
-              <div className="grid sm:grid-cols-2 gap-4">
-                <p className={`text-sm sm:col-span-2 ${muted}`} data-testid="guide-explainer">
-                  The camera is locked: it will not take a photo until head angle, distance, framing, light, sharpness and a parted smile all pass together, and then it takes the photo by itself. That narrows the conditions photos are taken under; it does not make two sessions give identical numbers. A photo you already have is still accepted, and the report marks it as not captured under the guide.
-                </p>
-                <button className={`${primary} min-h-[140px] flex-col text-2xl`} onClick={() => { setCamError(false); setCameraOn(true); }}>
-                  <Camera className="w-10 h-10" aria-hidden />
+              <div>
+                <button className={`${primary} w-full min-h-[84px] text-xl`} onClick={() => { setCamError(false); setCameraOn(true); }}>
+                  <Camera className="w-7 h-7" aria-hidden />
                   {t.openCamera}
                 </button>
-                <button className={`${ghost} min-h-[140px] flex-col text-2xl`} onClick={() => fileRef.current?.click()}>
-                  <ImagePlus className="w-10 h-10" aria-hidden />
-                  {t.choosePhoto}
-                </button>
-                <button className={`${ghost} sm:col-span-2 min-h-[64px]`} onClick={() => setSessionOpen((x) => !x)} data-testid="session-toggle">
-                  {sessionOpen ? "Hide the guided session" : "Guided session: the same mouth under several phones, lights and head turns"}
-                </button>
+                <p className={`mt-2 text-sm ${muted}`} data-testid="guide-explainer">
+                  The shutter stays locked until head angle, distance, framing, light, sharpness and a parted smile all hold, then it fires by itself. That narrows the conditions a photo is taken under; it does not make two sessions give the same numbers.
+                </p>
+                <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+                  <button className="min-h-[44px] text-sm underline underline-offset-4" onClick={() => fileRef.current?.click()}>
+                    <ImagePlus className="me-1 inline w-4 h-4" aria-hidden />
+                    {t.choosePhoto}
+                  </button>
+                  <button className="min-h-[44px] text-sm underline underline-offset-4" onClick={() => setSessionOpen((x) => !x)} data-testid="session-toggle">
+                    {sessionOpen ? "Hide the guided session" : "Guided session: one mouth, several phones and lights"}
+                  </button>
+                </div>
                 <input
                   ref={fileRef}
                   type="file"
