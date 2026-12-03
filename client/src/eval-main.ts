@@ -107,7 +107,8 @@ let lastCanvas: HTMLCanvasElement | null = null;
   return d.teeth.map((t) => {
     const ys = t.poly.map((q) => q.y);
     const f = fitCrown(t.poly, (d.angle * 180) / Math.PI);
-    return { name: t.name, maskTop: Math.round(Math.min(...ys)), maskBottom: Math.round(Math.max(...ys)), edgeY: Math.round(t.edge.y), fitH: f ? Math.round(f.h) : null, fitCy: f ? Math.round(f.cy) : null };
+    const xs2 = t.poly.map((q) => q.x);
+    return { name: t.name, w: Math.round(Math.max(...xs2) - Math.min(...xs2)), maskTop: Math.round(Math.min(...ys)), maskBottom: Math.round(Math.max(...ys)), zenithY: Math.round(t.zenith.y), gumY: t.gumReal ? Math.round(t.gumReal.y) : null, edgeY: Math.round(t.edge.y), fitH: f ? Math.round(f.h) : null };
   });
 };
 /** Visual harness: crown-model outlines over the last __metrics frame (white only, no overlay), for comparison with the references. */

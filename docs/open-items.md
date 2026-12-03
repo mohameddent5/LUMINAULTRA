@@ -1012,3 +1012,14 @@ and the 11 references before shipping, and a half-applied spline change would be
   eval preview looked unchanged, so the preview is not reaching that branch (or the flag is not read where expected).
   Debug there first: log inside the branch, or check whether the preview draws through `drawDesignOverlay(..., clean)`
   at all. Do not ship the flag until the preview and the PDF export both show crowns.
+
+### Crown model shipped (Dec 3, 08:15)
+
+- Live: build 7649f49-081044 (crown outlines) and a7e7b1e-081455 (incisal-plane line dropped from the clean layer).
+- The clean design layer now draws crowns from fitCrown/crownPoly (mask gives position/width/height/tilt), axis cues
+  trimmed to the crown, one midline, one arc. Manual contours still win.
+- Measured on his photo (720x1280): crown widths 19-34 px, mask heights 25-42 px, h/w 1.06-1.5 (anatomical range).
+  zenithY == maskTop for every tooth and only one tooth has a detected gum margin, so there is no independent gum
+  measurement to clamp the top with. The remaining "sits a little high" is the mask including some gum; do not clamp
+  on the design's detected incisal edge (tried, lifted a crown off the tooth, reverted).
+- Next design items: contact handling where two masks merge, and the design canvas crop.
