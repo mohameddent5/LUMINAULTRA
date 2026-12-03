@@ -296,7 +296,19 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.6 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xpR[ord0[k]] = m; xpL[ord0[k + 1]] = m; } }
   const xbR: (number | null)[] = tc.map(() => null), xbL: (number | null)[] = tc.map(() => null);
   for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.25 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xbR[ord0[k]] = m; xbL[ord0[k + 1]] = m; } }
+  // the idealized look draws its own superellipse from the extent box, so the shared contact has to reach it here too:
+  // each facing side stretches toward the contact by at most CONTACT_PIN_MAX of the crown's own width
+  const pinExt = () => {
+    for (let k = 0; k + 1 < ord0.length; k++) {
+      const A = ext[ord0[k]], B = ext[ord0[k + 1]];
+      const wA = A.x1 - A.x0, wB = B.x1 - B.x0, m = xpR[ord0[k]] ?? xpL[ord0[k + 1]];
+      if (m === null || m === undefined) continue;
+      A.x1 = Math.min(m, A.x1 + CONTACT_PIN_MAX * wA);
+      B.x0 = Math.max(m, B.x0 - CONTACT_PIN_MAX * wB);
+    }
+  };
   if (cleanIdeal) {
+    pinExt();
     const ord = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
     for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
   }
