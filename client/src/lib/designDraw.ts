@@ -5,6 +5,20 @@ import { fitCrown, crownPoly, crownSilhouette, crownProportions, type CrownKind 
 /** Following the mask silhouette instead of the fitted crown: measured on a real photo it reads as blobs, not crowns. */
 const CROWN_SILHOUETTE_ON = false;
 
+/** A crown's facing side is stretched to the contact it shares with its neighbour, and no further: the reference plates
+ * draw neighbouring outlines meeting at the interproximal contact, and moving whole crowns to meet (the older approach)
+ * was refused by the width guard whenever the gap was wide. Only the side that faces the neighbour moves, by at most a
+ * quarter of the crown's own width, so the other side stays exactly on the fitted tooth. */
+const CONTACT_PIN_MAX = 0.25;
+function pinContacts(cp: Pt[], cx: number, lft: number, rgt: number, w: number): Pt[] {
+  const half = Math.max(1e-6, w / 2), maxOut = CONTACT_PIN_MAX * w;
+  return cp.map((q) => {
+    if (q.x > cx) { const reach = Math.min(rgt, cx + half + maxOut) - cx; return { x: cx + ((q.x - cx) / half) * reach, y: q.y }; }
+    if (q.x < cx) { const reach = cx - Math.max(lft, cx - half - maxOut); return { x: cx - ((cx - q.x) / half) * reach, y: q.y }; }
+    return q;
+  });
+}
+
 type G = CanvasRenderingContext2D;
 
 /** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
@@ -347,7 +361,10 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       else {
         // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
         // long lateral do not get the same template. Clamped inside crownProportions.
-        const cp = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
+        const cp0 = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined);
+        const cp = xbL[ti] !== null || xbR[ti] !== null
+          ? pinContacts(cp0, crownFit.cx, xbL[ti] ?? crownFit.cx - crownFit.w / 2, xbR[ti] ?? crownFit.cx + crownFit.w / 2, crownFit.w)
+          : cp0;
         halo(polyPath(g, cp), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
       }
     } else {
