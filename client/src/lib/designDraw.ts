@@ -282,6 +282,12 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     const ord = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
     for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
   }
+  // a mask that runs long into the gum draws one crown visibly taller than its neighbours, which is what made 23 read as
+  // tall on his card. Where no gum margin is found for that tooth, cap the drawn height at this multiple of the row's
+  // median crown height, so a single ragged mask cannot stand out as a long tooth. Drawing only: no measurement changes.
+  const TALL_CAP = 1.25;
+  const rowHeights = ext.map((e) => e.y1 - e.y0).filter((h) => h > 4).sort((a, b) => a - b);
+  const medH = rowHeights.length ? rowHeights[Math.floor(rowHeights.length / 2)] : 0;
   for (let ti = 0; ti < tc.length; ti++) {
     const t = tc[ti];
     if (cleanIdeal) {
@@ -326,6 +332,11 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       // test card. Where the real gum margin was found for this tooth, the crown stops at it instead of at the mask top.
       const gumPt = fdi ? d.teeth.find((x) => x.fdi === fdi)?.gumReal : undefined;
       if (gumPt) { const topY = crownFit.cy - crownFit.h / 2; if (gumPt.y > topY) crownFit.h = Math.max(0.6 * crownFit.h, crownFit.h - (gumPt.y - topY)); }
+      else if (medH > 4 && crownFit.h > TALL_CAP * medH) {
+        // keep the biting edge where the mask put it and pull the top down to the cap
+        const bottom = crownFit.cy + crownFit.h / 2, hNew = TALL_CAP * medH;
+        crownFit.cy = bottom - hNew / 2; crownFit.h = hNew;
+      }
       // anchor the biting edge to the design's own detected incisal edge: a mask that stops short of the edge would
       // otherwise lift the whole crown off the tooth
       // NOTE: anchoring the bottom to the design's detected incisal edge was tried and reverted: on a tooth whose mask
