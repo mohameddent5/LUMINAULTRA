@@ -2257,7 +2257,7 @@ export default function Studio() {
                     <span>
                       Imported photo, not captured under the guide.{" "}
                       <details className="inline">
-                        <summary className="inline cursor-pointer underline decoration-dotted">What that means</summary>
+                        <summary className="inline cursor-pointer underline decoration-dotted">Details</summary>
                         <span className="block">The existing photo checks still apply, but the conditions it was taken under are unknown.</span>
                       </details>
                     </span>

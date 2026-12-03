@@ -13,6 +13,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [showPhoto, setShowPhoto] = useState(false);
   const [showReal, setShowReal] = useState(false);
   const [markers, setMarkers] = useState(false);
+  const [more, setMore] = useState(false);
   const [full, setFull] = useState(getCleanFullness());
   const [ideal, setIdeal] = useState(getCleanIdeal());
   const [manualTick, setManualTick] = useState(0);
@@ -53,10 +54,15 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
     <section className="space-y-2 pt-1" data-testid="proposed-design">
+      {/* heading and the More toggle share one row: on a phone a separate row for a two-word control pushed the design
+          canvas further down the page than the heading did */}
       <div className="flex items-baseline justify-between gap-2"><h3 className="text-xl font-semibold">Design outline</h3>
-        <span className={`text-xs ${muted}`}>proposal, not a result</span>
+        <div className="flex items-baseline gap-3">
+          <span className={`text-xs ${muted}`}>proposal, not a result</span>
+          <button type="button" className="text-sm underline text-white/70 min-h-[28px]" aria-expanded={more} data-testid="more-menu" onClick={() => setMore((v) => !v)}>More</button>
+        </div>
       </div>
-      <details data-testid="more-menu"><summary className="cursor-pointer min-h-[40px] flex items-center text-sm text-white/70">More</summary><div className="flex flex-col gap-2 pt-1">
+      {more && <div className="flex flex-col gap-2 pt-1" data-testid="more-panel">
         <div className="flex gap-1" role="group" aria-label="Photo or design">
           <button type="button" className={btn(!showPhoto)} aria-pressed={!showPhoto} onClick={() => setShowPhoto(false)}>Design</button>
           <button type="button" className={btn(showPhoto)} aria-pressed={showPhoto} onClick={() => setShowPhoto(true)}>Photo</button>
@@ -76,7 +82,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       {layer === "clean" && false && <label className="flex items-center gap-2 min-h-[44px] text-sm" data-testid="fullness"><span>Outline fullness</span><input type="range" min={0} max={12} step={1} value={full} onChange={(e) => { const v = Number(e.target.value); setCleanFullness(v); setFull(v); }} className="flex-1" aria-label="Outline fullness percent" /><span>{full}%</span></label>}
       {layer === "clean" && full > 6 && <p className={`${muted} text-xs`}>Display only: the outlines are drawn larger about each tooth centre. Neighbouring outlines can overlap at high values. No measurement uses this setting.</p>}
       {layer === "traced" && <label className="flex items-center gap-2 min-h-[40px] text-sm"><input type="checkbox" checked={markers} onChange={(e) => setMarkers(e.target.checked)} data-testid="show-contacts" />Show markers: contact points (cyan, from the outlines) and the estimated gum edge (pink, only where found, can sit inside the crown)</label>}
-      </div></details>
+      </div>}
       <canvas ref={b} className="w-full h-auto rounded-xl" hidden={showPhoto} data-testid="design-after" />
       {d && !d.gumShown && d.teeth.some((t) => t.real) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={showReal} onChange={(e) => setShowReal(e.target.checked)} data-testid="show-real" />Show the tooth outlines as photographed (dashed)</label>}
       <canvas ref={a} className="w-full h-auto rounded-xl" hidden={!showPhoto} data-testid="design-before" />
