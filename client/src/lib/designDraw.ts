@@ -311,7 +311,9 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     const half = hh * (cleanCrown ? 0.56 : 0.85);
     halo(() => { g.beginPath(); g.moveTo(cx - Math.sin(tt) * half, cy - Math.cos(tt) * half); g.lineTo(cx + Math.sin(tt) * half, cy + Math.cos(tt) * half); }, "rgba(255,255,255,0.95)", lw * 0.75);
   }
-  { const pl = d.plane; halo(() => { g.beginPath(); g.moveTo(pl[0].x, pl[0].y); g.lineTo(pl[1].x, pl[1].y); }, "rgba(255,255,255,0.6)", lw * 0.65); }
+  // the incisal plane line is skipped here: the arc already carries that information, and two near-parallel lines
+  // crossing the crowns is the clutter the references do not have. It stays in the proposal and traced layers.
+
   halo(() => { g.beginPath(); g.moveTo(d.midline[0].x, d.midline[0].y); g.lineTo(d.midline[1].x, d.midline[1].y); }, "rgba(252,211,77,0.95)", lw * 0.65);
   const ec = d.edgeCurve;
   if (ec && ec.length > 2) halo(() => { g.beginPath(); g.moveTo(ec[0].x, ec[0].y); for (let i = 1; i < ec.length; i++) g.lineTo(ec[i].x, ec[i].y); }, "rgba(252,211,77,0.95)", lw * 0.65);
