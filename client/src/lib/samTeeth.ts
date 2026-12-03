@@ -477,6 +477,7 @@ export async function samTeeth(
   if (END_PROFILE_ON() && teeth.length >= 3) {
     const medW = [...teeth.map((t) => t.x1 - t.x0 + 1)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
     const medL = [...teeth.map((t) => t.lum)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
+    const medRed = [...teeth.map((t) => t.red)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
     const top = Math.round(Math.min(...teeth.map((t) => t.y0))), bottom = Math.round(Math.max(...teeth.map((t) => t.y1)));
     const gray = new Uint8Array(n);
     for (let i = 0; i < n; i++) gray[i] = Math.max(0, Math.min(255, Math.round(lum[i])));
@@ -493,7 +494,7 @@ export async function samTeeth(
         let rsum = 0, rcnt = 0;
         for (let x = c.x0; x <= c.x1; x++) for (let y = top; y <= bottom; y++) { const ii = y * ow + x; if (ii >= 0 && ii < n) { rsum += red[ii]; rcnt++; } }
         const cred = rsum / Math.max(1, rcnt);
-        if (cred > rt * 1.3) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected a ${c.width} px bump at ${c.x0}-${c.x1}, too red (${cred.toFixed(2)} > ${(rt * 1.3).toFixed(2)})`); continue; }
+        if (cred > rt * 1.3) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected a ${c.width} px bump at ${c.x0}-${c.x1}, too red (${cred.toFixed(3)} > frame ${(rt * 1.3).toFixed(3)}; row-med ${medRed.toFixed(3)})`); continue; }
         const cx2 = (c.x0 + c.x1) / 2;
         const k = await decodeAt(cx2 / ow, Math.min(0.98, Math.max(0.02, rowAt(cx2) / oh)), 0.6);
         const overlaps = !!k && k.x1 >= c.x0 - 2 && k.x0 <= c.x1 + 2 && k.area > 0.0008 * n && k.area < 0.05 * n && (k.y1 - k.y0 + 1) / (k.x1 - k.x0 + 1) > 0.5;
@@ -516,7 +517,7 @@ export async function samTeeth(
         if (dup) continue;
         teeth = [...teeth, tooth].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
         endProfileCount++;
-        perfLog(`endprofile ${side < 0 ? "left" : "right"}: added ${tooth.x0}-${tooth.x1} (${overlaps ? "segmented" : "provisional box"}) from a ${c.width} px bump, ${c.widthShare.toFixed(2)} of a tooth, ${c.lumaShare.toFixed(2)} of the row's brightness`);
+        perfLog(`endprofile ${side < 0 ? "left" : "right"}: added ${tooth.x0}-${tooth.x1} (${overlaps ? "segmented" : "provisional box"}) from a ${c.width} px bump, ${c.widthShare.toFixed(2)} of a tooth, ${c.lumaShare.toFixed(2)} of the row's brightness, red ${cred.toFixed(3)} vs row-med ${medRed.toFixed(3)}, band y${top}-${bottom}`);
       }
     }
   }

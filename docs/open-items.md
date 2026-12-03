@@ -950,3 +950,13 @@ Left end of this reading: boxes 49 to 68 and 62 to 80 are both present (two narr
 - When a separator keeps ex2/ex14 and drops ex8/ex10/ex13 with no other photo worse: flip the default on
   (END_PROFILE_ON like gapfill's !== 0), rebuild, deploy, report the visible change (more end teeth in readings).
 - Harness: reg2.mjs now takes ENDP=1 to set window.__samEndProfile (same pattern as ENH=1).
+
+### End-profile redness follow-up (Dec 3, same experiment)
+
+- Pipeline-measured (not guessed bands): ex8 spurious red 0.159 vs row-med 0.116 (1.37x), ex10 spurious 0.193 vs
+  row-med 0.032 (6x). But a row-median redness ceiling (cred > medRed*1.3) ALSO rejected the real shadowed end teeth
+  on ex2 and ex14: dark end teeth are as red as cheek relative to bright centrals. Reverted to the frame-pct70
+  ceiling only (which rejects nothing so far). Redness is a dead separator for this; next ideas are structural:
+  vertical uniformity (cheek bright above and below the band) and the buccal-corridor dark gap.
+- Harness: reg2.mjs also takes PERF=1 to print endprofile/outerprobe/row perf lines per photo; eval exposes
+  window.__perf(). Perf lines accumulate across internal passes and photos: attribute by the "pass WxH" line.

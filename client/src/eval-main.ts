@@ -6,7 +6,7 @@ import { samReport } from "./lib/samClient";
  * run the frozen dev-set regression against the real MobileSAM pipeline in a
  * browser. Never imported by the shipped app.
  */
-import { samTeethRobust, type SamBox, type SamTeeth } from "./lib/samTeeth";
+import { samTeethRobust, getPerf, type SamBox, type SamTeeth } from "./lib/samTeeth";
 import { findSmile, gradeFrame, refineWithSam } from "./pages/studio";
 import { autoLines, measureLines } from "./lib/screening";
 import { normalizeRgba } from "./lib/photometric";
@@ -29,6 +29,7 @@ let lastCanvas: HTMLCanvasElement | null = null;
   return { lesions: lesionFlags(lastEngine), braces: bracesSuspected(lastEngine), nTeeth: lastEngine.teeth.length, conf: engineConfidence(lastEngine).map((c) => ({ id: c.id, s: Math.round(c.score * 100) / 100, low: c.low, parts: c.parts })), parts: engineConfidence(lastEngine).map((c) => ({ id: c.id, s: Math.round(c.score * 100) / 100, low: c.low, parts: c.parts })), hw: bracesDiag(lastEngine), hwAuto: lastEngine.teeth.map((t) => tooth_hardware(t)), sizes: lastEngine.teeth.map((t) => ({ id: t.id, w: t.bw, h: t.bh, ow: t.own.width, oh: t.own.height })), brackets: bracketProxy(lastEngine), erasedPng: (() => { const er = lastEngine!.erased; const c = document.createElement("canvas"); c.width = er.width; c.height = er.height; const g = c.getContext("2d")!; g.putImageData(er, 0, 0); for (const t of lastEngine!.teeth) { const tc = document.createElement("canvas"); tc.width = t.own.width; tc.height = t.own.height; tc.getContext("2d")!.putImageData(t.own, 0, 0); g.drawImage(tc, t.bx, t.by); } return c.toDataURL("image/png"); })(), teethBoxes: lastEngine.teeth.map((t) => ({ id: t.id, bx: t.bx, by: t.by, bw: t.bw, bh: t.bh })) };
 };
 
+(globalThis as { __perf?: () => string[] }).__perf = () => getPerf();
 (globalThis as { __sam?: (c: HTMLCanvasElement, roi: SamBox | null) => Promise<SamTeeth | null> }).__sam = (
   canvas: HTMLCanvasElement,
   roi: SamBox | null,
