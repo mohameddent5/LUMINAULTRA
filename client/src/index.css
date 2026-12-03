@@ -130,6 +130,7 @@ html.light:not(.hc) header, html.light:not(.hc) aside { background-color: hsl(0 
 html.light:not(.hc) .studio-bg { background-color: hsl(220 25% 96%); }
 html.light:not(.hc) .studio-bg h1, html.light:not(.hc) .studio-bg h2 { color: hsl(222 30% 12%); }
 html.light:not(.hc) input, html.light:not(.hc) textarea, html.light:not(.hc) select { background-color: #fff; color: hsl(222 30% 12%); }
+html.light:not(.hc) input.bg-transparent, html.light:not(.hc) textarea.bg-transparent { background-color: transparent; }
 html.light:not(.hc) input::placeholder { color: hsl(220 10% 45%); }
 html.light:not(.hc) :is(.text-yellow-300, .text-amber-300, .text-yellow-200) { color: hsl(35 90% 30%); }
 
