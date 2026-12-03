@@ -488,6 +488,12 @@ export async function samTeeth(
       if (reach < 6) continue;
       const cands2 = findEndCandidates(gray, ow, oh, { top, bottom, rowEnd, side, reach, medWidth: medW, medLuma: medL });
       for (const c of cands2) {
+        // cheek, lip and beard skin can be as bright as enamel along the row band, but they are redder:
+        // hold the bump to the same redness ceiling as the outward model probe before it can become a tooth
+        let rsum = 0, rcnt = 0;
+        for (let x = c.x0; x <= c.x1; x++) for (let y = top; y <= bottom; y++) { const ii = y * ow + x; if (ii >= 0 && ii < n) { rsum += red[ii]; rcnt++; } }
+        const cred = rsum / Math.max(1, rcnt);
+        if (cred > rt * 1.3) { perfLog(`endprofile ${side < 0 ? "left" : "right"}: rejected a ${c.width} px bump at ${c.x0}-${c.x1}, too red (${cred.toFixed(2)} > ${(rt * 1.3).toFixed(2)})`); continue; }
         const cx2 = (c.x0 + c.x1) / 2;
         const k = await decodeAt(cx2 / ow, Math.min(0.98, Math.max(0.02, rowAt(cx2) / oh)), 0.6);
         const overlaps = !!k && k.x1 >= c.x0 - 2 && k.x0 <= c.x1 + 2 && k.area > 0.0008 * n && k.area < 0.05 * n && (k.y1 - k.y0 + 1) / (k.x1 - k.x0 + 1) > 0.5;
@@ -499,7 +505,7 @@ export async function samTeeth(
               const y0b = Math.max(0, Math.round(edge.y0)), y1b = Math.min(oh - 1, Math.round(edge.y1));
               const x0b = Math.max(0, c.x0), x1b = Math.min(ow - 1, c.x1);
               for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) m2[y * ow + x] = 1;
-              return { m: m2, iou: 0.5, area: (x1b - x0b + 1) * (y1b - y0b + 1), x0: x0b, x1: x1b, y0: y0b, y1: y1b, cy: (y0b + y1b) / 2, lum: c.luma, red: edge.red };
+              return { m: m2, iou: 0.5, area: (x1b - x0b + 1) * (y1b - y0b + 1), x0: x0b, x1: x1b, y0: y0b, y1: y1b, cy: (y0b + y1b) / 2, lum: c.luma, red: cred };
             })();
         // a new end tooth must be its own tooth: not on top of a neighbour and not sharing a centre with one
         const dup = teeth.some((t) => {

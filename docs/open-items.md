@@ -932,3 +932,21 @@ Change: floor 380 to 300 px (his 315 px mouth gave 21 to 39 px teeth and 7 teeth
 
 Distance failed 90 of 90 (mouth 17%, 321 px, floor 380, fixed by batch 49). Behind it: pose failed 61 (pitch 52, with pitch -13.9 against the limit of 10), stillness failed 85 (moved 2.71% of face width against 1.0%). Taken by the shutter, not by the guide. Changes: pitch limit 10 to 14 degrees (holding a phone below the face gives 8 to 14), stillness limit 1.0% to 1.5% (the best-frame buffer saves the sharpest frame, sharp gate failed 0 times). Both are relaxations chosen from these tallies, not from a clean sequence of held-still frames: if blur shows up in reports, the sharp gate is the safety net.
 Left end of this reading: boxes 49 to 68 and 62 to 80 are both present (two narrow left teeth), so the yellow tooth was found here. Whether gap fill fired cannot be told: the file's finder log holds only the refinement line.
+
+## End-profile end teeth, gate run (Dec 3, commit pending, flag stays OFF)
+
+- Ran the dev gate with __samEndProfile=1 against the v47 baseline (current code with ENDP=0 reproduces the baseline
+  exactly except ex18, which has one extra unmatched border from a post-v47 change).
+- Real wins: ex2 +1 hit (narrow left end tooth at 350-378, 9/9 recall, precision 1.0); ex14 +2 hits (left end tooth
+  248-312, recall 0.69 from 0.56).
+- Failures: one spurious cheek/lip-corner box added on ex8 (142-260, beard), ex10 (1112-1248), ex13 (1162-1235).
+  All three are bright skin at the frame side, taken as provisional boxes where the model returns nothing.
+- A redness ceiling (bump mean red over the band <= rt*1.3, the outward probe's standard) rejected NONE of them:
+  rt is the frame's 70th percentile and these frames are mostly lip/gum/cheek, so cheek passes. Kept in the code for
+  logging and as a floor, not a separator.
+- Next discriminator to try (in order): (1) compare bump redness to the ROW's median tooth redness, not the frame's
+  pct70; (2) require a luma dip on the bump's outer side before the frame edge; (3) buccal-corridor cue: past the last
+  real tooth the profile should cross a dark gap before cheek.
+- When a separator keeps ex2/ex14 and drops ex8/ex10/ex13 with no other photo worse: flip the default on
+  (END_PROFILE_ON like gapfill's !== 0), rebuild, deploy, report the visible change (more end teeth in readings).
+- Harness: reg2.mjs now takes ENDP=1 to set window.__samEndProfile (same pattern as ENH=1).
