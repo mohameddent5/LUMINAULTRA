@@ -494,7 +494,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     return nearRow && plausibleWidth && inBand && adjacent && edgeNear;
   }) : [];
   // opt-in diagnostics: what each extra contour looks like, beside the row's own brightness
-  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("whlog")) {
+  if (typeof location !== "undefined" && new URLSearchParams(location.search).has("whlog")) {
     const rl = sel.map((t) => maskLuma(t as unknown as { full?: ImageData })).filter((v): v is number => v !== null).sort((a, b) => a - b);
     const rowLuma = rl.length ? rl[Math.floor(rl.length / 2)] : null;
     for (const t of extraMasks) {
