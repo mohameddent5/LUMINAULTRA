@@ -1185,3 +1185,27 @@ and the 11 references before shipping, and a half-applied spline change would be
 - Consequence: the outer-probe negatives experiment (name the accepted teeth as negatives when probing outward, plus two
   extra vertical offsets) is written down here but NOT implemented or measured. It is the next finder experiment: the
   merge-gap pass already uses negatives and took a row from nothing to complete, and the outer probe does not use them.
+
+### Eval harness: how to serve it (Dec 3, 12:08)
+
+A fresh `npx vite dev` cannot serve the ort wasm module, so `window.__sam` fails there. The working recipe:
+
+1. `npx vite build --config vite.eval.config.ts`  (output `dist-eval/`, about 7 s)
+2. `cp -r dist/public/models dist-eval/ && cp -r dist/public/ort dist-eval/ && cp -r dist/public/mediapipe dist-eval/`
+3. `cd dist-eval && python3 -m http.server 5058`  - and the server must be started in the SAME bash call as the node
+   script, because background processes are killed when the call returns.
+4. Run the harness: `node ~/e2e/diagrun.mjs ex10` (rejected-mask reasons + outer-probe log) or `reg2.mjs <tag> <names>`
+   for the scored gate.
+
+### ex10 right side: the actual rejection reasons (Dec 3, 12:08)
+
+Region 512x332. Accepted masks span x135-415; to the right the probes return either the whole region (area 120-158k, i.e.
+the model answering "everything") or a tooth-plausible box with a sparse mask: x375-454 y92-164, area 1380 in an 80x73 box,
+solid 0.24, luma 59 against a floor of 77. So on that side the mask is a partial outline AND darker than the row's median,
+and it fails on `solid` and on brightness, not on position. The left probe fails the same way on brightness (L69 vs 77).
+- Naming the accepted teeth as negative points in the outward probe (tested on ex10) changes nothing: identical borders,
+  same count 5. Do not ship that.
+- Next experiment: sparse-mask rescue. When a probe returns a tooth-sized box (width within 0.3-1.6 of the row's mean,
+  aspect in range) whose mask fills under ~0.45 of that box, re-prompt once at the mask's own centroid; a partial outline
+  usually completes from a point inside it. Gate the rescued mask on the same shape/luma/overlap tests and run the full dev
+  gate before shipping. Lowering the brightness floor alone would admit the dark cheek corner (see the end-tooth notes).
