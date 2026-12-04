@@ -7,11 +7,13 @@ self.onmessage = async (e: MessageEvent) => {
   if (m.type === "cfg") { if (m.outer) (globalThis as { __samOuter?: number }).__samOuter = m.outer; (globalThis as { __samEndProfile?: number }).__samEndProfile = m.end === 1 ? 1 : 0; const g = globalThis as { __samThreads?: number; __samSide?: number }; if (m.threads) g.__samThreads = m.threads; if (m.side) g.__samSide = m.side; (globalThis as { __samDF?: number }).__samDF = m.df || 1; return; }
   if (m.type === "preload") { preloadSam(); return; }
   if ((m as { type: string }).type === "fit") {
-    const f = m as unknown as { id: number; bitmap: ImageBitmap; box: { x: number; y: number; w: number; h: number } };
+    const f = m as unknown as { id: number; bitmap: ImageBitmap; box: { x: number; y: number; w: number; h: number }; side?: number };
     try {
       const c = new OffscreenCanvas(f.bitmap.width, f.bitmap.height);
-      c.getContext("2d")!.drawImage(f.bitmap, 0, 0);
-      (self as unknown as Worker).postMessage({ id: f.id, fit: await samFitBox(c, f.box) });
+      const g = c.getContext("2d")!;
+      g.drawImage(f.bitmap, 0, 0);
+      f.bitmap.close?.();
+      (self as unknown as Worker).postMessage({ id: f.id, fit: await samFitBox(c, f.box, f.side) });
     } catch (err) { (self as unknown as Worker).postMessage({ id: f.id, fitError: String((err as Error)?.message ?? err) }); }
     return;
   }

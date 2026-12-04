@@ -720,9 +720,10 @@ export async function samTeeth(
  * decoder call with the box as the prompt. Returns the outline as a star-shaped polygon in the given canvas's coordinates, or
  * null when the model returns nothing usable. The caller decides whether it fits; nothing here is a finding.
  */
-export async function samFitBox(canvas: Cvs, box: SamBox): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number } | null> {
+export async function samFitBox(canvas: Cvs, box: SamBox, side?: number): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number } | null> {
   const { enc, dec } = await load();
-  const sc = Math.min(1, SAM_SIDE() / Math.max(canvas.width, canvas.height));
+  // A single tooth needs far less resolution than a whole smile: a small side keeps this pass cheap on a phone.
+  const sc = Math.min(1, (side || SAM_SIDE()) / Math.max(canvas.width, canvas.height));
   const sw = Math.max(32, Math.round(canvas.width * sc)), sh = Math.max(32, Math.round(canvas.height * sc));
   const c = mkCanvas(); c.width = sw; c.height = sh;
   const cx = c.getContext("2d", { willReadFrequently: true })!;

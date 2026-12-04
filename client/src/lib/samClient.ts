@@ -133,6 +133,8 @@ export function resetSam(): void { try { worker?.terminate(); } catch { /* alrea
 
 /** Fit one tooth to a user box in the worker. The crop is the box plus a margin; the outline comes back in full-canvas coordinates.
  *  Resolves null when the worker is unavailable, fails or takes over 40 s: the caller keeps the user's own shape. */
+/** Resolution for a single-tooth fit: enough for an edge, a fraction of the memory of a full-smile pass. */
+const FIT_SIDE = 512;
 export async function samFit(canvas: HTMLCanvasElement, box: SamBox): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number } | null> {
   const w = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof createImageBitmap !== "undefined" ? get() : null;
   if (!w) return null;
@@ -142,7 +144,6 @@ export async function samFit(canvas: HTMLCanvasElement, box: SamBox): Promise<{ 
   const crop = document.createElement("canvas"); crop.width = cx1 - cx0; crop.height = cy1 - cy0;
   crop.getContext("2d")!.drawImage(canvas, cx0, cy0, crop.width, crop.height, 0, 0, crop.width, crop.height);
   const bitmap = await createImageBitmap(crop);
-  w.postMessage({ type: "cfg", side: 768, df: 1 });
   return new Promise((resolve) => {
     const id = ++seq;
     const t = setTimeout(() => { w.removeEventListener("message", on); resolve(null); }, 40000);
@@ -154,6 +155,6 @@ export async function samFit(canvas: HTMLCanvasElement, box: SamBox): Promise<{ 
       resolve(f ? { ...f, poly: f.poly.map((p) => ({ x: p.x + cx0, y: p.y + cy0 })) } : null);
     };
     w.addEventListener("message", on);
-    w.postMessage({ type: "fit", id, bitmap, box: { x: box.x - cx0, y: box.y - cy0, w: box.w, h: box.h } }, [bitmap]);
+    w.postMessage({ type: "fit", id, bitmap, side: FIT_SIDE, box: { x: box.x - cx0, y: box.y - cy0, w: box.w, h: box.h } }, [bitmap]);
   });
 }
