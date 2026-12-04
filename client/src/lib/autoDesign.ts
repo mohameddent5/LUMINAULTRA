@@ -9,6 +9,7 @@ import { gingivalTop } from "./gingival";
  * incisal curve following the lower lip, fixed papilla depth, template tooth shapes.
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
+import { detectorEnabled } from "./detectorFlag";
 export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
@@ -552,13 +553,16 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       return null;
     };
     const okPair = (p: { t: (typeof extraMasks)[number]; c: P2[] }) => why(p) === null;
-    const okList = pairs.filter(okPair);
+    // Detector flag (default off): a detector row is already a validated ordered row, so any tooth-sized contour that is not clipped is drawn, up to five per side.
+    const FULL = detectorEnabled();
+    const okFull = (p: { t: (typeof extraMasks)[number]; c: P2[] }) => { const xs = p.c.map((q) => q.x), w2 = Math.max(...xs) - Math.min(...xs); return wMed > 0 && w2 >= 0.3 * wMed && w2 <= 1.8 * wMed && Math.min(...xs) > 2 && !(photo && Math.max(...xs) >= photo.width - 2); };
+    const okList = pairs.filter(FULL ? okFull : okPair);
     for (const side of ["R", "L"] as const) {
       const near = okList.map((p) => {
         const xs = p.c.map((q) => q.x);
         return { ...p, cx2: (Math.min(...xs) + Math.max(...xs)) / 2 };
       }).filter((p) => (side === "R" ? p.cx2 < midX : p.cx2 >= midX))
-        .sort((a, b) => Math.abs(a.cx2 - midX) - Math.abs(b.cx2 - midX)).slice(0, 2);
+        .sort((a, b) => Math.abs(a.cx2 - midX) - Math.abs(b.cx2 - midX)).slice(0, FULL ? 5 : 2);
       near.forEach(({ c, t }, k) => {
         const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
         const x1 = Math.min(...xs), x2 = Math.max(...xs), yt = Math.min(...ys), yb = Math.max(...ys);
