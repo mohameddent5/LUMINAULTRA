@@ -9,7 +9,7 @@ import { gingivalTop } from "./gingival";
  * incisal curve following the lower lip, fixed papilla depth, template tooth shapes.
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
-export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line"; gumReal?: P2; gumDeltaMm?: number }
+export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
   teeth: DesignTooth[];
@@ -502,6 +502,72 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (!c) continue;
       const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
       console.log(`EXTRA x0=${Math.min(...xs).toFixed(0)} x1=${Math.max(...xs).toFixed(0)} w=${(Math.max(...xs) - Math.min(...xs)).toFixed(0)} h=${(Math.max(...ys) - Math.min(...ys)).toFixed(0)} luma=${(maskLuma(t as unknown as { full?: ImageData }) ?? -1).toFixed(1)} rowLuma=${rowLuma === null ? "na" : rowLuma.toFixed(1)}`);
+    }
+  }
+  // Every validated extra tooth beside the row becomes a design tooth, drawn from its own mask outline, so a plate that
+  // shows eight or ten teeth is outlined to the end of what the finder actually found instead of stopping at six. The
+  // anterior six stay the proportion core: an extra tooth never changes a ratio, a midline, an incisal curve or a
+  // correction, and it is tagged `extra` so nothing that names six teeth can pick it up. Each one is validated on its
+  // own before it is drawn: enamel brightness and low saturation close to the row's own teeth (which keeps a retractor
+  // band, lip and cheek out), width and height within the neighbours' range, a biting edge that continues the arch, a
+  // place beside the row rather than out on the face, and no tooth cut by the frame edge.
+  if (DRAW_EXTRA && !(typeof location !== "undefined" && new URLSearchParams(location.search).has("noextra"))) {
+    const mk = (t: unknown) => tightMask(t as never, inp.teeth as never);
+    const lum = (t: unknown) => maskLuma({ full: mk(t) });
+    const sat = (t: unknown) => {
+      const f = mk(t);
+      if (!f) return null;
+      const d = f.data; let s2 = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] <= 127) continue;
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        if (mx > 8) { s2 += (mx - mn) / mx; n++; }
+      }
+      return n ? s2 / n : null;
+    };
+    const med = (v: (number | null)[]) => { const a = v.filter((x): x is number => x !== null).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] : null; };
+    const rowLuma = med(sel.map(lum)), rowSat = med(sel.map(sat));
+    const rowCy = sel.length ? sel.reduce((s2, t) => s2 + (y0 + t.by + t.bh), 0) / sel.length : 0;
+    const pairs = extraMasks.map((t) => ({ t, c: maskContour(mk(t), x0 + t.bx, y0 + t.by) }))
+      .filter((p): p is { t: (typeof extraMasks)[number]; c: P2[] } => !!p.c && p.c.length > 6);
+    const why = ({ t, c }: { t: (typeof extraMasks)[number]; c: P2[] }): string | null => {
+      const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
+      const w2 = Math.max(...xs) - Math.min(...xs), h2 = Math.max(...ys) - Math.min(...ys);
+      if (!(wMed > 0) || !(hMed > 0)) return "norow";
+      if (w2 < 0.45 * wMed || w2 > 1.5 * wMed) return `width ${w2.toFixed(0)} vs med ${wMed.toFixed(0)}`;
+      if (h2 < 0.5 * hMed || h2 > 1.7 * hMed) return `height ${h2.toFixed(0)} vs med ${hMed.toFixed(0)}`;
+      const gap = Math.max(rowX0 - Math.max(...xs), Math.min(...xs) - rowX1);
+      if (gap > 0.7 * wMed) return `gap ${gap.toFixed(0)}`;
+      if (Math.abs(Math.max(...ys) - rowY1) > 0.55 * hMed) return `edge ${(Math.max(...ys) - rowY1).toFixed(0)}`;
+      const cy2 = (Math.min(...ys) + Math.max(...ys)) / 2;
+      if (Math.abs(cy2 - rowCy) > 0.6 * hMed) return `cy ${(cy2 - rowCy).toFixed(0)}`;
+      const l = lum(t), s2 = sat(t);
+      if (rowLuma !== null && l !== null && Math.abs(l - rowLuma) > 32) return `luma ${l.toFixed(0)} vs ${rowLuma.toFixed(0)}`;
+      if (rowSat !== null && s2 !== null && (s2 > 0.55 || Math.abs(s2 - rowSat) > 0.18)) return `sat ${s2 === null ? "na" : s2.toFixed(2)} vs ${rowSat.toFixed(2)}`;
+      if (Math.min(...xs) <= 2 || (photo && Math.max(...xs) >= photo.width - 2)) return "clipped";
+      // the outline may not leave the tooth the finder actually found: a mask that runs past the tooth's own box has bled
+      // onto the neighbour or the gum, and its outer edge draws a border the patient does not have
+      if (Math.min(...xs) < x0 + t.bx - 3 || Math.max(...xs) > x0 + t.bx + t.bw + 3) return `outside box ${(Math.max(...xs) - (x0 + t.bx + t.bw)).toFixed(0)}`;
+      if (Math.min(...ys) < y0 + t.by - 3 || Math.max(...ys) > y0 + t.by + t.bh + 3) return "outside box y";
+      return null;
+    };
+    const okPair = (p: { t: (typeof extraMasks)[number]; c: P2[] }) => why(p) === null;
+    const okList = pairs.filter(okPair);
+    for (const side of ["R", "L"] as const) {
+      const near = okList.map((p) => {
+        const xs = p.c.map((q) => q.x);
+        return { ...p, cx2: (Math.min(...xs) + Math.max(...xs)) / 2 };
+      }).filter((p) => (side === "R" ? p.cx2 < midX : p.cx2 >= midX))
+        .sort((a, b) => Math.abs(a.cx2 - midX) - Math.abs(b.cx2 - midX)).slice(0, 2);
+      near.forEach(({ c, t }, k) => {
+        const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
+        const x1 = Math.min(...xs), x2 = Math.max(...xs), yt = Math.min(...ys), yb = Math.max(...ys);
+        const w = x2 - x1, h = yb - yt, cxp = (x1 + x2) / 2;
+        const col = c.filter((q) => Math.abs(q.x - cxp) < Math.max(2, 0.12 * w));
+        const edge = col.length ? Math.max(...col.map((q) => q.y)) : yb;
+        const top = col.length ? Math.min(...col.map((q) => q.y)) : yt;
+        teeth.push({ real: c, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
+      });
     }
   }
   const arch: AutoDesign["arch"] = [];
