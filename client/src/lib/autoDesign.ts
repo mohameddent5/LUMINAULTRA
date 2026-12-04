@@ -556,7 +556,18 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     // Detector flag (default off): a detector row is already a validated ordered row, so any tooth-sized contour that is not clipped is drawn, up to five per side.
     const FULL = detectorEnabled();
     const okFull = (p: { t: (typeof extraMasks)[number]; c: P2[] }) => { const xs = p.c.map((q) => q.x), w2 = Math.max(...xs) - Math.min(...xs), ys = p.c.map((q) => q.y); const cy2 = (Math.min(...ys) + Math.max(...ys)) / 2; return wMed > 0 && w2 >= 0.3 * wMed && w2 <= 1.8 * wMed && Math.abs(cy2 - rowCy) <= 1.0 * hMed && Math.min(...xs) > 2 && !(photo && Math.max(...xs) >= photo.width - 2); };
-    const okList = pairs.filter(FULL ? okFull : okPair);
+    const okList0 = pairs.filter(FULL ? okFull : okPair);
+    // flag on: overlapping contours are one tooth drawn twice; keep the larger (by box area), drop the rest, and drop any that overlap a tooth of the row itself
+    const okList = !FULL ? okList0 : (() => {
+      const bb = (c: P2[]) => { const xs = c.map((q) => q.x), ys = c.map((q) => q.y); return { lo: Math.min(...xs), hi: Math.max(...xs), a: (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)) }; };
+      const ov = (p: { lo: number; hi: number }, q: { lo: number; hi: number }) => Math.max(0, Math.min(p.hi, q.hi) - Math.max(p.lo, q.lo)) / Math.max(1, Math.min(p.hi - p.lo, q.hi - q.lo));
+      const rowB = sel.map((t) => ({ lo: x0 + t.bx, hi: x0 + t.bx + t.bw }));
+      const kept: { lo: number; hi: number }[] = [];
+      return okList0.map((p) => ({ p, b: bb(p.c) })).sort((m, n) => n.b.a - m.b.a).filter(({ b }) => {
+        if (rowB.some((r) => ov(b, r) > 0.3) || kept.some((k) => ov(b, k) > 0.3)) return false;
+        kept.push(b); return true;
+      }).map(({ p }) => p);
+    })();
     for (const side of ["R", "L"] as const) {
       const near = okList.map((p) => {
         const xs = p.c.map((q) => q.x);
