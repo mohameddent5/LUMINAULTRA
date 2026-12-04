@@ -71,7 +71,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   }, [src, auto, polys, cps, flags, cur.length, log.length, crop]);
   const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y }; };
   const down = (e: React.PointerEvent) => {
-    const p = pos(e), tol = Math.max(10, crop.w / 60); let best: { t: number; i: number; d: number } | null = null;
+    const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
     cps.forEach((cp, t) => cp.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < tol && (!best || d < best.d)) best = { t, i, d }; }));
     if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i }; undo.current.push(cur); (e.target as Element).setPointerCapture?.(e.pointerId); }
   };
