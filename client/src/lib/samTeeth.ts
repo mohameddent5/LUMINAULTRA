@@ -13,6 +13,8 @@
  */
 import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
 import { findEndCandidates, columnLuma } from "./endTeeth";
+import { detectorEnabled } from "./detectorFlag";
+import { detectorTeeth } from "./toothDetector";
 
 /** End teeth by brightness profile: measured on his photos, wired but held off until the worker path shows the same gain. */
 // End teeth by brightness profile run only on a photo where a face was found (a smile capture). Measured: on a retracted
@@ -927,6 +929,9 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
+  if (detectorEnabled()) {
+    try { const dt = await detectorTeeth(canvas, 640); if (dt && dt.count >= 3) return dt as unknown as SamTeeth; } catch { /* no model file or runtime error: fall through to the finder */ }
+  }
   const first = await samTeeth(canvas, roi, onProgress, mouth);
   if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
     const g = globalThis as { __enh?: number }; g.__enh = 1;
