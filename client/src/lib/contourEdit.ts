@@ -88,3 +88,6 @@ export function distToPoly(p: Pt, poly: Pt[]): number {
   }
   return d;
 }
+
+/** Signed-area magnitude of an outline, px squared. */
+export function polyArea(poly: Pt[]): number { return area(poly); }

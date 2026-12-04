@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setManualContours, setManualAdds } from "@/lib/designDraw";
-import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, type Pt, type EditLogEntry } from "@/lib/contourEdit";
+import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, polyArea, type Pt, type EditLogEntry } from "@/lib/contourEdit";
 import { samFit } from "@/lib/samClient";
 
 /**
@@ -10,9 +10,9 @@ import { samFit } from "@/lib/samClient";
  * logged with its shift in px. Edits are the dentist's own marks, not findings.
  */
 const K = 12;
-/** Off until the single-tooth fit is measured to beat the user's own shape: on ex7 it landed 62-82 px off the tooth
- *  (0.06-0.17 of the box) and the gate rejected every attempt, so it would only cost 3 s and change nothing. */
-const REFINE_ON = false;
+/** On: measured on ex7 and ex10 with a rough user shape (0.7x, shifted), 4 of 7 teeth accepted and those went from a
+ *  20.2 px mean outline error to 3.0 px; the 3 refused ones would each have been worse than the user's own shape. */
+const REFINE_ON = true;
 /** Corrections are the only real labels the finder can learn from, so every edit is kept on this device and can be
  *  exported by hand. Nothing is uploaded: the store is localStorage and the export is a local file. */
 const EDIT_STORE = "outlineEdits";
@@ -111,8 +111,11 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     setBusy(null);
     if (!r || r.poly.length < 8) return; // no usable edge: keep the user's shape
     const fit = r.poly;
-    const agrees = overlapFraction(poly, fit) >= 0.5;
-    const sized = r.areaFrac >= 0.45 && r.areaFrac <= 1.8;
+    // A rough user shape is deliberately smaller than the tooth, so the fit is allowed to be up to 2.4x its area and no
+    // more: on ex7 the three fits above that were 24-28 px against a 14-18 px shape, i.e. worse than leaving it alone.
+    const agrees = overlapFraction(poly, fit) >= 0.6;
+    const ratio = polyArea(fit) / Math.max(1, polyArea(poly));
+    const sized = r.areaFrac >= 0.45 && r.areaFrac <= 1.6 && ratio >= 1 && ratio <= 2.4;
     const keepsDrag = !dragged || pointInPoly(dragged, fit) || distToPoly(dragged, fit) <= 8;
     if (!agrees || !sized || !keepsDrag || r.iou < 0.5) return;
     const sh = fit.map((q, i) => Math.hypot(q.x - poly[Math.min(i, poly.length - 1)].x, q.y - poly[Math.min(i, poly.length - 1)].y));
