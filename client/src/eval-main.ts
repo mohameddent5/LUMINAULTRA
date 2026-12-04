@@ -6,7 +6,7 @@ import { samReport } from "./lib/samClient";
  * run the frozen dev-set regression against the real MobileSAM pipeline in a
  * browser. Never imported by the shipped app.
  */
-import { samTeethRobust, getPerf, type SamBox, type SamTeeth } from "./lib/samTeeth";
+import { samTeethRobust, samFitBox, getPerf, type SamBox, type SamTeeth } from "./lib/samTeeth";
 import { findSmile, gradeFrame, refineWithSam } from "./pages/studio";
 import { autoLines, measureLines } from "./lib/screening";
 import { normalizeRgba } from "./lib/photometric";
@@ -49,6 +49,8 @@ let lastCanvas: HTMLCanvasElement | null = null;
   const q = (v: typeof g0) => ({ acceptable: v.quality.acceptable, score: v.quality.score, reasons: v.quality.reasons, teeth: v.engine ? v.engine.teeth.length : 0, signals: v.quality.signals.map((x) => ({ id: x.id, value: x.value, unit: x.unit, ok: x.ok })) });
   return refine ? { pre: q(g0), post: q(g) } : q(g0);
 };
+/** Dev-only: one-tooth box fit, the same function the editor calls after an add or a drag. */
+(globalThis as { __fit?: (c: HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }, side?: number) => Promise<unknown> }).__fit = (c, box, side) => samFitBox(c, box, side);
 (globalThis as { __samReport?: unknown }).__samReport = samReport;
 (globalThis as { __setRuler?: unknown }).__setRuler = setRulerScale;
 (globalThis as { __metrics?: (c: HTMLCanvasElement) => Promise<unknown> }).__metrics = async (canvas: HTMLCanvasElement) => {

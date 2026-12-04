@@ -10,6 +10,9 @@ import { samFit } from "@/lib/samClient";
  * logged with its shift in px. Edits are the dentist's own marks, not findings.
  */
 const K = 12;
+/** Off until the single-tooth fit is measured to beat the user's own shape: on ex7 it landed 62-82 px off the tooth
+ *  (0.06-0.17 of the box) and the gate rejected every attempt, so it would only cost 3 s and change nothing. */
+const REFINE_ON = false;
 /** Corrections are the only real labels the finder can learn from, so every edit is kept on this device and can be
  *  exported by hand. Nothing is uploaded: the store is localStorage and the export is a local file. */
 const EDIT_STORE = "outlineEdits";
@@ -95,7 +98,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
    * stays the user's edit either way: they put the tooth there.
    */
   const refineTooth = async (t: number, poly: Pt[] | undefined, dragged?: Pt) => {
-    if (!poly || !poly.length) return;
+    if (!REFINE_ON || !poly || !poly.length) return;
     const xs = poly.map((q) => q.x), ys = poly.map((q) => q.y);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0), pad = 0.15 * Math.max(w, h);

@@ -733,10 +733,13 @@ export async function samFitBox(canvas: Cvs, box: SamBox, side?: number): Promis
   for (let i = 0; i < sw * sh; i++) { img[i * 3] = px[i * 4]; img[i * 3 + 1] = px[i * 4 + 1]; img[i * 3 + 2] = px[i * 4 + 2]; }
   const emb = (await enc.run({ input_image: new ort.Tensor("float32", img, [sh, sw, 3]) })).image_embeddings;
   const bx0 = box.x * sc, by0 = box.y * sc, bx1 = (box.x + box.w) * sc, by1 = (box.y + box.h) * sc;
+  // The decoder in this bundle takes point prompts only (box labels 2/3 returned a small confident fragment: measured
+  // on ex7, 4 teeth, 0.06-0.14 of the box, all rejected). Five positive points inside the box mark the tooth instead.
+  const P = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]];
   const out = await dec.run({
     image_embeddings: emb,
-    point_coords: new ort.Tensor("float32", Float32Array.from([(bx0 + bx1) / 2, (by0 + by1) / 2, bx0, by0, bx1, by1]), [1, 3, 2]),
-    point_labels: new ort.Tensor("float32", Float32Array.from([1, 2, 3]), [1, 3]),
+    point_coords: new ort.Tensor("float32", Float32Array.from(P.flatMap(([u, v]) => [bx0 + (bx1 - bx0) * u, by0 + (by1 - by0) * v])), [1, P.length, 2]),
+    point_labels: new ort.Tensor("float32", Float32Array.from(P.map(() => 1)), [1, P.length]),
     mask_input: new ort.Tensor("float32", new Float32Array(256 * 256), [1, 1, 256, 256]),
     has_mask_input: new ort.Tensor("float32", Float32Array.from([0]), [1]),
     orig_im_size: new ort.Tensor("float32", Float32Array.from([sh, sw]), [2]),
