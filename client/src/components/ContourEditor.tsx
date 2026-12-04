@@ -117,7 +117,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     const agrees = overlapFraction(poly, fit) >= 0.6;
     const ratio = polyArea(fit) / Math.max(1, polyArea(poly));
     const sized = r.areaFrac >= 0.45 && r.areaFrac <= 1.6 && ratio >= 1 && ratio <= 2.4;
-    const keepsDrag = !dragged || pointInPoly(dragged, fit) || distToPoly(dragged, fit) <= 8;
+    // the user's edit beats the model's guess when they disagree: a drag landing inside the refit but more than 3 px from its edge is kept as drawn (the refit only wins when it agrees with the drag to within 3 px inside, or 8 px outside where it snaps to the real edge)
+    const keepsDrag = !dragged || (pointInPoly(dragged, fit) ? distToPoly(dragged, fit) <= 3 : distToPoly(dragged, fit) <= 8);
     // An added end tooth often sits where there is no tooth, only dark mouth corner. There the fit latched onto that
     // boundary and grew a long teardrop down the cheek (ex7, accepted at first): so the fitted outline must keep roughly
     // the shape and the place of what the user drew, not just overlap it.
