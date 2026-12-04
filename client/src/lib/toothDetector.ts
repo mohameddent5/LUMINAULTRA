@@ -108,3 +108,53 @@ export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, si
   const borders = boxes.flatMap((b) => [b.x0, b.x1]).sort((a, b) => a - b);
   return { labels, w, h, count: D.length, boxes, borders, lowerBoxes: [], upperRowSuspect: false, ms: r.ms.total, fromDetector: true };
 }
+
+interface FinderLike { labels: Int32Array; w: number; h: number; count: number; boxes: { x0: number; x1: number; y0: number; y1: number }[]; borders: number[]; scale?: number }
+/**
+ * Hybrid: the finder's teeth stay exactly as found. The detector only (a) splits a finder tooth that holds two or more detector
+ * boxes (a merge) at the gap between those boxes and (b) adds a tooth where a detector box has no finder tooth near it (a hole).
+ * Slivers (under half the row's median width) are ignored.
+ */
+export async function hybridTeeth<T extends FinderLike>(src: HTMLCanvasElement | OffscreenCanvas, fin: T, size = 640): Promise<T> {
+  if (fin.scale && fin.scale !== 1) return fin;
+  const r = await detectTeeth(src, size);
+  const D0 = rowOnly(dedupe(r.boxes)), mw0 = [...D0.map((t) => t.x1 - t.x0)].sort((a, b) => a - b)[Math.floor(D0.length / 2)] || 0;
+  const B = D0.filter((t) => t.x1 - t.x0 >= 0.5 * mw0).sort((a, b) => a.x0 - b.x0);
+  const { w, h } = fin, labels = Int32Array.from(fin.labels);
+  let next = fin.count + 1, splits = 0, adds = 0;
+  const used = new Set<number>();
+  fin.boxes.forEach((f, i) => {
+    const inside = B.map((t, k) => ({ t, k })).filter(({ t }) => (t.x0 + t.x1) / 2 >= f.x0 - 5 && (t.x0 + t.x1) / 2 <= f.x1 + 5);
+    inside.forEach(({ k }) => used.add(k));
+    if (inside.length < 2) return;
+    const cuts = inside.slice(0, -1).map(({ t }, j) => (t.x1 + inside[j + 1].t.x0) / 2);
+    const ids = inside.map((_, j) => (j === 0 ? i + 1 : next++));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (labels[y * w + x] !== i + 1) continue;
+      let j = 0; while (j < cuts.length && x > cuts[j]) j++;
+      labels[y * w + x] = ids[j];
+    }
+    splits++;
+  });
+  const fe = fin.boxes;
+  B.forEach((t, k) => {
+    if (used.has(k)) return;
+    if (fe.some((f) => Math.abs(t.x0 - f.x0) <= 12 || Math.abs(t.x1 - f.x1) <= 12 || (t.x0 + t.x1) / 2 >= f.x0 && (t.x0 + t.x1) / 2 <= f.x1)) return;
+    const id = next++, bx0 = Math.max(0, Math.floor(t.x0)), bx1 = Math.min(w - 1, Math.ceil(t.x1)), by0 = Math.max(0, Math.floor(t.y0)), by1 = Math.min(h - 1, Math.ceil(t.y1));
+    for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
+      const cu = (x - (t.x0 + t.x1) / 2) / ((t.x1 - t.x0) / 2), cv = (y - (t.y0 + t.y1) / 2) / ((t.y1 - t.y0) / 2);
+      if (1 - (Math.abs(cu) ** 3 + Math.abs(cv) ** 3) > 0 && labels[y * w + x] === 0) labels[y * w + x] = id;
+    }
+    adds++;
+  });
+  (globalThis as { __samPerf?: string[] }).__samPerf?.push(`detector hybrid: finder=${fin.count} boxes=${B.length} splits=${splits} adds=${adds}`);
+  console.log(`detector hybrid: finder=${fin.count} boxes=${B.length} splits=${splits} adds=${adds}`);
+  if (!splits && !adds) return fin;
+  // renumber left to right
+  const ext = new Map<number, { x0: number; x1: number; y0: number; y1: number }>();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const l = labels[y * w + x]; if (!l) continue; const e = ext.get(l); if (!e) ext.set(l, { x0: x, x1: x, y0: y, y1: y }); else { if (x < e.x0) e.x0 = x; if (x > e.x1) e.x1 = x; if (y < e.y0) e.y0 = y; if (y > e.y1) e.y1 = y; } }
+  const order = Array.from(ext.entries()).sort((a, b) => (a[1].x0 + a[1].x1) - (b[1].x0 + b[1].x1)), remap = new Map(order.map(([l], i) => [l, i + 1]));
+  for (let k = 0; k < labels.length; k++) if (labels[k]) labels[k] = remap.get(labels[k])!;
+  const boxes = order.map(([, e]) => e);
+  return { ...fin, labels, count: boxes.length, boxes, borders: boxes.flatMap((b) => [b.x0, b.x1]).sort((a, b) => a - b) };
+}

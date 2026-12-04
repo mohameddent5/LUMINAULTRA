@@ -19,3 +19,10 @@ The candidate checkpoints are Ultralytics-format derivatives. Ultralytics code i
 - Using the AGPL model's predictions as a labelling aid (pre-labels that a person then corrects): open question. The licence on a model governs the model and arguably its distribution, not its outputs, but this is not settled for training-data derivation. Flag to Mohamed / counsel. Do not assume.
 - Design plates (screenshots from design software) are style targets only, never training or eval.
 - Eval stays the 94 dev marks; locked ex20-27 untouched until a final run.
+
+## App-path results (browser, flag ?detector=1, dark; weights only local) and the exact gap
+Finder baseline through the app path: 57/94 at 12 px, 72/94 at 20 px, 27 false (7 beyond).
+- Detector only, mask extent (v1): 51/65/35. Box-extent superellipse + sliver drop (v2): 54/70/35.
+- Hybrid (finder teeth kept; detector splits merges and fills holes): 54/64/25 (3 beyond). Offline edge score of the same hybrid: 64/80, false edges 21 vs 12.
+- Per plate hybrid (12/20 px, finder in brackets): ex2 7/7 [7/7]; ex4 6/6 [6/6]; ex5 4/4 [4/4]; ex6 5/8 [6/10]; ex7 6/6 [6/7]; ex8 5/8 [5/9]; ex9 3/4 [3/4]; ex10 7/8 [9/10]; ex12 11/13 [11/15].
+Gap: the offline edge score (64-70 / 80-82) does not survive the app path (54 / 64-70). Cause found in code: autoDesign keeps the 6 teeth nearest the midline as the designed teeth (slice(0, 6)), draws at most 2 extra premolar contours per side, and drops contours outside the detected row (autoDesign.ts around lines 180 and 556-561); the editor and the table read only those. So extra detector teeth (splits and holes beyond 6 + 2 per side) are discarded and a split can change which 6 are chosen. Offline scoring counted every box edge. To use a detector fully, the drawing/tracing stage has to accept an arbitrary ordered row (8 to 10 teeth), not 6 + 2 per side. That is a change in autoDesign/designDraw, not in the detector.
