@@ -166,9 +166,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     // Space rule: the new tooth must sit inside the photo and may overlap its neighbour by at most 40 percent.
     const ov = overlapFraction(poly, e);
     const rx0 = Math.min(...auto0.flat().map((q) => q.x)), rx1 = Math.max(...auto0.flat().map((q) => q.x));
-    // Mouth room: with the face's inner-lip polygon, a new tooth must have its centre inside the mouth opening; without one (a mouth-only crop) it may sit at most 1.5 tooth widths past the last tooth found.
+    // Mouth room: with the face's inner-lip polygon, a new tooth must have its centre inside the mouth opening; without one (a mouth-only crop) it may sit at most 0.6 of a tooth width past the last tooth found (the largest gap between the found row and a marked contact on the dev plates is 0.59).
     if (mouth && mouth.length >= 3) { if (!pointInPoly({ x: (nx0 + nx1) / 2, y: (ny0 + ny1) / 2 }, mouth)) { setAddMsg(`No tooth added: the next tooth would sit outside the mouth opening, on the lip.`); return; } }
-    else if (nx0 < rx0 - 1.5 * medW || nx1 > rx1 + 1.5 * medW) { setAddMsg(`No tooth added: the next tooth would be more than 1.5 tooth widths from the last tooth found, which is past the mouth.`); return; }
+    else if (nx0 < rx0 - 0.6 * medW || nx1 > rx1 + 0.6 * medW) { setAddMsg(`No tooth added: the next tooth would be more than 0.6 of a tooth width past the last tooth found, which is past the mouth.`); return; }
     if (nx0 < 0 || nx1 > src.width) { setAddMsg(`No tooth added: there is no room left on the ${side === "L" ? "left" : "right"}, the next tooth would run past the edge of the photo.`); return; }
     if (ov > 0.4) { setAddMsg(`No tooth added: it would overlap the neighbouring tooth by ${Math.round(ov * 100)} percent, the limit is 40.`); return; }
     setAddMsg("");
