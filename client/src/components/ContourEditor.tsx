@@ -143,13 +143,20 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   };
   const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
   const undoOne = () => { const p = undo.current.pop(); if (p && p.length === cur.length) setCur(p); };
+  const [addMsg, setAddMsg] = useState("");
   const addEnd = (side: "L" | "R") => {
-    const e = side === "L" ? cur[0] : cur[cur.length - 1]; const idx = side === "L" ? nL : nR; if (!e || idx >= 2) return;
+    const e = side === "L" ? cur[0] : cur[cur.length - 1]; const idx = side === "L" ? nL : nR; if (!e) return;
+    if (idx >= 4) { setAddMsg(`No tooth added: ${idx} teeth already added on the ${side === "L" ? "left" : "right"}, the most this editor allows.`); return; }
     const xs = e.map((q) => q.x), ys = e.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = x1 - x0, h = y1 - y0;
-    // An end tooth sits further back than its neighbour: wider on the first add, narrower and shorter (foreshortened) on the second.
-    const nw = (idx === 0 ? 0.8 : 0.65) * w, shr = idx === 0 ? 0.92 : 0.78;
+    // An end tooth sits further back than its neighbour: wider on the first add, narrower and shorter (foreshortened) on each further add.
+    const nw = (idx === 0 ? 0.8 : idx === 1 ? 0.65 : idx === 2 ? 0.52 : 0.42) * w, shr = idx === 0 ? 0.92 : idx === 1 ? 0.78 : idx === 2 ? 0.66 : 0.56;
     const nx1 = side === "L" ? x0 + 0.1 * w : x1 + nw - 0.1 * w, nx0 = nx1 - nw, ny0 = y0 + 0.08 * h, ny1 = ny0 + (y1 - 0.05 * h - y0) * shr;
     const poly: Pt[] = Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return { x: (nx0 + nx1) / 2 + Math.cos(a) * nw / 2, y: (ny0 + ny1) / 2 + Math.sin(a) * (ny1 - ny0) / 2 }; });
+    // Space rule: the new tooth must sit inside the photo and may overlap its neighbour by at most 40 percent.
+    const ov = overlapFraction(poly, e);
+    if (nx0 < 0 || nx1 > src.width) { setAddMsg(`No tooth added: there is no room left on the ${side === "L" ? "left" : "right"}, the next tooth would run past the edge of the photo.`); return; }
+    if (ov > 0.4) { setAddMsg(`No tooth added: it would overlap the neighbouring tooth by ${Math.round(ov * 100)} percent, the limit is 40.`); return; }
+    setAddMsg("");
     const next = side === "L" ? [poly, ...cur] : [...cur, poly];
     if (side === "L") { setAddL((l) => [poly, ...l]); setNL((n) => n + 1); } else { setAddR((l) => [...l, poly]); setNR((n) => n + 1); }
     setCur(next);
@@ -168,6 +175,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
         <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("R")} data-testid="contour-add-right">Add tooth on right</button>
         <button type="button" className="underline min-h-[44px]" onClick={reset} data-testid="contour-reset">Back to automatic</button>
         {log.length > 0 && <button type="button" className="underline min-h-[44px]" onClick={exportEdits} data-testid="contour-export">Save my corrections</button>}
+        {addMsg && <span data-testid="contour-add-reason" className="text-amber-500">{addMsg}</span>}
         {busy !== null && <span data-testid="contour-refining">Refining this tooth to the visible edge…</span>}
         {busy === null && fitted > 0 && <span data-testid="contour-fitted">Fitted {fitted} tooth{fitted > 1 ? "s" : ""} to the visible edge. Still your edit.</span>}
         {log.length > 0 && <span data-testid="contour-adjusted">Adjusted by hand: {log.length} edit{log.length > 1 ? "s" : ""}, largest shift {worst} px</span>}
