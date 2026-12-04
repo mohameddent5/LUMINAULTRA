@@ -153,6 +153,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     const nx1 = side === "L" ? x0 + 0.1 * w : x1 + nw - 0.1 * w, nx0 = nx1 - nw, ny0 = y0 + 0.08 * h, ny1 = ny0 + (y1 - 0.05 * h - y0) * shr;
     const poly: Pt[] = Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return { x: (nx0 + nx1) / 2 + Math.cos(a) * nw / 2, y: (ny0 + ny1) / 2 + Math.sin(a) * (ny1 - ny0) / 2 }; });
     // Space rule: the new tooth must sit inside the photo and may overlap its neighbour by at most 40 percent.
+    const ws = auto0.map((a0) => { const px = a0.map((q) => q.x); return Math.max(...px) - Math.min(...px); }).sort((m, n) => m - n), medW = ws[Math.floor(ws.length / 2)] || w;
+    if (nw < 0.3 * medW) { setAddMsg(`No tooth added: there is no room left on the ${side === "L" ? "left" : "right"}, the next tooth would be under 30 percent of a normal tooth width.`); return; }
     const ov = overlapFraction(poly, e);
     if (nx0 < 0 || nx1 > src.width) { setAddMsg(`No tooth added: there is no room left on the ${side === "L" ? "left" : "right"}, the next tooth would run past the edge of the photo.`); return; }
     if (ov > 0.4) { setAddMsg(`No tooth added: it would overlap the neighbouring tooth by ${Math.round(ov * 100)} percent, the limit is 40.`); return; }
