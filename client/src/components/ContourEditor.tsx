@@ -46,7 +46,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const [addMsg, setAddMsg] = useState("");
   const [dragMsg, setDragMsg] = useState("");
   const cv = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<{ t: number; i: number } | null>(null);
+  const drag = useRef<{ t: number; i: number; start?: Pt[] } | null>(null);
   const undo = useRef<Pt[][][]>([]);
   useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); setLog([]); undo.current = []; }, [auto0, caseKey]);
   // The user's control points are state: a tooth that was edited keeps them exactly (re-sampling the outline would move the dragged point).
@@ -87,7 +87,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
     cps.forEach((cp, t) => cp.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < tol && (!best || d < best.d)) best = { t, i, d }; }));
     setDragMsg("");
-    if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i }; undo.current.push(cur); (e.target as Element).setPointerCapture?.(e.pointerId); }
+    if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i, start: cur[(best as { t: number }).t] }; undo.current.push(cur); (e.target as Element).setPointerCapture?.(e.pointerId); }
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current; if (!d) return;
@@ -97,7 +97,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
       const was = cpOf(cur[d.t]), wx = was.map((q) => q.x), nx = r.controlPoints.map((q) => q.x);
       const oldW = Math.max(...wx) - Math.min(...wx), newW = Math.max(...nx) - Math.min(...nx), mid = (Math.max(...wx) + Math.min(...wx)) / 2;
       const wasLeft = was[d.i].x < mid, crossed = wasLeft ? p.x >= mid : p.x <= mid;
-      if (crossed || newW < 0.4 * oldW) { setDragMsg("Edge not moved: it cannot cross the middle of its own tooth or make the tooth narrower than 40 percent. Add a tooth instead."); return; }
+      if (crossed || newW < 0.4 * oldW) { setDragMsg("Edge not moved: it cannot cross the middle of its own tooth or make the tooth narrower than 40 percent. Add a tooth instead."); const st0 = d.start; if (st0) setCur((c) => c.map((x, t) => (t === d.t ? st0 : x))); (drag.current as unknown as { last?: EditLogEntry }).last = undefined; return; }
       setDragMsg("");
     }
     ctrl.current.set(r.poly, r.controlPoints);
@@ -156,16 +156,17 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const undoOne = () => { const p = undo.current.pop(); if (p && p.length === cur.length) setCur(p); };
   const addEnd = (side: "L" | "R") => {
     const e = side === "L" ? cur[0] : cur[cur.length - 1]; const idx = side === "L" ? nL : nR; if (!e) return;
-    if (idx >= 4) { setAddMsg(`No tooth added: ${idx} teeth already added on the ${side === "L" ? "left" : "right"}, the most this editor allows.`); return; }
+    if (idx >= 8) { setAddMsg(`No tooth added: ${idx} teeth already added on the ${side === "L" ? "left" : "right"}, the most this editor allows.`); return; }
     const xs = e.map((q) => q.x), ys = e.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = x1 - x0, h = y1 - y0;
-    // An end tooth sits further back than its neighbour: wider on the first add, narrower and shorter (foreshortened) on each further add.
-    const nw = (idx === 0 ? 0.8 : idx === 1 ? 0.65 : idx === 2 ? 0.52 : 0.42) * w, shr = idx === 0 ? 0.92 : idx === 1 ? 0.78 : idx === 2 ? 0.66 : 0.56;
-    const nx1 = side === "L" ? x0 + 0.1 * w : x1 + nw - 0.1 * w, nx0 = nx1 - nw, ny0 = y0 + 0.08 * h, ny1 = ny0 + (y1 - 0.05 * h - y0) * shr;
+    const ws = auto0.map((a0) => { const px = a0.map((q) => q.x); return Math.max(...px) - Math.min(...px); }).sort((m, n) => m - n), medW = ws[Math.floor(ws.length / 2)] || w;
+    // An end tooth sits further back, so each add is a little narrower and shorter than the one before it, but never under 60 percent of a normal tooth: no slivers.
+    const nw = Math.max(0.85 * w, 0.6 * medW);
+    const nx1 = side === "L" ? x0 + 0.1 * w : x1 + nw - 0.1 * w, nx0 = nx1 - nw, ny0 = y0 + 0.08 * h, ny1 = ny0 + (y1 - 0.05 * h - y0) * (idx === 0 ? 0.92 : 0.94);
     const poly: Pt[] = Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return { x: (nx0 + nx1) / 2 + Math.cos(a) * nw / 2, y: (ny0 + ny1) / 2 + Math.sin(a) * (ny1 - ny0) / 2 }; });
     // Space rule: the new tooth must sit inside the photo and may overlap its neighbour by at most 40 percent.
-    const ws = auto0.map((a0) => { const px = a0.map((q) => q.x); return Math.max(...px) - Math.min(...px); }).sort((m, n) => m - n), medW = ws[Math.floor(ws.length / 2)] || w;
-    if (nw < 0.3 * medW) { setAddMsg(`No tooth added: there is no room left on the ${side === "L" ? "left" : "right"}, the next tooth would be under 30 percent of a normal tooth width.`); return; }
     const ov = overlapFraction(poly, e);
+    const rx0 = Math.min(...auto0.flat().map((q) => q.x)), rx1 = Math.max(...auto0.flat().map((q) => q.x));
+    if (nx0 < rx0 - 1.5 * medW || nx1 > rx1 + 1.5 * medW) { setAddMsg(`No tooth added: the next tooth would be more than 1.5 tooth widths from the last tooth found, which is past the mouth.`); return; }
     if (nx0 < 0 || nx1 > src.width) { setAddMsg(`No tooth added: there is no room left on the ${side === "L" ? "left" : "right"}, the next tooth would run past the edge of the photo.`); return; }
     if (ov > 0.4) { setAddMsg(`No tooth added: it would overlap the neighbouring tooth by ${Math.round(ov * 100)} percent, the limit is 40.`); return; }
     setAddMsg("");
@@ -192,7 +193,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
         {busy !== null && <span data-testid="contour-refining">Refining this tooth to the visible edge…</span>}
         {busy === null && fitted > 0 && <span data-testid="contour-fitted">Fitted {fitted} tooth{fitted > 1 ? "s" : ""} to the visible edge. Still your edit.</span>}
         {log.length > 0 && <span data-testid="contour-adjusted">Adjusted by hand: {log.length} edit{log.length > 1 ? "s" : ""}, largest shift {worst} px</span>}
-        {flags.length > 0 && <span data-testid="contour-overlap">Overlap between {flags.map((f) => `teeth ${f.a + 1} and ${f.b + 1} (${Math.round(f.fraction * 100)}%)`).join(", ")}</span>}
+        {flags.some((f) => f.fraction > 0.15) && <span data-testid="contour-overlap">Overlap between {flags.filter((f) => f.fraction > 0.15).map((f) => `teeth ${f.a + 1} and ${f.b + 1} (${Math.round(f.fraction * 100)}%)`).join(", ")}</span>}
       </div>
     </div>
   );
