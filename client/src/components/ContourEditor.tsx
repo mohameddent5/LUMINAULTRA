@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setManualContours, setManualAdds } from "@/lib/designDraw";
-import { controlPoints, toPolygon, applyEdit, recheckOverlaps, type Pt, type EditLogEntry } from "@/lib/contourEdit";
+import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, type Pt, type EditLogEntry } from "@/lib/contourEdit";
+import { samFit } from "@/lib/samClient";
 
 /**
  * Per-tooth contour editing: drag a control point on a traced outline. The
@@ -35,6 +36,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const auto = useMemo(() => [...addL, ...auto0, ...addR], [auto0, addL, addR]);
   const [cur, setCur] = useState<Pt[][]>(auto0);
   const [log, setLog] = useState<EditLogEntry[]>([]);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [fitted, setFitted] = useState(0);
+  const refineSeq = useRef(0);
   const cv = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ t: number; i: number } | null>(null);
   const undo = useRef<Pt[][][]>([]);
@@ -79,18 +83,55 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     const d = drag.current; if (!d) return;
     const p = pos(e); const r = applyEdit(auto[d.t], cur[d.t], d.t, d.i, p, { left: cur[d.t - 1] && toPolygon(controlPoints(cur[d.t - 1], K)), right: cur[d.t + 1] && toPolygon(controlPoints(cur[d.t + 1], K)) }, K);
     setCur((c) => c.map((x, t) => (t === d.t ? r.poly : x)));
-    (drag.current as { last?: EditLogEntry }) && ((drag.current as unknown as { last: EditLogEntry }).last = r.entry);
+    (drag.current as { last?: EditLogEntry; pt?: Pt }) && ((drag.current as unknown as { last: EditLogEntry; pt: Pt }).last = r.entry, (drag.current as unknown as { pt: Pt }).pt = p);
   };
-  const up = () => { const d = drag.current as (typeof drag.current & { last?: EditLogEntry }) | null; drag.current = null; if (d && d.last) { setLog((l) => [...l, d.last!]); saveEdits([d.last], caseKey); } };
+  const up = () => {
+    const d = drag.current as (typeof drag.current & { last?: EditLogEntry; pt?: Pt }) | null; drag.current = null;
+    if (d && d.last) { setLog((l) => [...l, d.last!]); saveEdits([d.last], caseKey); void refineTooth(d.t, cur[d.t], d.pt); }
+  };
+  /**
+   * After the user adds a tooth or drags a point, ask the finder for the tooth's real edge inside a box around it and
+   * keep the result only when it agrees with what the user drew. Anything else keeps the user's own shape. The outline
+   * stays the user's edit either way: they put the tooth there.
+   */
+  const refineTooth = async (t: number, poly: Pt[] | undefined, dragged?: Pt) => {
+    if (!poly || !poly.length) return;
+    const xs = poly.map((q) => q.x), ys = poly.map((q) => q.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0), pad = 0.15 * Math.max(w, h);
+    const box = { x: x0 - pad, y: y0 - pad, w: w + 2 * pad, h: h + 2 * pad };
+    const mine = ++refineSeq.current;
+    setBusy(t);
+    let r: Awaited<ReturnType<typeof samFit>> = null;
+    try { r = await samFit(src, box); } catch { r = null; }
+    if (mine !== refineSeq.current) return; // a newer refine owns the screen
+    setBusy(null);
+    if (!r || r.poly.length < 8) return; // no usable edge: keep the user's shape
+    const fit = r.poly;
+    const agrees = overlapFraction(poly, fit) >= 0.5;
+    const sized = r.areaFrac >= 0.45 && r.areaFrac <= 1.8;
+    const keepsDrag = !dragged || pointInPoly(dragged, fit) || distToPoly(dragged, fit) <= 8;
+    if (!agrees || !sized || !keepsDrag || r.iou < 0.5) return;
+    const sh = fit.map((q, i) => Math.hypot(q.x - poly[Math.min(i, poly.length - 1)].x, q.y - poly[Math.min(i, poly.length - 1)].y));
+    const entry: EditLogEntry = { tooth: t, point: -1, maxShiftPx: Math.round(Math.max(...sh) * 10) / 10, meanShiftPx: Math.round((sh.reduce((a, v) => a + v, 0) / sh.length) * 10) / 10, overlaps: [] };
+    setCur((c) => c.map((q, i) => (i === t ? fit : q)));
+    setLog((l) => [...l, entry]); saveEdits([entry], caseKey);
+    setFitted((f) => f + 1);
+  };
   const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
   const undoOne = () => { const p = undo.current.pop(); if (p && p.length === cur.length) setCur(p); };
   const addEnd = (side: "L" | "R") => {
-    const e = side === "L" ? cur[0] : cur[cur.length - 1]; if (!e || (side === "L" ? nL : nR) >= 2) return;
+    const e = side === "L" ? cur[0] : cur[cur.length - 1]; const idx = side === "L" ? nL : nR; if (!e || idx >= 2) return;
     const xs = e.map((q) => q.x), ys = e.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = x1 - x0, h = y1 - y0;
-    const nw = 0.7 * w, nx1 = side === "L" ? x0 + 0.1 * w : x1 + nw - 0.1 * w, nx0 = nx1 - nw, ny0 = y0 + 0.08 * h, ny1 = y1 - 0.05 * h;
+    // An end tooth sits further back than its neighbour: wider on the first add, narrower and shorter (foreshortened) on the second.
+    const nw = (idx === 0 ? 0.8 : 0.65) * w, shr = idx === 0 ? 0.92 : 0.78;
+    const nx1 = side === "L" ? x0 + 0.1 * w : x1 + nw - 0.1 * w, nx0 = nx1 - nw, ny0 = y0 + 0.08 * h, ny1 = ny0 + (y1 - 0.05 * h - y0) * shr;
     const poly: Pt[] = Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return { x: (nx0 + nx1) / 2 + Math.cos(a) * nw / 2, y: (ny0 + ny1) / 2 + Math.sin(a) * (ny1 - ny0) / 2 }; });
-    if (side === "L") { setAddL((l) => [poly, ...l]); setNL((n) => n + 1); setCur((c) => [poly, ...c]); } else { setAddR((l) => [...l, poly]); setNR((n) => n + 1); setCur((c) => [...c, poly]); }
+    const next = side === "L" ? [poly, ...cur] : [...cur, poly];
+    if (side === "L") { setAddL((l) => [poly, ...l]); setNL((n) => n + 1); } else { setAddR((l) => [...l, poly]); setNR((n) => n + 1); }
+    setCur(next);
     undo.current = [];
+    void refineTooth(side === "L" ? 0 : next.length - 1, poly);
   };
   const worst = log.reduce((m, e) => Math.max(m, e.maxShiftPx), 0);
   return (
@@ -104,6 +145,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
         <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("R")} data-testid="contour-add-right">Add tooth on right</button>
         <button type="button" className="underline min-h-[44px]" onClick={reset} data-testid="contour-reset">Back to automatic</button>
         {log.length > 0 && <button type="button" className="underline min-h-[44px]" onClick={exportEdits} data-testid="contour-export">Save my corrections</button>}
+        {busy !== null && <span data-testid="contour-refining">Refining this tooth to the visible edge…</span>}
+        {busy === null && fitted > 0 && <span data-testid="contour-fitted">Fitted {fitted} tooth{fitted > 1 ? "s" : ""} to the visible edge. Still your edit.</span>}
         {log.length > 0 && <span data-testid="contour-adjusted">Adjusted by hand: {log.length} edit{log.length > 1 ? "s" : ""}, largest shift {worst} px</span>}
         {flags.length > 0 && <span data-testid="contour-overlap">Overlap between {flags.map((f) => `teeth ${f.a + 1} and ${f.b + 1} (${Math.round(f.fraction * 100)}%)`).join(", ")}</span>}
       </div>

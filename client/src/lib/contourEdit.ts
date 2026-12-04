@@ -74,3 +74,17 @@ export function applyEdit(auto: Pt[], current: Pt[], toothIndex: number, point: 
   const entry: EditLogEntry = { tooth: toothIndex, point, maxShiftPx: Math.round(Math.max(...sh) * 10) / 10, meanShiftPx: Math.round((sh.reduce((s, v) => s + v, 0) / sh.length) * 10) / 10, overlaps };
   return { poly, controlPoints: cp, entry };
 }
+
+/** Ray-cast point-in-outline test. */
+export function pointInPoly(p: Pt, poly: Pt[]): boolean { return inside(p, poly); }
+
+/** Distance from a point to the nearest outline edge, in px. */
+export function distToPoly(p: Pt, poly: Pt[]): number {
+  let d = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j], b = poly[i], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
+    d = Math.min(d, Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t)));
+  }
+  return d;
+}

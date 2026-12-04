@@ -715,6 +715,51 @@ export async function samTeeth(
   return { labels, w: canvas.width, h: canvas.height, count: teeth.length, boxes, lowerBoxes, upperRowSuspect, borders, ms: performance.now() - t0, endProfileAdded: endProfileCount };
 }
 
+/**
+ * Fit one tooth to a box the user gave (an added end tooth or a dragged handle). One encoder pass on the box plus margin, one
+ * decoder call with the box as the prompt. Returns the outline as a star-shaped polygon in the given canvas's coordinates, or
+ * null when the model returns nothing usable. The caller decides whether it fits; nothing here is a finding.
+ */
+export async function samFitBox(canvas: Cvs, box: SamBox): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number } | null> {
+  const { enc, dec } = await load();
+  const sc = Math.min(1, SAM_SIDE() / Math.max(canvas.width, canvas.height));
+  const sw = Math.max(32, Math.round(canvas.width * sc)), sh = Math.max(32, Math.round(canvas.height * sc));
+  const c = mkCanvas(); c.width = sw; c.height = sh;
+  const cx = c.getContext("2d", { willReadFrequently: true })!;
+  cx.drawImage(canvas, 0, 0, sw, sh);
+  const px = cx.getImageData(0, 0, sw, sh).data;
+  const img = new Float32Array(sw * sh * 3);
+  for (let i = 0; i < sw * sh; i++) { img[i * 3] = px[i * 4]; img[i * 3 + 1] = px[i * 4 + 1]; img[i * 3 + 2] = px[i * 4 + 2]; }
+  const emb = (await enc.run({ input_image: new ort.Tensor("float32", img, [sh, sw, 3]) })).image_embeddings;
+  const bx0 = box.x * sc, by0 = box.y * sc, bx1 = (box.x + box.w) * sc, by1 = (box.y + box.h) * sc;
+  const out = await dec.run({
+    image_embeddings: emb,
+    point_coords: new ort.Tensor("float32", Float32Array.from([(bx0 + bx1) / 2, (by0 + by1) / 2, bx0, by0, bx1, by1]), [1, 3, 2]),
+    point_labels: new ort.Tensor("float32", Float32Array.from([1, 2, 3]), [1, 3]),
+    mask_input: new ort.Tensor("float32", new Float32Array(256 * 256), [1, 1, 256, 256]),
+    has_mask_input: new ort.Tensor("float32", Float32Array.from([0]), [1]),
+    orig_im_size: new ort.Tensor("float32", Float32Array.from([sh, sw]), [2]),
+  });
+  const iou = (out.iou_predictions.data as Float32Array)[0];
+  const md = out.masks.data as Float32Array;
+  let area = 0, sx = 0, sy = 0, x0 = sw, x1 = 0;
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (md[y * sw + x] > 0) { area++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; }
+  if (area < 50) return null;
+  const mx = sx / area, my = sy / area, N = 36, poly: { x: number; y: number }[] = [];
+  const diag = Math.hypot(sw, sh);
+  for (let k = 0; k < N; k++) {
+    const a = (k / N) * 2 * Math.PI, dx = Math.cos(a), dy = Math.sin(a);
+    let last = 0, gap = 0;
+    for (let r = 1; r < diag; r++) {
+      const x = Math.round(mx + dx * r), y = Math.round(my + dy * r);
+      if (x < 0 || y < 0 || x >= sw || y >= sh) break;
+      if (md[y * sw + x] > 0) { last = r; gap = 0; } else if (++gap > 4) break;
+    }
+    poly.push({ x: (mx + dx * last) / sc, y: (my + dy * last) / sc });
+  }
+  return { poly, iou, areaFrac: area / sc / sc / Math.max(1, box.w * box.h), widthFrac: (x1 - x0 + 1) / sc / Math.max(1, box.w) };
+}
+
 /** A result found only by a fallback must show at least this many upper teeth, else the frame stays refused (ex8 fallback gave 3 teeth, 2 of 10 borders right, 91 px median error: worse than refusing). NEITHER-sourced. */
 const MIN_FALLBACK_TEETH = 5;
 
