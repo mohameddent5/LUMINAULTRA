@@ -172,8 +172,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     const t = polys.findIndex((q) => pointInPoly(p, q));
     if (t >= 0) {
       const b = bb[t], lw = p.x - b.x0, rw = b.x1 - p.x;
-      const nbw = [t - 1, t + 1].filter((j) => j >= 0 && j < bb.length).map((j) => bb[j].x1 - bb[j].x0), nbMed = nbw.length ? nbw.reduce((m, n) => m + n, 0) / nbw.length : medW, minW = Math.max(0.4 * nbMed, (15 * src.width) / 1280);
-      if (lw < minW || rw < minW) { refuse(`No split: it would leave a tooth ${Math.round((Math.min(lw, rw) / nbMed) * 100)} percent of its neighbours' width (${Math.round((Math.min(lw, rw) * 1280) / src.width)} px), the minimum is 40 percent and 15 px.`); return; }
+      const tw = b.x1 - b.x0, minW = Math.max(0.3 * tw, (15 * src.width) / 1280);
+      if (lw < minW || rw < minW) { refuse(`No split: it would leave a tooth ${Math.round((Math.min(lw, rw) / tw) * 100)} percent of the tooth being split (${Math.round((Math.min(lw, rw) * 1280) / src.width)} px), the minimum is 30 percent and 15 px.`); return; }
       const a = ovalIn(b.x0, p.x, b.y0, b.y1), c2 = ovalIn(p.x, b.x1, b.y0, b.y1), ri = t - off;
       if (ri < 0 || ri >= row.length) { refuse("Split is only for the teeth in the main row."); return; }
       put([...cur.slice(0, t), a, c2, ...cur.slice(t + 1)], [...row.slice(0, ri), a, c2, ...row.slice(ri + 1)], [a, c2]);
