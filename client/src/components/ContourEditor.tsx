@@ -10,6 +10,7 @@ import { samFit } from "@/lib/samClient";
  * logged with its shift in px. Edits are the dentist's own marks, not findings.
  */
 const K = 12;
+const bboxOf = (p: Pt[]) => ({ x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) });
 /** On: measured on ex7 and ex10 with a rough user shape (0.7x, shifted), 4 of 7 teeth accepted and those went from a
  *  20.2 px mean outline error to 3.0 px; the 3 refused ones would each have been worse than the user's own shape. */
 const REFINE_ON = true;
@@ -117,7 +118,14 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     const ratio = polyArea(fit) / Math.max(1, polyArea(poly));
     const sized = r.areaFrac >= 0.45 && r.areaFrac <= 1.6 && ratio >= 1 && ratio <= 2.4;
     const keepsDrag = !dragged || pointInPoly(dragged, fit) || distToPoly(dragged, fit) <= 8;
-    if (!agrees || !sized || !keepsDrag || r.iou < 0.5) return;
+    // An added end tooth often sits where there is no tooth, only dark mouth corner. There the fit latched onto that
+    // boundary and grew a long teardrop down the cheek (ex7, accepted at first): so the fitted outline must keep roughly
+    // the shape and the place of what the user drew, not just overlap it.
+    const ub = bboxOf(poly), fb = bboxOf(fit);
+    const wr = (fb.x1 - fb.x0) / Math.max(1, ub.x1 - ub.x0), hr = (fb.y1 - fb.y0) / Math.max(1, ub.y1 - ub.y0);
+    const shaped = wr >= 0.6 && wr <= 1.7 && hr >= 0.6 && hr <= 1.7;
+    const placed = fb.x0 >= box.x - 0.25 * box.w && fb.x1 <= box.x + 1.25 * box.w && fb.y0 >= box.y - 0.25 * box.h && fb.y1 <= box.y + 1.25 * box.h;
+    if (!agrees || !sized || !keepsDrag || !shaped || !placed || r.iou < 0.5) return;
     const sh = fit.map((q, i) => Math.hypot(q.x - poly[Math.min(i, poly.length - 1)].x, q.y - poly[Math.min(i, poly.length - 1)].y));
     const entry: EditLogEntry = { tooth: t, point: -1, maxShiftPx: Math.round(Math.max(...sh) * 10) / 10, meanShiftPx: Math.round((sh.reduce((a, v) => a + v, 0) / sh.length) * 10) / 10, overlaps: [] };
     setCur((c) => c.map((q, i) => (i === t ? fit : q)));
