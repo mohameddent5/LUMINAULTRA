@@ -3,8 +3,8 @@
 import { samTeethRobust, samFitBox, preloadSam, getSamStage, describeEnv, getPerf } from "./samTeeth";
 
 self.onmessage = async (e: MessageEvent) => {
-  const m = e.data as { type: "cfg"; threads?: number; side?: number; df?: number; outer?: number; end?: number } | { type: "preload" } | { type: "run"; id: number; bitmap: ImageBitmap; roi: { x: number; y: number; w: number; h: number } | null; mouth?: { x: number; y: number }[] | null };
-  if (m.type === "cfg") { if (m.outer) (globalThis as { __samOuter?: number }).__samOuter = m.outer; (globalThis as { __samEndProfile?: number }).__samEndProfile = m.end === 1 ? 1 : 0; const g = globalThis as { __samThreads?: number; __samSide?: number }; if (m.threads) g.__samThreads = m.threads; if (m.side) g.__samSide = m.side; (globalThis as { __samDF?: number }).__samDF = m.df || 1; return; }
+  const m = e.data as { type: "cfg"; threads?: number; side?: number; df?: number; outer?: number; end?: number; batch?: number; ep?: string } | { type: "preload" } | { type: "run"; id: number; bitmap: ImageBitmap; roi: { x: number; y: number; w: number; h: number } | null; mouth?: { x: number; y: number }[] | null };
+  if (m.type === "cfg") { if (m.outer) (globalThis as { __samOuter?: number }).__samOuter = m.outer; (globalThis as { __samEndProfile?: number }).__samEndProfile = m.end === 1 ? 1 : 0; const g = globalThis as { __samThreads?: number; __samSide?: number; __samBatch?: number; __samEP?: string }; if (m.threads) g.__samThreads = m.threads; if (m.side) g.__samSide = m.side; if (m.batch) g.__samBatch = m.batch; if (m.ep) g.__samEP = m.ep; (globalThis as { __samDF?: number }).__samDF = m.df || 1; return; }
   if (m.type === "preload") { preloadSam(); return; }
   if ((m as { type: string }).type === "fit") {
     const f = m as unknown as { id: number; bitmap: ImageBitmap; box: { x: number; y: number; w: number; h: number }; side?: number };

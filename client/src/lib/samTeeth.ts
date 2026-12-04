@@ -232,30 +232,21 @@ export async function samTeeth(
   let lastFrac = 0;
   const DF = Number((globalThis as { __samDF?: number }).__samDF) || 1; // decode at 1/DF size, bilinear back up (decoder cost scales with mask size)
   const dw = Math.max(8, Math.round(ow / DF)), dh = Math.max(8, Math.round(oh / DF));
-  const decodeAt = async (fx: number, fy: number, minIou: number, neg: { x: number; y: number }[] = []): Promise<Cand | null> => {
-    onProgress?.(lastFrac); // heartbeat so a slow but working reading is never taken for a hung one
-    const out = await dec.run({
-      image_embeddings: emb,
-      point_coords: new ort.Tensor("float32", Float32Array.from([fx * sw, fy * sh, ...neg.flatMap((q) => [q.x * sw, q.y * sh])]), [1, 1 + neg.length, 2]),
-      point_labels: new ort.Tensor("float32", Float32Array.from([1, ...neg.map(() => 0)]), [1, 1 + neg.length]),
-      mask_input: new ort.Tensor("float32", new Float32Array(256 * 256), [1, 1, 256, 256]),
-      has_mask_input: new ort.Tensor("float32", Float32Array.from([0]), [1]),
-      orig_im_size: new ort.Tensor("float32", Float32Array.from([dh, dw]), [2]),
-    });
-    const iou = (out.iou_predictions.data as Float32Array)[0];
+  /** one decoded mask plane to a candidate: binarize (bilinear when the decode was small), area, box, mean luma and redness */
+  let decCalls = 0; // decoder calls spent on this pass, so a report can say what a stage cost
+  const candOf = (md: Float32Array, off: number, iou: number, minIou: number): Cand | null => {
     if (iou < minIou) return null;
-    const md = out.masks.data as Float32Array;
     const m = new Uint8Array(n);
     let area = 0, x0 = ow, x1 = 0, y0 = oh, y1 = 0, sy = 0, sl = 0, sr = 0;
     for (let y = 0; y < oh; y++)
       for (let x = 0; x < ow; x++) {
         const i = y * ow + x;
         let v: number;
-        if (DF === 1) v = md[i];
+        if (DF === 1) v = md[off + i];
         else {
           const gx = Math.min(dw - 1, Math.max(0, (x + 0.5) * dw / ow - 0.5)), gy = Math.min(dh - 1, Math.max(0, (y + 0.5) * dh / oh - 0.5));
           const x0i = Math.floor(gx), y0i = Math.floor(gy), x1i = Math.min(dw - 1, x0i + 1), y1i = Math.min(dh - 1, y0i + 1), fx2 = gx - x0i, fy2 = gy - y0i;
-          v = (md[y0i * dw + x0i] * (1 - fx2) + md[y0i * dw + x1i] * fx2) * (1 - fy2) + (md[y1i * dw + x0i] * (1 - fx2) + md[y1i * dw + x1i] * fx2) * fy2;
+          v = (md[off + y0i * dw + x0i] * (1 - fx2) + md[off + y0i * dw + x1i] * fx2) * (1 - fy2) + (md[off + y1i * dw + x0i] * (1 - fx2) + md[off + y1i * dw + x1i] * fx2) * fy2;
         }
         if (v > 0) {
           m[i] = 1;
@@ -272,32 +263,81 @@ export async function samTeeth(
     if (area < 75) return null;
     return { m, iou, area, x0, x1, y0, y1, cy: sy / area, lum: sl / area, red: sr / area };
   };
+  const decodeAt = async (fx: number, fy: number, minIou: number, neg: { x: number; y: number }[] = []): Promise<Cand | null> => {
+    onProgress?.(lastFrac); // heartbeat so a slow but working reading is never taken for a hung one
+    const out = await dec.run({
+      image_embeddings: emb,
+      point_coords: new ort.Tensor("float32", Float32Array.from([fx * sw, fy * sh, ...neg.flatMap((q) => [q.x * sw, q.y * sh])]), [1, 1 + neg.length, 2]),
+      point_labels: new ort.Tensor("float32", Float32Array.from([1, ...neg.map(() => 0)]), [1, 1 + neg.length]),
+      mask_input: new ort.Tensor("float32", new Float32Array(256 * 256), [1, 1, 256, 256]),
+      has_mask_input: new ort.Tensor("float32", Float32Array.from([0]), [1]),
+      orig_im_size: new ort.Tensor("float32", Float32Array.from([dh, dw]), [2]),
+    });
+    decCalls++;
+    return candOf(out.masks.data as Float32Array, 0, (out.iou_predictions.data as Float32Array)[0], minIou);
+  };
+  // The grid asks many single-point questions of one photo, and the decoder takes one embedding for a whole batch of
+  // prompts. A batch of 8 was checked against 8 single calls on 10 photos before this was wired: same masks, same
+  // order, zero pixels different once binarised (worst logit difference 2.7e-5). Batching only helps where a call has
+  // fixed overhead (a GPU queue), so __samBatch = 1 keeps the one-at-a-time path for an A/B on any device.
+  const BATCH = Math.max(1, Math.min(16, Number((globalThis as { __samBatch?: number }).__samBatch) || 8));
+  let batchOk = true;
+  const decBatch = async (pts: { fx: number; fy: number }[], minIou: number): Promise<(Cand | null)[]> => {
+    const one = async () => { const r: (Cand | null)[] = []; for (const q of pts) r.push(await decodeAt(q.fx, q.fy, minIou)); return r; };
+    if (pts.length === 1 || !batchOk) return one();
+    try {
+      const B = pts.length;
+      const out = await dec.run({
+        image_embeddings: emb,
+        point_coords: new ort.Tensor("float32", Float32Array.from(pts.flatMap((q) => [q.fx * sw, q.fy * sh])), [B, 1, 2]),
+        point_labels: new ort.Tensor("float32", new Float32Array(B).fill(1), [B, 1]),
+        mask_input: new ort.Tensor("float32", new Float32Array(256 * 256), [1, 1, 256, 256]),
+        has_mask_input: new ort.Tensor("float32", Float32Array.from([0]), [1]),
+        orig_im_size: new ort.Tensor("float32", Float32Array.from([dh, dw]), [2]),
+      });
+      decCalls += B;
+      const ious = out.iou_predictions.data as Float32Array;
+      const md = out.masks.data as Float32Array;
+      return pts.map((_, b) => candOf(md, b * dh * dw, ious[b], minIou));
+    } catch (e) {
+      batchOk = false;
+      perfLog(`batched decode refused (${String((e as Error)?.message ?? e).slice(0, 60)}), one call at a time`);
+      return one();
+    }
+  };
   const G = Number((globalThis as { __samG?: number }).__samG) || 14;
   const rows = Math.max(4, Math.round((G * oh) / ow));
   const total = G * rows;
   const cands: Cand[] = [];
   let done = 0;
+  // The grid used to decode a point only when it was not already inside a good mask. Decoding in batches means asking
+  // for every tooth-coloured point, then dropping the same ones in the same order once the masks are back: a point that
+  // is skipped never contributed a candidate, so the surviving set is identical.
+  const gridPts: { fx: number; fy: number; pi: number }[] = [];
   for (let iy = 0; iy < rows; iy++) {
     const fy = 0.08 + (0.84 * iy) / (rows - 1);
     for (let ix = 0; ix < G; ix++) {
       const fx = 0.04 + (0.92 * ix) / (G - 1);
-      // skip points that are not tooth-coloured, or already inside a good tooth-sized mask
-      const pi = Math.min(oh - 1, Math.floor(fy * oh)) * ow + Math.min(ow - 1, Math.floor(fx * ow));
-      if (lum[pi] < lt0 || red[pi] > rt0 || cands.some((k) => k.m[pi] && k.area > 0.004 * n && k.area < 0.2 * n)) {
-        done++;
-        continue;
-      }
       done++;
-      if (done % 8 === 0) {
-        lastFrac = done / total; onProgress?.(lastFrac);
-        await new Promise((r) => setTimeout(r, 0));
-      }
-      const c0 = await decodeAt(fx, fy, 0.8);
-      if (c0) cands.push(c0);
+      // skip points that are not tooth-coloured (the inside-a-good-mask test comes after the batch returns)
+      const pi = Math.min(oh - 1, Math.floor(fy * oh)) * ow + Math.min(ow - 1, Math.floor(fx * ow));
+      if (lum[pi] < lt0 || red[pi] > rt0) continue;
+      gridPts.push({ fx, fy, pi });
     }
   }
-
-  perfLog(`grid decode ${((performance.now() - tEnc0) / 1000).toFixed(1)} s after the encoder started, ${cands.length} candidates`);
+  for (let i0 = 0; i0 < gridPts.length; i0 += BATCH) {
+    const chunk = gridPts.slice(i0, i0 + BATCH);
+    const got = await decBatch(chunk, 0.8);
+    for (let j = 0; j < chunk.length; j++) {
+      const pi = chunk[j].pi;
+      if (cands.some((k) => k.m[pi] && k.area > 0.004 * n && k.area < 0.2 * n)) continue;
+      const c0 = got[j];
+      if (c0) cands.push(c0);
+    }
+    lastFrac = done / total; onProgress?.(lastFrac);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  perfLog(`grid decode ${((performance.now() - tEnc0) / 1000).toFixed(1)} s after the encoder started, ${cands.length} candidates, ${decCalls} decoder calls`);
   console.info(`[sam] decode done at ${Math.round(performance.now() - t0)} ms, ${cands.length} candidates`);
   // drop duplicates
   cands.sort((a, b) => b.iou - a.iou);

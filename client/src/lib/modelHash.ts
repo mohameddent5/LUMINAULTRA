@@ -6,7 +6,7 @@
  */
 export const MODEL_SHA256: Record<string, string> = {
   "mobilesam_encoder.onnx": "580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749",
-  "mobilesam_decoder.onnx": "93915fc7c993ab9d59ab8c9ccd3bce37f7509c81ab4150a74abd4d2abbd8570d",
+  "mobilesam_decoder.onnx": "cd88152ed9004a6616035533e4e0f1185fbbe2fa624229608219fcafc7a28396",
 };
 
 export type HashCheck = "ok" | "mismatch" | "unchecked";

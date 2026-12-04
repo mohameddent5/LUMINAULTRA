@@ -65,7 +65,7 @@ export async function downloadKept(opts: {
 const BASE = import.meta.env.BASE_URL;
 export const SAM_FILES = [
   { url: `${BASE}models/mobilesam_encoder.onnx`, size: 28157093, label: "tooth model 1" },
-  { url: `${BASE}models/mobilesam_decoder.onnx`, size: 16501323, label: "tooth model 2" },
+  { url: `${BASE}models/mobilesam_decoder.onnx`, size: 16500688, label: "tooth model 2" },
   { url: `${BASE}ort/ort-wasm-simd-threaded.wasm`, size: 14848852, label: "engine" },
 ] as const;
 export const SAM_CACHE = "lu-sam-v1";
