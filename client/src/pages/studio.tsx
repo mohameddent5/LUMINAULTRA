@@ -2365,6 +2365,15 @@ export default function Studio() {
                     </details>
                   </div>
                 )}
+                  {timing && (
+                    <p className="text-sm" data-testid="read-time">
+                      Read in {(timing.face + timing.teeth).toFixed(1)} s
+                      <details className="inline-block ml-2 align-middle">
+                        <summary className="cursor-pointer text-xs underline opacity-70 min-h-[44px] flex items-center">split</summary>
+                        <span className="block text-xs opacity-60">face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` ${samReport.perf.join("; ")}` : ""}</span>
+                      </details>
+                    </p>
+                  )}
                   {timing && <details className="text-xs opacity-60"><summary className="cursor-pointer min-h-[44px] flex items-center underline">Timing</summary><p data-testid="timing">Analysis time on this device: face and smile {timing.face.toFixed(1)} s, tooth reading {timing.teeth.toFixed(1)} s.{samReport.perf.length ? ` Detail: ${samReport.perf.join("; ")}.` : ""}</p></details>}
                 {!samOk && !refining && originalRef.current && (
                   <div className="space-y-2">

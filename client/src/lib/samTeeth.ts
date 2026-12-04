@@ -46,7 +46,24 @@ function load() {
     configureOrt();
     sessions = (async () => {
       samStage = "loading models";
-      const opt = { executionProviders: ["wasm"], graphOptimizationLevel: "all" } as ort.InferenceSession.SessionOptions;
+      // Provider preference: WebGPU when the browser exposes an adapter, with WASM behind it, because one decoder call is
+      // tens of ms on a phone GPU and several hundred on single-threaded WASM. If the WebGPU session cannot be created
+      // (no adapter, as in this sandbox) the WASM session is built exactly as before, so the reading path and every
+      // measurement taken on it are unchanged. __samEP = "wasm" forces the old path for A/B.
+      const mkOpt = (eps: string[]) => ({ executionProviders: eps, graphOptimizationLevel: "all" }) as ort.InferenceSession.SessionOptions;
+      const wantGpu = !!(globalThis.navigator as { gpu?: unknown } | undefined)?.gpu && (globalThis as { __samEP?: string }).__samEP !== "wasm";
+      const make = async (bytes: Uint8Array) => {
+        if (wantGpu) {
+          try {
+            const sess = await ort.InferenceSession.create(bytes, mkOpt(["webgpu", "wasm"]));
+            perfLog(`provider webgpu for ${bytes.length} B model`);
+            return sess;
+          } catch (e) {
+            perfLog(`provider webgpu unavailable (${String((e as Error)?.message ?? e).slice(0, 80)}), using wasm`);
+          }
+        }
+        return ort.InferenceSession.create(bytes, mkOpt(["wasm"]));
+      };
       // the page downloaded these with progress and kept them in the Cache API; use those bytes, else let the engine fetch
       const [eb, db, wb] = await Promise.all([cachedBytes(ENC_URL), cachedBytes(DEC_URL), cachedBytes(SAM_FILES[2].url)]);
       if (wb) (ort.env.wasm as { wasmBinary?: Uint8Array }).wasmBinary = wb;
@@ -57,8 +74,8 @@ function load() {
         if ((await checkModelBytes(name, b)) === "mismatch") throw new Error(`${name} failed its integrity check (SHA-256 does not match); clear the site data and reload`);
         return b;
       };
-      const enc = await ort.InferenceSession.create(await bytesOf(eb, ENC_URL, "mobilesam_encoder.onnx"), opt);
-      const dec = await ort.InferenceSession.create(await bytesOf(db, DEC_URL, "mobilesam_decoder.onnx"), opt);
+      const enc = await make(await bytesOf(eb, ENC_URL, "mobilesam_encoder.onnx"));
+      const dec = await make(await bytesOf(db, DEC_URL, "mobilesam_decoder.onnx"));
       samStage = "models ready";
       return { enc, dec };
     })().catch((e) => {
