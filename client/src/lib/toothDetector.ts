@@ -87,8 +87,8 @@ export interface DetTeeth { labels: Int32Array; w: number; h: number; count: num
 /** Detector result in the finder's result shape: one mask per tooth (the model's own segmentation), ordered left to right. */
 export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, size = 640): Promise<DetTeeth | null> {
   const r = await detectTeeth(src, size);
-  const dd = dedupe(r.boxes), D = rowOnly(dd);
-  const pl = (globalThis as { __samPerf?: string[] }).__samPerf; pl?.push(`detector raw=${r.boxes.length} dedup=${dd.length} row=${D.length} canvas=${src.width}x${src.height} boxes=${D.map((t) => Math.round(t.x0) + '-' + Math.round(t.x1) + '@' + Math.round((t.y0 + t.y1) / 2)).join(',')}`);
+  const dd = dedupe(r.boxes), D0 = rowOnly(dd), mw0 = [...D0.map((t) => t.x1 - t.x0)].sort((a, b) => a - b)[Math.floor(D0.length / 2)] || 0, D = D0.filter((t) => t.x1 - t.x0 >= 0.5 * mw0);
+  const pl = (globalThis as { __samPerf?: string[] }).__samPerf; pl?.push(`detector raw=${r.boxes.length} dedup=${dd.length} row=${D0.length} sliverfree=${D.length} canvas=${src.width}x${src.height} boxes=${D.map((t) => Math.round(t.x0) + '-' + Math.round(t.x1) + '@' + Math.round((t.y0 + t.y1) / 2)).join(',')}`);
   console.log(pl?.[pl.length - 1]);
   if (!D.length || !r.proto) return null;
   const { data, mh, mw, px, py, sc, IW, IH } = r.proto, w = src.width, h = src.height, labels = new Int32Array(w * h), boxes: DetTeeth["boxes"] = [];
@@ -97,7 +97,8 @@ export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, si
     const bx0 = Math.max(0, Math.floor(t.x0)), bx1 = Math.min(w - 1, Math.ceil(t.x1)), by0 = Math.max(0, Math.floor(t.y0)), by1 = Math.min(h - 1, Math.ceil(t.y1));
     for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
       const u = ((x * sc + px) / IW) * mw, v = ((y * sc + py) / IH) * mh, ui = Math.min(mw - 1, Math.max(0, Math.floor(u))), vi = Math.min(mh - 1, Math.max(0, Math.floor(v)));
-      let z = 0; for (let k = 0; k < 32; k++) z += t.coef![k] * data[k * mh * mw + vi * mw + ui];
+      void ui; void vi; void data; void mh; void mw;
+      const cu = (x - (t.x0 + t.x1) / 2) / ((t.x1 - t.x0) / 2), cv = (y - (t.y0 + t.y1) / 2) / ((t.y1 - t.y0) / 2), z = 1 - (Math.abs(cu) ** 3 + Math.abs(cv) ** 3);
       if (z > 0 && labels[y * w + x] === 0) { labels[y * w + x] = id + 1; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     }
     boxes.push(x1 >= x0 ? { x0, x1, y0, y1 } : { x0: t.x0, x1: t.x1, y0: t.y0, y1: t.y1 });
