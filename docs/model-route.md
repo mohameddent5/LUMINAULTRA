@@ -33,3 +33,12 @@ Finder (flag off, re-verified): 57/72/27 false (7 beyond), ex13 borders identica
 B hybrid + full row: 63/75/37 false (6 beyond). A detector-only (?detmode=A) + full row: 63/77/47 false (13 beyond).
 Recall is up (+6 at 12 px, +3 to +5 at 20 px), but false is up (+10 / +20), so the gate (false not up) is not met.
 Remaining gap: false marks come from extra drawn contours (ex6 12-14, ex7 5-7) and need a stricter row filter.
+
+## Tightened extra-contour filter (flag on, hybrid B, app path, 94 marks)
+Bar: above 63/75 with false <= 30. Not met.
+- Filter 1 (full unit filter + chain): 44/52 on 73 marks, extras dropped, no gain (run stopped, 2 plates missing).
+- Filter 2 (loose size + row band 0.6 + chain): 56/66/27. Worse than finder (57/72).
+- Filter 3 (row band 1.0 + chain: gap <= 0.8 tooth, overlap <= 0.4, width 0.4-1.5 of the previous tooth): 59/70/27 false (5 beyond). Finder 57/72/27.
+- Loose, no chain: 63/75/37.
+Gap: the extras that add recall (ex2 +2, ex12 +2) and the extras that add false marks (ex6, ex7) pass the same size/band/chain rules. Rule-based geometry does not separate them.
+Render look: ex12 draws ragged slivers at the row ends; ex6 draws narrow stacked slivers beside the decayed teeth; ex2 draws 6 plausible teeth.

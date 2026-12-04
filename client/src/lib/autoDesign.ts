@@ -555,7 +555,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const okPair = (p: { t: (typeof extraMasks)[number]; c: P2[] }) => why(p) === null;
     // Detector flag (default off): a detector row is already a validated ordered row, so any tooth-sized contour that is not clipped is drawn, up to five per side.
     const FULL = detectorEnabled();
-    const okFull = (p: { t: (typeof extraMasks)[number]; c: P2[] }) => { const xs = p.c.map((q) => q.x), w2 = Math.max(...xs) - Math.min(...xs); return wMed > 0 && w2 >= 0.3 * wMed && w2 <= 1.8 * wMed && Math.min(...xs) > 2 && !(photo && Math.max(...xs) >= photo.width - 2); };
+    const okFull = (p: { t: (typeof extraMasks)[number]; c: P2[] }) => { const xs = p.c.map((q) => q.x), w2 = Math.max(...xs) - Math.min(...xs), ys = p.c.map((q) => q.y); const cy2 = (Math.min(...ys) + Math.max(...ys)) / 2; return wMed > 0 && w2 >= 0.3 * wMed && w2 <= 1.8 * wMed && Math.abs(cy2 - rowCy) <= 1.0 * hMed && Math.min(...xs) > 2 && !(photo && Math.max(...xs) >= photo.width - 2); };
     const okList = pairs.filter(FULL ? okFull : okPair);
     for (const side of ["R", "L"] as const) {
       const near = okList.map((p) => {
@@ -563,6 +563,17 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         return { ...p, cx2: (Math.min(...xs) + Math.max(...xs)) / 2 };
       }).filter((p) => (side === "R" ? p.cx2 < midX : p.cx2 >= midX))
         .sort((a, b) => Math.abs(a.cx2 - midX) - Math.abs(b.cx2 - midX)).slice(0, FULL ? 5 : 2);
+      if (FULL) {
+        // chain outward from the row: each kept contour must touch the previous one (gap under half a tooth), be of similar width, and not overlap it; the chain stops at the first break
+        let prevOut = side === "R" ? rowX0 : rowX1, prevW = wMed; const keep: typeof near = [];
+        for (const p of near) {
+          const xs = p.c.map((q) => q.x), lo = Math.min(...xs), hi = Math.max(...xs), w2 = hi - lo;
+          const gap = side === "R" ? prevOut - hi : lo - prevOut, ov = side === "R" ? hi - prevOut : prevOut - lo;
+          if (gap > 0.8 * wMed || ov > 0.4 * w2 || w2 < 0.4 * prevW || w2 > 1.5 * prevW) break;
+          keep.push(p); prevOut = side === "R" ? lo : hi; prevW = w2;
+        }
+        near.length = 0; near.push(...keep);
+      }
       near.forEach(({ c, t }, k) => {
         const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
         const x1 = Math.min(...xs), x2 = Math.max(...xs), yt = Math.min(...ys), yb = Math.max(...ys);
