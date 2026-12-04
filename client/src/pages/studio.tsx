@@ -811,6 +811,7 @@ export async function refineWithSam(g: Graded, onProgress?: (f: number) => void)
       }
     }
     const r = regrade(c, g.analysis, region, inst);
+    if (sam.fromDetector) console.log(`detector stage: sam.count=${sam.count} labels in region=${new Set(inst).size - 1} region=${region.w}x${region.h}@${region.x0},${region.y0} k=${k} graded teeth=${r.engine?.teeth.length ?? 0} incisalDown=${r.engine?.teeth.filter((t: { incisalDown?: boolean }) => t.incisalDown).length ?? 0} cx=${(r.engine?.teeth ?? []).map((t: { cx: number; incisalDown?: boolean }) => Math.round(t.cx) + (t.incisalDown ? "u" : "-")).join(",")}`);
     if (r.engine && sam.upperRowSuspect) (r.engine as { rowSuspect?: boolean }).rowSuspect = true;
     // M16: measure how far the refined contours moved from the classical read.
     // Only when both reads share the same region space (same w/h); a seeded

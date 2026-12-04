@@ -111,6 +111,7 @@ export interface SamTeeth {
   /** a tooth-sized bright mask sits above the found row: the finder may have locked onto the LOWER arch (broken or dark upper teeth missed). NEITHER-sourced; fitted on 1 positive (aa3fa16b), 0 false triggers on 20 other photos. */
   upperRowSuspect: boolean;
   ms: number;
+  fromDetector?: boolean;
 }
 
 interface Cand { m: Uint8Array; iou: number; area: number; x0: number; x1: number; y0: number; y1: number; cy: number; lum: number; red: number }

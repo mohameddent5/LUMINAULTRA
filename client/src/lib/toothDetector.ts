@@ -87,7 +87,10 @@ export interface DetTeeth { labels: Int32Array; w: number; h: number; count: num
 /** Detector result in the finder's result shape: one mask per tooth (the model's own segmentation), ordered left to right. */
 export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, size = 640): Promise<DetTeeth | null> {
   const r = await detectTeeth(src, size);
-  const D = rowOnly(dedupe(r.boxes)); if (!D.length || !r.proto) return null;
+  const dd = dedupe(r.boxes), D = rowOnly(dd);
+  const pl = (globalThis as { __samPerf?: string[] }).__samPerf; pl?.push(`detector raw=${r.boxes.length} dedup=${dd.length} row=${D.length} canvas=${src.width}x${src.height} boxes=${D.map((t) => Math.round(t.x0) + '-' + Math.round(t.x1) + '@' + Math.round((t.y0 + t.y1) / 2)).join(',')}`);
+  console.log(pl?.[pl.length - 1]);
+  if (!D.length || !r.proto) return null;
   const { data, mh, mw, px, py, sc, IW, IH } = r.proto, w = src.width, h = src.height, labels = new Int32Array(w * h), boxes: DetTeeth["boxes"] = [];
   D.forEach((t, id) => {
     let x0 = w, x1 = 0, y0 = h, y1 = 0;
@@ -99,6 +102,8 @@ export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, si
     }
     boxes.push(x1 >= x0 ? { x0, x1, y0, y1 } : { x0: t.x0, x1: t.x1, y0: t.y0, y1: t.y1 });
   });
+  pl?.push(`detector masks px=${D.map((_, i) => { let c = 0; for (let k = 0; k < labels.length; k++) if (labels[k] === i + 1) c++; return c; }).join(',')}`);
+  console.log(pl?.[pl.length - 1]);
   const borders = boxes.flatMap((b) => [b.x0, b.x1]).sort((a, b) => a - b);
   return { labels, w, h, count: D.length, boxes, borders, lowerBoxes: [], upperRowSuspect: false, ms: r.ms.total, fromDetector: true };
 }
