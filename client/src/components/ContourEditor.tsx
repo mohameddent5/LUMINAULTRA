@@ -76,7 +76,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     auto.forEach((a) => { g.setLineDash([lw * 3, lw * 3]); g.strokeStyle = "rgba(148,163,184,0.7)"; g.lineWidth = lw; g.beginPath(); toPolygon(controlPoints(a, K)).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); });
     g.setLineDash([]);
     polys.forEach((poly, t) => {
-      const hot = flags.some((f) => f.a === t || f.b === t);
+      const hot = flags.some((f) => (f.a === t || f.b === t) && f.fraction > 0.15); // neighbours touching a little at a contact is normal: orange only for a real overlap
       g.strokeStyle = hot ? "#fb923c" : "#ffffff"; g.lineWidth = lw * 1.4; g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke();
       cps[t].forEach((p) => { g.fillStyle = "#38bdf8"; g.strokeStyle = "#0f172a"; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x, p.y, hr, 0, Math.PI * 2); g.fill(); g.stroke(); });
     });
