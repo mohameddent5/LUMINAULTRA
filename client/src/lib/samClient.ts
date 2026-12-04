@@ -132,9 +132,9 @@ export function samReportText(): string {
 export function resetSam(): void { try { worker?.terminate(); } catch { /* already gone */ } worker = undefined; }
 
 /** Fit one tooth to a user box in the worker. The crop is the box plus a margin; the outline comes back in full-canvas coordinates.
- *  Resolves null when the worker is unavailable, fails or takes over 40 s: the caller keeps the user's own shape. */
+ *  Resolves null when the worker is unavailable, fails or takes over 15 s: the caller keeps the user's own shape. */
 /** Resolution for a single-tooth fit: enough for an edge, a fraction of the memory of a full-smile pass. */
-const FIT_SIDE = 512;
+const FIT_SIDE = 384;
 export async function samFit(canvas: HTMLCanvasElement, box: SamBox): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number } | null> {
   const w = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof createImageBitmap !== "undefined" ? get() : null;
   if (!w) return null;
@@ -146,7 +146,7 @@ export async function samFit(canvas: HTMLCanvasElement, box: SamBox): Promise<{ 
   const bitmap = await createImageBitmap(crop);
   return new Promise((resolve) => {
     const id = ++seq;
-    const t = setTimeout(() => { w.removeEventListener("message", on); resolve(null); }, 40000);
+    const t = setTimeout(() => { w.removeEventListener("message", on); resolve(null); }, 15000);
     const on = (e: MessageEvent) => {
       const d = e.data;
       if (d.id !== id) return;
