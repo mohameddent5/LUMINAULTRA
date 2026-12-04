@@ -590,6 +590,47 @@ export async function samTeeth(
   perfLog(`pass ${sw}x${sh}: row has ${teeth.length}: ${teeth.map((t) => `x${t.x0}-${t.x1} y${t.y0}-${t.y1}`).join(" | ")}`);
   if (teeth.length < 3) { perfLog(`pass ${sw}x${sh}: refused, only ${teeth.length} tooth/teeth in the row (3 needed)`); return null; }
 
+  // Incisal-edge snap: along the centre columns of each upper tooth the incisal edge is the strongest bright-to-dark step in the
+  // lower 60% of the box. When that step is the box's own bottom row on a tooth that already hangs below the row's median bottom
+  // (the mask has run onto the lower tooth), the strongest step above the bottom row is used instead. Clip only, never extends.
+  // Measured on three clean close-ups against his red incisal lines (see docs/open-items.md). NEITHER-sourced 0.1 factor: it is a
+  // knife-edge fit to 18 boxes, so it is gated on the dev table and never trusted beyond it.
+  if (!(globalThis as { __noSnap?: boolean }).__noSnap && teeth.length >= 4) {
+    const w2 = Math.max(2, Math.round(ow / 256));
+    const hs0 = teeth.map((t) => t.y1 - t.y0 + 1).sort((a, b) => a - b), medH0 = hs0[Math.floor(hs0.length / 2)];
+    const bs0 = teeth.map((t) => t.y1).sort((a, b) => a - b), medB0 = bs0[Math.floor(bs0.length / 2)];
+    const stepBest = (prof: number[], lo: number, hi: number) => {
+      let bd = -1e9, by = -1;
+      for (let y = lo; y <= hi; y++) {
+        let a = 0, b = 0;
+        for (let k = 1; k <= w2; k++) { a += prof[y - k]; b += prof[y + k - 1]; }
+        const d = (a - b) / w2;
+        if (d > bd) { bd = d; by = y; }
+      }
+      return { bd, by };
+    };
+    for (const t of teeth) {
+      const h = t.y1 - t.y0 + 1, cx = Math.round((t.x0 + t.x1) / 2), hw = Math.max(3, Math.round((t.x1 - t.x0) / 4));
+      const prof: number[] = [];
+      for (let y = 0; y < oh; y++) { let sum = 0, c = 0; for (let x = cx - hw; x < cx + hw; x++) if (x >= 0 && x < ow) { sum += lum[y * ow + x]; c++; } prof.push(c ? sum / c : 0); }
+      const lo = Math.max(w2, Math.round(t.y0 + 0.4 * h));
+      let { bd, by } = stepBest(prof, lo, Math.min(oh - w2 - 1, t.y1));
+      if (by > t.y1 - 0.1 * h && t.y1 > medB0 + 0.1 * medH0) {
+        const r = stepBest(prof, lo, Math.min(oh - w2 - 1, Math.round(t.y1 - 0.1 * h)));
+        if (r.by > 0) { bd = r.bd; by = r.by; }
+      }
+      if (by > 0 && bd > 3 && t.y1 - by > 0.08 * h) {
+        let area = 0, sy = 0, y1n = t.y0;
+        for (let y = t.y0; y <= by; y++) for (let x = t.x0; x <= t.x1; x++) if (t.m[y * ow + x]) { area++; sy += y; if (y > y1n) y1n = y; }
+        if (area > 0.25 * t.area) {
+          for (let y = by + 1; y <= t.y1; y++) for (let x = t.x0; x <= t.x1; x++) t.m[y * ow + x] = 0;
+          perfLog(`snap: tooth x${t.x0}-${t.x1} y1 ${t.y1} -> ${y1n} (step ${bd.toFixed(0)})`);
+          t.y1 = y1n; t.area = area; t.cy = sy / area;
+        }
+      }
+    }
+  }
+
   // Row hygiene (measured on Mohamed's annotated close-ups, see docs/open-items.md): (1) two boxes sitting on the same tooth,
   // (2) an upper tooth whose mask runs down past the incisal edge over the lower tooth, (3) a sliver far from the row.
   // Each rule only removes or shortens; nothing is added.
