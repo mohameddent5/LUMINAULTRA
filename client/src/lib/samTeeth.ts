@@ -590,6 +590,43 @@ export async function samTeeth(
   perfLog(`pass ${sw}x${sh}: row has ${teeth.length}: ${teeth.map((t) => `x${t.x0}-${t.x1} y${t.y0}-${t.y1}`).join(" | ")}`);
   if (teeth.length < 3) { perfLog(`pass ${sw}x${sh}: refused, only ${teeth.length} tooth/teeth in the row (3 needed)`); return null; }
 
+  // Row hygiene (measured on Mohamed's annotated close-ups, see docs/open-items.md): (1) two boxes sitting on the same tooth,
+  // (2) an upper tooth whose mask runs down past the incisal edge over the lower tooth, (3) a sliver far from the row.
+  // Each rule only removes or shortens; nothing is added.
+  if (!(globalThis as { __noHygiene?: boolean }).__noHygiene && teeth.length >= 4) {
+    // (1) duplicates: x-overlap over 92% of the narrower box and y-overlap over 50% of the shorter one: keep the larger area
+    for (let i = teeth.length - 1; i >= 0 && teeth.length > 3; i--) {
+      const a = teeth[i];
+      const dup = teeth.some((b, j) => {
+        if (j === i) return false;
+        const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1, oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1;
+        return ox > 0.92 * Math.min(a.x1 - a.x0 + 1, b.x1 - b.x0 + 1) && oy > 0.5 * Math.min(a.y1 - a.y0 + 1, b.y1 - b.y0 + 1) && (b.area > a.area || (b.area === a.area && j < i));
+      });
+      if (dup) { perfLog(`hygiene: dropped duplicate tooth x${a.x0}-${a.x1} y${a.y0}-${a.y1}`); teeth.splice(i, 1); }
+    }
+    // (3) far sliver: an end tooth narrower than 0.7 of the median width and farther than 1.5 median widths from its neighbour
+    const widths = teeth.map((t) => t.x1 - t.x0 + 1).sort((a, b) => a - b), medW2 = widths[Math.floor(widths.length / 2)];
+    teeth.sort((a, b) => a.x0 - b.x0);
+    for (const end of [0, 1]) {
+      if (teeth.length <= 3) break;
+      const i = end === 0 ? 0 : teeth.length - 1, t = teeth[i], nb = end === 0 ? teeth[1] : teeth[teeth.length - 2];
+      const gap = end === 0 ? nb.x0 - t.x1 : t.x0 - nb.x1;
+      if (t.x1 - t.x0 + 1 < 0.7 * medW2 && gap > 1.5 * medW2) { perfLog(`hygiene: dropped far sliver x${t.x0}-${t.x1}`); teeth.splice(i, 1); }
+    }
+    // (2) overshoot: height over 1.15x the median and bottom more than 0.15 median heights below the median bottom
+    const hs = teeth.map((t) => t.y1 - t.y0 + 1).sort((a, b) => a - b), medH = hs[Math.floor(hs.length / 2)];
+    const bs = teeth.map((t) => t.y1).sort((a, b) => a - b), medB = bs[Math.floor(bs.length / 2)];
+    for (const t of teeth) {
+      if (t.y1 - t.y0 + 1 > 1.15 * medH && t.y1 > medB + 0.15 * medH) {
+        const cut = Math.round(medB + 0.1 * medH);
+        let area = 0, sy = 0, y1n = t.y0;
+        for (let y = t.y0; y <= t.y1; y++) for (let x = t.x0; x <= t.x1; x++) { const i = y * ow + x; if (y > cut) t.m[i] = 0; else if (t.m[i]) { area++; sy += y; if (y > y1n) y1n = y; } }
+        perfLog(`hygiene: clipped overshoot x${t.x0}-${t.x1} y1 ${t.y1} -> ${y1n}`);
+        if (area > 0) { t.y1 = y1n; t.area = area; t.cy = sy / area; }
+      }
+    }
+  }
+
   // masks often leak a little into the dark gap beside the tooth (a diastema, a shadow): trim edge columns that are clearly darker than the tooth
   for (const t of teeth) {
     const med = (() => { const v: number[] = []; for (let i = 0; i < n; i++) if (t.m[i]) v.push(lum[i]); v.sort((a, b) => a - b); return v[Math.floor(v.length / 2)] || 0; })();
