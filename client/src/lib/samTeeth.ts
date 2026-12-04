@@ -276,19 +276,6 @@ export async function samTeeth(
     decCalls++;
     return candOf(out.masks.data as Float32Array, 0, (out.iou_predictions.data as Float32Array)[0], minIou);
   };
-  /** experiment only: one decode with a box prompt (SAM box = two corner points, labels 2 and 3). Box in working-crop pixels. */
-  const decodeBox = async (bx0: number, by0: number, bx1: number, by1: number, minIou: number): Promise<Cand | null> => {
-    const out = await dec.run({
-      image_embeddings: emb,
-      point_coords: new ort.Tensor("float32", Float32Array.from([(bx0 / ow) * sw, (by0 / oh) * sh, (bx1 / ow) * sw, (by1 / oh) * sh]), [1, 2, 2]),
-      point_labels: new ort.Tensor("float32", Float32Array.from([2, 3]), [1, 2]),
-      mask_input: new ort.Tensor("float32", new Float32Array(256 * 256), [1, 1, 256, 256]),
-      has_mask_input: new ort.Tensor("float32", Float32Array.from([0]), [1]),
-      orig_im_size: new ort.Tensor("float32", Float32Array.from([dh, dw]), [2]),
-    });
-    decCalls++;
-    return candOf(out.masks.data as Float32Array, 0, (out.iou_predictions.data as Float32Array)[0], minIou);
-  };
   // The grid asks many single-point questions of one photo, and the decoder takes one embedding for a whole batch of
   // prompts. A batch of 8 was checked against 8 single calls on 10 photos before this was wired: same masks, same
   // order, zero pixels different once binarised (worst logit difference 2.7e-5). Batching only helps where a call has
@@ -527,9 +514,6 @@ export async function samTeeth(
   // outer teeth are narrow and shadowed, so the coarse grid often misses them: probe outward along the row
   {
     const overl = (a: Cand, k: Cand) => Math.max(0, Math.min(a.x1, k.x1) - Math.max(a.x0, k.x0)) / Math.max(1, Math.min(a.x1 - a.x0 + 1, k.x1 - k.x0 + 1));
-    // outward-probe experiments, off unless a flag is set: __samOD = 1 lets a clean tooth-sized mask pass a lower absolute brightness floor; __samOD = 2 uses a neighbour-relative floor (0.4 x the probed edge tooth's luminance) for a clean, touching, tooth-sized mask; __samOW = width floor in tooth widths (default 0.3)
-    const OUT_DARK = Number((globalThis as { __samOD?: number }).__samOD) || 0;
-    const OUT_WFLOOR = Number((globalThis as { __samOW?: number }).__samOW) || 0.3;
     const wAvg = teeth.reduce((a, t) => a + (t.x1 - t.x0 + 1), 0) / teeth.length;
     const rowY = teeth.reduce((a, t) => a + t.cy, 0) / teeth.length;
     for (const dir of [-1, 1]) {
@@ -543,8 +527,8 @@ export async function samTeeth(
           const py = rowAt(px) + yo * eh;
           if (px < 2 || px > ow - 2 || py > oh - 2) continue;
           let negPts: { x: number; y: number }[] = [];
-          if (OUT_DARK === 3) {
-            // experiment (c): a negative point on the darker of the two flanking positions (inward toward the neighbour, outward toward the cheek), so the mask is pushed off the non-tooth
+          {
+            // a negative point on the darker of the two flanking positions (inward toward the neighbour, outward toward the cheek), so the mask is pushed off the non-tooth
             const lumAt = (x: number, y: number) => { const xi = Math.max(0, Math.min(ow - 1, Math.round(x))), yi = Math.max(0, Math.min(oh - 1, Math.round(y))); return lum[yi * ow + xi]; };
             const inX = px - dir * 0.55 * wAvg, outX = px + dir * 0.55 * wAvg;
             const pick = lumAt(inX, py) <= lumAt(outX, py) ? inX : outX;
@@ -556,8 +540,8 @@ export async function samTeeth(
           const solid = k.area / (kw * kh);
           const gap = dir < 0 ? edge.x0 - k.x1 : k.x0 - edge.x1;
           const ok = k.area > 0.001 * n && k.area < 0.05 * n && solid > 0.45 && kh / kw > 0.5 && kh / kw < 4.5 &&
-            kw > OUT_WFLOOR * wAvg && kw < 1.6 * wAvg && kh < 1.8 * (edge.y1 - edge.y0 + 1) && gap > -0.2 * wAvg && gap < 0.5 * wAvg &&
-            !teeth.some((t) => overl(t, k) > 0.25) && (k.lum > lt * 0.7 || (OUT_DARK === 1 && k.lum > lt * 0.5 && solid >= 0.6 && kw >= 0.5 * wAvg && kw <= 1.1 * wAvg && Math.abs(gap) <= 0.2 * wAvg) || (OUT_DARK === 2 && solid >= 0.6 && kw >= 0.45 * wAvg && kw <= 1.1 * wAvg && gap <= 0.1 * wAvg && k.red < rt && k.lum >= 0.4 * edge.lum)) && k.red < rt * 1.3 && Math.abs(k.cy - rowAt((k.x0 + k.x1) / 2)) < 0.7 * kh + 0.3 * (edge.y1 - edge.y0 + 1);
+            kw > 0.3 * wAvg && kw < 1.6 * wAvg && kh < 1.8 * (edge.y1 - edge.y0 + 1) && gap > -0.2 * wAvg && gap < 0.5 * wAvg &&
+            !teeth.some((t) => overl(t, k) > 0.25) && k.lum > lt * 0.7 && k.red < rt * 1.3 && Math.abs(k.cy - rowAt((k.x0 + k.x1) / 2)) < 0.7 * kh + 0.3 * (edge.y1 - edge.y0 + 1);
           if ((globalThis as { __samOuter?: number }).__samOuter) {
             const eh0 = edge.y1 - edge.y0 + 1;
             const why = [
@@ -573,31 +557,6 @@ export async function samTeeth(
         if (!added) break;
         probeAdded.add(added);
         teeth = [...teeth, added].sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
-      }
-    }
-  }
-
-  // experiment (off unless __samBoxes is set): external outer-tooth boxes as SAM box prompts instead of point probes, same per-tooth validation
-  {
-    const gb = (globalThis as { __samBoxes?: { x0: number; y0: number; x1: number; y1: number }[] }).__samBoxes;
-    if (gb && gb.length && teeth.length >= 3) {
-      const wAvg = teeth.reduce((a, t) => a + (t.x1 - t.x0 + 1), 0) / teeth.length;
-      const eh0 = teeth.reduce((a, t) => a + (t.y1 - t.y0 + 1), 0) / teeth.length;
-      const kc = canvas.width / 1280;
-      for (const b of gb) {
-        const bx0 = (b.x0 * kc - rx) * sc * Q, bx1 = (b.x1 * kc - rx) * sc * Q, by0 = (b.y0 * kc - ry) * sc * Q, by1 = (b.y1 * kc - ry) * sc * Q;
-        if (bx1 < 2 || bx0 > ow - 2 || by1 < 2 || by0 > oh - 2) { perfLog(`boxprobe ${Math.round(b.x0)}-${Math.round(b.x1)}: outside the working crop`); continue; }
-        const k = await decodeBox(Math.max(0, bx0), Math.max(0, by0), Math.min(ow - 1, bx1), Math.min(oh - 1, by1), 0.6);
-        if (!k) { perfLog(`boxprobe ${Math.round(bx0)}-${Math.round(bx1)}: NULL`); continue; }
-        const kw = k.x1 - k.x0 + 1, kh = k.y1 - k.y0 + 1, solid = k.area / (kw * kh);
-        const left = (k.x0 + k.x1) / 2 < (teeth[0].x0 + teeth[teeth.length - 1].x1) / 2;
-        const edge = left ? teeth[0] : teeth[teeth.length - 1];
-        const gap = left ? edge.x0 - k.x1 : k.x0 - edge.x1;
-        const ov = teeth.some((t) => Math.max(0, Math.min(t.x1, k.x1) - Math.max(t.x0, k.x0)) / Math.max(1, Math.min(t.x1 - t.x0 + 1, kw)) > 0.25);
-        const ok = k.area > 0.001 * n && k.area < 0.05 * n && solid > 0.45 && kh / kw > 0.5 && kh / kw < 4.5 && kw > 0.3 * wAvg && kw < 1.6 * wAvg && kh < 1.8 * eh0 &&
-          gap > -0.2 * wAvg && gap < 0.5 * wAvg && !ov && k.lum > lt * 0.7 && k.red < rt * 1.3 && Math.abs(k.cy - rowAt((k.x0 + k.x1) / 2)) < 0.7 * kh + 0.3 * eh0;
-        perfLog(`boxprobe ${left ? "L" : "R"} box x${Math.round(bx0)}-${Math.round(bx1)}: ${ok ? "OK" : "REJ"} mask x${k.x0}-${k.x1} y${k.y0}-${k.y1} area${k.area} solid${solid.toFixed(2)} wr${(kw / wAvg).toFixed(2)} gap${gap.toFixed(0)} ov${ov ? 1 : 0} L${k.lum.toFixed(0)} R${k.red.toFixed(2)}`);
-        if (ok) teeth = [...teeth, k].sort((a, c) => (a.x0 + a.x1) - (c.x0 + c.x1));
       }
     }
   }

@@ -48,7 +48,7 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
   resetSam();
   const w = get();
   if (!w) return Promise.reject(Object.assign(new Error("workers unavailable"), { stage: "start" }));
-  w.postMessage({ type: "cfg", threads: p.threads, side: p.side, df: curDf(), outer: Number((globalThis as { __samOuter?: number }).__samOuter) || 0, end: (globalThis as { __samEndProfile?: number }).__samEndProfile === 0 ? 0 : 1, batch: Number((globalThis as { __samBatch?: number }).__samBatch) || 0, ep: (globalThis as { __samEP?: string }).__samEP || "", od: (globalThis as { __samOD?: number }).__samOD || 0, ow: (globalThis as { __samOW?: number }).__samOW || 0, bx: (globalThis as { __samBoxes?: unknown }).__samBoxes || null });
+  w.postMessage({ type: "cfg", threads: p.threads, side: p.side, df: curDf(), outer: Number((globalThis as { __samOuter?: number }).__samOuter) || 0, end: (globalThis as { __samEndProfile?: number }).__samEndProfile === 0 ? 0 : 1, batch: Number((globalThis as { __samBatch?: number }).__samBatch) || 0, ep: (globalThis as { __samEP?: string }).__samEP || "" });
   return createImageBitmap(canvas).then((bitmap) => new Promise<SamTeeth | null>((resolve, reject) => {
     const id = ++seq;
     const done = () => { w.removeEventListener("message", on); w.removeEventListener("error", onErr); };
