@@ -91,7 +91,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
     cps.forEach((cp, t) => cp.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < tol && (!best || d < best.d)) best = { t, i, d }; }));
     setDragMsg("");
-    if (!best && armed) { insertAt(p); return; }
+    if (armed) { insertAt(p); return; }
     if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i, start: cur[(best as { t: number }).t] }; undo.current.push({ c: cur, r: row }); (e.target as Element).setPointerCapture?.(e.pointerId); }
   };
   const move = (e: React.PointerEvent) => {
@@ -172,7 +172,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     const t = polys.findIndex((q) => pointInPoly(p, q));
     if (t >= 0) {
       const b = bb[t], lw = p.x - b.x0, rw = b.x1 - p.x;
-      if (lw < 0.6 * medW || rw < 0.6 * medW) { refuse(`No split: it would leave a tooth ${Math.round((Math.min(lw, rw) / medW) * 100)} percent of a normal width, the minimum is 60.`); return; }
+      const nbw = [t - 1, t + 1].filter((j) => j >= 0 && j < bb.length).map((j) => bb[j].x1 - bb[j].x0), nbMed = nbw.length ? nbw.reduce((m, n) => m + n, 0) / nbw.length : medW, minW = Math.max(0.4 * nbMed, (15 * src.width) / 1280);
+      if (lw < minW || rw < minW) { refuse(`No split: it would leave a tooth ${Math.round((Math.min(lw, rw) / nbMed) * 100)} percent of its neighbours' width (${Math.round((Math.min(lw, rw) * 1280) / src.width)} px), the minimum is 40 percent and 15 px.`); return; }
       const a = ovalIn(b.x0, p.x, b.y0, b.y1), c2 = ovalIn(p.x, b.x1, b.y0, b.y1), ri = t - off;
       if (ri < 0 || ri >= row.length) { refuse("Split is only for the teeth in the main row."); return; }
       put([...cur.slice(0, t), a, c2, ...cur.slice(t + 1)], [...row.slice(0, ri), a, c2, ...row.slice(ri + 1)], [a, c2]);
