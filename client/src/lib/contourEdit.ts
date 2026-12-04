@@ -66,7 +66,11 @@ export function recheckOverlaps(polys: Pt[][], flagAbove = 0.01): OverlapFlag[] 
 export interface EditLogEntry { tooth: number; point: number; maxShiftPx: number; meanShiftPx: number; overlaps: OverlapFlag[] }
 /** Apply one edit: returns the new outline, the check result and an append-only log entry. The automatic outline is passed in and never modified. */
 export function applyEdit(auto: Pt[], current: Pt[], toothIndex: number, point: number, to: Pt, neighbours: { left?: Pt[]; right?: Pt[] }, k = 12, currentCp?: Pt[]) {
-  const cp = moveControlPoint(currentCp && currentCp.length >= 3 ? currentCp : controlPoints(current, k), point, to), poly = toPolygon(cp);
+  // The grabbed handle is an edge: it lands exactly on the pointer, and the control points next to it travel with it
+  // (full shift for the two neighbours, less beyond), so the tooth keeps its shape instead of leaving the neighbours behind.
+  const cp0 = currentCp && currentCp.length >= 3 ? currentCp : controlPoints(current, k), n0 = cp0.length;
+  const W = [1, 1, 0.6, 0.25], dx = to.x - cp0[point].x, dy = to.y - cp0[point].y;
+  const cp = cp0.map((q, j) => { const o = Math.min((j - point + n0) % n0, (point - j + n0) % n0), w = o < W.length ? W[o] : 0; return o === 0 ? { x: to.x, y: to.y } : w ? { x: q.x + dx * w, y: q.y + dy * w } : q; }), poly = toPolygon(cp);
   const base = toPolygon(controlPoints(auto, k));
   const sh = poly.map((p, i) => Math.hypot(p.x - base[i].x, p.y - base[i].y));
   const list = [neighbours.left, poly, neighbours.right].filter(Boolean) as Pt[][];
