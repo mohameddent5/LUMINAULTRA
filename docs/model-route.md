@@ -45,4 +45,3 @@ Render look: ex12 draws ragged slivers at the row ends; ex6 draws narrow stacked
 
 ## Area-based dedupe at row ends (flag on, hybrid B)
 Overlapping contours (overlap > 0.3 of the narrower) keep the larger box area; any contour overlapping a row tooth is dropped. Result 59/70/27 (5 beyond), identical to filter 3 per plate. The slivers are not overlapping duplicates by x-extent, so the rule removes nothing. Bar (above 63/75, false <= 30) not met. Finder stays live. Flag stays dark.
-Style targets (upper and lower occlusal plates from Mohamed, not scored): one closed smooth outline per tooth, outlines touching edge to edge, colour per tooth class, FDI labels, 14 teeth per arch.
