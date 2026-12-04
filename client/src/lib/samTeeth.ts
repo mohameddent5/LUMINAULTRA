@@ -720,10 +720,12 @@ export async function samTeeth(
  * decoder call with the box as the prompt. Returns the outline as a star-shaped polygon in the given canvas's coordinates, or
  * null when the model returns nothing usable. The caller decides whether it fits; nothing here is a finding.
  */
-export async function samFitBox(canvas: Cvs, box: SamBox, side?: number): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number } | null> {
+export async function samFitBox(canvas: Cvs, box: SamBox, side?: number): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number; bbox?: { x0: number; y0: number; x1: number; y1: number; sw: number; sh: number; sc: number; mdLen: number; emb: number } } | null> {
   const { enc, dec } = await load();
-  // A single tooth needs far less resolution than a whole smile: a small side keeps this pass cheap on a phone.
-  const sc = Math.min(1, (side || SAM_SIDE()) / Math.max(canvas.width, canvas.height));
+  // Scale the crop to the same side the finder uses for a whole photo. Prompts and the mask come back in the encoder
+  // frame, so a crop encoded at its own small size put the mask in the wrong place: measured on ex7, the mask landed
+  // 62-82 px off and every fit was rejected. Upscaled to 1024 the same crop fits the tooth (7.6 px mean, 21 px max).
+  const sc = (side || SAM_SIDE()) / Math.max(canvas.width, canvas.height);
   const sw = Math.max(32, Math.round(canvas.width * sc)), sh = Math.max(32, Math.round(canvas.height * sc));
   const c = mkCanvas(); c.width = sw; c.height = sh;
   const cx = c.getContext("2d", { willReadFrequently: true })!;
@@ -746,8 +748,8 @@ export async function samFitBox(canvas: Cvs, box: SamBox, side?: number): Promis
   });
   const iou = (out.iou_predictions.data as Float32Array)[0];
   const md = out.masks.data as Float32Array;
-  let area = 0, sx = 0, sy = 0, x0 = sw, x1 = 0;
-  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (md[y * sw + x] > 0) { area++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; }
+  let area = 0, sx = 0, sy = 0, x0 = sw, x1 = 0, y0 = sh, y1 = 0;
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (md[y * sw + x] > 0) { area++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (area < 50) return null;
   const mx = sx / area, my = sy / area, N = 36, poly: { x: number; y: number }[] = [];
   const diag = Math.hypot(sw, sh);
@@ -761,7 +763,7 @@ export async function samFitBox(canvas: Cvs, box: SamBox, side?: number): Promis
     }
     poly.push({ x: (mx + dx * last) / sc, y: (my + dy * last) / sc });
   }
-  return { poly, iou, areaFrac: area / sc / sc / Math.max(1, box.w * box.h), widthFrac: (x1 - x0 + 1) / sc / Math.max(1, box.w) };
+  return { poly, iou, areaFrac: area / sc / sc / Math.max(1, box.w * box.h), widthFrac: (x1 - x0 + 1) / sc / Math.max(1, box.w), bbox: { x0, y0, x1, y1, sw, sh, sc, mdLen: md.length, emb: (emb.data as Float32Array).length } };
 }
 
 /** A result found only by a fallback must show at least this many upper teeth, else the frame stays refused (ex8 fallback gave 3 teeth, 2 of 10 borders right, 91 px median error: worse than refusing). NEITHER-sourced. */

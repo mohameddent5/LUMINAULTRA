@@ -133,8 +133,8 @@ export function resetSam(): void { try { worker?.terminate(); } catch { /* alrea
 
 /** Fit one tooth to a user box in the worker. The crop is the box plus a margin; the outline comes back in full-canvas coordinates.
  *  Resolves null when the worker is unavailable, fails or takes over 15 s: the caller keeps the user's own shape. */
-/** Resolution for a single-tooth fit: enough for an edge, a fraction of the memory of a full-smile pass. */
-const FIT_SIDE = 384;
+/** The crop is scaled to this side before the fit, the same frame the finder uses for a whole photo. */
+const FIT_SIDE = 1024;
 export async function samFit(canvas: HTMLCanvasElement, box: SamBox): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number } | null> {
   const w = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof createImageBitmap !== "undefined" ? get() : null;
   if (!w) return null;
