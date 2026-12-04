@@ -43,6 +43,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const [busy, setBusy] = useState<number | null>(null);
   const [fitted, setFitted] = useState(0);
   const refineSeq = useRef(0);
+  const [addMsg, setAddMsg] = useState("");
+  const [dragMsg, setDragMsg] = useState("");
   const cv = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ t: number; i: number } | null>(null);
   const undo = useRef<Pt[][][]>([]);
@@ -84,11 +86,20 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const down = (e: React.PointerEvent) => {
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
     cps.forEach((cp, t) => cp.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < tol && (!best || d < best.d)) best = { t, i, d }; }));
+    setDragMsg("");
     if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i }; undo.current.push(cur); (e.target as Element).setPointerCapture?.(e.pointerId); }
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current; if (!d) return;
     const p = pos(e); const r = applyEdit(auto[d.t], cur[d.t], d.t, d.i, p, { left: cur[d.t - 1] && toPolygon(cpOf(cur[d.t - 1])), right: cur[d.t + 1] && toPolygon(cpOf(cur[d.t + 1])) }, K, cpOf(cur[d.t]));
+    // A tooth never flips: an edge dragged past the middle of its own tooth, or one that would leave it under 40 percent of its width, is refused and the edge stays where it was.
+    {
+      const was = cpOf(cur[d.t]), wx = was.map((q) => q.x), nx = r.controlPoints.map((q) => q.x);
+      const oldW = Math.max(...wx) - Math.min(...wx), newW = Math.max(...nx) - Math.min(...nx), mid = (Math.max(...wx) + Math.min(...wx)) / 2;
+      const wasLeft = was[d.i].x < mid, crossed = wasLeft ? p.x >= mid : p.x <= mid;
+      if (crossed || newW < 0.4 * oldW) { setDragMsg("Edge not moved: it cannot cross the middle of its own tooth or make the tooth narrower than 40 percent. Add a tooth instead."); return; }
+      setDragMsg("");
+    }
     ctrl.current.set(r.poly, r.controlPoints);
     setCur((c) => c.map((x, t) => (t === d.t ? r.poly : x)));
     (drag.current as { last?: EditLogEntry; pt?: Pt }) && ((drag.current as unknown as { last: EditLogEntry; pt: Pt }).last = r.entry, (drag.current as unknown as { pt: Pt }).pt = p);
@@ -143,7 +154,6 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   };
   const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
   const undoOne = () => { const p = undo.current.pop(); if (p && p.length === cur.length) setCur(p); };
-  const [addMsg, setAddMsg] = useState("");
   const addEnd = (side: "L" | "R") => {
     const e = side === "L" ? cur[0] : cur[cur.length - 1]; const idx = side === "L" ? nL : nR; if (!e) return;
     if (idx >= 4) { setAddMsg(`No tooth added: ${idx} teeth already added on the ${side === "L" ? "left" : "right"}, the most this editor allows.`); return; }
@@ -177,6 +187,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
         <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("R")} data-testid="contour-add-right">Add tooth on right</button>
         <button type="button" className="underline min-h-[44px]" onClick={reset} data-testid="contour-reset">Back to automatic</button>
         {log.length > 0 && <button type="button" className="underline min-h-[44px]" onClick={exportEdits} data-testid="contour-export">Save my corrections</button>}
+        {dragMsg && <span data-testid="contour-drag-reason" className="text-amber-500">{dragMsg}</span>}
         {addMsg && <span data-testid="contour-add-reason" className="text-amber-500">{addMsg}</span>}
         {busy !== null && <span data-testid="contour-refining">Refining this tooth to the visible edge…</span>}
         {busy === null && fitted > 0 && <span data-testid="contour-fitted">Fitted {fitted} tooth{fitted > 1 ? "s" : ""} to the visible edge. Still your edit.</span>}
