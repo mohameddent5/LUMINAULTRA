@@ -19,3 +19,8 @@ if ("serviceWorker" in navigator && import.meta.env.PROD && !import.meta.env.VIT
     });
   });
 }
+
+// Detector stage, default off: only with ?detector=1 is the module even loaded. Exposes a measurement hook, nothing else changes.
+if (/[?&]detector=1\b/.test(location.search)) {
+  void import("./lib/toothDetector").then((m) => { (window as unknown as { __detect?: unknown }).__detect = m.detectTeeth; });
+}
