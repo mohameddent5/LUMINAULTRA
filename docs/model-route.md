@@ -45,3 +45,11 @@ Render look: ex12 draws ragged slivers at the row ends; ex6 draws narrow stacked
 
 ## Area-based dedupe at row ends (flag on, hybrid B)
 Overlapping contours (overlap > 0.3 of the narrower) keep the larger box area; any contour overlapping a row tooth is dropped. Result 59/70/27 (5 beyond), identical to filter 3 per plate. The slivers are not overlapping duplicates by x-extent, so the rule removes nothing. Bar (above 63/75, false <= 30) not met. Finder stays live. Flag stays dark.
+
+## Learned keep/drop on detector edges (offline, leave-one-plate-out over 9 dev plates, 94 marks)
+Candidates: finder edges plus all deduped yolo26n edges at 640. Label: edge within 12 px of a mark. Logistic on 2, 4 or 6 features (conf, width/median, mask area, neighbour overlap, distance to finder edge, row band). Threshold chosen on the training plates only. Edge-false counts edges more than 20 px from any mark (finder 12, hand hybrid 64/80/21).
+Held-out (12 px / 20 px / edge-false), finder kept: allowed false = finder: 57/72/13. +5: 60/73/16. +9: 61/73/25 (4 features), 61/73/22 (2 features). +20: 63/74/31.
+Gating the finder edges as well: 40-43 / 56-58 / 7-12 (worse).
+Hand-written hybrid (no fitting) is 64/80/21, so the fitted version does not beat it.
+Among detector edges more than ~12 px from any finder edge (76), 17 are within 12 px of a mark. AUC for "near a mark": conf 0.24, width 0.29, mask area 0.31, overlap 0.40, row band 0.52 (all-detector-edge AUC is 0.45-0.52, no signal). Higher confidence, wider and larger extras are less likely to be near a mark, so the features carry a weak signal, but in the wrong direction for a keep rule.
+Ceiling: finder plus all detector edges put a candidate within 12 px of 75 of 94 marks (79.8%) and within 20 px of 84. 80/94 at 12 px is not reachable by selecting among these candidates.
