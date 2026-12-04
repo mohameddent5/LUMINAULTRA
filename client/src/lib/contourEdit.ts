@@ -65,8 +65,8 @@ export function recheckOverlaps(polys: Pt[][], flagAbove = 0.01): OverlapFlag[] 
 
 export interface EditLogEntry { tooth: number; point: number; maxShiftPx: number; meanShiftPx: number; overlaps: OverlapFlag[] }
 /** Apply one edit: returns the new outline, the check result and an append-only log entry. The automatic outline is passed in and never modified. */
-export function applyEdit(auto: Pt[], current: Pt[], toothIndex: number, point: number, to: Pt, neighbours: { left?: Pt[]; right?: Pt[] }, k = 12) {
-  const cp = moveControlPoint(controlPoints(current, k), point, to), poly = toPolygon(cp);
+export function applyEdit(auto: Pt[], current: Pt[], toothIndex: number, point: number, to: Pt, neighbours: { left?: Pt[]; right?: Pt[] }, k = 12, currentCp?: Pt[]) {
+  const cp = moveControlPoint(currentCp && currentCp.length >= 3 ? currentCp : controlPoints(current, k), point, to), poly = toPolygon(cp);
   const base = toPolygon(controlPoints(auto, k));
   const sh = poly.map((p, i) => Math.hypot(p.x - base[i].x, p.y - base[i].y));
   const list = [neighbours.left, poly, neighbours.right].filter(Boolean) as Pt[][];

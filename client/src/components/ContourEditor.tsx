@@ -47,7 +47,10 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   const drag = useRef<{ t: number; i: number } | null>(null);
   const undo = useRef<Pt[][][]>([]);
   useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); setLog([]); undo.current = []; }, [auto0, caseKey]);
-  const cps = useMemo(() => cur.map((c) => controlPoints(c, K)), [cur]);
+  // The user's control points are state: a tooth that was edited keeps them exactly (re-sampling the outline would move the dragged point).
+  const ctrl = useRef(new WeakMap<Pt[], Pt[]>());
+  const cpOf = (c: Pt[]) => ctrl.current.get(c) ?? controlPoints(c, K);
+  const cps = useMemo(() => cur.map((c) => cpOf(c)), [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   const polys = useMemo(() => cps.map((c) => toPolygon(c)), [cps]);
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
   useEffect(() => {
@@ -75,7 +78,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
       g.strokeStyle = hot ? "#fb923c" : "#ffffff"; g.lineWidth = lw * 1.4; g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke();
       cps[t].forEach((p) => { g.fillStyle = "#38bdf8"; g.strokeStyle = "#0f172a"; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x, p.y, hr, 0, Math.PI * 2); g.fill(); g.stroke(); });
     });
-    c.dataset.state = JSON.stringify({ n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = controlPoints(t, K); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
+    c.dataset.state = JSON.stringify({ n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
   }, [src, auto, polys, cps, flags, cur.length, log.length, crop]);
   const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y }; };
   const down = (e: React.PointerEvent) => {
@@ -85,7 +88,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current; if (!d) return;
-    const p = pos(e); const r = applyEdit(auto[d.t], cur[d.t], d.t, d.i, p, { left: cur[d.t - 1] && toPolygon(controlPoints(cur[d.t - 1], K)), right: cur[d.t + 1] && toPolygon(controlPoints(cur[d.t + 1], K)) }, K);
+    const p = pos(e); const r = applyEdit(auto[d.t], cur[d.t], d.t, d.i, p, { left: cur[d.t - 1] && toPolygon(cpOf(cur[d.t - 1])), right: cur[d.t + 1] && toPolygon(cpOf(cur[d.t + 1])) }, K, cpOf(cur[d.t]));
+    ctrl.current.set(r.poly, r.controlPoints);
     setCur((c) => c.map((x, t) => (t === d.t ? r.poly : x)));
     (drag.current as { last?: EditLogEntry; pt?: Pt }) && ((drag.current as unknown as { last: EditLogEntry; pt: Pt }).last = r.entry, (drag.current as unknown as { pt: Pt }).pt = p);
   };
@@ -129,7 +133,11 @@ export function ContourEditor({ src, contours, caseKey, muted, card }: { src: HT
     if (!agrees || !sized || !keepsDrag || !shaped || !placed || r.iou < 0.5) return;
     const sh = fit.map((q, i) => Math.hypot(q.x - poly[Math.min(i, poly.length - 1)].x, q.y - poly[Math.min(i, poly.length - 1)].y));
     const entry: EditLogEntry = { tooth: t, point: -1, maxShiftPx: Math.round(Math.max(...sh) * 10) / 10, meanShiftPx: Math.round((sh.reduce((a, v) => a + v, 0) / sh.length) * 10) / 10, overlaps: [] };
-    setCur((c) => c.map((q, i) => (i === t ? fit : q)));
+    // the fit replaces the outline, but the point the user dragged stays exactly where they put it
+    const fcp = controlPoints(fit, K);
+    if (dragged) { let bi = 0, bd = Infinity; fcp.forEach((q, i) => { const dd = Math.hypot(q.x - dragged.x, q.y - dragged.y); if (dd < bd) { bd = dd; bi = i; } }); fcp[bi] = { x: dragged.x, y: dragged.y }; }
+    const fitPoly = toPolygon(fcp); ctrl.current.set(fitPoly, fcp);
+    setCur((c) => c.map((q, i) => (i === t ? fitPoly : q)));
     setLog((l) => [...l, entry]); saveEdits([entry], caseKey);
     setFitted((f) => f + 1);
   };
