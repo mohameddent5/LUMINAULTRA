@@ -37,7 +37,11 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
-  const auto = useMemo(() => [...addL, ...auto0, ...addR], [auto0, addL, addR]);
+  // The automatic row, plus any tooth the user split or inserted inside it (those are the user's own estimates, drawn dashed like added end teeth).
+  const [row, setRow] = useState<Pt[][]>(auto0);
+  const insSet = useRef(new WeakSet<Pt[]>());
+  const [armed, setArmed] = useState(false);
+  const auto = useMemo(() => [...addL, ...row, ...addR], [row, addL, addR]);
   const [cur, setCur] = useState<Pt[][]>(auto0);
   const [log, setLog] = useState<EditLogEntry[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
@@ -47,8 +51,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
   const [dragMsg, setDragMsg] = useState("");
   const cv = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ t: number; i: number; start?: Pt[] } | null>(null);
-  const undo = useRef<Pt[][][]>([]);
-  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); setLog([]); undo.current = []; }, [auto0, caseKey]);
+  const undo = useRef<{ c: Pt[][]; r: Pt[][] }[]>([]);
+  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setLog([]); setArmed(false); undo.current = []; }, [auto0, caseKey]);
   // The user's control points are state: a tooth that was edited keeps them exactly (re-sampling the outline would move the dragged point).
   const ctrl = useRef(new WeakMap<Pt[], Pt[]>());
   const cpOf = (c: Pt[]) => ctrl.current.get(c) ?? controlPoints(c, K);
@@ -56,9 +60,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
   const polys = useMemo(() => cps.map((c) => toPolygon(c)), [cps]);
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
   useEffect(() => {
-    const ed = polys.filter((_, t) => t >= nL && t < cur.length - nR && cur[t] !== auto[t]);
+    const ed = polys.filter((_, t) => t >= nL && t < cur.length - nR && cur[t] !== auto[t] && !insSet.current.has(auto[t]));
     setManualContours(log.length && ed.length ? ed : null);
-    setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR));
+    setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR || insSet.current.has(auto[t])));
   }, [polys, log.length, nL, nR]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { setManualContours(null); setManualAdds([]); }, [caseKey]);
   const crop = useMemo(() => {
@@ -87,7 +91,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
     cps.forEach((cp, t) => cp.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < tol && (!best || d < best.d)) best = { t, i, d }; }));
     setDragMsg("");
-    if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i, start: cur[(best as { t: number }).t] }; undo.current.push(cur); (e.target as Element).setPointerCapture?.(e.pointerId); }
+    if (!best && armed) { insertAt(p); return; }
+    if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i, start: cur[(best as { t: number }).t] }; undo.current.push({ c: cur, r: row }); (e.target as Element).setPointerCapture?.(e.pointerId); }
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current; if (!d) return;
@@ -152,8 +157,53 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     setLog((l) => [...l, entry]); saveEdits([entry], caseKey);
     setFitted((f) => f + 1);
   };
-  const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
-  const undoOne = () => { const p = undo.current.pop(); if (p && p.length === cur.length) setCur(p); };
+  const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setArmed(false); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
+  const undoOne = () => { const p = undo.current.pop(); if (!p) return; if (p.r.length !== row.length) setRow(p.r); setCur(p.c); };
+  const ovalIn = (nx0: number, nx1: number, ny0: number, ny1: number): Pt[] => Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return { x: (nx0 + nx1) / 2 + Math.cos(a) * (nx1 - nx0) / 2, y: (ny0 + ny1) / 2 + Math.sin(a) * (ny1 - ny0) / 2 }; });
+  /** One gesture: tap inside a tooth to split it there, tap in a gap to insert a tooth, tap past the end to add one. Refused with a visible reason, never squeezed in. */
+  const insertAt = (p: Pt) => {
+    setArmed(false);
+    const wsorted = auto0.map((a0) => { const px = a0.map((q) => q.x); return Math.max(...px) - Math.min(...px); }).sort((m, n) => m - n), medW = wsorted[Math.floor(wsorted.length / 2)] || 1;
+    const bb = polys.map((q) => ({ x0: Math.min(...q.map((v) => v.x)), x1: Math.max(...q.map((v) => v.x)), y0: Math.min(...q.map((v) => v.y)), y1: Math.max(...q.map((v) => v.y)) }));
+    const refuse = (m: string) => { setAddMsg(m); };
+    const off = nL; // row teeth sit between the added end teeth in cur
+    const put = (curNext: Pt[][], rowNext: Pt[][], fresh: Pt[][]) => { undo.current.push({ c: cur, r: row }); fresh.forEach((f) => insSet.current.add(f)); setRow(rowNext); setCur(curNext); setAddMsg(""); };
+    if (cur.length - nL - nR !== row.length) { refuse("Insert is not available while end teeth are added with the buttons. Undo them first."); return; }
+    const t = polys.findIndex((q) => pointInPoly(p, q));
+    if (t >= 0) {
+      const b = bb[t], lw = p.x - b.x0, rw = b.x1 - p.x;
+      if (lw < 0.6 * medW || rw < 0.6 * medW) { refuse(`No split: it would leave a tooth ${Math.round((Math.min(lw, rw) / medW) * 100)} percent of a normal width, the minimum is 60.`); return; }
+      const a = ovalIn(b.x0, p.x, b.y0, b.y1), c2 = ovalIn(p.x, b.x1, b.y0, b.y1), ri = t - off;
+      if (ri < 0 || ri >= row.length) { refuse("Split is only for the teeth in the main row."); return; }
+      put([...cur.slice(0, t), a, c2, ...cur.slice(t + 1)], [...row.slice(0, ri), a, c2, ...row.slice(ri + 1)], [a, c2]);
+      return;
+    }
+    const order = bb.map((b, i) => ({ i, c: (b.x0 + b.x1) / 2 })).sort((m, n) => m.c - n.c);
+    const Li = [...order].reverse().find((o) => o.c < p.x), Ri = order.find((o) => o.c > p.x);
+    const rx0 = Math.min(...auto0.flat().map((q) => q.x)), rx1 = Math.max(...auto0.flat().map((q) => q.x));
+    let nx0 = 0, nx1 = 0, ny0 = 0, ny1 = 0, at = 0;
+    if (Li && Ri) {
+      const L = bb[Li.i], R = bb[Ri.i], g = R.x0 - L.x1;
+      if (g < 0.6 * medW) { refuse(`No tooth inserted: the gap there is ${Math.max(0, Math.round((g / medW) * 100))} percent of a normal tooth, the minimum is 60. Tap inside a tooth to split it.`); return; }
+      const nw = Math.min(Math.max((L.x1 - L.x0 + R.x1 - R.x0) / 2, 0.6 * medW), medW, g), cx = Math.min(Math.max(p.x, L.x1 + nw / 2), R.x0 - nw / 2);
+      nx0 = cx - nw / 2; nx1 = cx + nw / 2; ny0 = (L.y0 + R.y0) / 2; ny1 = (L.y1 + R.y1) / 2; at = Ri.i;
+    } else {
+      const E = bb[(Li || Ri)!.i], w = E.x1 - E.x0, nw = Math.max(0.85 * w, 0.6 * medW), right = !!Li;
+      nx0 = right ? Math.max(E.x1 - 0.1 * w, p.x - nw / 2) : p.x - nw / 2; if (!right) nx0 = Math.min(nx0, E.x0 + 0.1 * w - nw);
+      nx1 = nx0 + nw; ny0 = E.y0 + 0.08 * (E.y1 - E.y0); ny1 = E.y1 - 0.05 * (E.y1 - E.y0); at = right ? cur.length : 0;
+      if (nx0 < rx0 - 0.7 * medW || nx1 > rx1 + 0.7 * medW) { refuse("No tooth added: it would be more than 0.7 of a tooth width past the last tooth found, which is past the mouth."); return; }
+      if (mouth && mouth.length >= 3 && !pointInPoly({ x: (nx0 + nx1) / 2, y: (ny0 + ny1) / 2 }, mouth)) { refuse("No tooth added: the next tooth would sit outside the mouth opening, on the lip."); return; }
+      if (nx0 < 0 || nx1 > src.width) { refuse("No tooth added: there is no room left, the next tooth would run past the edge of the photo."); return; }
+    }
+    const poly = ovalIn(nx0, nx1, ny0, ny1);
+    const ri = at - off;
+    if (at === cur.length || at === 0) {
+      const rowNext = at === 0 ? [poly, ...row] : [...row, poly], curNext = at === 0 ? [poly, ...cur] : [...cur, poly];
+      if (nL || nR) { refuse("Insert is not available while end teeth are added with the buttons. Undo them first."); return; }
+      put(curNext, rowNext, [poly]); return;
+    }
+    put([...cur.slice(0, at), poly, ...cur.slice(at)], [...row.slice(0, ri), poly, ...row.slice(ri)], [poly]);
+  };
   const addEnd = (side: "L" | "R") => {
     const e = side === "L" ? cur[0] : cur[cur.length - 1]; const idx = side === "L" ? nL : nR; if (!e) return;
     if (idx >= 8) { setAddMsg(`No tooth added: ${idx} teeth already added on the ${side === "L" ? "left" : "right"}, the most this editor allows.`); return; }
@@ -166,9 +216,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     // Space rule: the new tooth must sit inside the photo and may overlap its neighbour by at most 40 percent.
     const ov = overlapFraction(poly, e);
     const rx0 = Math.min(...auto0.flat().map((q) => q.x)), rx1 = Math.max(...auto0.flat().map((q) => q.x));
-    // Mouth room: with the face's inner-lip polygon, a new tooth must have its centre inside the mouth opening; without one (a mouth-only crop) it may sit at most 0.6 of a tooth width past the last tooth found (the largest gap between the found row and a marked contact on the dev plates is 0.59).
+    // Mouth room: with the face's inner-lip polygon, a new tooth must have its centre inside the mouth opening; without one (a mouth-only crop) it may sit at most 0.7 of a tooth width past the last tooth found (the largest gap between the found row and a marked contact on the dev plates is 0.59).
     if (mouth && mouth.length >= 3) { if (!pointInPoly({ x: (nx0 + nx1) / 2, y: (ny0 + ny1) / 2 }, mouth)) { setAddMsg(`No tooth added: the next tooth would sit outside the mouth opening, on the lip.`); return; } }
-    else if (nx0 < rx0 - 0.6 * medW || nx1 > rx1 + 0.6 * medW) { setAddMsg(`No tooth added: the next tooth would be more than 0.6 of a tooth width past the last tooth found, which is past the mouth.`); return; }
+    else if (nx0 < rx0 - 0.7 * medW || nx1 > rx1 + 0.7 * medW) { setAddMsg(`No tooth added: the next tooth would be more than 0.7 of a tooth width past the last tooth found, which is past the mouth.`); return; }
     if (nx0 < 0 || nx1 > src.width) { setAddMsg(`No tooth added: there is no room left on the ${side === "L" ? "left" : "right"}, the next tooth would run past the edge of the photo.`); return; }
     if (ov > 0.4) { setAddMsg(`No tooth added: it would overlap the neighbouring tooth by ${Math.round(ov * 100)} percent, the limit is 40.`); return; }
     setAddMsg("");
@@ -186,6 +236,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
       <canvas ref={cv} className="w-full h-auto rounded-xl touch-none" data-testid="contour-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       <div className="flex flex-wrap gap-2 items-center text-sm">
         <button type="button" className="underline min-h-[44px]" onClick={undoOne} data-testid="contour-undo">Undo</button>
+        <button type="button" className={`underline min-h-[44px] ${armed ? "font-semibold" : ""}`} onClick={() => setArmed((a) => !a)} data-testid="contour-insert">{armed ? "Tap the photo where the tooth goes" : "Insert or split a tooth"}</button>
         <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("L")} data-testid="contour-add-left">Add tooth on left</button>
         <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("R")} data-testid="contour-add-right">Add tooth on right</button>
         <button type="button" className="underline min-h-[44px]" onClick={reset} data-testid="contour-reset">Back to automatic</button>
