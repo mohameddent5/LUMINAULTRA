@@ -74,3 +74,11 @@ Caution about harnesses: the same script run on the AGPL ONNX gives 57/68/34, no
 `client/src/lib/toothDetector.ts` now reads the export layout from the tensor shape (anchor-first `(1, anchors, 5+nc)` for YOLOX, channel-first `(1, 4+nc+32, anchors)` for Ultralytics) and treats the prototype-mask output as optional, so a detection-only model works and borders come from box edges. `tsc` and the eval build both pass; with no YOLOX model present the app behaves exactly as before. Commit d5cff0f.
 
 Blocker: with the YOLOX ONNX in `dist-eval/models/tooth-detector.onnx` the eval page crashes. Puppeteer reports `Target closed` during `evaluate`, so the renderer died rather than the decode throwing. Candidates to check next: onnxruntime-web wasm with this graph or its 20 MB size, or an op the wasm backend does not implement. Debug by running the model in the page on one still image and reading the page console; if it is memory, try a smaller input or an optimised export.
+
+### Two real bugs found in the YOLOX path
+
+**Logits, not probabilities.** YOLOX's `decode_outputs` only un-warps the box columns; objectness and class stay raw logits. The app decode and the offline scorer both treated them as probabilities, so at conf 0.6 nothing ever passed. Both now apply sigmoid. Corrected in `client/src/lib/toothDetector.ts` and `tools/train/yolox_offline.py`.
+
+**BatchNorm collapse at batch 2.** After three epochs the loss was falling (total 2.5 to 1.5, conf 0.7 to 0.3) but every prediction was flat: objectness logit 0.00 to 0.01 across all 5376 anchors, box width median 1.1 px, identical scores on different photos. The network was alive; its running statistics were not. Backbone output for two different plates differed by 0.0139 with running statistics and 0.2442 with batch statistics, a 17x gap, which is what a batch of two with momentum 0.03 does after a few hundred updates.
+
+Fix in progress: BatchNorm momentum 0.1 in `tools/train/yolox_common.py` and batch 4 (batch 8 was killed for memory on this box), resumed from the epoch-3 checkpoint. An epoch is 129 iterations at 2.4 s, so the wall time per epoch is unchanged.

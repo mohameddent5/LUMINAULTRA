@@ -59,9 +59,10 @@ export async function detectTeeth(src: HTMLCanvasElement | OffscreenCanvas, size
   if (anchorFirst) {
     const A = o.dims[1], C = o.dims[2], nc = C - 5;
     for (let a = 0; a < A; a++) {
-      const obj = data[a * C + 4]; if (obj < conf) continue;
+      // YOLOX exports raw logits for objectness and class (its decode_outputs only un-warps the box), so sigmoid first.
+      const obj = 1 / (1 + Math.exp(-data[a * C + 4])); if (obj < conf) continue;
       let best = 0, bc = 0;
-      for (let k = 0; k < nc; k++) { const v = data[a * C + 5 + k]; if (v > best) { best = v; bc = k; } }
+      for (let k = 0; k < nc; k++) { const v = 1 / (1 + Math.exp(-data[a * C + 5 + k])); if (v > best) { best = v; bc = k; } }
       const score = nc ? obj * best : obj; if (score < conf) continue;
       const cx = data[a * C], cy = data[a * C + 1], bw = data[a * C + 2], bh = data[a * C + 3];
       cand.push({ x0: (cx - bw / 2 - px) / sc, y0: (cy - bh / 2 - py) / sc, x1: (cx + bw / 2 - px) / sc, y1: (cy + bh / 2 - py) / sc, conf: score, cls: bc });

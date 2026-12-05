@@ -70,3 +70,13 @@ class Exp(BaseExp):
         self.print_interval = 20
         self.exp_name = 'teeth_tiny'
         self.save_history_ckpt = True
+
+    def get_model(self):
+        m = super().get_model()
+        # Batch 2 on one CPU core leaves BatchNorm running statistics far from the batch statistics,
+        # which flattens every prediction in eval mode (measured: image-to-image backbone difference
+        # 0.014 with running stats against 0.244 with batch stats). A faster BN momentum tracks them.
+        for mod in m.modules():
+            if isinstance(mod, torch.nn.BatchNorm2d):
+                mod.momentum = 0.1
+        return m
