@@ -49,7 +49,7 @@ for k, im0 in enumerate(imgs):
         print(k, 'no detections above', conf); continue
     b = out[keep, :4]; o = obj[keep]
     xy = np.stack([b[:, 0]-b[:, 2]/2, b[:, 1]-b[:, 3]/2, b[:, 0]+b[:, 2]/2, b[:, 1]+b[:, 3]/2], 1)
-    order = np.argsort(-o)[:20]
+    order = np.argsort(-o)[:200]
     xy = xy[order]; o = o[order]
     preds = [(float((x0-px)/r), float((y0-py)/r), float((x1-px)/r), float((y1-py)/r), float(oo)) for (x0, y0, x1, y1), oo in zip(xy, o)]
     gts = [(x, y, x+w, y+h) for x, y, w, h in by_img.get(im0['id'], [])]
