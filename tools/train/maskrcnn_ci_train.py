@@ -7,7 +7,8 @@ Labels are YOLO-seg polygon files (class x1 y1 x2 y2 ... normalised). Test-only 
 import os, sys, json, time, argparse, numpy as np, torch
 from PIL import Image, ImageDraw
 import torchvision
-from torchvision.models.detection import maskrcnn_resnet50_fpn_v2, MaskRCNN_ResNet50_FPN_V2_Weights
+from torchvision.models.detection import (maskrcnn_resnet50_fpn_v2, MaskRCNN_ResNet50_FPN_V2_Weights,
+                                          maskrcnn_mobilenet_v3_large_fpn, MaskRCNN_MobileNet_V3_Large_FPN_Weights)
 from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
 from torchvision.models.detection.mask_rcnn import MaskRCNNPredictor
 from torchvision.transforms import functional as F
@@ -90,8 +91,12 @@ def main():
     print('images', len(ds), 'size', S, flush=True)
     dl = torch.utils.data.DataLoader(ds, batch_size=a.batch, shuffle=True, collate_fn=collate, num_workers=0)
 
-    weights = MaskRCNN_ResNet50_FPN_V2_Weights.DEFAULT
-    model = maskrcnn_resnet50_fpn_v2(weights=weights)
+    arch = os.environ.get('ARCH', 'mobilenet')
+    if arch == 'resnet50':
+        model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.DEFAULT)
+    else:
+        model = maskrcnn_mobilenet_v3_large_fpn(weights=MaskRCNN_MobileNet_V3_Large_FPN_Weights.DEFAULT)
+    print('arch', arch, flush=True)
     # swap the COCO 91-class heads for two classes (background, tooth) and keep the pretrained backbone
     model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, 2)
     model.roi_heads.mask_predictor = MaskRCNNPredictor(model.roi_heads.mask_predictor.conv5_mask.in_channels, 256, 2)

@@ -1,0 +1,46 @@
+name: train-maskrcnn
+on:
+  push:
+    branches: [luminultra/train-maskrcnn]
+  workflow_dispatch:
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: deps
+        shell: bash
+        run: |
+          exec > >(tee /tmp/deps.log) 2>&1
+          set -o pipefail
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.4.1" "torchvision==0.19.1" --index-url https://download.pytorch.org/whl/cpu
+          python -c "import torch, torchvision; print(torch.__version__, torchvision.__version__)"
+      - name: data
+        run: |
+          unzip -q tools/train/data/teethfrontview_seg.zip -d /tmp
+          ls /tmp/yds/images/train | wc -l
+      - name: train
+        env:
+          DATA: /tmp/yds
+          ARCH: mobilenet
+          SIZE: '384'
+          BATCH: '2'
+          EPOCHS: '8'
+          LR: '0.005'
+        run: |
+          exec > >(tee /tmp/train.log) 2>&1
+          python tools/train/maskrcnn_ci_train.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maskrcnn-run
+          path: |
+            out/*.pth
+            /tmp/deps.log
+            /tmp/train.log
+          if-no-files-found: warn
