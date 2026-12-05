@@ -352,3 +352,46 @@ Row span in 1280 coordinates, 512 against 640, with the hand marks' outer ends:
 | ex12 | 335-1055 | 349-1057 | 379-952 | 318, 1058 |
 
 A larger input size moves the span the wrong way on ex12 and ex7. The finder does not cover the ends either. The outermost teeth are simply not boxed on these three plates, and no rule can put an edge on a tooth no source boxed. The lever there is more labelled full-arch photos, which we do not have.
+
+### Slanted contact lines: the tolerant false count, and what the wrong edges actually are
+
+Mohamed annotated ex5 himself (/downloads/image-0034e133.jpg, FDI 11-27 and 31-48): tooth outlines plus blue real boundaries. His marks are vertical samples of slanted contact lines, so a correct edge can sit 20-35 px from a mark at a different height. That is a metric artefact, not a detection error.
+
+False edges per plate at the old 20 px tolerance and at 35 px for the false count only (hits stay 12/20):
+
+| plate | false@20 | false@35 |
+| --- | --- | --- |
+| ex10 | 0 | 0 |
+| ex12 | 1 | 0 |
+| ex2 | 0 | 0 |
+| ex4 | 2 | 0 |
+| ex5 | 8 | 5 |
+| ex6 | 9 | 8 |
+| ex7 | 5 | 3 |
+| ex8 | 0 | 0 |
+| ex9 | 3 | 1 |
+| total | 28 | 17 |
+
+Precision against 83 hits at 20 px: 0.75 strict, 0.83 tolerant.
+
+The 17 that survive, by kind:
+- flat tooth surface with no boundary: ex5 386 (the edge Mohamed called B), ex7 231 and 267, ex6 1095. Four real errors.
+- inside a dark interproximal gap with marks on both sides: ex6 508 and 918, ex7 1103, ex5 1064 and 1070. Wrong by placement, not invented.
+- past the last mark at the row ends: ex6 -5, 1190, 1205, 1209, 1276; ex5 50, 58; ex9 1278. The unmarked-teeth question.
+
+### Two more removals attempted, both negative
+
+Score-and-isolation conjunction (drop only when the classifier score is low and the nearest neighbour is far), hits12/hits20/false20/false35:
+
+| s, d | result |
+| --- | --- |
+| none | 69/83/28/17 |
+| 0.2, 0.25 | 68/82/24/14 |
+| 0.3, 0.1 | 65/78/20/11 |
+| 0.5, 0.15 | 66/79/21/12 |
+
+Leave-one-plate-out picks no rule on eight plates of nine, landing at 68/82/26/16.
+
+Hand-measured intensity step across the row height at each edge, normalised by local contrast: AUC 0.525 between true edges and wrong ones, so no signal at all.
+
+Six independent attempts to remove false edges from this edge list are now negative. The metric, not the detector, was the thing understating the result.
