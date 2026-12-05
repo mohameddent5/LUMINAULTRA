@@ -56,14 +56,34 @@ rng = np.random.RandomState(0)
 steps_per = max(1, len(items) // BATCH)
 
 
-def load(path, boxes, flip):
-    a = np.asarray(Image.open(path).convert('RGB'), dtype=np.float32) / 255.0
-    if a.shape[0] != S or a.shape[1] != S:
-        a = np.asarray(Image.fromarray((a * 255).astype(np.uint8)).resize((S, S)), dtype=np.float32) / 255.0
+def load(path, boxes, flip, scale):
+    """Random scale plus shift on a 512 canvas. The training photos are close-up crops where a tooth is
+    about 58x69 px, while on a smile photo it is nearer 30x60, so the model has to see many tooth sizes."""
+    im = Image.open(path).convert('RGB')
+    nw, nh = max(8, int(round(S * scale))), max(8, int(round(S * scale)))
+    im = im.resize((nw, nh), Image.BILINEAR)
+    canvas = Image.new('RGB', (S, S), (114, 114, 114))
+    if nw > S or nh > S:
+        ox, oy = rng.randint(0, nw - S + 1), rng.randint(0, nh - S + 1)
+        canvas = im.crop((ox, oy, ox + S, oy + S))
+        shift_x, shift_y = -ox, -oy
+    else:
+        ox, oy = rng.randint(0, S - nw + 1), rng.randint(0, S - nh + 1)
+        canvas.paste(im, (ox, oy))
+        shift_x, shift_y = ox, oy
+    a = np.asarray(canvas, dtype=np.float32) / 255.0
+    out = []
+    for bb in boxes:
+        x1 = bb[1] * scale + shift_x; y1 = bb[2] * scale + shift_y
+        x2 = bb[3] * scale + shift_x; y2 = bb[4] * scale + shift_y
+        x1, x2 = max(0.0, x1), min(float(S), x2)
+        y1, y2 = max(0.0, y1), min(float(S), y2)
+        if x2 - x1 >= 6 and y2 - y1 >= 6:
+            out.append([0.0, x1, y1, x2, y2])
     if flip:
         a = a[:, ::-1, :].copy()
-        boxes = [[0.0, S - bb[3], bb[1], S - bb[2], bb[4]] for bb in boxes]
-    return a.transpose(2, 0, 1), boxes
+        out = [[0.0, S - b[3], b[1], S - b[2], b[4]] for b in out]
+    return a.transpose(2, 0, 1), out
 
 
 t0 = time.time()
@@ -75,7 +95,7 @@ for ep in range(EPOCHS):
         sel = [items[i] for i in idx[s * BATCH:(s + 1) * BATCH]]
         imgs, labs = [], []
         for path, boxes in sel:
-            a, b = load(path, boxes, rng.rand() < 0.5)
+            a, b = load(path, boxes, rng.rand() < 0.5, rng.uniform(0.45, 1.35))
             imgs.append(a)
             labs.append(b)
         maxg = max([len(b) for b in labs] + [1])
