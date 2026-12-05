@@ -82,3 +82,15 @@ Blocker: with the YOLOX ONNX in `dist-eval/models/tooth-detector.onnx` the eval 
 **BatchNorm collapse at batch 2.** After three epochs the loss was falling (total 2.5 to 1.5, conf 0.7 to 0.3) but every prediction was flat: objectness logit 0.00 to 0.01 across all 5376 anchors, box width median 1.1 px, identical scores on different photos. The network was alive; its running statistics were not. Backbone output for two different plates differed by 0.0139 with running statistics and 0.2442 with batch statistics, a 17x gap, which is what a batch of two with momentum 0.03 does after a few hundred updates.
 
 Fix in progress: BatchNorm momentum 0.1 in `tools/train/yolox_common.py` and batch 4 (batch 8 was killed for memory on this box), resumed from the epoch-3 checkpoint. An epoch is 129 iterations at 2.4 s, so the wall time per epoch is unchanged.
+
+### The permissive route does not train on this box: measured
+
+Three attempts, all with evidence:
+
+1. Full fine-tune from the COCO checkpoint, batch 2, head re-initialised for one class. Loss fell normally (total 2.5 to 1.5) but every prediction was flat: objectness logit 0.00 to 0.01 across 5376 anchors, box width median 1.1 px, identical scores on different photos. Backbone output for two different plates differed by 0.0139 with running statistics against 0.2442 with batch statistics: BatchNorm running stats destroyed by batches of two.
+2. Batch 4 with BatchNorm momentum 0.1, resumed: killed mid-epoch. Batch 8 was killed for memory outright (the box has 2 GB).
+3. Head-only training with the backbone frozen, the recipe that worked for tfv3 (batch 2, 0.65 s/iteration), with the backbone's BatchNorm pinned to eval so its COCO statistics survive. After one epoch the box branch varies with the input (mean absolute difference 0.53 between an all-zero and an all-one image) but the objectness branch is constant to 6e-6, range 0 to 0.0138 across every anchor and every input. A detector with a constant objectness branch cannot detect anything.
+
+So the failure is not a decode bug and not the data. YOLOX normally sees hundreds of epochs at batch 64; here an epoch is 257 iterations at 0.65 s and a run cannot outlive its shell call, so the job reaches roughly three epochs before it is killed. The permissive route needs a GPU box and a few hours, not this sandbox.
+
+What that means for shipping: the only detector that works today is the AGPL-derived one (67/80/24 in the app harness). Selling with it means an Ultralytics Enterprise licence, or the cost of a GPU training run for the YOLOX route.
