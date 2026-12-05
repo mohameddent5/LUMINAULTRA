@@ -264,3 +264,14 @@ The wired hybrid scores 8 hits on ex6 at 12 px; the same rule computed offline f
 All three sit exactly on the 12 px tolerance offline and one pixel outside it in the app. The app's finder edges land 1 px off the finder-only harness's, so the three marks flip. The remaining ex6 misses (706 at 16 px, 956 at 38 px, 1018 at 14 px) miss in both.
 
 So the 4-hit app/offline gap is tolerance-boundary noise on 1 px of edge placement, not a structural difference in the cap or the fill order. The rule reproduces itself in the app; there is nothing to fix in the ordering.
+
+### Post-filters on the wired edges: all negatives
+
+Baseline on the wired hybrid borders (9 dev plates): 69/83/28 of 94. False edges sit on ex5 (8), ex6 (9), ex7 (5), ex9 (3), ex4 (2), ex12 (1); ex2, ex8 and ex10 are clean.
+
+- Merge edges closer than 4 px: offline computation 69/83/27. Implemented in the app and re-measured: 69/83/28, no change. Reverted.
+- Merge at 6-12 px: 68/82/26 down to 64/83/25, hits fall faster than false edges.
+- Isolation filter (drop a filled edge with no neighbour within 40-120 px): 65/78/27 at 40 px rising to 69/83/28 at 100 px, so it only ever loses hits.
+- Restrict the fill to intervals between box edges wide enough for exactly one tooth (1.2-1.8 x median width): 65-67/76-79/21-22. Six to seven false edges saved for six to seven hits lost.
+
+Geometric post-filtering of the edge list is exhausted. The false edges are contact-line marks on gum and lip; telling them from a real interproximal edge needs image evidence at each candidate, which means a boundary classifier we do not have under a licence we can ship. That is the honest stop for this line.
