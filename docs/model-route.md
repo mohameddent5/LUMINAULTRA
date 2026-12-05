@@ -176,3 +176,13 @@ Next: instrument the app's detector stage in detector-only mode (raw, dedup, row
 ### Levers that are not levers in the app (measured)
 
 The app path gives the same table (61/76/12) for detector conf 0.35 and 0.6, and for detector input size 512 and 640 (the call site passes the size explicitly, samTeeth.ts line 935). Only conf 0.25 changes it (66/80/55). So the remaining gap to the offline 67/80/24 is in the app's own decode/NMS stage, not in conf, input size or the border source. Note the eval page also runs the finder first and keeps the detector result only when it returns at least three teeth, so both stages are live on every plate.
+
+### Correction: the staged ONNX is wiped by the eval build
+
+`vite build --config vite.eval.config.ts` recreates dist-eval/models, so a tooth-detector.onnx staged before the build is gone and the app silently falls through to the finder. Tables measured that way are finder-only and flat across detector conf and input size, which is what happened to the first app-path runs in this session. Stage the ONNX after the build, and confirm the detector is live from the console line "detector pass: ... cand=N keep=M".
+
+Same harness, 9 dev plates, 12/20/false of 94:
+- detector live (conf 0.6, size 640): 64/79/47
+- finder only: 61/76/12
+
+So inside this harness the detector buys 3 hits at 12 px and 3 at 20 px and costs 35 false edges. The finder baseline 57/70/27 comes from the dlive/corr harness and is not comparable with these numbers; keep every comparison inside one harness.
