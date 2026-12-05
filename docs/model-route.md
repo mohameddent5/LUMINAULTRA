@@ -96,3 +96,9 @@ Flag-on app path with the fine-tuned 4-epoch checkpoint (9 dev plates, 12/20/fal
 - finder: 57/70/27
 
 Offline the same checkpoint scores 66/78/51 at conf 0.25 and 67/80/24 at conf 0.6, so the app path loses the gain after detection: fewer teeth survive to borders than the model finds (ex2: 8 boxes, 7 after the sliver filter, 6 teeth out). Next: find the drop between detection and borders in the A path (autoDesign caps the row at 6 front teeth plus 2 premolars per side; crop and row stages run before borders).
+
+## IOP-Compass (checked, licence blocks a shipping model)
+
+ditto.ing.unimore.it/iop-compass: 5,000 intraoral photographs, 1,000 patients, five standardized views each, expert-verified tooth-instance masks with FDI numbers (PNG plus a JSON of FDI boxes per view). Download needs a free account; release is IOP-Compass-v4.zip plus a samples zip.
+
+Licence badge on the dataset page: CC BY-NC-SA 4.0. NC bars commercial use of the data and of models trained on it; SA would carry over to derivatives. Stricter than the Roboflow TeethFrontViewSegmentation set (CC BY 4.0, attribution only), which stays the usable public source for the fine-tune.
