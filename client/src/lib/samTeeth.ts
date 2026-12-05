@@ -38,6 +38,8 @@ export function describeEnv(): string {
   const g = globalThis as { crossOriginIsolated?: boolean; navigator?: { hardwareConcurrency?: number; deviceMemory?: number } };
   return `isolated=${!!g.crossOriginIsolated} threads=${ort.env.wasm.numThreads} cores=${g.navigator?.hardwareConcurrency ?? "?"} mem=${g.navigator?.deviceMemory ?? "?"}GB side=${SAM_SIDE()}`;
 }
+/** Solidity floor for a tooth-shaped mask. Eval-only override via __solFloor so a sweep needs no rebuild; 0.55 is the shipped value. */
+const SOL_FLOOR = (): number => Number((globalThis as { __solFloor?: number }).__solFloor) || 0.55;
 const SLOPED_ROW = (globalThis as { __noSlope?: boolean }).__noSlope !== true;
 const SAM_SIDE = () => Number((globalThis as { __samSide?: number }).__samSide) || 1024;
 let sessions: Promise<{ enc: ort.InferenceSession; dec: ort.InferenceSession }> | null = null;
@@ -362,7 +364,7 @@ export async function samTeeth(
   const rt = pct(red, 70);
   const okShape = (k: Cand) => {
     const bw = k.x1 - k.x0 + 1, bh = k.y1 - k.y0 + 1;
-    return k.area > 0.004 * n && k.area < 0.2 * n && k.area / (bw * bh) > 0.55 && bh / bw > 0.6 && bh / bw < 3.5;
+    return k.area > 0.004 * n && k.area < 0.2 * n && k.area / (bw * bh) > SOL_FLOOR() && bh / bw > 0.6 && bh / bw < 3.5;
   };
   const pool0 = keep.filter((k) => okShape(k) && k.lum > lt && k.red < rt);
   // a mask touching the image border is a retractor, glove, cheek or lip, not a tooth: drop those unless that would leave fewer than 3
