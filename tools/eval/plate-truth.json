@@ -1,0 +1,8 @@
+{
+  "_note": "Border x positions in 1280-wide photo pixels. ex4 and ex3 are exact (recovered manifest). ex5x and ex6x are re-read by eye against a 50 px ruler on 2026-12-05. ex2x is debug only: the photo carries upper and lower arch marks and the read is +-15 px.",
+  "ex4":  {"photo": "image-60899970.jpg", "truth": [50, 148, 329, 607, 886, 1133, 1274], "grade": "exact"},
+  "ex3":  {"photo": "image-a7ed2836.jpg", "truth": [40, 252, 597, 932, 1130, 1272], "grade": "exact"},
+  "ex5x": {"photo": "image-a5e67785.jpg", "truth": [52, 227, 274, 562, 614, 900, 956, 1145, 1175], "grade": "eye-verified"},
+  "ex6x": {"photo": "image-f5b24eb7.jpg", "truth": [58, 254, 598, 922, 945, 1105, 1145, 1250], "grade": "eye-verified"},
+  "ex2x": {"photo": "image-d092ae7a.jpg", "truth": [275, 330, 375, 405, 490, 575, 700, 782, 882, 950], "grade": "debug-only"}
+}
