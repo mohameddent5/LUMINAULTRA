@@ -929,12 +929,92 @@ function mergeExtra(a: SamTeeth, b: SamTeeth): SamTeeth {
   perfLog(`enhanced merge added ${add.length} tooth/teeth`);
   return { ...a, labels, count: recs.length, boxes: recs.map((r) => r.bx), borders: groups.map((g) => g.reduce((p, q) => p + q, 0) / g.length) };
 }
+/** EXPERIMENT (revert before any deploy): adds teeth a row-band pass found that sit clear of every tooth already found,
+ * anywhere in the row, not only at the ends. Width, row and overlap limits are the same as mergeExtra. */
+/** EXPERIMENT (revert before any deploy): cut the label map where a band pass found the tooth edge that the full-frame
+ * pass merged away. Keeps every full-frame tooth; only a host mask at least 1.6x wider than the band tooth is cut. */
+function splitWithBand(a: SamTeeth, b: SamTeeth, by: number): SamTeeth {
+  // labels and boxes from samTeeth are already in canvas coordinates, whatever roi it was given.
+  void by;
+  if (a.w !== b.w || !a.boxes.length) return a;
+  const medW = [...a.boxes].map((x) => x.x1 - x.x0).sort((p, q) => p - q)[Math.floor(a.boxes.length / 2)];
+  const rowY0 = Math.min(...a.boxes.map((x) => x.y0)), rowY1 = Math.max(...a.boxes.map((x) => x.y1));
+  const labels = Int32Array.from(a.labels);
+  let next = a.count + 1;
+  const used = new Set<number>();
+  let cuts = 0;
+  for (let bid = 1; bid <= b.count; bid++) {
+    const bb0 = b.boxes[bid - 1];
+    if (!bb0) continue;
+    const bb = bb0;
+    const wb = bb.x1 - bb.x0;
+    if (wb < 0.35 * medW || wb > 1.5 * medW) continue;
+    const cy = (bb.y0 + bb.y1) / 2;
+    if (cy < rowY0 - 0.15 * (rowY1 - rowY0) || cy > rowY1 + 0.15 * (rowY1 - rowY0)) continue;
+    const cnt = new Map<number, number>();
+    let total = 0;
+    for (let p = 0; p < b.labels.length; p++) {
+      if (b.labels[p] !== bid) continue;
+      total++;
+      const h = a.labels[p];
+      if (h) cnt.set(h, (cnt.get(h) || 0) + 1);
+    }
+    if (!total) continue;
+    let host = 0, best = 0;
+    cnt.forEach((v, k) => { if (v > best) { best = v; host = k; } });
+    if (!host || best < 0.5 * total || used.has(host)) continue;
+    const hb = a.boxes[host - 1];
+    if (!hb || hb.x1 - hb.x0 < 1.6 * wb) continue;
+    let cut = 0;
+    for (let p = 0; p < b.labels.length; p++) {
+      if (b.labels[p] !== bid) continue;
+      if (labels[p] === host) { labels[p] = next; cut++; }
+    }
+    if (cut < 0.15 * total) continue;
+    used.add(host); next++; cuts++;
+  }
+  if (!cuts) return a;
+  const box = new Map<number, { x0: number; x1: number; y0: number; y1: number }>();
+  for (let p = 0; p < labels.length; p++) {
+    const L = labels[p];
+    if (!L) continue;
+    const x = p % a.w, y = (p - x) / a.w;
+    const r = box.get(L);
+    if (!r) box.set(L, { x0: x, x1: x, y0: y, y1: y });
+    else { if (x < r.x0) r.x0 = x; if (x > r.x1) r.x1 = x; if (y < r.y0) r.y0 = y; if (y > r.y1) r.y1 = y; }
+  }
+  const order = [...box.entries()].filter(([, r]) => r.x1 - r.x0 >= 0.12 * medW).sort((p, q) => p[1].x0 - q[1].x0);
+  const remap = new Map<number, number>();
+  order.forEach(([L], i) => remap.set(L, i + 1));
+  for (let p = 0; p < labels.length; p++) { const L = labels[p]; if (!L) continue; labels[p] = remap.get(L) || 0; }
+  const boxes = order.map(([, r]) => r);
+  const ext = boxes.flatMap((r) => [r.x0, r.x1]).sort((p, q) => p - q);
+  const tol = 6 * (a.w / 1280);
+  const groups: number[][] = [];
+  for (const x of ext) { if (groups.length && x - groups[groups.length - 1][groups[groups.length - 1].length - 1] <= tol) groups[groups.length - 1].push(x); else groups.push([x]); }
+  perfLog(`row-band cut: ${cuts} mask(s) cut at the band edge, ${boxes.length} teeth`);
+  return { ...a, labels, count: boxes.length, boxes, borders: groups.map((g) => g.reduce((p, q) => p + q, 0) / g.length) };
+}
+
 export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
   (globalThis as { __samPerf?: string[] }).__samPerf = [];
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
   const first = await samTeeth(canvas, roi, onProgress, mouth);
+  // EXPERIMENT (revert before any deploy): a second pass on the row band the first pass found, then a conservative merge.
+  if (first && first.count >= 3 && underBudget()) {
+    const y0 = Math.min(...first.boxes.map((b) => b.y0)), y1 = Math.max(...first.boxes.map((b) => b.y1));
+    const pad = Math.round(0.18 * (y1 - y0));
+    const by = Math.max(0, Math.round(y0) - pad), bh = Math.min(canvas.height - by, Math.round(y1 - y0) + 2 * pad);
+    if (bh > 0.15 * canvas.height) {
+      onProgress?.(1.2);
+      try {
+        const band = await samTeeth(canvas, { x: 0, y: by, w: canvas.width, h: bh }, undefined, mouth);
+        if (band) return splitWithBand(first, band, by);
+      } catch { /* keep the first result */ }
+    }
+  }
   if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
     const g = globalThis as { __enh?: number }; g.__enh = 1;
     try { const e = await samTeeth(canvas, roi); if (e) return mergeExtra(first, e); } catch { /* keep the first result */ } finally { g.__enh = 0; }
