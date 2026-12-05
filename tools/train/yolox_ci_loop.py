@@ -62,7 +62,7 @@ def load(path, boxes, flip):
         a = np.asarray(Image.fromarray((a * 255).astype(np.uint8)).resize((S, S)), dtype=np.float32) / 255.0
     if flip:
         a = a[:, ::-1, :].copy()
-        boxes = [[c, S - b[3], b[2], S - b[1], b[4]] for c, b in [(0.0, bb[1:]) for bb in boxes]]
+        boxes = [[0.0, S - bb[3], bb[1], S - bb[2], bb[4]] for bb in boxes]
     return a.transpose(2, 0, 1), boxes
 
 
