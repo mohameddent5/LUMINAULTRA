@@ -17,13 +17,15 @@ jobs:
         run: |
           set -o pipefail
           exec > >(tee /tmp/deps.log) 2>&1
+          set -o pipefail
           python -V; free -m | head -2
           python -m pip install --upgrade pip
-          python -m pip install "torch==2.4.1" "torchvision==0.19.1" --index-url https://download.pytorch.org/whl/cpu || echo "TORCH-FAILED"
-          python -c "import torch; print('torch', torch.__version__)" || echo "TORCH-IMPORT-FAILED"
-          python -m pip install --no-build-isolation "yolox==0.3.0" || echo "YOLOX-FAILED"
-          python -m pip install pycocotools onnx onnxruntime opencv-python-headless || echo "EXTRAS-FAILED"
-          python -c "import yolox, onnx, pycocotools; print('deps ok')" || echo "DEPS-NOT-OK" 
+          python -m pip install "torch==2.4.1" "torchvision==0.19.1" --index-url https://download.pytorch.org/whl/cpu
+          python -c "import torch, torchvision; print('torch', torch.__version__, 'tv', torchvision.__version__)"
+          # yolox 0.3.0 pins onnxruntime==1.8.0, which has no wheel for python 3.10, so install the code without deps
+          python -m pip install --no-deps --no-build-isolation "yolox==0.3.0"
+          python -m pip install pycocotools onnx onnxruntime opencv-python-headless loguru tqdm thop tabulate pyyaml termcolor
+          python -c "import yolox, onnx, pycocotools; print('deps ok')" 
       - name: pretrained
         run: |
           curl -sSL -o /tmp/yolox_tiny.pth https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.pth || true
