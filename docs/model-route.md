@@ -102,3 +102,10 @@ Offline the same checkpoint scores 66/78/51 at conf 0.25 and 67/80/24 at conf 0.
 ditto.ing.unimore.it/iop-compass: 5,000 intraoral photographs, 1,000 patients, five standardized views each, expert-verified tooth-instance masks with FDI numbers (PNG plus a JSON of FDI boxes per view). Download needs a free account; release is IOP-Compass-v4.zip plus a samples zip.
 
 Licence badge on the dataset page: CC BY-NC-SA 4.0. NC bars commercial use of the data and of models trained on it; SA would carry over to derivatives. Stricter than the Roboflow TeethFrontViewSegmentation set (CC BY 4.0, attribution only), which stays the usable public source for the fine-tune.
+
+### Lower-lr rerun (tfv4)
+
+Same data and setup, lr0 0.0008, 12 epochs, checkpoint every epoch. Held out on the 9 dev plates (12/20/false of 94):
+- epoch 8: conf 0.5 63/82/31, conf 0.52 63/81/29, conf 0.55 55/75/34
+- epoch 11: 62/76/39; epoch 6: 53/72/34
+Noisier than tfv3, more 20px recall, no 12px gain. Best overall stays tfv3 epoch 3 at conf 0.6: 67/80/24 (re-measured). Weights kept outside the repo at ~/models/tfv3/epoch3.pt and ~/models/tfv4-epoch7.pt.
