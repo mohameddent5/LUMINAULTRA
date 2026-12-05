@@ -42,6 +42,7 @@ jobs:
         env:
           BATCH: '8'
           EPOCHS: '100'
+          LR: '0.00125'
           MOSAIC: '0.3'
           DATA: data
         run: |
