@@ -99,7 +99,7 @@ def main():
         c = torch.load(CKPT, map_location='cpu')
         head.load_state_dict(c['head'])
         opt.load_state_dict(c['opt'])
-        gstep = c['gstep']
+        gstep = int(c.get('gstep', c.get('epoch', 0) * 64))
         hist = json.load(open(LOG)) if os.path.exists(LOG) else []
         print('resumed at step', gstep, 'epoch', round(gstep / steps_per, 2), flush=True)
 
