@@ -58,3 +58,13 @@ Data: `/tmp/yoloxdata/teeth` built from the TeethFrontView v3 COCO annotations (
 YOLOX 0.3.0 assumes a GPU throughout, so a CPU box needs these shims in the training script (`tools/train/yolox_train.py`): stub `torchvision` and `torch.utils.tensorboard` at import (both are broken or absent here), no-op `torch.cuda.set_device`, `torch.cuda.Stream`/`current_stream`/`stream`, `torch.cuda.synchronize`, identity `Tensor.cuda` and `Module.cuda`, no-op `Tensor.record_stream`, `Trainer.device = 'cpu'` after construction (the class hardcodes `cuda:<rank>`), and `args.logger = 'tensorboard'` pointing at the stub writer. COCO eval is skipped (`eval_interval` 1000) because it needs torchvision NMS; the app harness is the evaluator anyway.
 
 Speed on this box: 1.33 s/iteration, 257 iterations per epoch, about 5.7 minutes per epoch, checkpoint every epoch.
+
+### Pipeline validated, waiting on epochs
+
+Export works: `torch.onnx.export(..., opset_version=11, dynamo=False)` on the fine-tuned model gives `(1, 5376, 6)` = 4 box + 1 objectness + 1 class. The new-style exporter needs `onnxscript`, which is not installed; the legacy path is fine.
+
+Decode and score script (`tools/train/yolox_offline.py`) letterboxes to 512, decodes YOLOX's `cx, cy, w, h, obj, cls`, NMS at 0.5, maps back to image coordinates, then applies the app's border rule (narrow-box filter, span/median cap) and scores at 12 and 20 px. This is an offline run, labelled as such, not the app path.
+
+After one epoch: objectness max 0.044 across all 5376 anchors, class max 0.63, so nothing survives any threshold and the plate score is 0/0/0. That is expected: the head is re-initialised for one class, so epoch one is warmup. Resume script `tools/train/yolox_resume.py` picks up `latest_ckpt.pth`.
+
+Caution about harnesses: the same script run on the AGPL ONNX gives 57/68/34, not the app's 67/80/24, because the preprocessing differs (ultralytics letterbox versus the app's own). So the YOLOX number from this script is comparable to the 57/68/34 figure, not to the app table. The app-harness number needs a YOLOX decode in the app's ONNX path, which is the next step after training.
