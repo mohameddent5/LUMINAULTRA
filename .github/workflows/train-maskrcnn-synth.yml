@@ -1,0 +1,48 @@
+name: train-maskrcnn-synth
+on:
+  push:
+    branches: [luminultra/train-maskrcnn-synth]
+  workflow_dispatch:
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: deps
+        shell: bash
+        run: |
+          exec > >(tee /tmp/deps.log) 2>&1
+          set -o pipefail
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.4.1" "torchvision==0.19.1" --index-url https://download.pytorch.org/whl/cpu
+          python -c "import torch, torchvision; print(torch.__version__, torchvision.__version__)"
+      - name: synth data
+        run: |
+          python tools/train/synth_tightgen.py --out /tmp/synth_tight --n 600 --seed 7
+          ls /tmp/synth_tight/images/train | wc -l
+          ls /tmp/synth_tight/images/val | wc -l
+      - name: train
+        env:
+          DATA: /tmp/synth_tight
+          ARCH: resnet50
+          SIZE: '320'
+          BATCH: '4'
+          EPOCHS: '2'
+          LR: '0.005'
+          MAX_MIN: '150'
+        run: |
+          exec > >(tee /tmp/train.log) 2>&1
+          python tools/train/maskrcnn_ci_train.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maskrcnn-synth-run
+          path: |
+            out/*.pth
+            /tmp/deps.log
+            /tmp/train.log
+          if-no-files-found: warn
