@@ -4,7 +4,7 @@ const [tag, ...names] = process.argv.slice(2); const W = Number(process.env.SCOR
 const man = JSON.parse(fs.readFileSync("/downloads/border-manifest.private.json","utf8"));
 fs.mkdirSync(`/tmp/reg_${tag}`, { recursive: true });
 const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
-const p = await b.newPage();
+const p = await b.newPage(); const MSG = []; p.on("console", m => MSG.push(m.text()));
 await p.goto("http://localhost:5058/eval.html?detector=1&detmode=A", { waitUntil: "networkidle2" });
 for (const it of man.filter(x => names.includes(x.name))) {
   const data = fs.readFileSync(it.photo).toString("base64");
@@ -27,7 +27,7 @@ for (const it of man.filter(x => names.includes(x.name))) {
     const ut = new Set(), uf = new Set(); for (const [, i, j] of pairs) { if (ut.has(i) || uf.has(j)) continue; ut.add(i); uf.add(j); }
     const hit = ut.size, good = uf.size;
     const errs = truth.map(t => Math.min(...f.map(c => Math.abs(c - t)))).sort((a, b) => a - b);
-    row = { ...row, boxes: r.boxes, perf: r.perf, found: f.length, hits: hit, recall: hit / truth.length, precision: f.length ? good / f.length : null, medErr: Math.round(errs[Math.floor(errs.length / 2)]), teeth: r.count, lower: (r.lower || []).length, borders: f.map(Math.round) };
+    row = { ...row, boxes: r.boxes, perf: r.perf, console: MSG.filter(t=>t.includes('detector')).slice(-4), found: f.length, hits: hit, recall: hit / truth.length, precision: f.length ? good / f.length : null, medErr: Math.round(errs[Math.floor(errs.length / 2)]), teeth: r.count, lower: (r.lower || []).length, borders: f.map(Math.round) };
   }
   fs.writeFileSync(`/tmp/reg_${tag}/${it.name}.json`, JSON.stringify(row));
   console.log(JSON.stringify({ ...row, borders: undefined }));
