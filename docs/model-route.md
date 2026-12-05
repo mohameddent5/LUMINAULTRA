@@ -78,3 +78,10 @@ Offline (box edges, 12px/20px/false of 94), held out on the 9 dev plates:
 Peak at 4 epochs, then overfit on 57 photos. Peak beats finder 57/72/27 and zero-shot 63/77/47 offline.
 
 App path with the 4-epoch checkpoint as ONNX: 57/94 at 12px, 72/94 at 20px, 27 false (7 beyond). Finder: 57/94, 70/94, 27 false. Ties the finder, does not clear the bar. The app runs detector conf 0.25; the offline peak needs 0.5-0.6, so the app-path conf is the next thing to test.
+
+Tested and rejected on the same checkpoint (offline, 9 dev plates, 12/20/false of 94):
+- TTA with horizontal flip, boxes mirrored back and merged: 63/80/37 at conf 0.5 vs 65/80/25 plain. More false, fewer at 12px.
+- Ensembling checkpoints (union of boxes then dedupe/row filter): epochs 1-3 60/73/50, epochs 3+4 66/79/34. The weak early checkpoints only add false boxes.
+- Confidence sweep on the peak checkpoint: 0.5 -> 65/80/25, 0.6 -> 67/80/24, 0.65 -> 59/75/27, 0.7 -> 54/72/28.
+
+So the ceiling is a single 4-epoch checkpoint at conf 0.5-0.6, 67/80/24 offline.
