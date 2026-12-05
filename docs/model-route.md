@@ -139,3 +139,19 @@ Detector conf threshold 0.25 -> 0.6 (the offline peak). App path, 9 dev plates, 
 - offline detector-only reference: 67/80/24
 
 First app-path table above the finder on all three axes. Weak plates against the offline run: ex5, ex6, ex9.
+
+Per-plate, offline detector-only at conf 0.6 (teeth/edges then 12/20/false) against the app path at conf 0.6:
+
+| plate | offline | app |
+| --- | --- | --- |
+| ex2 | 6 teeth 8/8/0 | 9/9/0 |
+| ex4 | 8 teeth 6/6/4 | 6/6/0 |
+| ex5 | 6 teeth 3/4/5 | 3/4/3 |
+| ex6 | 15 teeth 8/13/7 | 7/10/3 |
+| ex7 | 8 teeth 6/7/4 | 6/8/1 |
+| ex8 | 6 teeth 8/9/0 | 7/9/0 |
+| ex9 | 5 teeth 5/6/2 | 3/4/3 |
+| ex10 | 8 teeth 11/12/1 | 9/10/1 |
+| ex12 | 7 teeth 12/15/1 | 11/16/1 |
+
+The app trades 6 hits for 12 fewer false edges overall; the losses are ex9 (-2), ex10 (-2), ex6 (-1 at 12 px, -3 at 20 px), ex8 (-1). ex9 is not a missing-teeth problem: the app finds 8 teeth there against the offline 5 and still scores lower, so its boxes on that plate are badly placed.
