@@ -220,3 +220,13 @@ Union W=4 is 73/85/32. Tried, on the same lists:
 - naive re-pairing of the merged list (pair adjacent edges, drop widths outside a band): 35/47/15, destroys the hits. Rejected.
 
 False edges at union W=4 are concentrated: ex5 8, ex6 9, ex7 5, ex4 4, with ex2 and ex8 at zero. Detector box confidence is now exported through the eval page, so the next lever is capping teeth per row at the span divided by the median width, tested on ex5 and ex6 first.
+
+### Cap rule: 73/84/28 (same harness, best hit count so far)
+
+Detector teeth are capped at row span divided by the median tooth width, lowest detector confidence dropped first, then finder edges fill only inside the kept span and only where no detector edge is within 4 px. 9 dev plates, 12/20/false of 94:
+
+- cap rule: 73/84/28 (ex2 8/8/0, ex4 7/7/2, ex5 4/5/8, ex6 11/13/9, ex7 7/8/5, ex8 8/9/0, ex9 5/6/3, ex10 10/12/0, ex12 13/16/1)
+- union W=4 without the cap: 73/85/32
+- detector only 67/80/24, finder only 61/76/12
+
+The hit count is flat at 73 for slack 1.0 to 1.5 (false 28-30), so the cap does not buy hits, it removes 4 false edges for one 20 px hit. Remaining false is concentrated on ex5 (8) and ex6 (9), both over-detected. Script: tools/eval/vote_cap.py.
