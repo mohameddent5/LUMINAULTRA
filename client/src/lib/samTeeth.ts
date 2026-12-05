@@ -40,6 +40,8 @@ export function describeEnv(): string {
 }
 /** Solidity floor for a tooth-shaped mask. Eval-only override via __solFloor so a sweep needs no rebuild; 0.55 is the shipped value. */
 const SOL_FLOOR = (): number => Number((globalThis as { __solFloor?: number }).__solFloor) || 0.55;
+/** Candidate floor for a grid mask. Eval-only override so a sweep needs no rebuild; 0.80 is the shipped value. */
+const CAND_IOU = (): number => Number((globalThis as { __candIou?: number }).__candIou) || 0.80;
 const SLOPED_ROW = (globalThis as { __noSlope?: boolean }).__noSlope !== true;
 const SAM_SIDE = () => Number((globalThis as { __samSide?: number }).__samSide) || 1024;
 let sessions: Promise<{ enc: ort.InferenceSession; dec: ort.InferenceSession }> | null = null;
@@ -333,7 +335,7 @@ export async function samTeeth(
   }
   for (let i0 = 0; i0 < gridPts.length; i0 += BATCH) {
     const chunk = gridPts.slice(i0, i0 + BATCH);
-    const got = await decBatch(chunk, 0.8);
+    const got = await decBatch(chunk, CAND_IOU());
     for (let j = 0; j < chunk.length; j++) {
       const pi = chunk[j].pi;
       if (cands.some((k) => k.m[pi] && k.area > 0.004 * n && k.area < 0.2 * n)) continue;
@@ -362,11 +364,19 @@ export async function samTeeth(
   // tooth gates
   const lt = pct(lum, 50) * 0.95;
   const rt = pct(red, 70);
+  // A narrow mask inside the row is a real side tooth that the model only partly found (shadowed, or half behind a lip),
+  // not the retractor, cheek or lip band those floors exist to keep out: those are wide. So the outer-tooth floors are
+  // relaxed for a mask well narrower than the row's median mask, and only for it. Eval-only until the plate table passes.
+  const wds = keep.map((k) => k.x1 - k.x0 + 1).sort((a, b) => a - b);
+  const medW = wds[Math.floor(wds.length / 2)] || 0;
+  const narrowIn = (k: Cand) => medW > 0 && (k.x1 - k.x0 + 1) < 0.8 * medW;
+  const solFloor = (k: Cand) => (narrowIn(k) ? Math.min(0.45, SOL_FLOOR()) : SOL_FLOOR());
+  const lumFloor = (k: Cand) => (narrowIn(k) ? lt * 0.90 : lt);
   const okShape = (k: Cand) => {
     const bw = k.x1 - k.x0 + 1, bh = k.y1 - k.y0 + 1;
-    return k.area > 0.004 * n && k.area < 0.2 * n && k.area / (bw * bh) > SOL_FLOOR() && bh / bw > 0.6 && bh / bw < 3.5;
+    return k.area > 0.004 * n && k.area < 0.2 * n && k.area / (bw * bh) > solFloor(k) && bh / bw > 0.6 && bh / bw < 3.5;
   };
-  const pool0 = keep.filter((k) => okShape(k) && k.lum > lt && k.red < rt);
+  const pool0 = keep.filter((k) => okShape(k) && k.lum > lumFloor(k) && k.red < rt);
   // a mask touching the image border is a retractor, glove, cheek or lip, not a tooth: drop those unless that would leave fewer than 3
   const edge = (k: Cand) => k.x0 <= 1 || k.y0 <= 1 || k.x1 >= ow - 2 || k.y1 >= oh - 2;
   const pool1 = pool0.filter((k) => !edge(k));
@@ -720,13 +730,20 @@ export async function samTeeth(
   // (2) an upper tooth whose mask runs down past the incisal edge over the lower tooth, (3) a sliver far from the row.
   // Each rule only removes or shortens; nothing is added.
   if (!(globalThis as { __noHygiene?: boolean }).__noHygiene && teeth.length >= 4) {
-    // (1) duplicates: x-overlap over 92% of the narrower box and y-overlap over 50% of the shorter one: keep the larger area
+    // (1) duplicates: x-overlap over 92% of the narrower box and y-overlap over 50% of the shorter one.
+    // When one box contains the other, the containing box is a merged mask (one tooth plus its neighbour) and the
+    // contained box is the single tooth, so the single tooth is the one to keep even though the merge has more area.
+    // Otherwise keep the larger area, as before.
+    const contains = (p: Cand, q: Cand) => p.x0 <= q.x0 + 2 && p.x1 >= q.x1 - 2;
     for (let i = teeth.length - 1; i >= 0 && teeth.length > 3; i--) {
       const a = teeth[i];
       const dup = teeth.some((b, j) => {
         if (j === i) return false;
         const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1, oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1;
-        return ox > 0.92 * Math.min(a.x1 - a.x0 + 1, b.x1 - b.x0 + 1) && oy > 0.5 * Math.min(a.y1 - a.y0 + 1, b.y1 - b.y0 + 1) && (b.area > a.area || (b.area === a.area && j < i));
+        if (!(ox > 0.92 * Math.min(a.x1 - a.x0 + 1, b.x1 - b.x0 + 1) && oy > 0.5 * Math.min(a.y1 - a.y0 + 1, b.y1 - b.y0 + 1))) return false;
+        if (contains(b, a) && !contains(a, b)) return false; // b is the merged mask: keep the single tooth a
+        if (contains(a, b) && !contains(b, a)) return true;  // a is the merged mask: drop it
+        return b.area > a.area || (b.area === a.area && j < i);
       });
       if (dup) { perfLog(`hygiene: dropped duplicate tooth x${a.x0}-${a.x1} y${a.y0}-${a.y1}`); teeth.splice(i, 1); }
     }
