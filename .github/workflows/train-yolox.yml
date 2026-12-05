@@ -33,7 +33,7 @@ jobs:
       - name: data
         run: |
           mkdir -p data/train2017 data/val2017 data/annotations
-          unzip -q tools/train/data/teethfrontview_coco.zip -d /tmp/pkg
+          unzip -qo tools/train/data/teethfrontview_coco.zip -d /tmp/pkg
           cp /tmp/pkg/images/train/*.jpg data/train2017/
           cp /tmp/pkg/images/valid/*.jpg data/val2017/
           cp /tmp/pkg/annotations/*.json data/annotations/
@@ -41,7 +41,7 @@ jobs:
       - name: train
         env:
           BATCH: '8'
-          EPOCHS: '4'
+          EPOCHS: '100'
           LR: '0.00125'
           MOSAIC: '0.3'
           DATA: data
@@ -53,7 +53,7 @@ jobs:
         env:
           OVERLAY_DIR: out
         run: |
-          unzip -q tools/train/data/teethfrontview_coco.zip -d /tmp/pkg
+          unzip -qo tools/train/data/teethfrontview_coco.zip -d /tmp/pkg
           python tools/train/iou_check.py out/yolox_ci_512.onnx 512 0.1 24 2>&1 | tail -20 || true
           python tools/train/val_eval.py out/yolox_ci_512.onnx 512 0.3 2>&1 | tail -5 || true
       - uses: actions/upload-artifact@v4
