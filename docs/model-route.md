@@ -210,3 +210,13 @@ Both edge lists come from the app eval page: finder-only (no detector flag) and 
 - support rules (keep an edge only if the other list has one within S): S=8 62/72/13, S=12 63/73/16, S=16 66/76/19
 
 The union at W=2-4 is the highest 12 px hit count measured on these plates: 73 of 94 (77.7 per cent), with 85 of 94 at 20 px (90.4 per cent), at the cost of 32-33 false edges against the finder's 12. Script: tools/eval/vote_edges.py.
+
+### Pruning the union's false edges (same harness)
+
+Union W=4 is 73/85/32. Tried, on the same lists:
+
+- detector-confidence tie-breaker (keep an edge if both lists agree or the detector box conf is at least c): c=0.6 68/80/23, c=0.8 62/75/15, c=0.9 58/68/10. None beats the union on hits; the union's extra hits come from low-confidence boxes that happen to be right.
+- pair-pruning (keep only edges whose partner edge at the same tooth also survived): 71/83/27, two hits for five false edges.
+- naive re-pairing of the merged list (pair adjacent edges, drop widths outside a band): 35/47/15, destroys the hits. Rejected.
+
+False edges at union W=4 are concentrated: ex5 8, ex6 9, ex7 5, ex4 4, with ex2 and ex8 at zero. Detector box confidence is now exported through the eval page, so the next lever is capping teeth per row at the span divided by the median width, tested on ex5 and ex6 first.

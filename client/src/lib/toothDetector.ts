@@ -84,7 +84,7 @@ function rowOnly(D: DetBox[], k = 0.6): DetBox[] {
   for (const c of cy) { const sel = D.map((_, i) => i).filter((i) => Math.abs(cy[i] - c) <= k * mh); if (sel.length > best.length) best = sel; }
   return best.map((i) => D[i]);
 }
-export interface DetTeeth { labels: Int32Array; w: number; h: number; count: number; boxes: { x0: number; x1: number; y0: number; y1: number }[]; borders: number[]; lowerBoxes: []; upperRowSuspect: false; ms: number; fromDetector: true }
+export interface DetTeeth { labels: Int32Array; w: number; h: number; count: number; boxes: { x0: number; x1: number; y0: number; y1: number; conf?: number }[]; borders: number[]; lowerBoxes: []; upperRowSuspect: false; ms: number; fromDetector: true }
 /** Detector result in the finder's result shape: one mask per tooth (the model's own segmentation), ordered left to right. */
 export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, size = 640): Promise<DetTeeth | null> {
   const r = await detectTeeth(src, size);
@@ -102,7 +102,7 @@ export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, si
       const cu = (x - (t.x0 + t.x1) / 2) / ((t.x1 - t.x0) / 2), cv = (y - (t.y0 + t.y1) / 2) / ((t.y1 - t.y0) / 2), z = 1 - (Math.abs(cu) ** 3 + Math.abs(cv) ** 3);
       if (z > 0 && labels[y * w + x] === 0) { labels[y * w + x] = id + 1; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     }
-    boxes.push(x1 >= x0 ? { x0, x1, y0, y1 } : { x0: t.x0, x1: t.x1, y0: t.y0, y1: t.y1 });
+    boxes.push(x1 >= x0 ? { x0, x1, y0, y1, conf: t.conf } : { x0: t.x0, x1: t.x1, y0: t.y0, y1: t.y1, conf: t.conf });
   });
   pl?.push(`detector masks px=${D.map((_, i) => { let c = 0; for (let k = 0; k < labels.length; k++) if (labels[k] === i + 1) c++; return c; }).join(',')}`);
   console.log(pl?.[pl.length - 1]);
