@@ -326,3 +326,29 @@ Linear probe only (frozen convolutions) was no better: 65/79/22 at 0.3, 61/74/19
 Leave-one-plate-out over the threshold, with the threshold chosen on the other eight plates' out-of-sample scores: it picks 0.05 on eight plates of nine and lands at 68/82/28, a hair below no gate at all.
 
 So neither a licensed-data boundary model nor the same model adapted to our plates can gate these edges. The edges our scoring calls false look like real boundaries to the model. Two readings, and they matter for the target: either the classifier is still too weak, or the 18 inside-span false edges are boundaries the hand marks simply do not include. That second question is Mohamed's to answer, and it decides whether the false-edge count means what we have been assuming.
+
+### One-edge-per-boundary selection: wash or loss
+
+Close pairs on the wired edge list, the survivor picked by the boundary classifier score, no averaging, window as a fraction of the median tooth width:
+
+| window | hits12/hits20/false |
+| --- | --- |
+| none | 69/83/28 |
+| 0.05 | 68/83/25 |
+| 0.10 | 65/80/25 |
+| 0.20 | 58/76/20 |
+| 0.30 | 57/75/17 |
+
+Leave-one-plate-out over the window picks zero on eight plates of nine (ex7 takes 0.05), landing at 68/83/28. So selection does not beat doing nothing.
+
+### Outer teeth: neither source boxes them, and 640 does not help
+
+Row span in 1280 coordinates, 512 against 640, with the hand marks' outer ends:
+
+| plate | truth ends | detector 512 | detector 640 | finder outer edges |
+| --- | --- | --- | --- | --- |
+| ex2 | 354-920 | 380-873 | 379-875 | 350, 913 |
+| ex7 | 192-1155 | 198-1119 | 199-1046 | 210, 1103 |
+| ex12 | 335-1055 | 349-1057 | 379-952 | 318, 1058 |
+
+A larger input size moves the span the wrong way on ex12 and ex7. The finder does not cover the ends either. The outermost teeth are simply not boxed on these three plates, and no rule can put an edge on a tooth no source boxed. The lever there is more labelled full-arch photos, which we do not have.
