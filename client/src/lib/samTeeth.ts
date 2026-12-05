@@ -940,7 +940,7 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
     const g = globalThis as { __enh?: number }; g.__enh = 1;
     try { const e = await samTeeth(canvas, roi); if (e) return mergeExtra(first, e); } catch { /* keep the first result */ } finally { g.__enh = 0; }
   }
-  if (first && hybridOn()) { try { return await hybridTeeth(canvas, first, 640); } catch { return first; } }
+  if (first && hybridOn()) { try { return await hybridTeeth(canvas, first, 512); } catch { return first; } }
   if (first) return first;
   if (underBudget()) {
     onProgress?.(1.5);

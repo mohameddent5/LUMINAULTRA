@@ -230,3 +230,14 @@ Detector teeth are capped at row span divided by the median tooth width, lowest 
 - detector only 67/80/24, finder only 61/76/12
 
 The hit count is flat at 73 for slack 1.0 to 1.5 (false 28-30), so the cap does not buy hits, it removes 4 false edges for one 20 px hit. Remaining false is concentrated on ex5 (8) and ex6 (9), both over-detected. Script: tools/eval/vote_cap.py.
+
+### Vote wired into the app (hybrid path, detector at 512)
+
+hybridTeeth now caps the detector row at span / median width (lowest confidence dropped first) and takes its borders from the capped box edges plus finder edges inside the kept span that are more than 4 px from any detector edge. The hybrid call site also moved to 512.
+
+App end to end, 9 dev plates, 12/20/false of 94:
+- hybrid + vote at 512: 69/83/28 (ex2 9/9/0, ex4 7/7/2, ex5 4/5/8, ex6 8/13/9, ex7 7/8/5, ex8 7/9/0, ex9 3/4/3, ex10 11/12/0, ex12 13/16/1)
+- the same rule computed offline from two independent app runs: 73/84/28
+- hybrid + vote with the detector at 640: 60/72/37
+
+So the wiring is worth +8 hits and +7 at 20 px against the same-harness finder (61/76/12), at +16 false edges. The 4-hit gap to the offline computation is almost all ex6 (8 vs 11 at 12 px), where the hybrid's split/add steps change the boxes the rule sees.

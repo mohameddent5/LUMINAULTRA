@@ -124,6 +124,16 @@ export async function hybridTeeth<T extends FinderLike>(src: HTMLCanvasElement |
   const r = await detectTeeth(src, size);
   const D0 = rowOnly(dedupe(r.boxes)), mw0 = [...D0.map((t) => t.x1 - t.x0)].sort((a, b) => a - b)[Math.floor(D0.length / 2)] || 0;
   const B = D0.filter((t) => t.x1 - t.x0 >= 0.5 * mw0).sort((a, b) => a.x0 - b.x0);
+  // Cap the row at span / median tooth width, dropping the lowest detector confidence first (measured: 73/84/28).
+  if (B.length > 2) {
+    const mwB = [...B.map((t) => t.x1 - t.x0)].sort((x, y) => x - y)[Math.floor(B.length / 2)] || 1;
+    const spanB = B[B.length - 1].x1 - B[0].x0, expB = Math.max(1, Math.round(spanB / Math.max(mwB, 1)));
+    if (B.length > expB) {
+      const kept = new Set([...B].sort((x, y) => y.conf - x.conf).slice(0, expB));
+      const rest = B.filter((t) => kept.has(t)).sort((x, y) => x.x0 - y.x0);
+      B.length = 0; rest.forEach((t) => B.push(t));
+    }
+  }
   const { w, h } = fin, labels = Int32Array.from(fin.labels);
   let next = fin.count + 1, splits = 0, adds = 0;
   const used = new Set<number>();
@@ -160,5 +170,9 @@ export async function hybridTeeth<T extends FinderLike>(src: HTMLCanvasElement |
   const order = Array.from(ext.entries()).sort((a, b) => (a[1].x0 + a[1].x1) - (b[1].x0 + b[1].x1)), remap = new Map(order.map(([l], i) => [l, i + 1]));
   for (let k = 0; k < labels.length; k++) if (labels[k]) labels[k] = remap.get(labels[k])!;
   const boxes = order.map(([, e]) => e);
-  return { ...fin, labels, count: boxes.length, boxes, borders: boxes.flatMap((b) => [b.x0, b.x1]).sort((a, b) => a - b) };
+  const bEdges = B.flatMap((t) => [t.x0, t.x1]).sort((a, b) => a - b);
+  const lo = bEdges.length ? bEdges[0] : 0, hi = bEdges.length ? bEdges[bEdges.length - 1] : 0;
+  const fEdges = (fin.borders || []).filter((x) => x >= lo && x <= hi && bEdges.every((e) => Math.abs(e - x) > 4));
+  const borders = [...bEdges, ...fEdges].sort((a, b) => a - b);
+  return { ...fin, labels, count: boxes.length, boxes, borders };
 }
