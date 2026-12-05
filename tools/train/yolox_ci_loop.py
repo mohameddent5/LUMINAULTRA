@@ -38,14 +38,18 @@ def place(im, boxes, s, rx, ry, rw, rh):
     nw, nh = max(8, int(round(S * s))), max(8, int(round(S * s)))
     im = im.resize((nw, nh), Image.BILINEAR)
     if nw > rw or nh > rh:
-        ox = rng.randint(0, nw - rw + 1) if nw > rw else 0
-        oy = rng.randint(0, nh - rh + 1) if nh > rh else 0
-        im = im.crop((ox, oy, ox + min(nw, rw), oy + min(nh, rh)))
+        # crop a region-sized window and paste it exactly over the region, so the paste position is the
+        # region origin and the box offset is that origin minus the crop offset
+        cw, ch = min(nw, rw), min(nh, rh)
+        ox = rng.randint(0, nw - cw + 1)
+        oy = rng.randint(0, nh - ch + 1)
+        im = im.crop((ox, oy, ox + cw, oy + ch))
+        px, py = rx, ry
         sx, sy = rx - ox, ry - oy
     else:
-        ox = rx + rng.randint(0, rw - nw + 1)
-        oy = ry + rng.randint(0, rh - nh + 1)
-        sx, sy = ox, oy
+        px = rx + rng.randint(0, rw - nw + 1)
+        py = ry + rng.randint(0, rh - nh + 1)
+        sx, sy = px, py
     out = []
     for bb in boxes:
         x1 = bb[1] * s + sx; y1 = bb[2] * s + sy
@@ -54,7 +58,7 @@ def place(im, boxes, s, rx, ry, rw, rh):
         cx2, cy2 = min(rx + rw, x2), min(ry + rh, y2)
         if cx2 - cx1 >= 6 and cy2 - cy1 >= 6:
             out.append([0.0, cx1, cy1, cx2, cy2])
-    return im, (sx, sy), out
+    return im, (px, py), out
 
 
 def augment(samples):
@@ -67,15 +71,15 @@ def augment(samples):
             rx, ry = (0, 0) if k in (0, 2) else (half, 0)
             ry = 0 if k in (0, 1) else half
             s = rng.uniform(0.45, 0.95)
-            tile, (sx, sy), tb = place(im, bx, s, rx, ry, half, half)
-            canvas.paste(tile, (sx, sy))
+            tile, (px, py), tb = place(im, bx, s, rx, ry, half, half)
+            canvas.paste(tile, (px, py))
             boxes.extend(tb)
     else:
         path, bx = samples[0]
         im = Image.open(path).convert('RGB')
         s = rng.uniform(0.3, 1.0)
-        tile, (sx, sy), tb = place(im, bx, s, 0, 0, S, S)
-        canvas.paste(tile, (sx, sy))
+        tile, (px, py), tb = place(im, bx, s, 0, 0, S, S)
+        canvas.paste(tile, (px, py))
         boxes = tb
     a = np.asarray(canvas, dtype=np.float32) / 255.0
     if rng.rand() < 0.5:
