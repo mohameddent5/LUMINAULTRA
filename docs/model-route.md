@@ -58,3 +58,23 @@ Ceiling: finder plus all detector edges put a candidate within 12 px of 75 of 94
 Fine-tune yolo26n-seg (backbone frozen 10 layers, AdamW 0.002, 80 epochs, flip/scale/rotate/colour/erasing, batch 2, 640) on 8 dev plates, test on the 9th. Labels are pseudo boxes: zero-shot detector boxes (row-filtered) with x edges snapped to his marks when within 0.3 tooth width. No hand boxes exist, only x marks.
 Held-out, edges from dedup + row + width filter (12 px / 20 px / false), zero-shot -> fine-tuned: ex12 (18 marks) 15/16/2 -> 13/15/2 (conf 0.1: 13/15/3); ex6 (14 marks) 7/12/9 -> 7/10/9 (conf 0.1: 10/11/12). No gain. Two of 9 folds run, stopped.
 Mark noise: marks sit a median 6 px from the nearest detector edge and 9 px from the nearest finder edge (1280 px scale, median tooth width 117 px). 17 pairs of marks at one contact are 8-25 px apart (mostly 10 px). Half-normal fit: sigma about 9 px for detector vs marks, so 12 px is about 1.3 sigma. That caps a hit rate near 83% for the detector as it stands; the marks cannot be shown to be more accurate than about 5-10 px. 80% at 12 px is a measurable target only if the model error is at or below the mark noise.
+
+## Fine-tune pilot 2 (public data, Roboflow TeethFrontViewSegmentation, CC BY 4.0)
+
+Data: 57 unique photos x9 augmented, one-class tooth polygons, 531 train / 8 val, stretched 640. Weights are ultralytics derivatives: test only, never in git.
+
+Training: yolo26n-seg, freeze 10, imgsz 512, batch 2, AdamW lr0 0.002, fraction 0.35, 8 epochs, checkpoint every epoch, CPU.
+
+Offline (box edges, 12px/20px/false of 94), held out on the 9 dev plates:
+| epoch | conf 0.5 | conf 0.6 |
+| 1 | 40/59/63 | 40/55/53 |
+| 2 | 54/67/43 | 49/61/38 |
+| 3 | 49/65/48 | 48/63/41 |
+| 4 | 65/80/25 | 67/80/24 |
+| 5 | 56/73/45 | 56/72/42 |
+| 6 | 52/69/47 | 51/68/43 |
+| 7-8 | 50/63/55 | 47/60/46 |
+
+Peak at 4 epochs, then overfit on 57 photos. Peak beats finder 57/72/27 and zero-shot 63/77/47 offline.
+
+App path with the 4-epoch checkpoint as ONNX: 57/94 at 12px, 72/94 at 20px, 27 false (7 beyond). Finder: 57/94, 70/94, 27 false. Ties the finder, does not clear the bar. The app runs detector conf 0.25; the offline peak needs 0.5-0.6, so the app-path conf is the next thing to test.
