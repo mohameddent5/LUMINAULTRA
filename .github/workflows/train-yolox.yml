@@ -41,7 +41,8 @@ jobs:
       - name: train
         env:
           BATCH: '8'
-          EPOCHS: '30'
+          EPOCHS: '100'
+          MOSAIC: '0.3'
           DATA: data
         run: |
           exec > >(tee /tmp/train.log) 2>&1
