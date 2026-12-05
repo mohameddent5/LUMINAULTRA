@@ -198,3 +198,15 @@ finder baseline: 57/70/27. Same-harness finder-only: 61/76/12. Hybrid (finder me
 Caveats: conf 0.6 was chosen on these nine plates, so 67/80/24 is the tuned number; leave-one-plate-out on conf gives 61/76/34. The app-path 512 runs above were taken with __detMode set from the harness, because the URL parameter only reaches the worker config, not the global the branch reads.
 
 Staging note: `vite build --config vite.eval.config.ts` wipes dist-eval/models, so the ONNX must be copied in after every build.
+
+### Finder + detector edge vote (same harness, app eval page)
+
+Both edge lists come from the app eval page: finder-only (no detector flag) and detector-only (detector=1&detmode=A, input 512, conf 0.6). 9 dev plates, 12/20/false of 94:
+
+- finder only: 61/76/12
+- detector only: 67/80/24
+- union, detector-led, W=2: 73/85/33; W=4: 73/85/32; W=6: 72/84/31; W=8: 71/83/29; W=12: 71/83/28
+- leave-one-plate-out over W: 73 hits (every held-out plate picked W=2), so the union hit gain is not tuning-fragile
+- support rules (keep an edge only if the other list has one within S): S=8 62/72/13, S=12 63/73/16, S=16 66/76/19
+
+The union at W=2-4 is the highest 12 px hit count measured on these plates: 73 of 94 (77.7 per cent), with 85 of 94 at 20 px (90.4 per cent), at the cost of 32-33 false edges against the finder's 12. Script: tools/eval/vote_edges.py.
