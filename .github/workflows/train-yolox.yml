@@ -45,13 +45,14 @@ jobs:
           DATA: data
         run: |
           exec > >(tee /tmp/train.log) 2>&1
-          python tools/train/yolox_ci_train.py
+          python tools/train/yolox_ci_loop.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: yolox-run
           path: |
             out/*.onnx
+            out/*.pth
             out/*.log
             /tmp/deps.log
             /tmp/train.log
