@@ -308,3 +308,21 @@ On the nine dev plates, scoring the wired hybrid's 145 candidate edges: true edg
 Leave-one-plate-out over the threshold picks 0 on eight plates out of nine (LOPO 67/81/28, worse than no gate). Of the 28 false edges, 18 are inside the annotated span and 10 outside it (row ends past the last mark); the classifier scores both groups at the same median 0.67, so it is not separating "wrong boundary" from "unmarked real boundary" either.
 
 Scripts: tools/boundary/{build_patches,train_bnd,eval_bnd}.py. Data and weights stay in /tmp/rf.
+
+### Domain adaptation of the boundary classifier: still no gate
+
+Fine-tune the licensed-data classifier on the other eight dev plates' own candidate edges (positive within 12 px of a mark, negative beyond 20 px, ambiguous dropped), then score the held-out plate. Fixed thresholds, no tuning on the held-out plate:
+
+| threshold | hits12/hits20/false |
+| --- | --- |
+| none | 69/83/28 |
+| 0.3 | 64/78/25 |
+| 0.5 | 61/75/22 |
+| 0.7 | 58/73/19 |
+| 0.85 | 35/41/11 |
+
+Linear probe only (frozen convolutions) was no better: 65/79/22 at 0.3, 61/74/19 at 0.5.
+
+Leave-one-plate-out over the threshold, with the threshold chosen on the other eight plates' out-of-sample scores: it picks 0.05 on eight plates of nine and lands at 68/82/28, a hair below no gate at all.
+
+So neither a licensed-data boundary model nor the same model adapted to our plates can gate these edges. The edges our scoring calls false look like real boundaries to the model. Two readings, and they matter for the target: either the classifier is still too weak, or the 18 inside-span false edges are boundaries the hand marks simply do not include. That second question is Mohamed's to answer, and it decides whether the false-edge count means what we have been assuming.
