@@ -275,3 +275,13 @@ Baseline on the wired hybrid borders (9 dev plates): 69/83/28 of 94. False edges
 - Restrict the fill to intervals between box edges wide enough for exactly one tooth (1.2-1.8 x median width): 65-67/76-79/21-22. Six to seven false edges saved for six to seven hits lost.
 
 Geometric post-filtering of the edge list is exhausted. The false edges are contact-line marks on gum and lip; telling them from a real interproximal edge needs image evidence at each candidate, which means a boundary classifier we do not have under a licence we can ship. That is the honest stop for this line.
+
+### Where the 12 px misses sit: the row ends
+
+At the offline rule (73/94) the misses are, per plate: ex12 [335, 535, 832, 912, 995], ex9 [225, 555, 950, 1165], ex6 [706, 956, 1018], ex5 [95, 545], ex10 [430, 985], ex7 [662, 1155], ex8 [305, 672], ex2 [354].
+
+The first and last truth marks of each row are the outer canines and often sit 14-36 px outside the detector span (ex12 left 335 against span 349, ex2 354 against 380, ex7 1155 against 1119, ex8 305 against 288). Those are teeth the detector never boxed, so no rule can place an edge on them.
+
+Widening the fill window past the detector span by 0.25-1.5 median widths: 73/84/28 at 0.25, then 74/85/29 from 0.5 up. One hit bought with one false edge, so it is a wash and it adds a parameter; not adopted.
+
+The remaining recall is limited by the detector boxing the outermost teeth, not by the edge rules. That is a model problem.
