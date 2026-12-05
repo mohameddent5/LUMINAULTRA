@@ -121,3 +121,12 @@ Held out on the 9 dev plates (12/20/false of 94); finder baseline 57/70/27:
 - 5 unfrozen epochs degrade to 41/59/30, so it peaks early on this set
 
 Conclusion: with the backbone unfrozen it reaches 51/67/27, which is 6 fewer 12 px hits and 3 fewer 20 px hits than the finder at the same false count, and below the licensed Roboflow tfv3 route (67/80/24 offline). The frozen-backbone stall was the blocker, not the data. Route closed as not better; nothing from it enters the app or the shippable path.
+
+## App-path border source (flag-on, dark)
+
+Detector borders now come from the detector's own box edges instead of the synthesised superellipse mask extents. Measured on the 9 dev plates through the app path (12/20/false of 94, finder 57/70/27, offline detector-only 67/80/24):
+
+- before: hybrid 58/71/40
+- after: hybrid 66/80/55, detector-only (detmode=A) 66/80/55
+
+Hits now match the offline detector-only result; the false count is still 55 against the offline 24, so the app emits roughly twice the edges per tooth that the offline rule does. Next step is to emit exactly the two box edges of each surviving tooth.

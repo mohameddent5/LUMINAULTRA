@@ -105,7 +105,10 @@ export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, si
   });
   pl?.push(`detector masks px=${D.map((_, i) => { let c = 0; for (let k = 0; k < labels.length; k++) if (labels[k] === i + 1) c++; return c; }).join(',')}`);
   console.log(pl?.[pl.length - 1]);
-  const borders = boxes.flatMap((b) => [b.x0, b.x1]).sort((a, b) => a - b);
+  // Borders from the detector's own box edges, which is what the offline harness scores; the
+  // synthesised mask above is inset by the superellipse fill and loses edge marks. Unmeasured on
+  // the dev plates until the app-path table runs.
+  const borders = D.flatMap((t) => [t.x0, t.x1]).sort((a, b) => a - b);
   return { labels, w, h, count: D.length, boxes, borders, lowerBoxes: [], upperRowSuspect: false, ms: r.ms.total, fromDetector: true };
 }
 
