@@ -85,3 +85,14 @@ Tested and rejected on the same checkpoint (offline, 9 dev plates, 12/20/false o
 - Confidence sweep on the peak checkpoint: 0.5 -> 65/80/25, 0.6 -> 67/80/24, 0.65 -> 59/75/27, 0.7 -> 54/72/28.
 
 So the ceiling is a single 4-epoch checkpoint at conf 0.5-0.6, 67/80/24 offline.
+
+### App-path caveat (corrected)
+
+The app-path table only measures the detector when the harness URL carries the flag: dlive.mjs goes to BASE + "?t=", so BASE must be `http://127.0.0.1:5059/?detector=1` (and `&detmode=A` for detector-only). Without it the run measures the finder and the numbers are 57/72/27 whatever the detector does.
+
+Flag-on app path with the fine-tuned 4-epoch checkpoint (9 dev plates, 12/20/false of 94):
+- detector only (`?detector=1&detmode=A`): 46/63/52
+- hybrid (`?detector=1`): 58/71/40
+- finder: 57/70/27
+
+Offline the same checkpoint scores 66/78/51 at conf 0.25 and 67/80/24 at conf 0.6, so the app path loses the gain after detection: fewer teeth survive to borders than the model finds (ex2: 8 boxes, 7 after the sliver filter, 6 teeth out). Next: find the drop between detection and borders in the A path (autoDesign caps the row at 6 front teeth plus 2 premolars per side; crop and row stages run before borders).
