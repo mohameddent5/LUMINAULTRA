@@ -155,3 +155,12 @@ Per-plate, offline detector-only at conf 0.6 (teeth/edges then 12/20/false) agai
 | ex12 | 7 teeth 12/15/1 | 11/16/1 |
 
 The app trades 6 hits for 12 fewer false edges overall; the losses are ex9 (-2), ex10 (-2), ex6 (-1 at 12 px, -3 at 20 px), ex8 (-1). ex9 is not a missing-teeth problem: the app finds 8 teeth there against the offline 5 and still scores lower, so its boxes on that plate are badly placed.
+
+### Leave-one-plate-out on conf (offline detector-only, 9 dev plates)
+
+For each plate, pick the conf that maximises 12 px hits on the other eight, then score the held-out plate:
+
+- LOPO conf: 61/76/34 of 94 (ex2@0.6 8/8/0, ex4@0.4 3/3/12, ex5@0.6 3/4/5, ex6@0.6 8/13/7, ex7@0.45 3/6/6, ex8@0.6 8/9/0, ex9@0.6 5/6/2, ex10@0.6 11/12/1, ex12@0.6 12/15/1)
+- tuned on all nine at 0.6: 67/80/24
+
+So the tuned number is optimistic by 6 hits and 10 false edges. The app path at a single fixed conf 0.6 gives 61/76/12, i.e. the same held-out hit level as LOPO and a much lower false count. Report the tuned number only beside the LOPO one.
