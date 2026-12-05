@@ -64,6 +64,7 @@ export async function detectTeeth(src: HTMLCanvasElement | OffscreenCanvas, size
   const keep: DetBox[] = [];
   for (const b of cand) if (keep.every((k) => iou(k, b) < nmsIou)) keep.push(b);
   keep.sort((p, q) => (p.x0 + p.x1) / 2 - (q.x0 + q.x1) / 2);
+  console.log(`detector pass: size=${size} conf=${conf} cand=${cand.length} keep=${keep.length}`);
   const t1 = performance.now();
   const pr = out[s.outputNames[1]];
   return { proto: { data: pr.data as Float32Array, mh: pr.dims[2], mw: pr.dims[3], px, py, sc, IW, IH }, boxes: keep, size, ms: { load: loadMs, pre: tPre - tLoaded, infer: tInf - tPre, post: t1 - tInf, total: t1 - t0 } };

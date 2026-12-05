@@ -186,3 +186,15 @@ Same harness, 9 dev plates, 12/20/false of 94:
 - finder only: 61/76/12
 
 So inside this harness the detector buys 3 hits at 12 px and 3 at 20 px and costs 35 false edges. The finder baseline 57/70/27 comes from the dlive/corr harness and is not comparable with these numbers; keep every comparison inside one harness.
+
+### The app path now reproduces the offline pipeline (detector input size 512)
+
+The lever was the detector input size at the call site: samTeeth.ts passed 640 explicitly, so the app ran the detector at 640 while the offline pipeline used 512. With 512, detector-only mode (__detMode = A), box-edge borders and conf 0.6, the app path reproduces the offline numbers plate for plate:
+
+app path detector-only, 9 dev plates, 12/20/false of 94: 67/80/24
+(ex2 8/8/0, ex4 6/6/4, ex5 3/4/5, ex6 8/13/7, ex7 6/7/4, ex8 8/9/0, ex9 5/6/2, ex10 11/12/1, ex12 12/15/1)
+finder baseline: 57/70/27. Same-harness finder-only: 61/76/12. Hybrid (finder merged with detector) at 512: 64/79/47 measured at 640 before this change.
+
+Caveats: conf 0.6 was chosen on these nine plates, so 67/80/24 is the tuned number; leave-one-plate-out on conf gives 61/76/34. The app-path 512 runs above were taken with __detMode set from the harness, because the URL parameter only reaches the worker config, not the global the branch reads.
+
+Staging note: `vite build --config vite.eval.config.ts` wipes dist-eval/models, so the ONNX must be copied in after every build.

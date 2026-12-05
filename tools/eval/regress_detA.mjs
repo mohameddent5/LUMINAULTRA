@@ -4,12 +4,12 @@ const [tag, ...names] = process.argv.slice(2); const W = Number(process.env.SCOR
 const man = JSON.parse(fs.readFileSync("/downloads/border-manifest.private.json","utf8"));
 fs.mkdirSync(`/tmp/reg_${tag}`, { recursive: true });
 const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
-const p = await b.newPage(); const MSG = []; p.on("console", m => MSG.push(m.text()));
+const p = await b.newPage(); const MSG = []; p.on("console", m => MSG.push(m.text())); p.on("workercreated", w => w.on("console", m => MSG.push("W:"+m.text())));
 await p.goto("http://localhost:5058/eval.html?detector=1&detmode=A", { waitUntil: "networkidle2" });
 for (const it of man.filter(x => names.includes(x.name))) {
   const data = fs.readFileSync(it.photo).toString("base64");
   const mime = it.photo.endsWith(".png") ? "image/png" : "image/jpeg";
-  const r = await p.evaluate(async (d, mime, W, DEG, NOUP) => { window.__UP = !NOUP; window.__RETRY = false;
+  const r = await p.evaluate(async (d, mime, W, DEG, NOUP) => { window.__UP = !NOUP; window.__RETRY = false; globalThis.__detMode = 'A'; globalThis.__detector = 1;
     const img = new Image(); img.src = `data:${mime};base64,${d}`; await img.decode();
     const sc = (window.__UP ? W / img.naturalWidth : Math.min(1, W / img.naturalWidth)); const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
     { const g2 = c.getContext("2d"); if (DEG === 'lowres') { const t = document.createElement('canvas'); t.width = Math.round(c.width/3); t.height = Math.round(c.height/3); t.getContext('2d').drawImage(img,0,0,t.width,t.height); g2.drawImage(t,0,0,c.width,c.height); } else { if (DEG) g2.filter = DEG; g2.drawImage(img, 0, 0, c.width, c.height); } }

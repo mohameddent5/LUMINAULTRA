@@ -932,7 +932,7 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
   const underBudget = () => performance.now() - tStart < 40000;
   const hybridOn = () => detectorEnabled() && (globalThis as { __detMode?: string }).__detMode !== "A";
   if (detectorEnabled() && (globalThis as { __detMode?: string }).__detMode === "A") {
-    try { const dt = await detectorTeeth(canvas, 640); if (dt && dt.count >= 3) return dt as unknown as SamTeeth; } catch { /* no model file or runtime error: fall through to the finder */ }
+    try { const dt = await detectorTeeth(canvas, 512); if (dt && dt.count >= 3) return dt as unknown as SamTeeth; } catch { /* no model file or runtime error: fall through to the finder */ }
   }
   const first = await samTeeth(canvas, roi, onProgress, mouth);
   if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
