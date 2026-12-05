@@ -1,0 +1,41 @@
+name: train-yolox
+on:
+  push:
+    branches: [luminultra/train-runner]
+  workflow_dispatch:
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install yolox==0.3.0 pycocotools onnx onnxruntime opencv-python-headless
+      - name: data
+        run: |
+          mkdir -p data/train2017 data/val2017 data/annotations
+          unzip -q tools/train/data/teethfrontview_coco.zip -d /tmp/pkg
+          cp /tmp/pkg/images/train/*.jpg data/train2017/
+          cp /tmp/pkg/images/valid/*.jpg data/val2017/
+          cp /tmp/pkg/annotations/*.json data/annotations/
+          ls data/train2017 | wc -l
+      - name: train
+        env:
+          BATCH: '8'
+          EPOCHS: '30'
+          DATA: data
+        run: python tools/train/yolox_ci_train.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yolox-run
+          path: |
+            out/*.onnx
+            out/*.log
+          if-no-files-found: warn
