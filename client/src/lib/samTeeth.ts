@@ -111,6 +111,10 @@ export interface SamTeeth {
   ms: number;
 }
 
+let lastDiag: unknown = null;
+/** Last eval-only diagnosis built behind __samDiag, relayed to the page by the worker. Null unless the flag is on. */
+export function getDiag(): unknown { return lastDiag; }
+
 interface Cand { m: Uint8Array; iou: number; area: number; x0: number; x1: number; y0: number; y1: number; cy: number; lum: number; red: number }
 
 function pct(a: Float32Array, p: number): number {
@@ -384,6 +388,7 @@ export async function samTeeth(
         return { x0: k.x0, x1: k.x1, y0: k.y0, y1: k.y1, a: k.area, lum: Math.round(k.lum), red: Math.round(k.red * 100) / 100, iou: Math.round(k.iou * 100) / 100, why };
       }),
     };
+    lastDiag = dg.__samDiagOut;
   }
   perfLog(`pass ${sw}x${sh}: ${cands.length} masks, ${keep.length} distinct, ${keep.filter(okShape).length} tooth-shaped, ${keep.filter((k) => okShape(k) && k.lum > lt).length} bright enough, ${pool.length} not too red`);
   if (!pool.length) { perfLog(`pass ${sw}x${sh}: refused, no tooth-like mask among ${keep.length} candidates`); return null; }
