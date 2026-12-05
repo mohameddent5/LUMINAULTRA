@@ -37,8 +37,8 @@ function iou(a: DetBox, b: DetBox): number {
   return i / ((a.x1 - a.x0) * (a.y1 - a.y0) + (b.x1 - b.x0) * (b.y1 - b.y0) - i + 1e-9);
 }
 
-/** conf 0.25 and class-agnostic NMS at 0.7: the same defaults the model's own tooling uses. */
-export async function detectTeeth(src: HTMLCanvasElement | OffscreenCanvas, size = 640, conf = 0.25, nmsIou = 0.7): Promise<DetResult> {
+/** conf 0.6 and class-agnostic NMS at 0.7: 0.6 is where the dev plates peak offline (0.25 keeps too many boxes and triples the false edges). */
+export async function detectTeeth(src: HTMLCanvasElement | OffscreenCanvas, size = 640, conf = 0.6, nmsIou = 0.7): Promise<DetResult> {
   const t0 = performance.now();
   const s = await load();
   const tLoaded = performance.now();

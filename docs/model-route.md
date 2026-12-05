@@ -130,3 +130,12 @@ Detector borders now come from the detector's own box edges instead of the synth
 - after: hybrid 66/80/55, detector-only (detmode=A) 66/80/55
 
 Hits now match the offline detector-only result; the false count is still 55 against the offline 24, so the app emits roughly twice the edges per tooth that the offline rule does. Next step is to emit exactly the two box edges of each surviving tooth.
+
+Detector conf threshold 0.25 -> 0.6 (the offline peak). App path, 9 dev plates, flag-on dark, 12/20/false of 94:
+
+- finder baseline: 57/70/27
+- app path, borders from box edges, conf 0.25: 66/80/55
+- app path, borders from box edges, conf 0.6: 61/76/12 (ex2 9/9/0, ex4 6/6/0, ex5 3/4/3, ex6 7/10/3, ex7 6/8/1, ex8 7/9/0, ex9 3/4/3, ex10 9/10/1, ex12 11/16/1)
+- offline detector-only reference: 67/80/24
+
+First app-path table above the finder on all three axes. Weak plates against the offline run: ex5, ex6, ex9.
