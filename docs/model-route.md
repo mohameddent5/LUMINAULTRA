@@ -172,3 +172,7 @@ App teeth per plate against offline detector-only at the same conf: ex2 8 vs 6, 
 The app's conf parameter is not a lever in the current range: 0.35 and 0.6 give identical boxes on all nine plates (61/76/12 both). Lowering to 0.25 does change them (66/80/55), so the detections sit between 0.25 and 0.35 and everything above that is the same set.
 
 Next: instrument the app's detector stage in detector-only mode (raw, dedup, row, sliverfree counts per plate) and compare with the offline counts on ex6, where the app keeps 8 teeth against the offline 15. The difference is in the app's NMS/dedup stage, not in conf or in the border source.
+
+### Levers that are not levers in the app (measured)
+
+The app path gives the same table (61/76/12) for detector conf 0.35 and 0.6, and for detector input size 512 and 640 (the call site passes the size explicitly, samTeeth.ts line 935). Only conf 0.25 changes it (66/80/55). So the remaining gap to the offline 67/80/24 is in the app's own decode/NMS stage, not in conf, input size or the border source. Note the eval page also runs the finder first and keeps the detector result only when it returns at least three teeth, so both stages are live on every plate.
