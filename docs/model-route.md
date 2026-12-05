@@ -109,3 +109,15 @@ Same data and setup, lr0 0.0008, 12 epochs, checkpoint every epoch. Held out on 
 - epoch 8: conf 0.5 63/82/31, conf 0.52 63/81/29, conf 0.55 55/75/34
 - epoch 11: 62/76/39; epoch 6: 53/72/34
 Noisier than tfv3, more 20px recall, no 12px gain. Best overall stays tfv3 epoch 3 at conf 0.6: 67/80/24 (re-measured). Weights kept outside the repo at ~/models/tfv3/epoch3.pt and ~/models/tfv4-epoch7.pt.
+
+## IOP-Compass pilot (CC BY-NC-SA, research only, closed)
+
+Data: 306 frontal images with per-tooth polygon masks (8,127 tooth instances, both arches) pulled from the DITTO release; YOLO-seg set at 297 train / 9 val. Weights under ~/models only, never in the repo.
+
+Held out on the 9 dev plates (12/20/false of 94); finder baseline 57/70/27:
+- frozen backbone (freeze=10), 6 epochs at 512: 0/0/0 at conf 0.3-0.5; 5 more epochs at 384 gave 29/47/19 at conf 0.05
+- unfrozen, 3 epochs at 448 from that checkpoint: 51/67/27 at conf 0.055, 51/68/29 at conf 0.05 (51/68/29 when inferred at 512)
+- unfrozen from the pretrained base, 3 epochs at 512: 46/59/22 at conf 0.05
+- 5 unfrozen epochs degrade to 41/59/30, so it peaks early on this set
+
+Conclusion: with the backbone unfrozen it reaches 51/67/27, which is 6 fewer 12 px hits and 3 fewer 20 px hits than the finder at the same false count, and below the licensed Roboflow tfv3 route (67/80/24 offline). The frozen-backbone stall was the blocker, not the data. Route closed as not better; nothing from it enters the app or the shippable path.
