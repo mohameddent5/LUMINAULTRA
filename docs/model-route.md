@@ -241,3 +241,12 @@ App end to end, 9 dev plates, 12/20/false of 94:
 - hybrid + vote with the detector at 640: 60/72/37
 
 So the wiring is worth +8 hits and +7 at 20 px against the same-harness finder (61/76/12), at +16 false edges. The 4-hit gap to the offline computation is almost all ex6 (8 vs 11 at 12 px), where the hybrid's split/add steps change the boxes the rule sees.
+
+### Leave-one-plate-out over the cap rule's parameters
+
+Grid: slack 1.0-1.5 x fill gap 2-8 px. For each plate, the parameters chosen on the other eight:
+
+- LOPO: 73/84/30 of 94 (every held-out plate picked slack 1.0, gap 2 px)
+- tuned (slack 1.0, gap 4 px): 73/84/28
+
+The hit count is identical, so the rule's gain is not tuning-dependent; only the false count moves by two edges.
