@@ -369,7 +369,11 @@ export async function samTeeth(
   const pool0 = keep.filter((k) => okShape(k) && k.lum > lt && k.red < rt);
   // a mask touching the image border is a retractor, glove, cheek or lip, not a tooth: drop those unless that would leave fewer than 3
   const edge = (k: Cand) => k.x0 <= 1 || k.y0 <= 1 || k.x1 >= ow - 2 || k.y1 >= oh - 2;
-  const pool1 = pool0.filter((k) => !edge(k));
+  // A tooth at the edge of a tight crop touches the border too, and the border rule exists to drop retractor, glove,
+  // cheek and lip bands, which are wide. So an edge mask narrower than 0.8 of the median mask width is kept.
+  const wds = keep.map((k) => k.x1 - k.x0 + 1).sort((a, b) => a - b);
+  const medW = wds[Math.floor(wds.length / 2)] || 0;
+  const pool1 = pool0.filter((k) => !edge(k) || (medW > 0 && k.x1 - k.x0 + 1 < 0.8 * medW));
   const pool = pool1.length >= 3 ? pool1 : pool0;
   // eval-only diagnosis (globalThis.__samDiag, off in the app): why each distinct mask was rejected, so a missing
   // outermost tooth can be traced to the prompt grid, the region, or one named gate. Records nothing on its own.
