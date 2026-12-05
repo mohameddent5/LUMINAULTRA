@@ -51,14 +51,30 @@ export async function detectTeeth(src: HTMLCanvasElement | OffscreenCanvas, size
   const tPre = performance.now();
   const out = await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", inp, [1, 3, IH, IW]) });
   const tInf = performance.now();
-  const o = out[s.outputNames[0]], A = o.dims[2], C = o.dims[1], data = o.data as Float32Array, nc = C - 4 - 32;
+  const o = out[s.outputNames[0]], data = o.data as Float32Array;
+  // Two export layouts are accepted: Ultralytics (1, 4+nc+32, anchors) and YOLOX (1, anchors, 5+nc).
+  // The narrower dimension is the anchor axis in both, so the layout is read from the shape.
+  const anchorFirst = o.dims.length === 3 && o.dims[2] < o.dims[1];
   const cand: DetBox[] = [];
-  for (let a = 0; a < A; a++) {
-    let best = 0, bc = 0;
-    for (let k = 0; k < nc; k++) { const v = data[(4 + k) * A + a]; if (v > best) { best = v; bc = k; } }
-    if (best < conf) continue;
-    const cx = data[a], cy = data[A + a], bw = data[2 * A + a], bh = data[3 * A + a];
-    cand.push({ x0: (cx - bw / 2 - px) / sc, y0: (cy - bh / 2 - py) / sc, x1: (cx + bw / 2 - px) / sc, y1: (cy + bh / 2 - py) / sc, conf: best, cls: bc, coef: Float32Array.from({ length: 32 }, (_, k) => data[(4 + nc + k) * A + a]) });
+  if (anchorFirst) {
+    const A = o.dims[1], C = o.dims[2], nc = C - 5;
+    for (let a = 0; a < A; a++) {
+      const obj = data[a * C + 4]; if (obj < conf) continue;
+      let best = 0, bc = 0;
+      for (let k = 0; k < nc; k++) { const v = data[a * C + 5 + k]; if (v > best) { best = v; bc = k; } }
+      const score = nc ? obj * best : obj; if (score < conf) continue;
+      const cx = data[a * C], cy = data[a * C + 1], bw = data[a * C + 2], bh = data[a * C + 3];
+      cand.push({ x0: (cx - bw / 2 - px) / sc, y0: (cy - bh / 2 - py) / sc, x1: (cx + bw / 2 - px) / sc, y1: (cy + bh / 2 - py) / sc, conf: score, cls: bc });
+    }
+  } else {
+    const A = o.dims[2], C = o.dims[1], nc = C - 4 - 32;
+    for (let a = 0; a < A; a++) {
+      let best = 0, bc = 0;
+      for (let k = 0; k < nc; k++) { const v = data[(4 + k) * A + a]; if (v > best) { best = v; bc = k; } }
+      if (best < conf) continue;
+      const cx = data[a], cy = data[A + a], bw = data[2 * A + a], bh = data[3 * A + a];
+      cand.push({ x0: (cx - bw / 2 - px) / sc, y0: (cy - bh / 2 - py) / sc, x1: (cx + bw / 2 - px) / sc, y1: (cy + bh / 2 - py) / sc, conf: best, cls: bc, coef: Float32Array.from({ length: 32 }, (_, k) => data[(4 + nc + k) * A + a]) });
+    }
   }
   cand.sort((p, q) => q.conf - p.conf);
   const keep: DetBox[] = [];
@@ -66,8 +82,10 @@ export async function detectTeeth(src: HTMLCanvasElement | OffscreenCanvas, size
   keep.sort((p, q) => (p.x0 + p.x1) / 2 - (q.x0 + q.x1) / 2);
   console.log(`detector pass: size=${size} conf=${conf} cand=${cand.length} keep=${keep.length}`);
   const t1 = performance.now();
-  const pr = out[s.outputNames[1]];
-  return { proto: { data: pr.data as Float32Array, mh: pr.dims[2], mw: pr.dims[3], px, py, sc, IW, IH }, boxes: keep, size, ms: { load: loadMs, pre: tPre - tLoaded, infer: tInf - tPre, post: t1 - tInf, total: t1 - t0 } };
+  // Detection-only exports (YOLOX) have no prototype branch: borders come from box edges, so no masks are needed.
+  const pr = s.outputNames[1] ? out[s.outputNames[1]] : undefined;
+  const proto = pr ? { data: pr.data as Float32Array, mh: pr.dims[2], mw: pr.dims[3], px, py, sc, IW, IH } : undefined;
+  return { proto, boxes: keep, size, ms: { load: loadMs, pre: tPre - tLoaded, infer: tInf - tPre, post: t1 - tInf, total: t1 - t0 } };
 }
 
 function dedupe(D: DetBox[]): DetBox[] {
@@ -91,8 +109,13 @@ export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, si
   const dd = dedupe(r.boxes), D0 = rowOnly(dd), mw0 = [...D0.map((t) => t.x1 - t.x0)].sort((a, b) => a - b)[Math.floor(D0.length / 2)] || 0, D = D0.filter((t) => t.x1 - t.x0 >= 0.5 * mw0);
   const pl = (globalThis as { __samPerf?: string[] }).__samPerf; pl?.push(`detector raw=${r.boxes.length} dedup=${dd.length} row=${D0.length} sliverfree=${D.length} canvas=${src.width}x${src.height} boxes=${D.map((t) => Math.round(t.x0) + '-' + Math.round(t.x1) + '@' + Math.round((t.y0 + t.y1) / 2)).join(',')}`);
   console.log(pl?.[pl.length - 1]);
-  if (!D.length || !r.proto) return null;
-  const { data, mh, mw, px, py, sc, IW, IH } = r.proto, w = src.width, h = src.height, labels = new Int32Array(w * h), boxes: DetTeeth["boxes"] = [];
+  if (!D.length) return null;
+  const w = src.width, h = src.height, labels = new Int32Array(w * h), boxes: DetTeeth["boxes"] = [];
+  if (!r.proto) {
+    // Detection-only export (no mask branch): boxes are the model's own, borders come from their edges.
+    D.forEach((t) => boxes.push({ x0: t.x0, x1: t.x1, y0: t.y0, y1: t.y1, conf: t.conf }));
+  } else {
+  const { data, mh, mw, px, py, sc, IW, IH } = r.proto;
   D.forEach((t, id) => {
     let x0 = w, x1 = 0, y0 = h, y1 = 0;
     const bx0 = Math.max(0, Math.floor(t.x0)), bx1 = Math.min(w - 1, Math.ceil(t.x1)), by0 = Math.max(0, Math.floor(t.y0)), by1 = Math.min(h - 1, Math.ceil(t.y1));
@@ -106,6 +129,7 @@ export async function detectorTeeth(src: HTMLCanvasElement | OffscreenCanvas, si
   });
   pl?.push(`detector masks px=${D.map((_, i) => { let c = 0; for (let k = 0; k < labels.length; k++) if (labels[k] === i + 1) c++; return c; }).join(',')}`);
   console.log(pl?.[pl.length - 1]);
+  }
   // Borders from the detector's own box edges, which is what the offline harness scores; the
   // synthesised mask above is inset by the superellipse fill and loses edge marks. Unmeasured on
   // the dev plates until the app-path table runs.
