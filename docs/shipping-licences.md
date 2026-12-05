@@ -68,3 +68,9 @@ Decode and score script (`tools/train/yolox_offline.py`) letterboxes to 512, dec
 After one epoch: objectness max 0.044 across all 5376 anchors, class max 0.63, so nothing survives any threshold and the plate score is 0/0/0. That is expected: the head is re-initialised for one class, so epoch one is warmup. Resume script `tools/train/yolox_resume.py` picks up `latest_ckpt.pth`.
 
 Caution about harnesses: the same script run on the AGPL ONNX gives 57/68/34, not the app's 67/80/24, because the preprocessing differs (ultralytics letterbox versus the app's own). So the YOLOX number from this script is comparable to the 57/68/34 figure, not to the app table. The app-harness number needs a YOLOX decode in the app's ONNX path, which is the next step after training.
+
+### App side: YOLOX decode landed, eval page crashes on the model
+
+`client/src/lib/toothDetector.ts` now reads the export layout from the tensor shape (anchor-first `(1, anchors, 5+nc)` for YOLOX, channel-first `(1, 4+nc+32, anchors)` for Ultralytics) and treats the prototype-mask output as optional, so a detection-only model works and borders come from box edges. `tsc` and the eval build both pass; with no YOLOX model present the app behaves exactly as before. Commit d5cff0f.
+
+Blocker: with the YOLOX ONNX in `dist-eval/models/tooth-detector.onnx` the eval page crashes. Puppeteer reports `Target closed` during `evaluate`, so the renderer died rather than the decode throwing. Candidates to check next: onnxruntime-web wasm with this graph or its 20 MB size, or an op the wasm backend does not implement. Debug by running the model in the page on one still image and reading the page console; if it is memory, try a smaller input or an optimised export.
