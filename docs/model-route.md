@@ -250,3 +250,17 @@ Grid: slack 1.0-1.5 x fill gap 2-8 px. For each plate, the parameters chosen on 
 - tuned (slack 1.0, gap 4 px): 73/84/28
 
 The hit count is identical, so the rule's gain is not tuning-dependent; only the false count moves by two edges.
+
+### Where the app/offline difference on ex6 actually comes from
+
+The wired hybrid scores 8 hits on ex6 at 12 px; the same rule computed offline from the detector boxes scores 11. Diffing the two edge lists mark by mark:
+
+| truth | offline edge | app edge | offline err | app err |
+| --- | --- | --- | --- | --- |
+| 96 | 108 | 109 | 12 | 13 |
+| 384 | 372 | 371 | 12 | 13 |
+| 1044 | 1032 | 1031 | 12 | 13 |
+
+All three sit exactly on the 12 px tolerance offline and one pixel outside it in the app. The app's finder edges land 1 px off the finder-only harness's, so the three marks flip. The remaining ex6 misses (706 at 16 px, 956 at 38 px, 1018 at 14 px) miss in both.
+
+So the 4-hit app/offline gap is tolerance-boundary noise on 1 px of edge placement, not a structural difference in the cap or the fill order. The rule reproduces itself in the app; there is nothing to fix in the ordering.
