@@ -24,7 +24,7 @@ jobs:
           python -c "import torch, torchvision; print('torch', torch.__version__, 'tv', torchvision.__version__)"
           # yolox 0.3.0 pins onnxruntime==1.8.0, which has no wheel for python 3.10, so install the code without deps
           python -m pip install --no-deps --no-build-isolation "yolox==0.3.0"
-          python -m pip install pycocotools onnx onnxruntime opencv-python-headless loguru tqdm thop tabulate pyyaml termcolor
+          python -m pip install pycocotools onnx onnxruntime opencv-python-headless loguru tqdm thop tabulate pyyaml termcolor tensorboard
           python -c "import yolox, onnx, pycocotools; print('deps ok')" 
       - name: pretrained
         run: |
