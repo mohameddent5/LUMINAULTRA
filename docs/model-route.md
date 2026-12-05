@@ -285,3 +285,26 @@ The first and last truth marks of each row are the outer canines and often sit 1
 Widening the fill window past the detector span by 0.25-1.5 median widths: 73/84/28 at 0.25, then 74/85/29 from 0.5 up. One hit bought with one false edge, so it is a wash and it adds a parameter; not adopted.
 
 The remaining recall is limited by the detector boxing the outermost teeth, not by the edge rules. That is a model problem.
+
+### Boundary classifier from licensed masks (CC BY 4.0): trains, does not transfer
+
+Dataset: TeethFrontViewSegmentation v3, exported to /tmp/rf/tfv, 539 images (57 base photos, 18 valid, 8 test, no base-image overlap between splits), per-tooth polygons with anatomical labels. Its own README states `License: CC BY 4.0`, so a model trained on it is shippable with attribution. The dataset itself stays out of git.
+
+Labels built from the masks: positive x where two adjacent tooth masks meet plus the outer edge of each end tooth; negative x inside the row at least 0.45 median widths from every boundary (gum, mid-tooth, lip). Patch is a strip one median tooth wide and the full row height, 32x64 grayscale, per-patch mean/std normalised. Train 8,361 patches (4,889 positive), valid 510.
+
+Small CNN (3 conv, 12/24/32 channels, global average pool), 32 epochs on CPU: valid accuracy 0.959, AUC 0.991.
+
+On the nine dev plates, scoring the wired hybrid's 145 candidate edges: true edges (within 12 px of a mark) median score 0.928, false edges (beyond 20 px) median 0.670, **AUC 0.659**. Gating loses hits faster than false edges at every threshold:
+
+| threshold | hits12/hits20/false |
+| --- | --- |
+| none | 69/83/28 |
+| 0.1 | 66/80/25 |
+| 0.3 | 63/76/19 |
+| 0.5 | 58/72/18 |
+| 0.7 | 51/65/13 |
+| 0.9 | 37/48/7 |
+
+Leave-one-plate-out over the threshold picks 0 on eight plates out of nine (LOPO 67/81/28, worse than no gate). Of the 28 false edges, 18 are inside the annotated span and 10 outside it (row ends past the last mark); the classifier scores both groups at the same median 0.67, so it is not separating "wrong boundary" from "unmarked real boundary" either.
+
+Scripts: tools/boundary/{build_patches,train_bnd,eval_bnd}.py. Data and weights stay in /tmp/rf.
