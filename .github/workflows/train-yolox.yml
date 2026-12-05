@@ -16,13 +16,14 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -V
-          python -m pip install --upgrade pip 2>&1 | tail -3
-          python -m pip install "torch==2.4.1" "torchvision==0.19.1" --index-url https://download.pytorch.org/whl/cpu 2>&1 | tail -15
-          python -c "import torch; print('torch', torch.__version__)"
-          python -m pip install --no-build-isolation "yolox==0.3.0" 2>&1 | tail -25
-          python -m pip install pycocotools onnx onnxruntime opencv-python-headless 2>&1 | tail -10
-          python -c "import yolox, onnx, pycocotools; print('deps ok')" 
+          exec > >(tee /tmp/deps.log) 2>&1
+          python -V; free -m | head -2
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.4.1" "torchvision==0.19.1" --index-url https://download.pytorch.org/whl/cpu || echo "TORCH-FAILED"
+          python -c "import torch; print('torch', torch.__version__)" || echo "TORCH-IMPORT-FAILED"
+          python -m pip install --no-build-isolation "yolox==0.3.0" || echo "YOLOX-FAILED"
+          python -m pip install pycocotools onnx onnxruntime opencv-python-headless || echo "EXTRAS-FAILED"
+          python -c "import yolox, onnx, pycocotools; print('deps ok')" || echo "DEPS-NOT-OK" 
       - name: pretrained
         run: |
           curl -sSL -o /tmp/yolox_tiny.pth https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.pth || true
@@ -48,4 +49,5 @@ jobs:
           path: |
             out/*.onnx
             out/*.log
+            /tmp/deps.log
           if-no-files-found: warn
