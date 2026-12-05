@@ -7,8 +7,7 @@ Labels are YOLO-seg polygon files (class x1 y1 x2 y2 ... normalised). Test-only 
 import os, sys, json, time, argparse, numpy as np, torch
 from PIL import Image, ImageDraw
 import torchvision
-from torchvision.models.detection import (maskrcnn_resnet50_fpn_v2, MaskRCNN_ResNet50_FPN_V2_Weights,
-                                          maskrcnn_mobilenet_v3_large_fpn, MaskRCNN_MobileNet_V3_Large_FPN_Weights)
+from torchvision.models.detection import maskrcnn_resnet50_fpn_v2, MaskRCNN_ResNet50_FPN_V2_Weights
 from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
 from torchvision.models.detection.mask_rcnn import MaskRCNNPredictor
 from torchvision.transforms import functional as F
@@ -74,6 +73,30 @@ def collate(batch):
     return tuple(zip(*batch))
 
 
+def eval_val(root, model, max_imgs=18):
+    model.eval()
+    ds = TeethSeg(root, 'val')
+    ious = []
+    for i in range(min(len(ds), max_imgs)):
+        im, tgt = ds[i]
+        with torch.no_grad():
+            out = model([im])[0]
+        pm = out['masks'].numpy()[:, 0] > 0.5
+        gm = tgt['masks'].numpy().astype(bool)
+        if len(pm) == 0:
+            continue
+        for g in gm:
+            best = 0.0
+            for q in pm:
+                inter = np.logical_and(g, q).sum(); uni = np.logical_or(g, q).sum()
+                best = max(best, inter / max(uni, 1))
+            ious.append(best)
+    model.train()
+    if not ious:
+        return 0.0, 0.0, 0
+    return float(np.mean(ious)), float(np.mean([v > 0.5 for v in ious])), len(ious)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.environ.get('DATA', 'data'))
@@ -91,11 +114,9 @@ def main():
     print('images', len(ds), 'size', S, flush=True)
     dl = torch.utils.data.DataLoader(ds, batch_size=a.batch, shuffle=True, collate_fn=collate, num_workers=0)
 
-    arch = os.environ.get('ARCH', 'mobilenet')
-    if arch == 'resnet50':
-        model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.DEFAULT)
-    else:
-        model = maskrcnn_mobilenet_v3_large_fpn(weights=MaskRCNN_MobileNet_V3_Large_FPN_Weights.DEFAULT)
+    arch = os.environ.get('ARCH', 'resnet50')
+    # torchvision 0.19.1 on the runner does not export maskrcnn_mobilenet_v3_large_fpn, so resnet50 only
+    model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.DEFAULT)
     print('arch', arch, flush=True)
     # swap the COCO 91-class heads for two classes (background, tooth) and keep the pretrained backbone
     model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, 2)
@@ -105,7 +126,11 @@ def main():
     opt = torch.optim.SGD(params, lr=a.lr, momentum=0.9, weight_decay=5e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, a.epochs * max(1, len(dl))))
     t0 = time.time()
+    max_min = float(os.environ.get('MAX_MIN', '240'))
     for ep in range(a.epochs):
+        if (time.time() - t0) / 60 > max_min:
+            print('budget %.0f min reached, stopping' % max_min, flush=True)
+            break
         acc, n = 0.0, 0
         for imgs, targets in dl:
             loss = model(list(imgs), list(targets))
@@ -121,6 +146,8 @@ def main():
                 print('ep %d step %d loss %.3f sec %.0f' % (ep + 1, n, acc / n, time.time() - t0), flush=True)
         print('epoch %d done loss %.3f sec %.0f' % (ep + 1, acc / max(1, n), time.time() - t0), flush=True)
         torch.save({'model': model.state_dict(), 'epoch': ep + 1}, os.path.join(a.out, 'maskrcnn.pth'))
+        mi, m50, nm = eval_val(a.root, model)
+        print('epoch %d val mask IoU mean %.3f share>0.5 %.3f (%d GT)' % (ep + 1, mi, m50, nm), flush=True)
     print('done', flush=True)
 
 

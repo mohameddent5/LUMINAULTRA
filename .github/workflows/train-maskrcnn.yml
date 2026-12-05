@@ -27,11 +27,12 @@ jobs:
       - name: train
         env:
           DATA: /tmp/yds
-          ARCH: mobilenet
-          SIZE: '384'
+          ARCH: resnet50
+          SIZE: '320'
           BATCH: '2'
-          EPOCHS: '8'
+          EPOCHS: '3'
           LR: '0.005'
+          MAX_MIN: '230'
         run: |
           exec > >(tee /tmp/train.log) 2>&1
           python tools/train/maskrcnn_ci_train.py
