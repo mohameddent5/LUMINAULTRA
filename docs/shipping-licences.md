@@ -1,0 +1,50 @@
+# Licence chain for shipping
+
+Checked 2026-12-05 against the artefacts on disk and the projects' own pages. This decides whether the app can be sold closed-source.
+
+## What the current detector is
+
+- Training script: `~/models/tfv3/ft3.py`, loads `/tmp/yw/yolo26n-seg.pt` through `ultralytics.YOLO`.
+- Training log records `model=/tmp/yw/yolo26n-seg.pt`, `pretrained=True`, "Transferred 830/844 items from pretrained weights".
+- So `~/models/tfv3/epoch3.onnx` is a fine-tune of an Ultralytics YOLO26n-seg checkpoint, made with the Ultralytics trainer.
+
+## Licence of each piece
+
+| piece | licence | evidence |
+| --- | --- | --- |
+| ultralytics package (trainer) | AGPL-3.0 | installed 8.4.227, `importlib.metadata` licence `AGPL-3.0`, classifier "GNU Affero General Public License v3 or later" |
+| YOLO26n-seg pretrained checkpoint | AGPL-3.0, or paid Ultralytics Enterprise licence | distributed by that package; same terms as the code |
+| tfv3 / tfv4 weights | AGPL-derived | fine-tune of the above with the above trainer |
+| TeethFrontViewSegmentation v3 data | CC BY 4.0 | dataset's own `README.dataset.txt`: "License: CC BY 4.0" |
+| MobileSAM (finder) | Apache-2.0, HF export card MIT | `dist-eval/models/MOBILESAM_LICENSE.txt` vendored in the repo |
+| torchvision | BSD | `torchvision-0.29.2.dist-info/METADATA`: "License: BSD" |
+| RT-DETR (lyuwenyu/RT-DETR) | Apache-2.0 | repo licence, checked at source |
+| YOLOX (Megvii-BaseDetection/YOLOX) | Apache-2.0 | repo licence, checked at source |
+
+## Data provenance: settled
+
+All 539 images in `/tmp/rf/yds` are byte-identical (md5) to the 539 images in the TeethFrontViewSegmentation v3 export, 539 of 539 with no leftovers on either side. The `yds` labels are the YOLO conversion of that export's COCO polygons. So the detector was trained on the CC BY 4.0 set, with attribution, and the data is not a licence problem.
+
+## What that means for selling
+
+The detector weights cannot ship in a closed product as they stand: they are AGPL-derived twice over, through the checkpoint and through the trainer. Two routes:
+
+1. Buy an Ultralytics Enterprise licence. Cost unknown here; do not quote a price without a quote from them.
+2. Retrain on a permissive chain: a permissively licensed trainer with permissive pretrained weights, on the CC BY 4.0 data. Nothing else in the app changes; the detector call site already takes an ONNX.
+
+## The permissive chain, priced
+
+Closest to the recipe that worked, and the one I would try first:
+
+- YOLOX (Apache-2.0) with its COCO-pretrained checkpoint (published by the same project under the same licence), fine-tuned on the TeethFrontView set.
+- Same shape as tfv3: single-stage, 512 px input, small model, ONNX export, drop into `dist-eval/models/tooth-detector.onnx`.
+
+Why not the others: torchvision Mask R-CNN (BSD) is clean but a two-stage model is far slower on this CPU; RT-DETR (Apache-2.0) is clean but heavier to train and to export. Both stay on the table if YOLOX disappoints.
+
+Effort: a training script and export, then measurement in the same harness. Training on this one-core box is the cost: roughly seven minutes per epoch at 512 px for a model this size, so ten epochs is a little over an hour per attempt. Quality is unknown until measured against the 67/80 baseline; COCO-pretrained features are the reason to expect it can be close.
+
+## Standing rules this does not change
+
+- AGPL-derived weights stay test-only: never in git, `client/public`, or Pages.
+- The CC BY 4.0 dataset itself stays out of git.
+- Attribution for the CC BY 4.0 data goes in a NOTICE file when it ships.
