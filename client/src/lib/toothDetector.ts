@@ -38,7 +38,7 @@ function iou(a: DetBox, b: DetBox): number {
 }
 
 /** conf 0.6 and class-agnostic NMS at 0.7: 0.6 is where the dev plates peak offline (0.25 keeps too many boxes and triples the false edges). */
-export async function detectTeeth(src: HTMLCanvasElement | OffscreenCanvas, size = 640, conf = 0.6, nmsIou = 0.7): Promise<DetResult> {
+export async function detectTeeth(src: HTMLCanvasElement | OffscreenCanvas, size = 512, conf = 0.6, nmsIou = 0.7): Promise<DetResult> {
   const t0 = performance.now();
   const s = await load();
   const tLoaded = performance.now();

@@ -164,3 +164,11 @@ For each plate, pick the conf that maximises 12 px hits on the other eight, then
 - tuned on all nine at 0.6: 67/80/24
 
 So the tuned number is optimistic by 6 hits and 10 false edges. The app path at a single fixed conf 0.6 gives 61/76/12, i.e. the same held-out hit level as LOPO and a much lower false count. Report the tuned number only beside the LOPO one.
+
+### Where the app path still differs from offline (conf 0.6, 9 dev plates)
+
+App teeth per plate against offline detector-only at the same conf: ex2 8 vs 6, ex4 5 vs 8, ex5 5 vs 6, ex6 8 vs 15, ex7 7 vs 8, ex8 6 vs 6, ex9 5 vs 5, ex10 5 vs 8, ex12 8 vs 7. The app keeps fewer teeth on most plates, so it produces fewer edges: 61/76/12 against the offline 67/80/24, trading 6 hits for 12 fewer false edges.
+
+The app's conf parameter is not a lever in the current range: 0.35 and 0.6 give identical boxes on all nine plates (61/76/12 both). Lowering to 0.25 does change them (66/80/55), so the detections sit between 0.25 and 0.35 and everything above that is the same set.
+
+Next: instrument the app's detector stage in detector-only mode (raw, dedup, row, sliverfree counts per plate) and compare with the offline counts on ex6, where the app keeps 8 teeth against the offline 15. The difference is in the app's NMS/dedup stage, not in conf or in the border source.
