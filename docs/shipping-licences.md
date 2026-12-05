@@ -48,3 +48,13 @@ Effort: a training script and export, then measurement in the same harness. Trai
 - AGPL-derived weights stay test-only: never in git, `client/public`, or Pages.
 - The CC BY 4.0 dataset itself stays out of git.
 - Attribution for the CC BY 4.0 data goes in a NOTICE file when it ships.
+
+## YOLOX fine-tune: running, and what the CPU needed
+
+Setup: YOLOX 0.3.0 (Apache-2.0), COCO-pretrained `yolox_tiny.pth` from the project's own release, YOLOX-tiny geometry (depth 0.33, width 0.375), 512 px input, one class, mosaic and mixup off, scale 0.3-1.0, hsv 0.3, flip 0.5, translate 0.1, 12 epochs, batch 2, AdamW defaults from the exp.
+
+Data: `/tmp/yoloxdata/teeth` built from the TeethFrontView v3 COCO annotations (513 train images, 11,109 boxes; 18 val, 414 boxes), category id 1 `tooth`. Box-only, which is what the app uses.
+
+YOLOX 0.3.0 assumes a GPU throughout, so a CPU box needs these shims in the training script (`tools/train/yolox_train.py`): stub `torchvision` and `torch.utils.tensorboard` at import (both are broken or absent here), no-op `torch.cuda.set_device`, `torch.cuda.Stream`/`current_stream`/`stream`, `torch.cuda.synchronize`, identity `Tensor.cuda` and `Module.cuda`, no-op `Tensor.record_stream`, `Trainer.device = 'cpu'` after construction (the class hardcodes `cuda:<rank>`), and `args.logger = 'tensorboard'` pointing at the stub writer. COCO eval is skipped (`eval_interval` 1000) because it needs torchvision NMS; the app harness is the evaluator anyway.
+
+Speed on this box: 1.33 s/iteration, 257 iterations per epoch, about 5.7 minutes per epoch, checkpoint every epoch.
