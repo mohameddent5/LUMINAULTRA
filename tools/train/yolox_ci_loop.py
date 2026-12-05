@@ -85,6 +85,10 @@ def augment(samples):
     if rng.rand() < 0.5:
         a = a[:, ::-1, :].copy()
         boxes = [[0.0, S - b[3], b[1], S - b[2], b[4]] for b in boxes]
+    # YOLOX's head reads label columns 1:5 as cx, cy, w, h in pixels (yolo_head.get_losses line 299),
+    # not x1, y1, x2, y2: passing xyxy trained the box branch to regress w = x2 and h = y2, which is why
+    # every prediction came out ~300 px wide.
+    boxes = [[b[0], (b[1] + b[3]) / 2.0, (b[2] + b[4]) / 2.0, b[3] - b[1], b[4] - b[2]] for b in boxes]
     return a.transpose(2, 0, 1), boxes
 
 

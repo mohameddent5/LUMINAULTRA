@@ -41,13 +41,21 @@ jobs:
       - name: train
         env:
           BATCH: '8'
-          EPOCHS: '100'
+          EPOCHS: '4'
           LR: '0.00125'
           MOSAIC: '0.3'
           DATA: data
         run: |
           exec > >(tee /tmp/train.log) 2>&1
           python tools/train/yolox_ci_loop.py
+      - name: eval
+        if: always()
+        env:
+          OVERLAY_DIR: out
+        run: |
+          unzip -q tools/train/data/teethfrontview_coco.zip -d /tmp/pkg
+          python tools/train/iou_check.py out/yolox_ci_512.onnx 512 0.1 24 2>&1 | tail -20 || true
+          python tools/train/val_eval.py out/yolox_ci_512.onnx 512 0.3 2>&1 | tail -5 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -55,6 +63,7 @@ jobs:
           path: |
             out/*.onnx
             out/*.pth
+            out/*.png
             out/*.log
             /tmp/deps.log
             /tmp/train.log
