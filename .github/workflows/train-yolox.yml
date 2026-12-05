@@ -41,7 +41,9 @@ jobs:
           BATCH: '8'
           EPOCHS: '30'
           DATA: data
-        run: python tools/train/yolox_ci_train.py
+        run: |
+          exec > >(tee /tmp/train.log) 2>&1
+          python tools/train/yolox_ci_train.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -50,4 +52,5 @@ jobs:
             out/*.onnx
             out/*.log
             /tmp/deps.log
+            /tmp/train.log
           if-no-files-found: warn
