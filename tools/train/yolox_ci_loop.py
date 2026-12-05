@@ -106,8 +106,18 @@ for a in ann['annotations']:
         continue
     x, y, w, h = a['bbox']
     by[names[a['image_id']]].append([0.0, x, y, x + w, y + h])
-items = [(f'{DATA}/train2017/{n}', b) for n, b in by.items() if os.path.exists(f'{DATA}/train2017/{n}')]
-print('train images', len(items), 'mosaic prob', MOSAIC, flush=True)
+# 4.1% of the boxes are oversized: their median is 108x151 px at 512 against 58x69 for a tooth, they sit
+# in 40% of the images, and on a training image the strongest predictions match them, not the teeth. Drop
+# anything wider or taller than MAXWH so the model learns one box per tooth.
+MAXWH = float(os.environ.get('MAXWH', '150'))
+kept = dropped = 0
+for n, b in list(by.items()):
+    keep = [x for x in b if (x[3] - x[1]) <= MAXWH and (x[4] - x[2]) <= MAXWH]
+    dropped += len(b) - len(keep)
+    kept += len(keep)
+    by[n] = keep
+items = [(f'{DATA}/train2017/{n}', b) for n, b in by.items() if b and os.path.exists(f'{DATA}/train2017/{n}')]
+print('train images', len(items), 'boxes kept', kept, 'oversized dropped', dropped, 'mosaic prob', MOSAIC, flush=True)
 
 opt = torch.optim.SGD(model.parameters(), lr=LR, momentum=0.9, weight_decay=5e-4, nesterov=True)
 sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, EPOCHS))
