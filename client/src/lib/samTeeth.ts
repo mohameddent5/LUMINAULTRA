@@ -930,8 +930,9 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
-  const hybridOn = () => detectorEnabled() && (globalThis as { __detMode?: string }).__detMode !== "A";
-  if (detectorEnabled() && (globalThis as { __detMode?: string }).__detMode === "A") {
+  const detModeA = () => (globalThis as { __detMode?: string }).__detMode === "A" || /[?&]detmode=A\b/.test(globalThis.location?.search ?? "");
+  const hybridOn = () => detectorEnabled() && !detModeA();
+  if (detectorEnabled() && detModeA()) {
     try { const dt = await detectorTeeth(canvas, 512); if (dt && dt.count >= 3) return dt as unknown as SamTeeth; } catch { /* no model file or runtime error: fall through to the finder */ }
   }
   const first = await samTeeth(canvas, roi, onProgress, mouth);
