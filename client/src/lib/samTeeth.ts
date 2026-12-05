@@ -929,12 +929,54 @@ function mergeExtra(a: SamTeeth, b: SamTeeth): SamTeeth {
   perfLog(`enhanced merge added ${add.length} tooth/teeth`);
   return { ...a, labels, count: recs.length, boxes: recs.map((r) => r.bx), borders: groups.map((g) => g.reduce((p, q) => p + q, 0) / g.length) };
 }
+/** EXPERIMENT (revert before any deploy): adds teeth a row-band pass found that sit clear of every tooth already found,
+ * anywhere in the row, not only at the ends. Width, row and overlap limits are the same as mergeExtra. */
+function mergeRow(a: SamTeeth, b: SamTeeth): SamTeeth {
+  if (a.w !== b.w || a.h !== b.h || !a.boxes.length) return a;
+  const medW = [...a.boxes].map((x) => x.x1 - x.x0).sort((p, q) => p - q)[Math.floor(a.boxes.length / 2)];
+  const rowY0 = Math.min(...a.boxes.map((x) => x.y0)), rowY1 = Math.max(...a.boxes.map((x) => x.y1));
+  const add: number[] = [];
+  b.boxes.forEach((bx, i) => {
+    const w = bx.x1 - bx.x0;
+    if (w < 0.35 * medW || w > 1.5 * medW) return;
+    const cy = (bx.y0 + bx.y1) / 2;
+    if (cy < rowY0 - 0.15 * (rowY1 - rowY0) || cy > rowY1 + 0.15 * (rowY1 - rowY0)) return;
+    for (const ab of a.boxes) { const ov = Math.min(ab.x1, bx.x1) - Math.max(ab.x0, bx.x0); if (ov > 0.25 * Math.min(w, ab.x1 - ab.x0)) return; }
+    for (const j of add) { const o = b.boxes[j]; const ov = Math.min(o.x1, bx.x1) - Math.max(o.x0, bx.x0); if (ov > 0.25 * Math.min(w, o.x1 - o.x0)) return; }
+    add.push(i);
+  });
+  if (!add.length) return a;
+  const recs = a.boxes.map((bx, i) => ({ bx, src: a, id: i + 1 })).concat(add.map((i) => ({ bx: b.boxes[i], src: b, id: i + 1 })));
+  recs.sort((p, q) => p.bx.x0 - q.bx.x0);
+  const labels = new Int32Array(a.labels.length);
+  recs.forEach((r, k) => { const L = r.src.labels; for (let p = 0; p < L.length; p++) if (L[p] === r.id && !labels[p]) labels[p] = k + 1; });
+  const ext = recs.flatMap((r) => [r.bx.x0, r.bx.x1]).sort((p, q) => p - q);
+  const tol = 6 * (a.w / 1280);
+  const groups: number[][] = [];
+  for (const x of ext) { if (groups.length && x - groups[groups.length - 1][groups[groups.length - 1].length - 1] <= tol) groups[groups.length - 1].push(x); else groups.push([x]); }
+  perfLog(`row-band merge added ${add.length} tooth/teeth`);
+  return { ...a, labels, count: recs.length, boxes: recs.map((r) => r.bx), borders: groups.map((g) => g.reduce((p, q) => p + q, 0) / g.length) };
+}
+
 export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
   (globalThis as { __samPerf?: string[] }).__samPerf = [];
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
   const first = await samTeeth(canvas, roi, onProgress, mouth);
+  // EXPERIMENT (revert before any deploy): a second pass on the row band the first pass found, then a conservative merge.
+  if (first && first.count >= 3 && underBudget()) {
+    const y0 = Math.min(...first.boxes.map((b) => b.y0)), y1 = Math.max(...first.boxes.map((b) => b.y1));
+    const pad = Math.round(0.18 * (y1 - y0));
+    const by = Math.max(0, Math.round(y0) - pad), bh = Math.min(canvas.height - by, Math.round(y1 - y0) + 2 * pad);
+    if (bh > 0.15 * canvas.height) {
+      onProgress?.(1.2);
+      try {
+        const band = await samTeeth(canvas, { x: 0, y: by, w: canvas.width, h: bh }, undefined, mouth);
+        if (band) return mergeRow(first, band);
+      } catch { /* keep the first result */ }
+    }
+  }
   if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
     const g = globalThis as { __enh?: number }; g.__enh = 1;
     try { const e = await samTeeth(canvas, roi); if (e) return mergeExtra(first, e); } catch { /* keep the first result */ } finally { g.__enh = 0; }
