@@ -64,9 +64,9 @@ tr.device = 'cpu'
 tr.train()
 
 # export the final checkpoint to ONNX so the artifact is self-contained
-ck = os.path.join('/tmp', exp.exp_name, 'latest_ckpt.pth')
-if not os.path.exists(ck):
-    ck = os.path.join(os.getcwd(), exp.exp_name, 'latest_ckpt.pth')
+import glob
+cands = sorted(glob.glob('**/latest_ckpt.pth', recursive=True), key=os.path.getmtime, reverse=True)
+ck = cands[0] if cands else 'missing'
 print('checkpoint', ck, os.path.exists(ck), flush=True)
 model = exp.get_model()
 sd = torch.load(ck, map_location='cpu')['model']

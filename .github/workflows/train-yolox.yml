@@ -17,6 +17,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install yolox==0.3.0 pycocotools onnx onnxruntime opencv-python-headless
+      - name: pretrained
+        run: |
+          curl -sSL -o /tmp/yolox_tiny.pth https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.pth || true
+          ls -l /tmp/yolox_tiny.pth || echo "no pretrained weights, will train from scratch"
       - name: data
         run: |
           mkdir -p data/train2017 data/val2017 data/annotations
