@@ -1,4 +1,4 @@
-# Contour API, version 1.0.0
+# Contour API, version 1.1.0
 
 This is the seam between the app and whatever produces the contour. It is written down and versioned
 because the thing behind it is temporary and the interface is not: today the Python chain answers it,
@@ -34,11 +34,14 @@ Response, `200`, `application/json`, schema in `shared/contour-api.v1.json`:
 
 ```json
 {
-  "api_version": "1.0.0",
+  "api_version": "1.1.0",
   "request_id": "req_...",
   "engine": { "kind": "chain", "name": "final_inv", "version": "1.0.0", "commit": "765ad94" },
   "image": { "width": 1280, "height": 640 },
   "calibration": { "mm_per_px": 0.02612, "source": "labelled", "plate": "c4278a6f" },
+  "role": "measure",
+  "role_reason": "This photograph can be measured: the arch is readable and at least one tooth has its cervical margin and its incisal edge in the frame.",
+  "refusals": [],
   "teeth": [
     {
       "id": "t1",
@@ -82,6 +85,18 @@ Response, `200`, `application/json`, schema in `shared/contour-api.v1.json`:
   "notes": ["the top edge is the cervical margin, about a millimetre apical to the free gingival margin"]
 }
 ```
+
+## Role and refusals (1.1.0)
+
+A photograph is either measurable, design-only, or unusable, and the response says which and why.
+`role` is `measure`, `design` or `none`; `role_reason` is one sentence written for a dentist standing
+with a phone, not for a log; `refusals` carries what is missing and what to do about it. A design-only
+photograph is half the input, not an error: a smile design needs a retracted or lip-lifted frontal for
+measurement and a smile photograph for design. When `role` is not `measure`, no margin is drawn, no
+pair is compared, and the app says so plainly.
+
+Unknown arch refuses. If the arch cannot be read, no margin is drawn, because a margin walked the wrong
+way round on a view from below is a confident line in the gum.
 
 ## What the app may rely on
 

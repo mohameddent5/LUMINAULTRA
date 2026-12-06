@@ -75,7 +75,9 @@ def run_image(im, plate=None, mmpp=None, errpx=None, arch_hint=None, allow_scale
     fc=find5(clean); foundx=sorted(c['x'] for ar in fc['arches'] for c in ar['contacts'])
     sp=[b-a_ for a_,b in zip(foundx[:-1],foundx[1:])]
     if mmpp is None and allow_scale_fallback: mmpp=scale_from(sp) or None
-    out=dict(plate=plate,arch=arch,mmpp=mmpp,errpx=errpx,contacts=foundx,teeth=[])
+    arch_known = arch in ('upper','lower')
+    out=dict(plate=plate,arch=arch,arch_known=arch_known,enamel_cov=float(np.mean(em)),
+             mmpp=mmpp,errpx=errpx,contacts=foundx,teeth=[])
     spans=[(int(foundx[i]),int(foundx[i+1])) for i in range(len(foundx)-1)]
     # the contact nearest the midline is the tooth's mesial contact, so its distal contact is the far side
     mids=sorted(set([a for a,b in spans]+[b for a,b in spans]))

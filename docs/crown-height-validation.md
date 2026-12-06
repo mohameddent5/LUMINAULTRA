@@ -298,6 +298,37 @@ clear the 40 px floor, and the ratio is then the test of whether the view was sq
 is evidence against the chain on close-up plates; it is evidence that a phone selfie is a different
 problem, and that the first thing to build for it is arch and orientation, not a better margin.
 
+## What a refusal says, and what the regime is
+
+The honest headline of the hold-out: the chain works in the regime its thresholds were set in, which is
+a close-up where the mouth fills the frame and the gum is visible, and it refuses outside that regime.
+That is a limitation, and it is better stated as one than discovered by a patient.
+
+A refusal is part of the product, so it is written the way it would be said across a chair. Not "no
+pair of embrasures found" but what is missing and what to do about it:
+
+- teeth too small in the frame: "This is a photograph of a face, not of a mouth: at this distance the
+  teeth are too small for me to place the embrasures between them, and I would rather say that than
+  guess." What to do: move in until the front teeth fill the frame, keep the camera square on, lift the
+  lip clear of the gum.
+- the arch cannot be read: "usable for design, not for measurement: I cannot tell whether this is the
+  upper or the lower arch, and a margin drawn the wrong way round is worse than no margin." What to do:
+  shoot the smile square on with the upper teeth and the lip line both in frame.
+- the cervical margin is not in the frame: "usable for design, not for measurement: the cervical margin
+  is not in the frame, so what is photographed is a smile and not a crown." What to do: shoot again with
+  the lip lifted clear of the gum.
+
+So a photograph has a role, and the API says which one it can serve and why: `measure`, `design` or
+`none`. A design-only photograph is not a failure, it is half the input, which is how a smile design
+actually works: a retracted or lip-lifted frontal for measurement, a smile photograph for design. The
+page says that plainly instead of showing an error.
+
+Unknown arch now refuses rather than defaulting. The arch used to be read from the ink on the reference
+plates and to default to upper when there was no ink, which on a view from below walks the margin away
+from the tooth and draws a confident line in the gum. Until the arch can be read reliably from the
+incisal curve and the lip line, unknown means no margin is drawn and the tooth keeps its width and its
+span only.
+
 ## Resolution floor
 
 A tooth span under about 40 px cannot represent 0.3 mm. e1618ec4 and aff43226 fail it and stay in

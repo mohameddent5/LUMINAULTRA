@@ -2,7 +2,8 @@
 
 The contract is docs/contour-api-v1.md and shared/contour-api.v1.json. Nothing here decides how a
 number is measured; it reads the chain's own row set (final_inv.run_image) and shapes it into the
-response. Millimetres exist only when the caller hands in a labelled calibration.
+response. Millimetres exist only when a calibration is handed in, and the calibration says whether it
+is labelled or paper-anchored.
 """
 import sys, os, json, uuid, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -10,7 +11,7 @@ import numpy as np
 from PIL import Image
 import final_inv as FI
 
-API_VERSION = "1.0.0"
+API_VERSION = "1.1.0"
 TOL_MM = 0.5
 TOL_BASIS = ("half a millimetre between the two central incisors' incisal edges, the difference "
              "usually taken as imperceptible; a stated assumption, not a measurement")
@@ -23,6 +24,15 @@ def engine():
     except Exception:
         pass
     return {"kind": "chain", "name": "final_inv", "version": "1.0.0", "commit": commit}
+
+def _calib(mmpp, plate, source, basis):
+    if mmpp is None:
+        return {"mm_per_px": None, "source": "none", "basis": "no calibration on this photograph", "plate": plate}
+    if basis is None:
+        basis = ("paper crown width divided by the measured pixel span of the widest tooth: the proportions and "
+                 "the left-right difference are measured, the absolute millimetres are paper millimetres until a "
+                 "known-size object is in the frame")
+    return {"mm_per_px": mmpp, "source": source or "inferred", "basis": basis, "plate": plate}
 
 def _contour(x0, x1, curve, inc):
     pts = []
@@ -46,17 +56,46 @@ def _height_at(x0, curve, inc):
         if best is None or h > best[0]: best = (h, x0 + j, y, i)
     return best
 
-def analyze(im, mmpp=None, plate=None):
+def _role(r, teeth):
+    """What this photograph can serve, said the way you would say it across a chair."""
+    arch_known = bool(r.get("arch_known"))
+    if not teeth:
+        cov = float(r.get("enamel_cov") or 0.0)
+        if cov > 0.15:
+            return ("none",
+                    "This is a photograph of a face, not of a mouth: at this distance the teeth are too small for me to place the embrasures between them, and I would rather say that than guess.",
+                    [{"missing": "a close-up: the teeth fill too little of the frame to find the contacts between them",
+                      "what_to_do": "Move in until the front teeth fill the frame, keep the camera square on, and lift the lip clear of the gum so the gum line is in the picture."}])
+        return ("none",
+                "I cannot find a tooth in this photograph, so there is nothing to measure and nothing to draw.",
+                [{"missing": "teeth large enough to place the embrasures",
+                  "what_to_do": "Take it closer, with the mouth filling the frame and the teeth in focus."}])
+    if not arch_known:
+        return ("design",
+                "This photograph is usable for design. It is not usable for measurement: I cannot tell whether this is the upper or the lower arch, and a margin drawn the wrong way round is worse than no margin.",
+                [{"missing": "the arch, and with it the direction of the margin",
+                  "what_to_do": "Shoot the smile square on with the upper teeth and the lip line both in frame, or send a retracted view where the incisal edge is clearly the near edge."}])
+    if all(t["height"]["height_px"] is None and t["height"]["primary_mm"] is None for t in teeth):
+        return ("design",
+                "This photograph is usable for design. It is not usable for measurement: the cervical margin is not in the frame, so what is photographed is a smile and not a crown.",
+                [{"missing": "the cervical margin",
+                  "what_to_do": "Shoot again with the lip lifted clear of the gum, so the gum line and the incisal edge are both visible on the same tooth."}])
+    return ("measure",
+            "This photograph can be measured: the arch is readable and at least one tooth has its cervical margin and its incisal edge in the frame.", [])
+
+def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
     r = FI.run_image(im, plate=plate, mmpp=mmpp, errpx=None, allow_scale_fallback=False)
-    teeth, excluded, flags_all = [], [], []
+    arch_known = bool(r.get("arch_known"))
+    calib = _calib(mmpp, plate, calib_source, calib_basis)
     if r.get("note"):
-        return {
-            "api_version": API_VERSION, "request_id": "req_" + uuid.uuid4().hex[:16], "engine": engine(),
-            "image": {"width": im.size[0], "height": im.size[1]},
-            "calibration": {"mm_per_px": mmpp, "source": "labelled" if mmpp else "none", "plate": plate},
-            "teeth": [], "pairs": [], "excluded": [], "unmeasured": [{"name": "any tooth", "reason": r["note"]}],
-            "notes": ["nothing was measured on this photograph: " + r["note"]],
-        }
+        return {"api_version": API_VERSION, "request_id": "req_" + uuid.uuid4().hex[:16], "engine": engine(),
+                "image": {"width": im.size[0], "height": im.size[1]}, "calibration": calib,
+                "role": "none",
+                "role_reason": "I cannot find a tooth in this photograph, so there is nothing to measure and nothing to draw.",
+                "refusals": _role(r, [])[2],
+                "teeth": [], "pairs": [], "excluded": [], "unmeasured": [{"name": "any tooth", "reason": r["note"]}],
+                "notes": ["nothing was measured on this photograph"]}
+    teeth, excluded, flags_all = [], [], []
     for k, t in enumerate(r["teeth"]):
         if "excluded" in t:
             excluded.append({"span_px": [t["x0"], t["x1"]], "reason": t["excluded"]}); continue
@@ -65,74 +104,81 @@ def analyze(im, mmpp=None, plate=None):
         curve, inc = t.get("margin_curve"), t.get("incisal")
         ms = t.get("margin_src") or {}
         top = _height_at(x0, curve, inc)
-        flags = list(t.get("flags") or [])
-        flags_all += flags
-        teeth.append({
-            "id": "t%d" % (k + 1),
-            "arch": r.get("arch") or "unknown",
-            "span_px": [x0, x1],
-            "width_px": t["w_px"],
-            "width_mm": t.get("w_mm"),
+        flags = list(t.get("flags") or []); flags_all += flags
+        has_mm = mmpp is not None
+        tooth = {
+            "id": "t%d" % (k + 1), "arch": r.get("arch") or "unknown", "span_px": [x0, x1],
+            "width_px": t["w_px"], "width_mm": t.get("w_mm"),
             "class": {"value": t["cls"], "basis": "nearest paper apparent width, then the width ladder",
                       "paper_width_mm": t.get("paper_w")},
-            "contour": _contour(x0, x1, curve, inc),
+            "contour": _contour(x0, x1, curve, inc) if arch_known else None,
             "margin": {
-                "curve": [[x0 + j, y] for j, y in enumerate(curve)] if curve else [],
-                "columns": {"measured": ms.get("measured", 0), "mirrored": ms.get("mirrored", 0), "paper": ms.get("none", 0)},
-                "zenith_frac_from_distal": 0.375,
-                "exponent": (t.get("margin_final") or {}).get("p"),
-                "residual_px": (t.get("margin_final") or {}).get("resid_px"),
-                "source": "measured on this tooth, then the partner across the midline scaled by the pair width ratio, then the paper scallop",
+                "curve": ([[x0 + j, y] for j, y in enumerate(curve)] if curve else []) if arch_known else [],
+                "columns": ({"measured": ms.get("measured", 0), "mirrored": ms.get("mirrored", 0), "paper": ms.get("none", 0)}
+                            if arch_known else {"measured": 0, "mirrored": 0, "paper": 0}),
+                "zenith_frac_from_distal": 0.375 if arch_known else None,
+                "exponent": ((t.get("margin_final") or {}).get("p") if arch_known else None),
+                "residual_px": ((t.get("margin_final") or {}).get("resid_px") if arch_known else None),
+                "source": ("measured on this tooth, then the partner across the midline scaled by the pair width ratio, then the paper scallop"
+                           if arch_known else "not drawn: the arch is unknown, so the margin direction is unknown"),
             },
             "height": {
-                "primary_mm": t.get("contig_mm"),
-                "primary_basis": "median of the per-column margin height over the columns that carry a measurement" if mmpp else "no labelled calibration on this photograph, so no millimetres",
-                "cross_check_mm": t.get("derived_mm"),
+                "primary_mm": (t.get("contig_mm") if has_mm else None) if arch_known else None,
+                "primary_basis": ("median of the per-column margin height over the columns that carry a measurement" if has_mm
+                                  else "no calibration on this photograph, so no millimetres: read the pixel fields") if arch_known else "not measured: the arch is unknown",
+                "cross_check_mm": (t.get("derived_mm") if has_mm else None) if arch_known else None,
                 "cross_check_basis": "width x paper height/width ratio, paper spread and contact error in quadrature",
-                "spread_mm": t.get("spread_mm"),
-                "diff_mm": None if t.get("contig_mm") is None or t.get("derived_mm") is None else round(t["contig_mm"] - t["derived_mm"], 2),
-                "flagged": bool(abs((t.get("contig_mm") or 0) - (t.get("derived_mm") or 0)) > (t.get("spread_mm") or 0)) if t.get("contig_mm") is not None else True,
-                "height_px": None if top is None else round(top[0], 1),
-                "at_px": None if top is None else [top[1], top[3], top[2]],
+                "spread_mm": (t.get("spread_mm") if has_mm else None) if arch_known else None,
+                "diff_mm": ((None if (t.get("contig_mm") is None or t.get("derived_mm") is None) else round(t["contig_mm"] - t["derived_mm"], 2)) if has_mm else None) if arch_known else None,
+                "primary_px": t.get("contig_px") if arch_known else None,
+                "cross_check_px": t.get("derived_px") if arch_known else None,
+                "spread_px": t.get("spread_px") if arch_known else None,
+                "diff_px": (None if (t.get("contig_px") is None or t.get("derived_px") is None) else round(t["contig_px"] - t["derived_px"], 1)) if arch_known else None,
+                "flagged": (bool(abs(t["contig_px"] - t["derived_px"]) > t["spread_px"]) if (t.get("contig_px") is not None and t.get("derived_px") is not None and t.get("spread_px") is not None) else True) if arch_known else True,
+                "height_px": (None if top is None else round(top[0], 1)) if arch_known else None,
+                "at_px": (None if top is None else [top[1], top[3], top[2]]) if arch_known else None,
             },
             "flags": flags,
-        })
+        }
+        teeth.append(tooth)
     pairs = []
     for a, b in zip(teeth, teeth[1:]):
         if a["span_px"][1] != b["span_px"][0]: continue
         ga, gb = a["height"]["primary_mm"], b["height"]["primary_mm"]
-        if ga is None or gb is None:
+        if ga is None or gb is None or mmpp is None:
             pairs.append({"teeth": [a["id"], b["id"]], "gap_mm": None, "verdict": "unmeasured",
-                          "expected": "a near mirror pair should read a near mirror height",
-                          "proposal": None, "tolerance_mm": TOL_MM, "tolerance_basis": TOL_BASIS})
-            continue
-        gap = round(abs(ga - gb), 2)
-        short = a if ga < gb else b
+                          "expected": "a near mirror pair should read a near mirror height", "proposal": None,
+                          "tolerance_mm": TOL_MM, "tolerance_basis": TOL_BASIS}); continue
+        gap = round(abs(ga - gb), 2); short = a if ga < gb else b
         verdict = "disagrees" if gap > TOL_MM else "match"
-        pairs.append({
-            "teeth": [a["id"], b["id"]], "gap_mm": gap,
-            "expected": "a near mirror pair should read a near mirror height",
-            "verdict": verdict,
-            "tolerance_mm": TOL_MM, "tolerance_basis": TOL_BASIS,
-            "proposal": ({"tooth": short["id"], "delta_mm": round(gap / 2.0, 2), "direction": "increase",
-                          "basis": "split the gap evenly: the shorter tooth is the one the photograph reads short, so half of the gap on each side brings the pair together"} if verdict == "disagrees" else None),
-        })
+        pairs.append({"teeth": [a["id"], b["id"]], "gap_mm": gap,
+                      "expected": "a near mirror pair should read a near mirror height", "verdict": verdict,
+                      "tolerance_mm": TOL_MM, "tolerance_basis": TOL_BASIS,
+                      "proposal": ({"tooth": short["id"], "delta_mm": round(gap / 2.0, 2), "direction": "increase",
+                                    "basis": "split the gap evenly: the shorter tooth is the one the photograph reads short, so half of the gap on each side brings the pair together"} if verdict == "disagrees" else None)})
+    role, role_reason, refusals = _role(r, teeth)
+    if role != "measure": pairs = []
     unmeasured = []
-    if teeth and all(t["flags"] and any("specular unmeasured" in f for f in t["flags"]) for t in teeth):
+    if teeth and all(any("specular unmeasured" in f for f in (t["flags"] or [])) for t in teeth):
         unmeasured.append({"name": "specular height", "reason": "gloss covers too few columns to measure a per-tooth height"})
     if any("texture" in f for f in flags_all):
         unmeasured.append({"name": "texture height", "reason": "texture runs short of the paper cross-check on this photograph, recorded as a negative and not used"})
-    return {
-        "api_version": API_VERSION, "request_id": "req_" + uuid.uuid4().hex[:16], "engine": engine(),
-        "image": {"width": im.size[0], "height": im.size[1]},
-        "calibration": {"mm_per_px": mmpp, "source": "labelled" if mmpp else "none", "plate": plate},
-        "teeth": teeth, "pairs": pairs, "excluded": excluded, "unmeasured": unmeasured,
-        "notes": ["the top edge is the cervical margin, about a millimetre apical to the free gingival margin, not a measured gum line"],
-    }
+    notes = []
+    if arch_known:
+        notes.append("the top edge is the cervical margin, about a millimetre apical to the free gingival margin, not a measured gum line")
+    else:
+        notes.append("the arch could not be read on this photograph, so no margin was drawn: an unknown arch treated as upper would put the margin in the gum on a view from below")
+    return {"api_version": API_VERSION, "request_id": "req_" + uuid.uuid4().hex[:16], "engine": engine(),
+            "image": {"width": im.size[0], "height": im.size[1]}, "calibration": calib,
+            "role": role, "role_reason": role_reason, "refusals": refusals,
+            "teeth": teeth, "pairs": pairs, "excluded": excluded, "unmeasured": unmeasured, "notes": notes}
 
 if __name__ == "__main__":
     from contact_finder import photo_for
     p = sys.argv[1] if len(sys.argv) > 1 else "c4278a6f"
     im = Image.open("/downloads/" + photo_for(p)).convert("RGB")
     mm = float(FI.G[p]["mm_per_px_from_central"]) if p in FI.G else None
-    print(json.dumps(analyze(im, mmpp=mm, plate=p), indent=1)[:4000])
+    d = analyze(im, mmpp=mm, plate=p)
+    print(json.dumps({k: d[k] for k in ("api_version", "role", "role_reason", "refusals", "calibration")}, indent=1))
+    for t in d["teeth"]:
+        print(t["id"], t["span_px"], "H", t["height"]["primary_mm"], "px", t["height"]["height_px"], "flag", t["height"]["flagged"])
