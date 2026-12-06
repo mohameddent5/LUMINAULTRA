@@ -2228,10 +2228,34 @@ export default function Studio() {
                     <ImagePlus className="me-1 inline w-4 h-4" aria-hidden />
                     {t.choosePhoto}
                   </button>
+                  <button
+                    className="min-h-[44px] text-sm underline underline-offset-4"
+                    data-testid="load-sample"
+                    onClick={async () => {
+                      // A real clinical photograph, so anyone who opens the app has something that is not a 192x128
+                      // network thumbnail. CC BY 4.0: the attribution is printed under the button and in
+                      // docs/sample-attribution.md, and the licence permits redistribution with that attribution.
+                      try {
+                        const r = await fetch(`${import.meta.env.BASE_URL}samples/clinical-sample.png`);
+                        if (!r.ok) throw new Error(String(r.status));
+                        const b = await r.blob();
+                        await onFile(new File([b], "clinical-sample.png", { type: "image/png" }));
+                      } catch (err) {
+                        setMsg(`The sample photograph could not be loaded: ${String((err as Error)?.message ?? err)}.`);
+                      }
+                    }}
+                  >
+                    <ImagePlus className="me-1 inline w-4 h-4" aria-hidden />
+                    Load the sample photograph
+                  </button>
                   <button className="min-h-[44px] text-sm underline underline-offset-4" onClick={() => setSessionOpen((x) => !x)} data-testid="session-toggle">
                     {sessionOpen ? "Hide the guided session" : "Guided session: one mouth, several phones and lights"}
                   </button>
                 </div>
+                <p className="mt-2 max-w-md text-xs text-white/50">
+                  The sample is a published clinical photograph: Maltagliati et al., Dentistry 14(4):427, 2026, CC BY
+                  4.0, cropped from Figure 1A. Source and licence: https://doi.org/10.3390/dj14070427
+                </p>
                 <div className="mt-6 max-w-sm"><ModePicker /></div>
                 <input
                   ref={fileRef}
