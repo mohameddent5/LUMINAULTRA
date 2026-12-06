@@ -1413,3 +1413,17 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   read, which is why the clearance still has no real number.
 - **Next step that would settle it.** Verify the photo-type note on a frame that has a face and a failed outline read (a
   cureus clinical photo with a face is the candidate), then ship it, so the type is always visible when a face exists.
+
+## Batch: the photo type is now shown when the outline read fails (6 Dec, supersedes the "tried and not shipped" note above)
+
+- **Shipped.** In the `!samOk && !refining` branch of studio.tsx, a line under "Re-run the tooth reading": the suggested photo
+  type from the face mesh, with the lip gap it came from, the lip-to-edge clearance when it is measurable, and the plain
+  statement that the heuristic carries no accuracy figure and that the tooth reading failed on this frame.
+- **Verified on pixels, not on typecheck.** Rendered on /downloads/real-frames/src/PMC10757758-cureus-0015-00000049704-i01.jpg
+  (a clinical photo with a face), row present 25 s after upload, text read: "Photo type: posed (suggested from the face mesh:
+  inner lip gap 52% of an iris, and the lip-to-edge clearance is not measurable here, so a retractor cannot be ruled out)."
+  Screenshot /downloads/v_captype_note.png inspected.
+- **Why it matters.** The type withholds smile arc, gum display and lower third. Before this, a clinician whose photo the
+  outline engine could not read saw no type at all, so the retraction warning was missing exactly where the read was weakest.
+- **Still open.** No real frame in this sandbox has both a face and a usable outline read, so the clearance still has no
+  measured value anywhere. That needs a photo with a face and clear separate teeth.

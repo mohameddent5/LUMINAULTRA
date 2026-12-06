@@ -2379,6 +2379,14 @@ export default function Studio() {
                   <div className="space-y-2">
                     <ModePicker />
                     <button className={primary} data-testid="retry-reading" onClick={() => void process(originalRef.current!, quickLm.current)}>Re-run the tooth reading</button>
+                    {analysis?.face && (() => {
+                      const fa: any = analysis.face;
+                      const lo5 = fa.lowerLip && fa.lowerLip.length > 5 ? fa.lowerLip[5] : null, up0 = fa.marks?.upperLip;
+                      const gap = lo5 && up0 && fa.irisPx ? Math.hypot(lo5.x - up0.x, lo5.y - up0.y) / fa.irisPx : null;
+                      const clr = lipEdgeClearanceCrowns({ lowerLip: fa.lowerLip, ipl: fa.ipl, teeth: ((engine?.teeth || []) as any), region: region as any });
+                      const sug = suggestCaptureType({ hasFace: true, lipGapIris: gap, clearanceCrowns: clr });
+                      return <p data-testid="capture-type" className={`text-sm ${muted}`}>Photo type: {sug.type} (suggested from the face mesh: {sug.basis}). {clr === null ? "" : `Lip-to-edge clearance ${clr.toFixed(2)} central crown heights. `}This is a heuristic with no accuracy figure, and the tooth reading failed on this frame, so nothing else here is measured.</p>;
+                    })()}
                   </div>
                 )}
                 {!shapeOk && <p role="status" className={`text-sm ${muted}`}>{t.shapeRefused}</p>}
