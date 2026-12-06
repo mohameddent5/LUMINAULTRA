@@ -42,6 +42,13 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    rollupOptions: {
+      // two entries: the clinic app, and the design page standalone so it opens with no shell, no sign-in and no API
+      input: {
+        main: path.resolve(import.meta.dirname, "client/index.html"),
+        design: path.resolve(import.meta.dirname, "client/design.html"),
+      },
+    },
   },
   server: {
     host: "0.0.0.0",
