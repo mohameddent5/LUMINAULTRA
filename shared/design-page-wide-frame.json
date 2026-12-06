@@ -1,0 +1,97 @@
+{
+ "frame_label": "wide frame (6 of 6 boundaries, residual 0.45 mm)",
+ "k_px_per_mm": 19.64,
+ "profile_mm": [
+  8.0,
+  7.0,
+  9.0,
+  9.0,
+  7.0,
+  8.0
+ ],
+ "teeth": [
+  {
+   "name": "canine L",
+   "width_mm": 7.13,
+   "papers_mm": 8.0,
+   "delta_mm": 0.87,
+   "lower_bound": true,
+   "in_papers_range": false,
+   "increment_mm": null,
+   "increment_flagged": false
+  },
+  {
+   "name": "lateral L",
+   "width_mm": 6.92,
+   "papers_mm": 7.0,
+   "delta_mm": 0.08,
+   "lower_bound": false,
+   "in_papers_range": true,
+   "increment_mm": null,
+   "increment_flagged": false
+  },
+  {
+   "name": "central L",
+   "width_mm": 9.47,
+   "papers_mm": 9.0,
+   "delta_mm": -0.47,
+   "lower_bound": false,
+   "in_papers_range": true,
+   "increment_mm": -1.37,
+   "increment_flagged": false
+  },
+  {
+   "name": "central R",
+   "width_mm": 9.11,
+   "papers_mm": 9.0,
+   "delta_mm": -0.11,
+   "lower_bound": false,
+   "in_papers_range": true,
+   "increment_mm": -0.3,
+   "increment_flagged": false
+  },
+  {
+   "name": "lateral R",
+   "width_mm": 7.33,
+   "papers_mm": 7.0,
+   "delta_mm": -0.33,
+   "lower_bound": false,
+   "in_papers_range": true,
+   "increment_mm": -0.07,
+   "increment_flagged": false
+  },
+  {
+   "name": "canine R",
+   "width_mm": 7.99,
+   "papers_mm": 8.0,
+   "delta_mm": 0.01,
+   "lower_bound": false,
+   "in_papers_range": true,
+   "increment_mm": 3.41,
+   "increment_flagged": true
+  }
+ ],
+ "photo_stored": false,
+ "limits": [
+  {
+   "title": "Height is not measurable from a smile photograph",
+   "body": "The clinician's cyan stroke is the free gingival margin. The papers measure anatomical crown height from the cervical margin, and the free margin sits 0.8 to 1.2 mm coronal to it, so a height read from that line is short by about a millimetre. The height-over-width ratio of 1.08 to 1.13 cannot be tested from a photograph, so this page does not report it."
+  },
+  {
+   "title": "A tooth whose distal is under the lip has a lower bound, not a width",
+   "body": "When the boundary at the edge of the visible arch is where the tooth disappears rather than a contact, the measured width is a minimum and prints as 'at least'. That is why the canines read 7.0 to 7.3 mm on two frames while the papers put them near 8.0."
+  }
+ ],
+ "proposal": {
+  "profile_mm": [
+   8.0,
+   7.0,
+   9.0,
+   9.0,
+   7.0,
+   8.0
+  ],
+  "note": "The papers' profile placed on the measured midline. It changes width only, it is not a clinical plan, and it is not applied to any patient record."
+ },
+ "source": "script/design_page.py from the shape-selected boundary set; numbers identical to docs/output-spec.md"
+}

@@ -1,0 +1,143 @@
+import { useMemo, useState } from "react";
+import specRaw from "../../../shared/design-page-wide-frame.json?raw";
+
+/**
+ * The design page, read only. It renders the numbers a measurement run produced from the clinician's own boundary
+ * strokes and states the two limits of the method beside them. It draws no photograph: the frame is patient data
+ * and never enters the repository, so this view carries the measurement and not the image.
+ *
+ * The legend is one line with the detail behind a tap, because this is read on a phone.
+ */
+
+type Tooth = {
+  name: string;
+  width_mm: number;
+  papers_mm: number;
+  delta_mm: number;
+  lower_bound: boolean;
+  in_papers_range: boolean;
+  increment_mm: number | null;
+  increment_flagged: boolean;
+};
+
+type Spec = {
+  frame_label: string;
+  k_px_per_mm: number;
+  profile_mm: number[];
+  teeth: Tooth[];
+  photo_stored: boolean;
+  limits: { title: string; body: string }[];
+  proposal: { profile_mm: number[]; note: string };
+  source: string;
+};
+
+const spec = JSON.parse(specRaw) as Spec;
+
+function widthLabel(t: Tooth): string {
+  return t.lower_bound ? `at least ${t.width_mm.toFixed(1)}` : t.width_mm.toFixed(1);
+}
+
+function incrementLabel(t: Tooth): string {
+  if (t.increment_mm === null) return "not readable";
+  return `${t.increment_mm > 0 ? "+" : ""}${t.increment_mm.toFixed(1)} mm${t.increment_flagged ? "*" : ""}`;
+}
+
+export default function DesignPage() {
+  const [open, setOpen] = useState(false);
+  const measurable = useMemo(() => spec.teeth.filter((t) => !t.lower_bound), []);
+  const inRange = measurable.filter((t) => t.in_papers_range).length;
+  const lowerBounds = spec.teeth.filter((t) => t.lower_bound);
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 py-6 text-white/90">
+      <header className="mb-4">
+        <h1 className="text-lg font-semibold">Design page</h1>
+        <p className="text-sm text-white/60">{spec.frame_label}</p>
+        <p className="mt-1 text-sm">
+          {inRange} of {measurable.length} measurable widths inside the papers' ranges
+          {lowerBounds.length
+            ? `, ${lowerBounds.length} printed as a lower bound (${lowerBounds.map((t) => t.name).join(", ")})`
+            : ""}
+          .
+        </p>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="mt-2 rounded border border-white/20 px-2 py-1 text-xs text-white/70"
+          aria-expanded={open}
+        >
+          {open ? "Hide legend" : "Legend"}
+        </button>
+        {open ? (
+          <ul className="mt-2 space-y-1 text-xs text-white/60">
+            <li>Widths are millimetres, measured between the clinician's own contact strokes at k {spec.k_px_per_mm} px/mm.</li>
+            <li>A lower bound means the tooth continues past the visible arch, so the measured width is a minimum.</li>
+            <li>Increments are gingival zenith positions against the printed datum. "Not readable" means his stroke's peak does not sit over the crown.</li>
+            <li>* marks a reading that is far out on this frame's own distribution: shown, and not a design target.</li>
+            <li>No height is reported. The photograph cannot supply one; see the limits below.</li>
+          </ul>
+        ) : null}
+      </header>
+
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="text-left text-white/50">
+            <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
+            <th className="border-b border-white/15 py-1 pr-2 font-medium">Measured</th>
+            <th className="border-b border-white/15 py-1 pr-2 font-medium">Papers</th>
+            <th className="border-b border-white/15 py-1 pr-2 font-medium">Change</th>
+            <th className="border-b border-white/15 py-1 font-medium">Increment</th>
+          </tr>
+        </thead>
+        <tbody>
+          {spec.teeth.map((t) => (
+            <tr key={t.name} className="align-top">
+              <td className="border-b border-white/10 py-1 pr-2">{t.name}</td>
+              <td className="border-b border-white/10 py-1 pr-2">
+                {widthLabel(t)}
+                {t.lower_bound ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+              </td>
+              <td className="border-b border-white/10 py-1 pr-2 text-white/60">{t.papers_mm.toFixed(1)}</td>
+              <td className="border-b border-white/10 py-1 pr-2">
+                {t.lower_bound ? (
+                  <span className="text-xs text-amber-300">no change measurable</span>
+                ) : (
+                  `${t.delta_mm > 0 ? "+" : ""}${t.delta_mm.toFixed(1)}`
+                )}
+              </td>
+              <td className="border-b border-white/10 py-1">
+                {incrementLabel(t)}
+                {t.increment_flagged ? <span className="ml-1 text-xs text-amber-300">not a target</span> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <section className="mt-6 space-y-3">
+        <h2 className="text-sm font-semibold text-white/80">Limits of the method</h2>
+        {spec.limits.map((l) => (
+          <div key={l.title}>
+            <p className="text-sm font-medium">{l.title}</p>
+            <p className="text-sm text-white/60">{l.body}</p>
+          </div>
+        ))}
+      </section>
+
+      <section className="mt-6">
+        <h2 className="text-sm font-semibold text-white/80">Proposal</h2>
+        <p className="text-sm text-white/60">{spec.proposal.note}</p>
+        <p className="mt-1 text-sm">
+          {spec.proposal.profile_mm.map((v, i) => (
+            <span key={i} className="mr-3 inline-block">
+              {spec.teeth[i]?.name ?? i}: {v.toFixed(1)}
+              {spec.teeth[i]?.lower_bound ? <span className="ml-1 text-xs text-amber-300">ref only</span> : null}
+            </span>
+          ))}
+        </p>
+      </section>
+
+      <p className="mt-6 text-xs text-white/40">{spec.source}</p>
+    </div>
+  );
+}

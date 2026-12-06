@@ -93,7 +93,18 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
     A = base.copy()
     d = ImageDraw.Draw(A, "RGBA")
     for i in range(6):
-        outline(d, int(sel[i]), int(sel[i + 1]), (0, 220, 255, 85), (0, 220, 255, 255))
+        if flagged[i]:
+            # the peak of his cyan sits at 61 percent of the interval, so the outline drawn there is not a crown
+            # shape the pixels support: dashed, thinner, and said so in the header
+            xs = [x for x in range(int(sel[i]) + 6, int(sel[i + 1]) - 5) if not (np.isnan(cy[x]) or np.isnan(rd[x]))]
+            if xs:
+                pg = [(x * s, (cy[x] - Y0) * s) for x in xs] + [(x * s, (rd[x] - Y0) * s) for x in reversed(xs)]
+                d.polygon(pg, fill=(0, 220, 255, 40))
+                for k2 in range(len(pg) - 1):
+                    if k2 % 6 < 3:
+                        d.line([pg[k2], pg[k2 + 1]], fill=(0, 220, 255, 220), width=2)
+        else:
+            outline(d, int(sel[i]), int(sel[i + 1]), (0, 220, 255, 85), (0, 220, 255, 255))
     for x in sel:
         d.line([(x * s, 0), (x * s, PH)], fill=(255, 255, 0, 255), width=4)
     pts = [(x * s, (rd[x] - Y0) * s) for x in range(int(sel[0]), int(sel[-1])) if not np.isnan(rd[x])]
@@ -145,15 +156,27 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
         for a, b in ((sel[i], edges[i]), (sel[i + 1], edges[i + 1])):
             if abs(b - a) < 1.5:
                 continue
+            if lower_bound[i]:
+                # a reference position, not a proposal: no shading, because there is no measurable change
+                continue
             xa, xb = sorted((a * s, b * s))
             d.rectangle([xa, (ytop - Y0) * s, xb, (ybot - Y0) * s], fill=(255, 0, 255, 60))
-    for x in edges:
-        d.line([(x * s, 0), (x * s, PH)], fill=(255, 0, 255, 255), width=4)
+    for i, x in enumerate(edges):
+        lb_edge = (i == 0 and lower_bound[0]) or (i == 6 and lower_bound[5])
+        if lb_edge:
+            for yy in range(0, PH, 22):
+                d.line([(x * s, yy), (x * s, yy + 12)], fill=(255, 140, 255, 255), width=3)
+        else:
+            d.line([(x * s, 0), (x * s, PH)], fill=(255, 0, 255, 255), width=4)
     for i in range(6):
         xm = ((edges[i] + edges[i + 1]) / 2.0) * s
         d.text((xm - d.textlength(NAMES[i], font=font(13)) / 2.0, PH - 92), NAMES[i], font=font(13), fill=(255, 140, 255, 255))
         d.text((xm - 18, PH - 74), "%.1f" % PROFILE[i], font=font(20), fill=(255, 140, 255, 255))
-        d.text((xm - 20, PH - 46), "%+.1f" % (PROFILE[i] - rows[i]["width_mm"]), font=font(15), fill=(255, 255, 255, 255))
+        if lower_bound[i]:
+            for t, yy in (("ref only", PH - 52), ("no delta", PH - 38)):
+                d.text((xm - d.textlength(t, font=font(12)) / 2.0, yy), t, font=font(12), fill=(255, 200, 120, 255))
+        else:
+            d.text((xm - 20, PH - 46), "%+.1f" % (PROFILE[i] - rows[i]["width_mm"]), font=font(15), fill=(255, 255, 255, 255))
 
     tmp = ImageDraw.Draw(Image.new("RGB", (10, 10)))
 
@@ -172,7 +195,7 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
     def banner(head, body):
         f1, f2 = font(24), font(20)
         L1, L2 = wrap(head, f1), wrap(body, f2)
-        h = 8 + len(L1) * 30 + len(L2) * 26 + 6
+        h = 6 + len(L1) * 30 + len(L2) * 26 + 32   # last line plus room for its glyphs
         b = Image.new("RGB", (W, h), (0, 0, 0))
         dd = ImageDraw.Draw(b)
         y = 6
@@ -192,10 +215,12 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
                 "(%s), which is tissue at the corner of the mouth rather than a zenith. * marks a reading his stroke "
                 "does give but which is far out on this frame's own distribution, so it is printed and not used as a "
                 "design target (%s). '>=' marks a tooth whose outer boundary is the edge of the visible arch, so its "
-                "width is a lower bound (%s)." % (", ".join(bad_inc), "; ".join(flg), ", ".join(lb)))
+                "width is a lower bound (%s). The dashed outline is a contour the pixels do not support as a "
+                "crown shape: the peak of his cyan sits at the end of that tooth's interval." % (", ".join(bad_inc), "; ".join(flg), ", ".join(lb)))
     bB = banner("PROPOSAL: the papers' profile 8.0 7.0 9.0 9.0 7.0 8.0 mm on the measured midline, drawn on his own teeth",
                 "magenta is where the proposed contact sits; the shaded band is the material the shift adds or removes. "
-                "not a clinical plan, and the proposal changes width only: height is not measurable from his line.")
+                "not a clinical plan, and the proposal changes width only: height is not measurable from his line. "
+                "No delta is printed against a lower bound, because a minimum has no measurable change.")
     LO = {"canine": 7.5, "lateral": 6.5, "central": 8.5}
     HI = {"canine": 8.5, "lateral": 7.5, "central": 9.5}
     inr = [bool(LO[NAMES[i].split()[0]] <= rows[i]["width_mm"] <= HI[NAMES[i].split()[0]]) for i in range(6)]
@@ -208,7 +233,7 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
                 "height over width: not testable from a photograph. His cyan is the free gingival margin, 0.8-1.2 mm "
                 "coronal to the cervical margin the papers measure from, so a height read off it is short by about a "
                 "millimetre. What IS testable photogrammetrically is width and the incisal curve.")
-    H = bA.height + PH + 6 + bB.height + PH + 6 + bC.height + 10
+    H = bA.height + PH + 6 + bB.height + PH + 6 + bC.height + 46
     page = Image.new("RGB", (W, H), (12, 12, 12))
     y = 0
     for part in (bA, A, None, bB, B, None, bC):
