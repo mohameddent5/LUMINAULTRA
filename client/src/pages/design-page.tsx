@@ -177,40 +177,48 @@ function CaptureGuide() {
   return (
     <div className="rounded border border-white/20 bg-black/30 p-3">
     <div className="flex flex-wrap items-center gap-4">
-      <svg viewBox="0 0 260 118" className="h-[104px] w-[204px] shrink-0" role="img" aria-label="A frame with the two canines inside it">
-        <rect x="10" y="4" width="240" height="110" rx="4" fill="none" stroke="rgba(255,255,255,0.45)" strokeDasharray="6 5" />
-        <text x="130" y="17" textAnchor="middle" fontSize="9" fill="rgba(255,255,255,0.55)">the frame</text>
+      <svg viewBox="0 0 260 132" className="h-[112px] w-[220px] shrink-0" role="img" aria-label="A frame with the six teeth across at least half its width and the two canines inside it">
+        <rect x="10" y="4" width="240" height="108" rx="4" fill="none" stroke="rgba(255,255,255,0.45)" strokeDasharray="6 5" />
+        <text x="130" y="16" textAnchor="middle" fontSize="9" fill="rgba(255,255,255,0.55)">the frame</text>
         {[
-          { x: 32, w: 32, canine: true },
-          { x: 64, w: 28 },
-          { x: 92, w: 38 },
-          { x: 130, w: 38 },
-          { x: 168, w: 28 },
-          { x: 196, w: 32, canine: true },
+          { x: 64, w: 22, canine: true },
+          { x: 86, w: 18 },
+          { x: 104, w: 26 },
+          { x: 130, w: 26 },
+          { x: 156, w: 18 },
+          { x: 174, w: 22, canine: true },
         ].map((t, i) => (
           <rect
             key={i}
             x={t.x}
-            y={42}
+            y={38}
             width={t.w}
-            height={46}
+            height={42}
             rx={2}
             fill={t.canine ? "rgba(251,191,36,0.22)" : "rgba(255,255,255,0.14)"}
             stroke={t.canine ? "rgba(251,191,36,0.95)" : "rgba(255,255,255,0.5)"}
             strokeWidth={t.canine ? 1.6 : 1}
           />
         ))}
-        <path d="M30 88 Q130 108 230 88" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
-        <path d="M34 38 Q130 24 226 38" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
+        <path d="M62 80 Q130 96 198 80" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
+        <path d="M66 34 Q130 22 194 34" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
+        {/* half the frame's width, marked under the teeth: the six of them must reach across this much */}
+        <line x1="70" y1="106" x2="190" y2="106" stroke="rgba(56,189,248,0.9)" strokeWidth="1.2" />
+        <line x1="70" y1="101" x2="70" y2="111" stroke="rgba(56,189,248,0.9)" strokeWidth="1.2" />
+        <line x1="190" y1="101" x2="190" y2="111" stroke="rgba(56,189,248,0.9)" strokeWidth="1.2" />
+        <text x="130" y="126" textAnchor="middle" fontSize="8.5" fill="rgba(56,189,248,0.95)">at least half the width</text>
       </svg>
       <ol className="min-w-[180px] flex-1 space-y-1 text-sm font-medium leading-snug text-white/90">
         <li>One frame, at mouth height.</li>
         <li>Both canines inside the frame.</li>
         <li>Teeth slightly parted.</li>
-        <li>Fill the frame with the teeth.</li>
+        <li>Six teeth across at least half the picture.</li>
       </ol>
     </div>
-    <p className="mt-2 text-xs text-white/60">Amber is the two canines: both must be inside the frame.</p>
+    <p className="mt-2 text-xs text-white/60">
+      Amber is the two canines: both must be inside the frame. The blue line is half the picture&apos;s width.
+    </p>
+    <p className="mt-1 text-sm font-semibold text-white/90">Send the original file, not a resized copy.</p>
   </div>
   );
 }
@@ -776,8 +784,26 @@ function FramePanel({
               A contact on this frame is placed to within about {DETECT_STEP_PX} px, which is{" "}
               {(contactUncMm / 2).toFixed(2)} mm at this frame&apos;s own scale. A width sits between two contacts, so it
               is uncertain by up to <span className="text-white/80">+/- {contactUncMm.toFixed(2)} mm</span>. A margin
-              smaller than that is not a difference this photograph can resolve: it is the picture that limits it, not
-              the fit, and the fix is a better photograph, not a better number.{" "}
+              smaller than that is not a difference this photograph can resolve.{" "}
+              {(() => {
+                // When the frame is coarse enough that the uncertainty swamps a one-millimetre band, the limit is the
+                // file, and the page says so in terms of the picture that was sent. A full-resolution phone photograph
+                // has a short side of 3,024 px, so the same framing at that size is that many times finer.
+                const short = frame ? Math.min(frame.width, frame.height) : 0;
+                const full = best && short > 0 ? (best.k * 3024) / short : NaN;
+                if (contactUncMm <= 0.5 || !Number.isFinite(full) || short >= 3024) {
+                  return "It is the picture that limits it, not the fit, and the fix is a better photograph, not a better number.";
+                }
+                const uFull = (2 * DETECT_STEP_PX) / full;
+                return (
+                  <>
+                    This frame is {frame?.width} by {frame?.height} pixels, which is {best.k.toFixed(2)} px/mm: at that
+                    size the picture is the limit, not the fit. The same photograph at a phone&apos;s full resolution (a
+                    short side of 3,024 px) would be about {full.toFixed(0)} px/mm and +/- {uFull.toFixed(2)} mm, which
+                    is inside the published band, so send the original file before taking a new photograph.
+                  </>
+                );
+              })()}{" "}
               {(() => {
                 const margins = best.mm
                   .map((mm, i) => (lower[i] || unknownIdx.includes(i) ? null : marginMm(SIX[i], mm)))
