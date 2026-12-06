@@ -108,3 +108,47 @@ the plate control required to stay at 3 of 3.
 Two labelled frames, one mouth, one lighting, is two examples and not a test set. 8 of 8 and 10 of
 10 on them would prove nothing. A change that improves these two while leaving the plates unchanged
 has learned his mouth rather than teeth.
+
+## The facial midline is its own field
+
+A label may carry a `facial_midline` block, drawn by him in yellow, kept strictly separate from the
+dental midline because they are different lines and conflating them is the classic error in this
+work. The block records his line's sampled points, its x at the incisal row, its lean from vertical,
+the head roll from the interpupillary line, the model's own facial midline at the philtrum, the
+dental midline stroke, and the offset between them.
+
+Measured on the first design frame, image-de2975e7.jpg:
+
+    his facial line x at the incisal row (row 803)      460.5 px
+    dental midline, the contact between his centrals    467.0 px
+    offset                                                6.5 px, 0.68 percent of image width
+    interpupillary roll                                  -2.47 deg
+    his line's lean from vertical                         2.19 deg
+    model facial midline at the philtrum (Face Mesh)     466.0 px at row 657
+
+Three readings, and only the first two are measurements.
+
+1. His line leans 2.19 degrees from vertical and the interpupillary line rolls 2.47 degrees, so his
+   line is perpendicular to the interpupillary line within 0.28 degrees. The lean is head tilt, not a
+   deviated facial midline.
+2. The offset to the dental midline is 6.5 px, about the width of his own drawn stroke. It is below
+   the precision of the annotation and it is **not** a clinical finding. Telling a dentist he has a
+   midline deviation from a hand-drawn line on one frame is a claim we have no business making.
+3. The model's own facial midline sits within 1 px of the dental midline and about 12 px right of his
+   yellow line at the same row, so his hand and the model disagree by more than his line is wide.
+   Which of them is right cannot be settled on one frame. Stability across frames is the test, and it
+   needs frames from more than one session.
+
+## Contacts on a full-face design frame
+
+The same two locators on image-de2975e7.jpg, against his ten tooth strokes (several of which cluster
+and merge, so only four intervals clear the 40 px floor):
+
+    shadow locator   6 of 10 strokes within 12 px
+    enamel mask      0 of 10 (it returns a single contact, at x=431)
+
+So a full-face design frame is as findable as a close-up by the shadow locator, which means the
+design shot can do its own contact localisation and the two frames need registering only for scale,
+not for the contact set. And his own working practice is to annotate the full face and design on the
+smile photograph, which is what DSD does, so the two-shot design follows his hands rather than our
+tooling limits.

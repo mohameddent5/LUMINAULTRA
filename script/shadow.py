@@ -125,3 +125,48 @@ if __name__ == "__main__":
     prof = profile(clean, 192, 490)
     kept, _ = consistent(candidates(prof, min_spacing=40, floor_frac=0.15), n=3)
     print("== plate c4278a6f kept", [c["x"] for c in kept], "truth 260, 594, 922")
+
+
+# ---- one locator that scores both signals, geometry voting ------------------------------
+
+def locate(clean, top, bot, min_spacing=40):
+    """Contacts from the shadow and the enamel-thickness minimum together, with geometry voting.
+
+    Each signal is normalised by its own 95th percentile in this frame, so a frame's own photometry
+    sets the scale and no absolute threshold travels between a plate and a phone photograph.
+    """
+    from enamel_band import enamel_mask
+    prof = profile(clean, top, bot)
+    if prof is None:
+        return {"contacts": [], "reason": "band too short to score"}
+    em = enamel_mask(clean)
+    band = em[top:bot + 1, :]
+    h = float(band.shape[0])
+    thick = medf(band.sum(axis=0).astype(float), 5)
+    W = len(thick)
+    prom = np.zeros(W)
+    for x in range(60, W - 60):
+        lm = thick[max(0, x - 55):x - 10].max()
+        rm = thick[x + 10:x + 55].max()
+        prom[x] = min(lm, rm) - thick[x]
+    sh = prof["score"]
+    s95 = np.percentile(sh[sh > 0], 95) if (sh > 0).any() else 1.0
+    p95 = np.percentile(prom[prom > 0], 95) if (prom > 0).any() else 1.0
+    combined = 0.5 * (sh / (s95 + 1e-9)) + 0.5 * (np.clip(prom, 0, None) / h) / (p95 / h + 1e-9)
+    cands = []
+    for x in range(60, W - 60):
+        if combined[x] <= 0:
+            continue
+        if combined[x] != combined[max(0, x - min_spacing // 2):x + min_spacing // 2 + 1].max():
+            continue
+        if cands and x - cands[-1]["x"] <= min_spacing:
+            if combined[x] > cands[-1]["score"]:
+                cands[-1] = {"x": x, "score": float(combined[x])}
+            continue
+        cands.append({"x": x, "score": float(combined[x])})
+    kept, dropped = consistent(cands, n=3)
+    return {"contacts": [c["x"] for c in kept], "dropped": [c["x"] for c in dropped],
+            "n_candidates": len(cands),
+            "basis": ("shadow depth times vertical extent, and the enamel-thickness minimum, each "
+                      "normalised by its own 95th percentile in this frame, thinned by spacing and "
+                      "kept only as a regularly spaced run")}
