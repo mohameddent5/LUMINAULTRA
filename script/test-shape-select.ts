@@ -7,7 +7,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { enumerateSubsets, bestSubset, kBounds, type Subset } from "../client/src/lib/shapeSelect";
+import { enumerateSubsets, enumerateSubsetsPruned, bestSubset, kBounds, combinationCount, type Subset } from "../client/src/lib/shapeSelect";
 
 type Frame = {
   width_px: number;
@@ -35,7 +35,25 @@ for (const [name, f] of Object.entries(fx.frames)) {
   if (!close(kb[0], f.k_bounds[0], 1e-6) || !close(kb[1], f.k_bounds[1], 1e-6)) {
     fail.push(`${name}: k bounds ${kb} differ from the fixture ${f.k_bounds}`);
   }
-  const subs = enumerateSubsets(f.candidates, f.width_px);
+  const sBrute = { branches: 0, leaves: 0 };
+  const sPruned = { branches: 0, leaves: 0 };
+  const t0 = performance.now();
+  const subs = enumerateSubsets(f.candidates, f.width_px, sBrute);
+  const tBrute = performance.now() - t0;
+  const t1 = performance.now();
+  const pruned = enumerateSubsetsPruned(f.candidates, f.width_px, sPruned);
+  const tPruned = performance.now() - t1;
+  // the pruned walk must return exactly the same set, or it has lost the true optimum
+  const key = (s: Subset) => s.boundaries.map((b) => f.candidates.indexOf(b)).join(",");
+  const a = new Set(subs.map(key));
+  const b = new Set(pruned.map(key));
+  if (a.size !== b.size || [...a].some((k) => !b.has(k))) {
+    fail.push(`${name}: pruned walk returned a different set (${a.size} vs ${b.size})`);
+  }
+  console.log(`  ${name}: ${combinationCount(f.candidates.length)} combinations | ` +
+    `brute ${tBrute.toFixed(1)} ms, ${sBrute.branches} branches -> ${subs.length} subsets | ` +
+    `pruned ${tPruned.toFixed(1)} ms, ${sPruned.branches} branches -> ${pruned.length} subsets | ` +
+    `identical set: ${a.size === b.size && [...a].every((k) => b.has(k))}`);
   if (subs.length !== f.expected.n_subsets) {
     fail.push(`${name}: ${subs.length} subsets, fixture says ${f.expected.n_subsets}`);
   }

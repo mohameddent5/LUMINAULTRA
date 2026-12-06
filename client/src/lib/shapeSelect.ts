@@ -68,14 +68,18 @@ function scoreMm(mm: number[]): Omit<Subset, "boundaries" | "k" | "mm"> {
  * 4.27M combinations, which is a few seconds in a browser, so callers should treat this as a one-shot computation
  * on a still frame rather than something to run per render.
  */
-export function enumerateSubsets(candidates: readonly number[], frameWidthPx: number): Subset[] {
+export type WalkStats = { branches: number; leaves: number };
+
+export function enumerateSubsets(candidates: readonly number[], frameWidthPx: number, stats?: WalkStats): Subset[] {
   const kb = kBounds(frameWidthPx);
   const n = candidates.length;
   const out: Subset[] = [];
   const pick = new Array<number>(7);
   const profSq = PROFILE.reduce((a, v) => a + v * v, 0);
   const rec = (start: number, depth: number): void => {
+    if (stats) stats.branches++;
     if (depth === 7) {
+      if (stats) stats.leaves++;
       const w = new Array<number>(6);
       let num = 0;
       for (let i = 0; i < 6; i++) {
@@ -139,4 +143,61 @@ export function inPublishedRange(toothName: string, widthMm: number): boolean {
 export function proposesChange(toothName: string, widthMm: number, lowerBound: boolean): boolean {
   if (lowerBound) return false;
   return !inPublishedRange(toothName, widthMm);
+}
+
+/**
+ * The same enumeration with the k bound used as a PREFIX constraint, for use on a phone.
+ *
+ * One necessary condition is available before the walk starts: every interval must clear the floor, mm_i >=
+ * SMALLEST_MM, and the subset's own scale is at least kMin, so w_i >= SMALLEST_MM * kMin. A branch whose next
+ * interval is shorter than that can be abandoned without generating the rest of it.
+ *
+ * There is deliberately NO upper prefix bound. An individual interval has no ceiling: only the weighted sum of all
+ * six sets k, so a long gap next to short ones can still leave k inside the bounds. An earlier version pruned on
+ * w_i <= max(PROFILE) * kMax and dropped 35 of the wide frame's 800 valid subsets, which the equality test caught.
+ * The condition is necessary and not sufficient, so the surviving set is identical to the brute-force one, and
+ * script/test-shape-select.ts asserts that on every fixture frame.
+ */
+export function enumerateSubsetsPruned(candidates: readonly number[], frameWidthPx: number, stats?: WalkStats): Subset[] {
+  const kb = kBounds(frameWidthPx);
+  const wMin = SMALLEST_MM * kb[0];
+  const n = candidates.length;
+  const out: Subset[] = [];
+  const pick = new Array<number>(7);
+  const profSq = PROFILE.reduce((a, v) => a + v * v, 0);
+  const rec = (start: number, depth: number): void => {
+    if (stats) stats.branches++;
+    if (depth === 7) {
+      if (stats) stats.leaves++;
+      const w = new Array<number>(6);
+      let num = 0;
+      for (let i = 0; i < 6; i++) {
+        w[i] = candidates[pick[i + 1]] - candidates[pick[i]];
+        num += w[i] * PROFILE[i];
+      }
+      const k = num / profSq;
+      if (k < kb[0] || k > kb[1]) return;
+      const mm = w.map((v) => v / k);
+      if (Math.min(...mm) < SMALLEST_MM) return;
+      out.push({ boundaries: pick.map((i) => candidates[i]), k, mm, ...scoreMm(mm) });
+      return;
+    }
+    for (let i = start; i <= n - (7 - depth); i++) {
+      if (depth > 0) {
+        if (candidates[i] - candidates[pick[depth - 1]] < wMin) continue;
+      }
+      pick[depth] = i;
+      rec(i + 1, depth + 1);
+    }
+  };
+  rec(0, 0);
+  return out;
+}
+
+/** How many seven-candidate combinations exist, for reporting the work the pruned walk avoided. */
+export function combinationCount(n: number, k = 7): number {
+  if (n < k) return 0;
+  let c = 1;
+  for (let i = 0; i < k; i++) c = (c * (n - i)) / (i + 1);
+  return Math.round(c);
 }
