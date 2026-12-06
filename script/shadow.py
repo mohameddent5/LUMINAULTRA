@@ -162,7 +162,7 @@ def _dp_chain(cands, min_gap=40, max_gap=420):
     return sorted(chain, key=lambda c: c["x"])
 
 
-def locate(clean, top, bot, min_spacing=40):
+def locate(clean, top, bot, min_spacing=40, include_strong=0.30):
     """Contacts from the shadow and the enamel-thickness minimum together, with geometry voting.
 
     Each signal is normalised by its own 95th percentile in this frame, so the frame's own photometry
@@ -207,6 +207,18 @@ def locate(clean, top, bot, min_spacing=40):
         top = max(c["score"] for c in cands)
         cands = [c for c in cands if c["score"] >= 0.15 * top]
     chain = _dp_chain(cands)
+    # the chain maximises total score under a spacing gate, so a strong candidate that does not fit the
+    # gate's idea of regular spacing is discarded even when the shadow clearly shows a contact there.
+    # Those are detected-and-discarded, not missed: keep any candidate above `include_strong` of the
+    # frame's own scale that respects the minimum spacing against what the chain already holds.
+    if include_strong and chain:
+        kept = sorted(chain, key=lambda c: c["x"])
+        for c in sorted(cands, key=lambda c: -c["score"]):
+            if any(abs(c["x"] - k["x"]) < min_spacing for k in kept):
+                continue
+            if c["score"] >= include_strong:
+                kept.append(c)
+        chain = sorted(kept, key=lambda c: c["x"])
     if len(chain) < 3:
         return {"contacts": [], "candidates": [c["x"] for c in cands], "chain": [c["x"] for c in chain],
                 "reason": ("only %d contacts survive the spacing gate, and three are needed to anchor a "
