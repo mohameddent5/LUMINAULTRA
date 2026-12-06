@@ -1011,6 +1011,10 @@ function CaptureProtocol({
         The canines come from frame 3. The ratios come from frame 1. Canine mesiodistal width is defined on a retracted
         view; on a frontal smile photograph it is an estimate, and no published error band exists for that estimate.
       </p>
+      <p className="mt-2 text-xs text-white/50">
+        Lock the camera&apos;s exposure and white balance for the whole series, and do not change them between frames:
+        nothing on this page corrects for either, and the reading moves with both.
+      </p>
     </section>
   );
 }
