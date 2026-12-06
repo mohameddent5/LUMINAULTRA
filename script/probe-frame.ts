@@ -36,6 +36,7 @@ for (const base of process.argv.slice(2)) {
   console.log(`  detect: ${det.boundaries.length} contacts, ${det.unplaceable.length} unplaceable, ${det.teeth.length} crowns, height ${det.heightPx?.toFixed(0)}px`);
   console.log(`  note: ${det.note}`);
   if (det.six.length) console.log(`  six: ${det.six.map((b) => b.toFixed(0)).join(", ")}`);
+  if (det.debug?.blobs) console.log(`  band: ${det.debug.blobs} valleys, floor ${det.debug.yCut.toFixed(0)} px, kept ${det.debug.innerDrops.map((v) => v.toFixed(0)).join("/")}, dropped ${det.debug.gapDrops.map((v) => v.toFixed(0)).join("/") || "none"}`);
   console.log(`  boundaries px: ${det.boundaries.map((b) => b.toFixed(1)).join(", ")}`);
   const cands = det.boundaries.length >= 7 ? det.boundaries : res.candidates;
   console.log(`  page would use: ${det.boundaries.length >= 7 ? "detect" : "stroke candidates (detect found fewer than 7)"} -> ${cands.length} candidates`);

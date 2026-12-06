@@ -409,7 +409,11 @@ export function detectBoundaries(
     // which seven boundaries carry the front six is the fit's decision, not this stage's. The floor applies between all
     // of them, ends included, and the ends are kept first because they are the crown outlines.
     const kept: number[] = [0, nCol - 1];
-    for (const v of valleys) if (kept.every((k) => Math.abs(k - v) >= minSep)) kept.push(v);
+    const dropped: number[] = [];
+    for (const v of valleys) {
+      if (kept.every((k) => Math.abs(k - v) >= minSep)) kept.push(v);
+      else dropped.push(v);
+    }
     kept.sort((a, b) => a - b);
     kept.sort((a, b) => a - b);
     const x0Px = cx0 * step;
@@ -433,7 +437,7 @@ export function detectBoundaries(
       heightPx: crownH,
       note,
       maskSmall: { w: sw, h: sh, step, data: m2 },
-      debug: { lCut: crownH, yCut: minSep, blobs: 0, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: [], innerDrops: [] },
+      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step) },
     };
   };
   const readBand = (): Detect | null => {

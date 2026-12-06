@@ -1680,3 +1680,32 @@ that study's own mean widths are canine 4.91 mm, lateral 5.91 mm, central 8.13 m
 30 cm frontal photograph (PMC6797460, Table 1). The Papers column beside it is the mesiodistal width, canine 8.00 mm.
 Two different measurements of the same tooth, printed side by side until now with no word between them. The page says
 which is which under the ratio rows.
+
+## The band floor is load-bearing: relaxing it does not fix the six-contact refusals
+
+Nine of the 23 panels refuse before the fit, at six contacts and five crowns, because the band reading's contact floor
+is the papers' narrowest tooth at the scale the band would have if it were exactly the six anteriors
+(`6.5 mm * band width / 48 mm`). On a wide view the band carries more than six teeth, so the true scale is smaller and
+the floor is too coarse. Halving it was tried and measured, and it is not the fix:
+
+- contacts on every panel rose from 6-7 to 10-13, so the count defect does move with the floor;
+- the one frame that answers, 14-00427-g001-p1, broke: 10 contacts, residual 2.81 mm, 3 of 6 widths in band, refused;
+- a two-tooth close-up (14-00205-g004-p2) started answering on 13 contacts, residual 0.74 mm against a 0.86 mm limit.
+
+So the floor is not slack, it is doing work: with it loosened the column profile finds shading minima and gingival
+edges as contacts. The count defect needs a different mechanism - the crowns themselves, segmented, rather than a
+one-dimensional luminance profile along a band - and the floor cannot be moved until that exists. Nothing is changed
+in the detector for this; the experiment is recorded here so it is not tried again blind.
+
+## His own camera frames exist only as annotated derivatives
+
+The three frames in the shared downloads from his phone - 20261206_045504 (2544x3392 full face) and smile2 and smile3
+(1659x2212 each) - all carry the app's own output burned into the pixels: cyan gingival margin, red incisal line, dark
+contact strokes, yellow midline. They cannot be used as test inputs and the read chain says why on the pixels
+themselves: on smile2 the stroke reader returns 9 candidate contacts and on smile3 17 - those are his drawn strokes,
+not teeth - and the width search then prints 1 of 6 and 2 of 6 widths inside the published ranges on the two frames.
+A read on a frame we drew on is not evidence about the finder.
+
+That is a gap in its own right: the real-camera evidence for this product currently rests on annotated derivatives of
+his own frames plus the published panels above, and there is no clean original from his phone in hand. A clean frame
+from him - single mouth, both canines inside, teeth slightly parted, back camera, original file - is the missing input.
