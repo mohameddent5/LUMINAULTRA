@@ -99,6 +99,8 @@ def run_image(im, plate=None, mmpp=None, errpx=None, arch_hint=None, allow_scale
             res=CROWN_MM[k][2]-wmm
         else:
             wmm=None; k=min(5,rank+1); res=None
+        if wpx<40:
+            out['teeth'].append(dict(x0=x0,x1=x1,w_px=wpx,excluded='span under the resolution floor: 40 px cannot represent 0.3 mm')); continue
         h,sdw,w,r,rsd=paper(k)
         epx=errpx if errpx else 0.06*wpx
         derived=wpx*r; spread=float(np.hypot(wpx*rsd,2*epx*r))

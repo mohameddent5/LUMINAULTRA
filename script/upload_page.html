@@ -99,7 +99,7 @@ function renderPanel(){
   const out=[];
   const cal=data.calibration||{};
   out.push('<div class="row small">Calibration: '+(cal.source==='labelled'? cal.mm_per_px.toFixed(5)+' mm per pixel, from a labelled source'
-      : (cal.source==='inferred'? cal.mm_per_px.toFixed(5)+' mm per pixel, inferred: '+cal.basis+'. The ratios are measured; the absolute scale is anchored to the paper.'
+      : (cal.source==='inferred'? cal.mm_per_px.toFixed(5)+' mm per pixel, inferred: '+cal.basis+'. The proportions are measured, the left-right difference is measured, and the absolute millimetres are paper millimetres until a known-size object is in the frame.'
       : 'none on this photograph, so no millimetres are shown'))+'</div>');
   data.teeth.forEach((t,i)=>{
     const h=t.height;

@@ -254,6 +254,50 @@ mirror pair (true for the centrals, not for laterals or canines, which is why it
 two spans share the midline contact), and it fills a mask failure with a labelled neighbour instead
 of fixing the mask.
 
+## Hold-out: five phone photographs of one smile
+
+Five photographs of the same person's smile, phone camera, 960 x 1280, no ink, no known-size object,
+different angles and distances. Nothing was tuned on them; the chain ran as it stands.
+
+| Photo | What the photograph shows | Chain result |
+|---|---|---|
+| 1 | near frontal, close, lips partly covering the crowns, a band of lower incisors visible | refused: no embrasure pair found |
+| 2 | frontal, mouth open, upper anteriors visible, shot slightly from below | two candidates 21 px apart, excluded under the 40 px resolution floor |
+| 3 | three-quarter, face turned, teeth seen at an angle | refused: no embrasure pair found |
+| 4 | oblique from the side, a narrow band of teeth | refused: no embrasure pair found |
+| 5 | frontal, upper lip covering most of the crowns | refused: no embrasure pair found |
+
+Five of five refused, and the refusals are correct. A crown height needs the cervical margin and the
+incisal edge on the same tooth; in all five the upper lip covers the cervical margin, so what is
+photographed is a smile and not a crown. The one span the locator did return, 21 px, is under the
+40 px resolution floor and is not a tooth; the floor used to be applied only when a millimetre scale
+existed, so on an uncalibrated photograph a 21 px span was reported as a tooth. It now applies
+always, which changes nothing on the reference plates, whose narrowest span is 173 px.
+
+Three things break before the height does, and each is worth naming:
+
+1. The arch label. It is read from the ink on the reference plates, and these photographs have no
+   ink, so the arch came back unknown on all five. On an unknown arch the margin is walked as an
+   upper arch, and for a photograph taken from below that is the wrong direction: the incisal edge
+   is the near surface and the cervical margin the far one, so the walk starts at the far boundary
+   and runs away from the tooth. This is the inversion to expect first, and it is structural rather
+   than a threshold.
+2. The enamel mask on skin. Enamel covers 25 to 40 per cent of the frame on these portraits, which
+   is not enamel; under phone light on skin and lips the operator is over-inclusive to the point
+   where its coverage says nothing. The reference plates are close-ups with the mouth filling the
+   frame, and that is the regime the thresholds were set in.
+3. Scale. An individual crown is roughly 40 to 50 px wide at this framing, and the embrasure the
+   locator resolves is a few px. The locator returned two candidates on one frame and none on the
+   other four, which is the operator saying the teeth are too small to place contacts on.
+
+Foreshortening cannot be assessed on any of the five, because no tooth was measured: the ratio test
+(height over width against the paper 1.127) needs a width and a height on the same tooth. What can be
+said is the rule for the next set: a photograph is frontal enough to measure only if the incisal edge
+and the cervical margin are both visible on the same tooth and the crown fills enough of the frame to
+clear the 40 px floor, and the ratio is then the test of whether the view was square on. Nothing here
+is evidence against the chain on close-up plates; it is evidence that a phone selfie is a different
+problem, and that the first thing to build for it is arch and orientation, not a better margin.
+
 ## Resolution floor
 
 A tooth span under about 40 px cannot represent 0.3 mm. e1618ec4 and aff43226 fail it and stay in
