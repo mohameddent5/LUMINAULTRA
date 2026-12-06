@@ -1,0 +1,142 @@
+/**
+ * Shape selection: the six-anterior width profile from the papers, fitted to the clinician's own boundary strokes.
+ *
+ * This is the client-side copy of script/shape_select.py, script/robust_select.py and script/loo_select.py. The
+ * Python stays the reference implementation and writes the fixtures; script/test-shape-select.ts asserts this module
+ * reproduces them exactly. That test proves EQUIVALENCE and nothing more: if the Python is wrong, the fixture bakes
+ * the error in and this file reproduces it faithfully. Correctness comes from the papers' published ranges and from
+ * frames agreeing with each other where they actually bound a tooth, never from a green test.
+ *
+ * Pure functions only: no DOM, no canvas, no image. Callers pass candidate boundary x positions in pixels.
+ */
+
+export const PROFILE: readonly number[] = [8.0, 7.0, 9.0, 9.0, 7.0, 8.0];
+export const SMALLEST_MM = 6.5; // the lateral, the smallest tooth in the papers' table
+export const SYM_W = 0.5; // weight on the mirror-symmetry term
+export const MIN_TOOTH_PX = 40.0; // below this a tooth is not measurable, so k has a floor
+export const SIX_MM = 48.0; // the six anteriors on the papers' means
+
+export type KBounds = readonly [number, number];
+
+export function kBounds(frameWidthPx: number): KBounds {
+  return [MIN_TOOTH_PX / SMALLEST_MM, frameWidthPx / SIX_MM];
+}
+
+export type Subset = {
+  boundaries: number[];
+  k: number;
+  mm: number[];
+  plain: number;
+  trim1: number;
+  loo: number;
+  rms: number;
+  looRms: number;
+  sym: number;
+};
+
+/** Leave-one-out residuals: each tooth scored by how well the other five predict it, in millimetres. */
+export function looResiduals(mm: readonly number[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    let num = 0;
+    let den = 0;
+    for (let j = 0; j < 6; j++) {
+      if (j === i) continue;
+      num += mm[j] * PROFILE[j];
+      den += PROFILE[j] * PROFILE[j];
+    }
+    const kMinus = num / den;
+    out.push(Math.abs(mm[i] / kMinus - PROFILE[i]));
+  }
+  return out;
+}
+
+function scoreMm(mm: number[]): Omit<Subset, "boundaries" | "k" | "mm"> {
+  const r = mm.map((v, i) => Math.abs(v - PROFILE[i]));
+  const plain = Math.sqrt(r.reduce((a, v) => a + v * v, 0) / r.length);
+  const sorted = [...r].sort((a, b) => a - b).slice(0, 5);
+  const trim1 = Math.sqrt(sorted.reduce((a, v) => a + v * v, 0) / sorted.length);
+  const lr = looResiduals(mm);
+  const looRms = Math.sqrt(lr.reduce((a, v) => a + v * v, 0) / lr.length);
+  const sym = (Math.abs(mm[0] - mm[5]) + Math.abs(mm[1] - mm[4]) + Math.abs(mm[2] - mm[3])) / 3;
+  return { plain: plain + SYM_W * sym, trim1: trim1 + SYM_W * sym, loo: looRms + SYM_W * sym, rms: plain, looRms, sym };
+}
+
+/**
+ * Every seven-boundary subset in x order whose own scale sits inside the frame's k bounds and whose smallest
+ * interval is at least the smallest tooth in the papers' table. Brute force: C(n, 7). With 33 candidates that is
+ * 4.27M combinations, which is a few seconds in a browser, so callers should treat this as a one-shot computation
+ * on a still frame rather than something to run per render.
+ */
+export function enumerateSubsets(candidates: readonly number[], frameWidthPx: number): Subset[] {
+  const kb = kBounds(frameWidthPx);
+  const n = candidates.length;
+  const out: Subset[] = [];
+  const pick = new Array<number>(7);
+  const profSq = PROFILE.reduce((a, v) => a + v * v, 0);
+  const rec = (start: number, depth: number): void => {
+    if (depth === 7) {
+      const w = new Array<number>(6);
+      let num = 0;
+      for (let i = 0; i < 6; i++) {
+        w[i] = candidates[pick[i + 1]] - candidates[pick[i]];
+        num += w[i] * PROFILE[i];
+      }
+      const k = num / profSq;
+      if (k < kb[0] || k > kb[1]) return;
+      const mm = w.map((v) => v / k);
+      if (Math.min(...mm) < SMALLEST_MM) return;
+      out.push({ boundaries: pick.map((i) => candidates[i]), k, mm, ...scoreMm(mm) });
+      return;
+    }
+    for (let i = start; i <= n - (7 - depth); i++) {
+      pick[depth] = i;
+      rec(i + 1, depth + 1);
+    }
+  };
+  rec(0, 0);
+  return out;
+}
+
+export type Criterion = "plain" | "trim1" | "loo";
+
+export function bestSubset(subsets: readonly Subset[], criterion: Criterion): Subset | null {
+  let best: Subset | null = null;
+  for (const s of subsets) if (!best || s[criterion] < best[criterion]) best = s;
+  return best;
+}
+
+/**
+ * A boundary at the edge of the visible arch is where the tooth disappears, not a contact, so the width it bounds
+ * is a minimum. `incisal` is the per-column presence of the clinician's incisal stroke.
+ */
+export function isLowerBound(incisal: readonly boolean[], x: number, reach = 15): boolean {
+  const at = (i: number) => i >= 0 && i < incisal.length && incisal[i];
+  let left = false;
+  let right = false;
+  for (let i = x - reach; i < x; i++) if (at(i)) left = true;
+  for (let i = x + 1; i <= x + reach; i++) if (at(i)) right = true;
+  return !(left && right);
+}
+
+/** Papers' published ranges, per tooth class. */
+export const RANGES: Record<string, readonly [number, number]> = {
+  canine: [7.5, 8.5],
+  lateral: [6.5, 7.5],
+  central: [8.5, 9.5],
+};
+
+export function inPublishedRange(toothName: string, widthMm: number): boolean {
+  const cls = toothName.split(" ")[0];
+  const r = RANGES[cls];
+  return r ? widthMm >= r[0] && widthMm <= r[1] : false;
+}
+
+/**
+ * A tooth is proposed for change only when its measured width falls outside its published range. Inside the range
+ * there is nothing to propose: the papers' mean is a reference, not a target.
+ */
+export function proposesChange(toothName: string, widthMm: number, lowerBound: boolean): boolean {
+  if (lowerBound) return false;
+  return !inPublishedRange(toothName, widthMm);
+}
