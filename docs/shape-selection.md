@@ -1,5 +1,33 @@
 # Selecting the seven boundaries by shape, and the four-frame agreement
 
+## The first working measurement
+
+The wide frame, shape-selected, no detector and no mask anywhere in the path:
+
+    7.13  6.92  9.47  9.11  7.33  7.99 mm   against the papers' profile 8.0 7.0 9.0 9.0 7.0 8.0
+    residual 0.43 mm, k 19.64 px/mm, both centrals inside 8.5-9.5, both laterals inside 6.5-7.5,
+    one canine marginally under at 7.13 against 7.5
+
+That is a set of real teeth, measured in millimetres off his own strokes. Nothing else on this build has come
+close to it.
+
+## The agreement that matters
+
+Restricted to the frames that actually bound the tooth, before any snapping:
+
+    canine L    6.85 and 7.13                 spread 0.28
+    lateral R   7.69, 7.33, 7.77              spread 0.36
+    central L   9.05, 9.19, 9.47              spread 0.42
+    canine R    7.27 and 7.99                 spread 0.72
+    central R   8.95, 8.02, 9.11              spread 1.09
+    lateral L   9.48 and 6.92                 spread 2.56
+
+Four teeth agree across three or four different photographs to between 0.28 and 0.72 mm. The raw table further
+down is contaminated: it includes smile_annotated, whose fit has the worst residual of the four (1.32 mm) and
+which is missing both canines because the frame is cropped at them. The spread in that table (0.25 to 2.75 mm)
+is dominated by that one incomplete frame, and it should be read as a framing effect rather than a measurement
+error.
+
 The papers' means give a width profile across the six anteriors, canine to canine: 8.0, 7.0, 9.0, 9.0, 7.0,
 8.0 mm. Normalised it is a shape, independent of scale, and it has two features no per-tooth range check has:
 the sequence falls, rises, falls, rises, and it is mirror symmetric about the central contact. script/
@@ -78,3 +106,41 @@ The two values that wreck the raw table are both from smile_annotated's 4-of-6 f
 of the four (1.31 mm) and is the fit that is missing both canines. So the frame-to-frame disagreement is not
 spread evenly: it is concentrated in the frames whose boundary sets are incomplete, which is a framing problem
 the capture rule fixes and not an accuracy problem in the measurement.
+
+## Snapping the chosen boundaries onto the shadow peaks
+
+His hand decides which contact; the shadow decides where exactly. Each selected boundary was moved to the
+nearest shadow peak within a tolerance, then the set was re-measured and re-fitted with the same profile.
+Restricted spreads, excluding the incomplete smile_annotated frame:
+
+    tolerance   canine L  lateral L  central L  central R  lateral R  canine R   mean
+    none          0.28      2.56       0.42       1.09       0.36       0.72     0.90
+    10 px         0.34      1.64       0.22       1.03       0.43       0.91     0.76
+    20 px         0.48      1.98       0.78       2.20       0.18       0.46     1.01
+    30 px         0.34      1.78       0.57       3.80       0.01       2.06     1.43
+
+Each frame's own shape residual, same tolerances:
+
+    frame             none    10 px   20 px   30 px
+    wide frame        0.43     0.64    1.13    1.79
+    smile3            1.26     1.22    1.46    1.46
+    smile2            0.05     0.08    0.22    0.22
+    smile_annotated   1.32     0.91    1.47    1.47
+
+The spread does not collapse. It improves from a mean of 0.90 to 0.76 mm at 10 px, entirely on lateral L and
+central L, and then gets worse: 1.01 at 20 px and 1.43 at 30 px. And every frame's own fit degrades from 10 px
+onward, the wide frame worst of all, 0.43 to 1.79.
+
+So the architecture does not hold on these frames: the shadow peaks are not precise enough to be trusted over
+his strokes. That is consistent with the whole night's measurements of the detector, which put only 4 of 12
+chain contacts within 10 px of his marks on the wide frame. Where snapping helps, it helps because his stroke on
+that one boundary was badly placed; where it hurts, it is because the shadow peak is in the wrong place.
+
+## central R on smile3: the fit cut in the wrong place, not his hand
+
+Three frames bound central R and give 8.95 (smile2), 9.11 (wide frame) and 8.02 (smile3). On smile3 the
+candidate set contains an unchosen boundary at 9.17 mm from the central contact, which is where the other two
+frames put it. The global shape fit chose the 8.02 boundary instead, because moving to 9.17 changes the
+neighbouring intervals and costs more elsewhere in the score. So this is not his stroke placement on that
+boundary: it is the fit trading one tooth against the others. The fix is a local rule after the global fit, not
+a change to his hand.

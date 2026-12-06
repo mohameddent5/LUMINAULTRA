@@ -227,3 +227,7 @@ boundaries are in the frame, so a frame has to contain all six upper anteriors w
 inside it, not cropped at the canines. On smile_annotated the seventh boundary sits past the last tooth, which
 is exactly the case this rule prevents. Check it the way the transport check is checked: if the outer edge of
 either canine is not visible with its contact, the frame is a display crop and not a measurement frame.
+
+Coverage matters and distance does not. The wide frame at 2544 by 3392 measured well and the tightest fit in the
+whole set came from a frame with only two boundaries bounded, so the rule is canine to canine inside the frame,
+not closeness. This corrects earlier advice that the tight close framing was the right size.
