@@ -17,7 +17,7 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 1. Same-numbers stability (B3.8, M12.5): targets not met; cant spread up to 7.13 deg and count spread up to 5 teeth across simple photo variants.
 2. Real multi-phone, multi-light, multi-pose evidence (M12.1): does not exist; needs a clinic capture protocol.
 3. Per-tooth contour editing (B3.6, M5.1, M2.3): not built; only reference lines are editable.
-4. Capture-type classifier (S2.1, A6.2): absent, so retracted-view gating never fires.
+4. Capture-type classifier (S2.1, A6.2): present but partial. captureType.ts suggests posed / relaxed / close-up from the face mesh and the metric registry withholds arc, gum display and lower third when the type is retracted. Retracted is now also suggested from the lip-to-incisal clearance (over half a central crown height), but a retracted view whose lower lip the mesh misses is still user-set only, and no type has an accuracy figure.
 5. Inter-annotator agreement and independent ground truth (A3.3): skipped; labels are single-annotator.
 6. Appliance masking and bracket-centre angulation (M8.2, M8.3): not done; no labelled examples.
 7. Linear-light, exposure and white-balance normalisation (M11.4): not built.

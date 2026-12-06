@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ContourEditor } from "@/components/ContourEditor";
 import { tracedContours } from "@/lib/designDraw";
-import { suggestCaptureType, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
+import { suggestCaptureType, lipEdgeClearanceCrowns, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
 import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
@@ -162,9 +162,10 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       // M13 observability row: every core metric is measured or explicitly not measurable, nothing imputed.
       // M7: slot occupancy from the FDI inventory demotes metrics whose slots are not occupied.
       const lo5 = input.face?.lowerLip && input.face.lowerLip.length > 5 ? input.face.lowerLip[5] : null, up0 = input.face?.marks?.upperLip;
-      const sug = suggestCaptureType({ hasFace: !!input.face, lipGapIris: lo5 && up0 && input.face?.irisPx ? Math.hypot(lo5.x - up0.x, lo5.y - up0.y) / input.face.irisPx : null });
+      const clrC = lipEdgeClearanceCrowns({ lowerLip: input.face?.lowerLip, ipl: input.face?.ipl, teeth: (input.teeth || []) as any, region: input.region });
+      const sug = suggestCaptureType({ hasFace: !!input.face, lipGapIris: lo5 && up0 && input.face?.irisPx ? Math.hypot(lo5.x - up0.x, lo5.y - up0.y) / input.face.irisPx : null, clearanceCrowns: clrC });
       const capT = capOverride ?? sug.type;
-      f.push({ id: "capture-type", label: "Capture type", value: `${CAPTURE_TYPE_LABEL[capT]}${capOverride ? " (set by you)" : " (suggested)"}`, level: "ok", note: `Heuristic from the face mesh, not a trained classifier: ${sug.basis}. A retractor photo cannot be recognised automatically, so pick Retracted yourself to withhold smile arc, gum display and lower third.` });
+      f.push({ id: "capture-type", label: "Capture type", value: `${CAPTURE_TYPE_LABEL[capT]}${capOverride ? " (set by you)" : " (suggested)"}`, level: "ok", note: `Heuristic from the face mesh, not a trained classifier: ${sug.basis}. Lip-to-edge clearance ${clrC === null ? "not measurable on this frame (the mesh missed the lower lip or the centrals), so a retractor cannot be ruled out by it" : `${clrC.toFixed(2)} central crown heights`}. A retractor is also suggested when the lower lip sits more than half a central crown height below the incisal edges; when the mesh misses the lip that check cannot run, so pick Retracted yourself in that case. Either way the withholding of smile arc, gum display and lower third follows the type, and this heuristic has no accuracy figure.` });
       const states = metricStates(f, d, capT, inventoryOf(input));
       const cov = metricCoverage(states);
       f.push({

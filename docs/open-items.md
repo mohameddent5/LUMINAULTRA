@@ -1298,3 +1298,32 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   moves by about (12.0, -8.0) px, spread 0.0 px"). Running it where the set lives is one command.
 - Related, same session: the neutral-reference finder's two false-positive guards are now tests too - a neutral studio
   wall behind the subject and a bright page of text must both be refused (`test:neutralpatch`).
+
+## Batch: capture type, retracted view suggested from the lip-to-edge clearance (6 Dec, suite item 4)
+
+- **What was wrong.** docs/spec-audit.md line 20 called the capture-type classifier absent. It is not: captureType.ts has
+  suggested posed / relaxed / close-up from the face mesh for some time, and the metric registry withholds smile arc, gum
+  display and lower third when the type is retracted. The real gap is narrower and it matters clinically: "retracted" was
+  only ever set by the user, so a retractor frame mixed into a multi-frame consensus would not be caught (A6.3) and its
+  numbers could pool with a smile frame's. The stale line is corrected in place.
+- **What a face mesh can and cannot see.** It cannot see a retractor; a retractor is not a landmark. It can see where the
+  lower lip sits relative to the central incisal edges. On a smile the lower lip meets the crown and covers part of it or
+  sits at the incisal edge, so that clearance is near zero. On a retracted view the lip is held down at the vestibule and the
+  whole crown floats in dark space.
+- **What was built.** `lipEdgeClearanceCrowns()` in client/src/lib/captureType.ts: the vertical gap between the inner
+  lower-lip contour and the incisal edges of the two centrals, in central crown heights, roll-corrected by the eye line.
+  `suggestCaptureType()` now takes it as `clearanceCrowns` and returns retracted above `RETRACTED_CLEARANCE_CROWNS` (0.5).
+  Wired at both call sites (studio.tsx, DsdFlow.tsx), and the DsdFlow capture-type row now prints the clearance or says it
+  was not measurable.
+- **The cut is ours, not published.** Half a central crown height is a screening choice, the same standing as the smile-arc
+  class boundaries. No accuracy figure exists for it.
+- **Named unknowns, on the page and in the code.** When the mesh misses the lower lip, or fewer than two maxillary teeth are
+  found, the clearance is null and the basis says a retractor cannot be ruled out by it; the row tells the user to set
+  Retracted themselves. A close-up with no face still reads close-up and abstains through missing evidence as before.
+- **Crown height is the tooth box's height**, so the ratio carries the box's own error; the row says so.
+- **Test.** npm run test:captype, 24 checks in all (the 8 older ones plus the new ones). New ones: clearance 0 at the edge, 0.9 for a lip 9 px below a 10 px crown,
+  null for no lip / one tooth / a lip contour that does not span the centrals, the 0.5 cut, both end-to-end suggestions, and
+  that a clearance-suggested retracted type withholds the three metrics.
+- **Limit that stays.** No real photograph has been run through it yet: the face mesh only exists in the browser bundle and
+  the single-file design build does not include the flow that shows this row, so the first real numbers need the app served
+  in a headless browser. Until that runs, the numbers above are synthetic landmarks only and this item is not closed.
