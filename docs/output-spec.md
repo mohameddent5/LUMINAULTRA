@@ -146,6 +146,11 @@ it, so a height read from his line is short by about a millimetre. The papers' h
 different frame. It is a property of the method, and the app says so rather than reporting a number it cannot
 support.
 
+**No delta is ever printed against a lower bound.** A minimum has no measurable change: if the width could
+already be the paper value or more, a proposed difference computed from it is a number derived from a value we have
+just said we cannot measure. A tooth printed as a lower bound therefore carries no proposal delta anywhere, and the
+paper value appears beside it marked as a reference only. This applies to the page, the app view and any export.
+
 **A tooth whose distal is under the lip has a lower bound, not a width.** When the boundary at the edge of the
 visible arch is where the tooth disappears rather than a contact, the measured width is a minimum and prints as
 "at least". This is the difference between an app that reports a narrow canine and an app that knows it cannot see
