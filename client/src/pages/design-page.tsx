@@ -55,7 +55,7 @@ function ProportionList({ items }: { items: Proportion[] }) {
               published {p.mean.toFixed(2)} &plusmn; {p.sd.toFixed(2)} &middot; {sd(p.sdDistance)} SD Thai &middot;{" "}
               {sd(p.koreanSdDistance)} SD Korean
               {row ? ` \u00b7 distal stroke ${row.dist_mm.toFixed(2)} mm from the nearest edge` : ""}
-              {canine ? " \u00b7 drawing-dependent" : ""}
+              {canine ? " \u00b7 check clinically" : ""}
             </div>
           </div>
         );
@@ -411,13 +411,17 @@ export default function DesignPage() {
     const canines = proportions.filter((p) => p.name.startsWith("canine"));
     if (!laterals.length || !canines.length) return "";
     return (
-      `The two laterals sit ${laterals.map((p) => fmt(p.sdDistance)).join(" and ")} SD from the published mean and ` +
-      `they are the class whose strokes land near a visible edge across the four frames. The two canines sit ` +
-      `${canines.map((p) => fmt(p.sdDistance)).join(" and ")} SD above it and they are drawing-dependent, which is what ` +
-      `you would expect if the canine boundary is being drawn past its visible edge. Both canines sit above both ` +
-      `laterals, and the ordering is the same against the second band.`
+      `The two laterals sit ${laterals.map((p) => fmt(p.sdDistance)).join(" and ")} SD from the published mean and the ` +
+      `two canines sit ${canines.map((p) => fmt(p.sdDistance)).join(" and ")} SD above it. Both canines sit above both ` +
+      `laterals, and the ordering is the same against the second band. Whether the canine ratios reflect the teeth or the ` +
+      `annotation is the open question above.`
     );
   }, [proportions]);
+
+  const canineSd = proportions
+    .filter((p) => p.name.startsWith("canine"))
+    .map((p) => Math.abs(p.sdDistance).toFixed(1))
+    .join(" and ");
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 text-white/90">
@@ -477,9 +481,15 @@ export default function DesignPage() {
           on the assumed profile, and they are the only numbers here the fit did not choose.
         </p>
         <ProportionList items={proportions} />
+        <p className="mt-1 text-xs text-white/50">
+          The scale here is fitted, and a fitted scale absorbs a mislabelled boundary: the width fit passed on a frame whose
+          boundaries were shifted by a whole tooth. Only a ratio catches that, which is why this section leads the page.
+        </p>
         <p className="mt-2 text-sm text-white/80">
-          The canine ratio is a drawing-dependent number, not a measurement, because the canine's distal boundary is not
-          reliably on a visible edge in a frontal photograph.
+          The canine ratio sits above the published band on both sides, {canineSd} SD from the mean. We have not been able
+          to establish an independent canine boundary from these photographs - four routes failed and each failed for a
+          reason about the photograph - so we cannot yet say whether that ratio reflects the tooth or the annotation. Treat
+          it as a question to check clinically, not as a finding.
         </p>
         <p className="mt-1 text-xs text-white/60">
           Stroke distance on this frame: the canine-related boundaries sit {support.canine.min_mm.toFixed(2)} to{" "}
