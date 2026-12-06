@@ -87,10 +87,14 @@ for (const f of files) {
   const full = path.join(tmp, "assets", f);
   const body = await fs.readFile(full, "utf8");
   if (f.endsWith(".css")) {
-    page = page.replace(new RegExp(`<link[^>]*href="[^"]*${f}"[^>]*>`), `<style>${body}</style>`);
+    // a function replacement, never a string: a `$&` or `$1` inside minified JavaScript is a substitution pattern,
+    // and one `$&` in the vendor bundle silently injected `</body>` into the page (found 6 Dec, page would not boot)
+    page = page.replace(new RegExp(`<link[^>]*href="[^"]*${f}"[^>]*>`), () => `<style>${body}</style>`);
   } else if (f.endsWith(".js")) {
     page = page.replace(new RegExp(`<script[^>]*src="[^"]*${f}"[^>]*></script>`), "");
-    page = page.replace("</body>", `<script type="module">${body}</script>\n</body>`);
+    page = page.replace("</body>", () => `<script type="module">${body}</script>\n</body>`);
+    // the bundle must survive the splice byte for byte; a mangled build is a page that does not boot
+    if (!page.includes(body)) throw new Error("the inlined bundle is not present verbatim in the page");
   }
 }
 page = page.replace(/<link[^>]*rel="modulepreload"[^>]*>/g, "");

@@ -147,6 +147,11 @@ function lowerBoundsOf(frame: LoadedFrame | null, best: { boundaries: number[] }
 function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search: Search) => void }) {
   const [frame, setFrame] = useState<LoadedFrame | null>(null);
   const [search, setSearch] = useState<Search>({ busy: false, reply: null, error: null });
+  // his photograph, drawn in this tab only: an object URL to the file he picked, revoked when another is loaded
+  const [preview, setPreview] = useState<string | null>(null);
+  // the columns he has excluded, by index into frame.candidates. He decides which strokes are contacts; nothing here scores
+  const [removed, setRemoved] = useState<number[]>([]);
+  const [history, setHistory] = useState<number[][]>([]);
   // one source for the two panels: the protocol panel reads the same frame and the same worker reply
   useEffect(() => {
     onState?.(frame, search);
@@ -155,6 +160,52 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
   const reqId = useRef(0);
 
   useEffect(() => () => worker.current?.terminate(), []);
+
+  /** One path for every search: the frame as loaded, and the frame with his exclusions applied. */
+  const startSearch = useCallback((candidates: number[], frameWidthPx: number) => {
+    if (candidates.length < 3) {
+      // fewer than three boundaries cannot bound a single tooth
+      setSearch({ busy: false, reply: null, error: null });
+      return;
+    }
+    if (!worker.current) {
+      worker.current = new Worker(new URL("../lib/shapeWorker.ts", import.meta.url), { type: "module" });
+    }
+    const id = ++reqId.current;
+    setSearch({ busy: true, reply: null, error: null });
+    worker.current.onmessage = (e: MessageEvent) => {
+      const r = e.data as ShapeReply & { error?: string };
+      if (r.id !== id) return;
+      setSearch({ busy: false, reply: r, error: r.error ?? null });
+    };
+    worker.current.postMessage({ id, candidates, frameWidthPx });
+  }, []);
+
+  /** Tap a column to leave it out of the search, or tap it again to put it back. */
+  const toggleColumn = useCallback(
+    (i: number) => {
+      if (!frame) return;
+      const next = removed.includes(i) ? removed.filter((v) => v !== i) : [...removed, i];
+      setHistory((h) => [...h, removed]);
+      setRemoved(next);
+      startSearch(
+        frame.candidates.filter((_, j) => !next.includes(j)),
+        frame.width,
+      );
+    },
+    [frame, removed, startSearch],
+  );
+
+  const undoRemoval = useCallback(() => {
+    if (!frame || !history.length) return;
+    const prev = history[history.length - 1];
+    setHistory((h) => h.slice(0, -1));
+    setRemoved(prev);
+    startSearch(
+      frame.candidates.filter((_, j) => !prev.includes(j)),
+      frame.width,
+    );
+  }, [frame, history, startSearch]);
 
   async function onFile(file: File) {
     setSearch({ busy: false, reply: null, error: null });
@@ -182,20 +233,15 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
         incisal: incisalProfile(masks),
       };
       setFrame(loaded);
+      setRemoved([]);
+      setHistory([]);
+      setPreview((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return URL.createObjectURL(file);
+      });
       canvas.width = 0;
       canvas.height = 0; // the pixels are gone once the numbers exist
-      if (res.candidates.length < 3) return; // fewer than three boundaries cannot bound a single tooth
-      if (!worker.current) {
-        worker.current = new Worker(new URL("../lib/shapeWorker.ts", import.meta.url), { type: "module" });
-      }
-      const id = ++reqId.current;
-      setSearch({ busy: true, reply: null, error: null });
-      worker.current.onmessage = (e: MessageEvent) => {
-        const r = e.data as ShapeReply & { error?: string };
-        if (r.id !== id) return;
-        setSearch({ busy: false, reply: r, error: r.error ?? null });
-      };
-      worker.current.postMessage({ id, candidates: res.candidates, frameWidthPx: width });
+      startSearch(res.candidates, width);
     } catch (err) {
       setSearch({ busy: false, reply: null, error: `Could not read that image: ${String((err as Error)?.message ?? err)}` });
     }
@@ -232,11 +278,72 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
 
       {search.error ? <p className="mt-2 text-sm text-amber-300">{search.error}</p> : null}
 
+      {frame && preview ? (
+        <div className="mt-3">
+          <p className="text-sm font-medium text-white/85">Which strokes are contacts?</p>
+          <p className="mt-1 text-xs text-white/60">
+            Tap a column to leave it out of the search, and tap it again to put it back. Your photograph stays in this
+            tab: it is drawn here, never uploaded and never stored.
+          </p>
+          <div className="relative mt-2 overflow-hidden rounded border border-white/15">
+            <img src={preview} alt="" className="block w-full" />
+            {frame.candidates.map((x, i) => {
+              const gap = (frame.candidates[i + 1] ?? frame.width) - x;
+              const bandPx = Math.max(18, Math.min(gap, 52));
+              const left = ((x - bandPx / 2) / frame.width) * 100;
+              const width = (bandPx / frame.width) * 100;
+              const out = removed.includes(i);
+              return (
+                <button
+                  key={`${x}-${i}`}
+                  type="button"
+                  onClick={() => toggleColumn(i)}
+                  aria-pressed={out}
+                  aria-label={`column ${i + 1}`}
+                  className="absolute top-0 h-full"
+                  style={{ left: `${left}%`, width: `${width}%` }}
+                >
+                  <span
+                    className={`absolute left-1/2 -translate-x-1/2 rounded-full px-[3px] text-[9px] font-bold leading-[13px] ${
+                      i % 2 === 0 ? "top-1" : "top-5"
+                    } ${out ? "bg-red-600 text-white line-through" : "bg-sky-600 text-white"}`}
+                  >
+                    {i + 1}
+                  </span>
+                  <span
+                    className={`absolute left-1/2 top-0 h-full w-[2px] -translate-x-1/2 ${out ? "bg-red-500/60" : "bg-sky-400/55"}`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="text-xs text-white/60">
+              {removed.length
+                ? `Left out: ${removed
+                    .slice()
+                    .sort((a, b) => a - b)
+                    .map((i) => i + 1)
+                    .join(", ")} of ${frame.candidates.length} columns.`
+                : `All ${frame.candidates.length} columns are in the search.`}
+            </p>
+            <button
+              type="button"
+              onClick={undoRemoval}
+              disabled={!history.length}
+              className="rounded border border-white/25 px-2 py-1 text-xs text-white/70 disabled:opacity-40"
+            >
+              Undo
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {frame ? (
         <p className="mt-2 text-xs text-white/50">
           {frame.label}, {frame.width} by {frame.height} px: {frame.candidates.length} boundary candidates from{" "}
-          {frame.contactClusters} contact clusters, {frame.fillsAdded} filled from the incisal or gum stroke. Black
-          strokes are not read in this path, so a frame marked in black only shows fewer boundaries here than it holds.
+          {frame.contactClusters} contact clusters, {frame.fillsAdded} filled from the incisal or gum stroke. Blue
+          strokes and his black pen are both read, so a boundary marked only in black still counts.
         </p>
       ) : null}
 
@@ -354,7 +461,13 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
           </p>
           {/* two failures, two fixes: missing columns is a coverage problem, columns present and no fit is an
               annotation problem, and telling him to retake the photograph sends him to fix the wrong thing */}
-          {frame && frame.candidates.length >= 7 ? (
+          {frame && removed.length ? (
+            <p className="mt-2 text-sm text-amber-200">
+              {removed.length} of {frame.candidates.length} columns are left out by you, so the search ran on{" "}
+              {frame.candidates.length - removed.length}. Put one back with Undo to see what it changes; if the frame fits
+              only with a column you believe is not a contact, that is the disagreement worth looking at.
+            </p>
+          ) : frame && frame.candidates.length >= 7 ? (
             <p className="mt-2 text-sm text-amber-200">
               Your strokes are all there: {frame.candidates.length} candidate columns were read, more than the seven a
               complete frame needs, so this is not a missing boundary. What failed is the shape. No seven of them form the
