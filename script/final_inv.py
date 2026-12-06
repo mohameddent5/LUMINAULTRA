@@ -26,6 +26,7 @@ from mask_fix import arch_of
 from band3 import incisal_rows
 from band9 import plate_specular, candidates as spec_candidates
 from band8 import texture_candidates
+from margin_scallop import tooth_margin
 
 COV_MIN=0.30
 def paper(k):
@@ -85,10 +86,14 @@ def run(p):
         h,sdw,w,r,rsd=paper(k)
         epx=errpx if errpx else 0.06*wpx
         derived=wpx*r; spread=float(np.hypot(wpx*rsd,2*epx*r))
-        ch,ccov=contiguous_height(em,inc,x0,x1,upper)
+        MS=tooth_margin(em,inc,x0,x1,upper)
+        incs=inc[x0:x1+1]; used=MS['margin']; mok=np.isfinite(used)&np.isfinite(incs)
+        ch=float(np.median(np.abs(incs[mok]-used[mok]))) if mok.sum()>=10 else None
+        ccov=float(mok.sum())/max(1,x1-x0+1)
         th,tcov=stat(tcand,x0,x1,inc); sh,scov=stat(scand,x0,x1,inc)
         conv=lambda v:None if v is None else (round(v*mmpp,2) if mmpp else round(v,1))
         flags=[]
+        if MS['flag']: flags.append('scallop curve carried more than a third of the columns')
         for nm,v in (('contiguous enamel',ch),('texture',th),('specular',sh)):
             if v is None: flags.append(nm+' unmeasured')
             elif abs(v-derived)>spread: flags.append('%s %+.0f px from derived, beyond spread'%(nm,v-derived))
@@ -97,6 +102,9 @@ def run(p):
             paper_w=w,paper_resid=None if res is None else round(res,2),ratio=round(r,3),
             derived_px=round(derived,1),spread_px=round(spread,1),derived_mm=conv(derived),spread_mm=conv(spread),
             contig_px=None if ch is None else round(ch,1),contig_mm=conv(ch),contig_cov=round(ccov,2),
+            carried=MS['carried'],carried_frac=round(MS['carried']/max(1,MS['measured']),2),
+            zenith_row=None if MS['zenith_row'] is None else round(MS['zenith_row'],1),
+            zenith_off=None if MS['zenith_off'] is None else round(MS['zenith_off'],2),
             tex_px=None if th is None else round(th,1),tex_mm=conv(th),tex_cov=round(tcov,2),
             spec_px=None if sh is None else round(sh,1),spec_mm=conv(sh),spec_cov=round(scov,2),flags=flags))
     return out

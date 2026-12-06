@@ -20,6 +20,7 @@ from contact_finder import clean_image, photo_for, ink_masks, rep, G
 from finder4 import scale_from
 from finder5 import find5
 from band3 import incisal_rows
+from margin_scallop import tooth_margin
 
 LATERAL=0.62; CANINE=0.51; COV_MIN=0.30
 def paper(k):
@@ -113,6 +114,7 @@ if __name__=='__main__':
         tab=TAB.get((t['x0'],t['x1']))
         if not tab: continue
         t['wmm']=tab['w_mm']; t['cls']=tab['cls']; t['hmm']=tab['contig_mm']
+        t['carried']=tab.get('carried'); t['carried_frac']=tab.get('carried_frac'); t['zenith_off']=tab.get('zenith_off')
         t['dmm']=tab['derived_mm']; t['smm']=tab['spread_mm']
         t['diff']=tab['contig_mm']-tab['derived_mm']
         t['flag']=abs(t['diff'])>tab['spread_mm']
@@ -132,36 +134,40 @@ if __name__=='__main__':
         F=Fs=ImageFont.load_default()
     for t in R['teeth']:
         xs=np.arange(t['x0'],t['x1']+1); inc=t['inc']
-        top=t['top'].copy()
-        ok=~np.isnan(top)
-        if ok.sum()>2:
-            top=np.interp(xs,xs[ok],top[ok])
-        med=float(np.median(top)); mad=float(np.median(np.abs(top-med)))*1.4826
-        out_cols=np.abs(top-med)>3*max(mad,2.0)
-        top_draw=np.where(out_cols,med,top)
-        poly=[(x*S,top_draw[j]*S) for j,x in enumerate(xs)]+[(x*S,inc[x]*S) for x in xs[::-1]]
+        MS=tooth_margin(R['em'],inc,t['x0'],t['x1'],R['upper'])
+        top_draw=MS['margin'].copy()
+        curve=MS['curve']
+        measured=t['top']
+        carried=np.isfinite(measured)&np.isfinite(curve)&(np.abs(measured-curve)>3*max(MS.get('mad',2.0),2.0))
+        out_cols=carried
+        edge=curve if curve is not None else top_draw
+        poly=[(x*S,edge[j]*S) for j,x in enumerate(xs)]+[(x*S,inc[x]*S) for x in xs[::-1]]
         col=(255,60,60) if t['flag'] else (0,235,120)
         d.line(poly+[poly[0]],fill=col,width=4)
         for j,x in enumerate(xs):
-            if out_cols[j]:
-                d.line([(x*S,(top_draw[j]-4)*S),(x*S,(top_draw[j]+4)*S)],fill=(255,255,0),width=2)
+            if np.isfinite(measured[j]) and not out_cols[j]:
+                d.ellipse([x*S-2,(measured[j]-2)*S,x*S+2,(measured[j]+2)*S],fill=(255,255,255))
+            elif out_cols[j]:
+                d.line([(x*S,(top_draw[j]-5)*S),(x*S,(top_draw[j]+5)*S)],fill=(255,255,0),width=2)
+        fin=np.isfinite(edge)
+        ytop=float(np.nanmin(edge[fin])) if fin.any() else 0.0
         for x in (t['x0'],t['x1']):
-            d.line([(x*S,(min(top[ok])-10)*S),(x*S,(inc[x]+10)*S)],fill=(255,255,255),width=2)
+            d.line([(x*S,(ytop-10)*S),(x*S,(inc[x]+10)*S)],fill=(255,255,255),width=2)
         if t['wmm']:
             lab=[f"w {t['wmm']:.2f} mm  cls{t['cls']}",
-                 f"H {t['hmm']:.2f} mm primary (IQR {t['iqr_px']*t['mmpp']:.2f})",
+                 f"H {t['hmm']:.2f} mm primary, curve carried {t['carried']}/{t['x1']-t['x0']+1} cols",
                  f"H {t['dmm']:.2f} +-{t['smm']:.2f}  paper",
                  f"diff {t['diff']:+.2f} mm" + ("  FLAGGED" if t['flag'] else "")]
         else:
             lab=[f"w {t['wpx']} px (no scale)","H %.0f px primary"%t['hpx'],"H %.0f +-%.0f px paper"%(t['derived'],t['spread'])]
-        cx=(t['x0']+t['x1'])/2*S; cy=float(np.nanmin(top))*S-150
+        cx=(t['x0']+t['x1'])/2*S; cy=ytop*S-150
         cy=max(cy,8)
         bw=max(d.textlength(line,font=(F if k==3 else Fs)) for k,line in enumerate(lab))
         d.rectangle([cx-118,cy-6,cx-118+bw+16,cy+4*28+4],fill=(0,0,0))
         for k,line in enumerate(lab):
             d.text((cx-110,cy+k*28),line,fill=col,font=F if k==3 else Fs)
     d.text((14,big.size[1]-62),"ink-free chain on the inpainted photograph: width from the embrasures, H primary = contiguous enamel run, H paper = width x paper ratio.",fill=(255,255,255),font=Fs)
-    d.text((14,big.size[1]-34),"gingival edge = contiguous enamel end, smoothed; columns beyond 3 MAD of the tooth's own median are drawn flat and ticked yellow.",fill=(255,255,255),font=Fs)
+    d.text((14,big.size[1]-34),"margin drawn as the per-tooth scallop (dips at the contacts, one zenith); white dots = columns where the run measured it, yellow ticks = columns the curve carried.",fill=(255,255,255),font=Fs)
     out='/downloads/inkfree-%s.png'%p
     big.save(out); print('saved',out,big.size)
     json.dump({k:v for k,v in R.items() if k not in ('em',)},open('/tmp/inkfree_%s.json'%p,'w'),indent=1,default=lambda o:None)
