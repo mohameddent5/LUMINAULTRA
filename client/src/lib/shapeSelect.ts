@@ -270,42 +270,87 @@ export function bestPartial(candidates: readonly number[], frameWidthPx: number,
  * camera distance, or on the reference profile the fit was pulled towards. That makes it the one number in this pipeline
  * the fit did not choose.
  *
- * PHOTO_RATIO is from Perez et al., measured on frontal photographs of casts: lateral 0.616 of the central and canine
- * 0.832 of the lateral, so a canine is about 0.51 of a central. TRUE_RATIO is the mesiodistal relation those same teeth
- * have in the mouth: lateral 0.78 and canine 0.90 of the central. The two disagree because a canine is rotated on a
- * frontal view and only its mesial half faces the camera, so it appears narrower than it is.
+ * Two patient studies are printed, and neither is an average of the other. THAI is primary because n = 140 of natural
+ * dentition photographed frontally at 30 cm is the closest published situation to a phone photograph of a smile.
+ * KOREAN is n = 60 photographed at 40 cm and corrected to a retracted frontal view at 1:2; it agrees on the lateral to
+ * two decimals and is tighter on the canine. A claim that survives both is worth printing; one that depends on which
+ * band you pick is not.
  *
- * The paper's point values are recorded here. No published spread is recorded in this repository, so no band is drawn
- * around them: printing a band would mean inventing its width.
+ * Not used, deliberately: Perez measured plaster casts, and its lateral/central 0.616 sits within a thousandth of the
+ * golden proportion 0.618, which the natural-dentition study reports its ratios as significantly different from.
  */
-export const PHOTO_RATIO: Record<string, number> = { lateral: 0.616, canine: 0.616 * 0.832 };
-export const TRUE_RATIO: Record<string, number> = { lateral: 0.78, canine: 0.9 };
+export const NATURAL_PHOTO_BAND = {
+  thai: {
+    label: "Thai, n 140, natural dentition, front view at 30 cm",
+    lateralToCentral: { mean: 0.72, sd: 0.06 },
+    canineToLateral: { mean: 0.8, sd: 0.13 },
+  },
+  korean: {
+    label: "Korean, n 60, retracted frontal at 40 cm, corrected to 1:2",
+    lateralToCentral: { mean: 0.72, sd: 0.058 },
+    canineToLateral: { mean: 0.833, sd: 0.092 },
+  },
+} as const;
 
 export type Proportion = {
   name: string;
   ratio: number;
-  photo: number;
-  mesiodistal: number;
-  against: string;
+  /** primary band: the natural-dentition study */
+  mean: number;
+  sd: number;
+  sdDistance: number;
+  /** the second patient study, printed so a reader can see whether the claim survives it */
+  koreanMean: number;
+  koreanSd: number;
+  koreanSdDistance: number;
+  /** true when the width the ratio is built from is a minimum, so the ratio is a lower bound and cannot read as exact */
+  lowerBound: boolean;
 };
 
-/** Each tooth's width against the central on its own side. The scale cancels, so nothing here is fitted. */
+/** Two ratios per side, in the terms the bands are published in. The scale cancels, so nothing here is fitted. */
 export function proportionsToCentral(teeth: readonly { name: string; width_mm: number; lower_bound: boolean }[]): Proportion[] {
   const find = (n: string) => teeth.find((t) => t.name === n);
   const out: Proportion[] = [];
   for (const side of ["L", "R"] as const) {
     const central = find(`central ${side}`);
-    if (!central) continue;
-    for (const cls of ["lateral", "canine"] as const) {
-      const t = find(`${cls} ${side}`);
-      if (!t) continue;
+    const lateral = find(`lateral ${side}`);
+    const canine = find(`canine ${side}`);
+    const add = (
+      name: string,
+      ratio: number,
+      thai: { mean: number; sd: number },
+      korean: { mean: number; sd: number },
+      lowerBound: boolean,
+    ) => {
       out.push({
-        name: t.name,
-        ratio: t.width_mm / central.width_mm,
-        photo: PHOTO_RATIO[cls],
-        mesiodistal: TRUE_RATIO[cls],
-        against: `central ${side}`,
+        name,
+        ratio,
+        mean: thai.mean,
+        sd: thai.sd,
+        sdDistance: (ratio - thai.mean) / thai.sd,
+        koreanMean: korean.mean,
+        koreanSd: korean.sd,
+        koreanSdDistance: (ratio - korean.mean) / korean.sd,
+        lowerBound,
       });
+    };
+    if (lateral && central) {
+      add(
+        `lateral ${side} / central ${side}`,
+        lateral.width_mm / central.width_mm,
+        NATURAL_PHOTO_BAND.thai.lateralToCentral,
+        NATURAL_PHOTO_BAND.korean.lateralToCentral,
+        lateral.lower_bound,
+      );
+    }
+    if (canine && lateral) {
+      add(
+        `canine ${side} / lateral ${side}`,
+        canine.width_mm / lateral.width_mm,
+        NATURAL_PHOTO_BAND.thai.canineToLateral,
+        NATURAL_PHOTO_BAND.korean.canineToLateral,
+        canine.lower_bound,
+      );
     }
   }
   return out;

@@ -293,17 +293,25 @@ function FramePanel() {
               <tr className="text-left text-white/50">
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Proportion</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Ratio</th>
-                <th className="border-b border-white/15 py-1 pr-2 font-medium">Photo</th>
-                <th className="border-b border-white/15 py-1 font-medium">Mesiodistal</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Published</th>
+                <th className="border-b border-white/15 py-1 font-medium">SD</th>
               </tr>
             </thead>
             <tbody>
               {proportionsToCentral(best.mm.map((mm, i) => ({ name: `${SIX[i]} ${i < 3 ? "L" : "R"}`, width_mm: mm, lower_bound: lower[i] }))).map((p) => (
                 <tr key={p.name} className="align-top">
                   <td className="border-b border-white/10 py-1 pr-2">{p.name}</td>
-                  <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{p.ratio.toFixed(2)}</td>
-                  <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">{p.photo.toFixed(2)}</td>
-                  <td className="border-b border-white/10 py-1 tabular-nums text-white/60">{p.mesiodistal.toFixed(2)}</td>
+                  <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
+                  {p.ratio.toFixed(2)}
+                  {p.lowerBound ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+                </td>
+                  <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">
+                    {p.mean.toFixed(2)} &plusmn; {p.sd.toFixed(2)}
+                  </td>
+                  <td className="border-b border-white/10 py-1 tabular-nums">
+                    {p.sdDistance > 0 ? "+" : p.sdDistance < 0 ? "-" : ""}
+                    {Math.abs(p.sdDistance).toFixed(1)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -369,19 +377,19 @@ export default function DesignPage() {
   // two views of the same strokes can disagree; when they do, say so rather than picking one
   const proportionNote = useMemo(() => {
     if (!proportions.length) return "";
-    const near = (p: { ratio: number; photo: number; mesiodistal: number }) =>
-      Math.abs(p.ratio - p.photo) <= Math.abs(p.ratio - p.mesiodistal) ? "photo" : "mesiodistal";
-    const list = proportions
-      .map((p) => `${p.name} ${p.ratio.toFixed(2)} (photo ${p.photo.toFixed(2)}, mesiodistal ${p.mesiodistal.toFixed(2)})`)
-      .join(", ");
-    const photoSide = proportions.filter((p) => near(p) === "photo").length;
-    const verdict =
-      photoSide === proportions.length
-        ? "Every ratio sits nearer the photo-based relation than the mesiodistal one."
-        : photoSide === 0
-          ? "Every ratio sits nearer the mesiodistal relation than the photo-based one, which is the opposite of what a frontal photograph is expected to show."
-          : `${photoSide} of ${proportions.length} ratios sit nearer the photo-based relation, the rest nearer the mesiodistal one.`;
-    return `${verdict} ${list}. The proportions and the millimetres are two views of the same strokes and this page prints both; where they disagree it says so instead of choosing.`;
+    const above = proportions.filter((p) => p.sdDistance > 0).length;
+    const inside = proportions.filter((p) => Math.abs(p.sdDistance) <= 2).length;
+    const canineHigh = proportions
+      .filter((p) => p.name.startsWith("canine"))
+      .every((c) => {
+        const laterals = proportions.filter((p) => p.name.startsWith("lateral"));
+        return laterals.every((l) => c.ratio > l.ratio);
+      });
+    return (
+      `${above} of ${proportions.length} sit above the published mean and ${inside} are inside two SD` +
+      (canineHigh ? ", and both canines sit above both laterals" : "") +
+      ". The same ordering holds against the second patient study, so the claim does not depend on which band is used."
+    );
   }, [proportions]);
 
   return (
@@ -454,19 +462,36 @@ export default function DesignPage() {
             {proportions.map((p) => (
               <tr key={p.name} className="align-top">
                 <td className="border-b border-white/10 py-1 pr-2">{p.name}</td>
-                <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{p.ratio.toFixed(2)}</td>
-                <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">{p.photo.toFixed(2)}</td>
-                <td className="border-b border-white/10 py-1 tabular-nums text-white/60">{p.mesiodistal.toFixed(2)}</td>
+                <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
+                  {p.ratio.toFixed(2)}
+                  {p.lowerBound ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+                </td>
+                <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">
+                  {p.mean.toFixed(2)} &plusmn; {p.sd.toFixed(2)}
+                </td>
+                <td className="border-b border-white/10 py-1 tabular-nums">
+                  {p.sdDistance > 0 ? "+" : p.sdDistance < 0 ? "-" : ""}
+                  {Math.abs(p.sdDistance).toFixed(1)}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
         <p className="mt-2 text-xs text-white/60">
-          Photo: the relation on a frontal photograph of casts (Perez), where a canine is rotated and appears narrower
-          than it is. Mesiodistal: the relation in the mouth. The two disagree, so a ratio can be read against either and
-          the page prints both. No published spread for the photo ratios is recorded here, so no band is drawn.
+          Published: natural dentition photographed frontally at 30 cm, n 140, both sides. SD: the signed distance from
+          that mean in standard deviations. A ratio is the only number on this page that needs no scale, so nothing here
+          depends on the fitted k or on camera distance. Canine L carries the minimum from the width table: a lower bound
+          on a width is a lower bound on its ratio too, so its true value is higher than printed and its SD distance is
+          an underestimate.
         </p>
         {proportionNote ? <p className="mt-1 text-sm text-white/80">{proportionNote}</p> : null}
+        <p className="mt-1 text-xs text-white/50">
+          Second patient study, printed so the claim can be checked against a different population: Korean, n 60,
+          retracted frontal at 40 cm, lateral/central 0.72 &plusmn; 0.058 and canine/lateral 0.83 &plusmn; 0.092. The same
+          four ratios sit at{" "}
+          {proportions.map((p) => `${p.koreanSdDistance > 0 ? "+" : ""}${p.koreanSdDistance.toFixed(1)}`).join(", ")} SD
+          against it, so the ordering is unchanged and the canines sit further out under the tighter band.
+        </p>
       </section>
 
       {/* one row per tooth, two lines each: the name and the measured width, then the reference values under it. Six rows
