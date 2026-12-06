@@ -286,3 +286,38 @@ third k.
 What this means for a reader: dividing a width on the page by an interval derived from the columns can differ in the second
 decimal from dividing two widths on the page. Both are the same scale; the difference is smaller than the marking tolerance by
 a factor of ten, and the ratios, which is what the page leads with, are unaffected because k cancels in them.
+
+## Why the best residual does not choose the assignment
+
+The design page's live panel scores every arrangement of a frame's candidate columns against the papers' table at that
+frame's own scale, and prints the best. It is worth having the number that shows why the winner is not the answer.
+
+On the wide frame (20261206_045504, 2544 by 3392, 29 candidate columns from 27 contact clusters):
+
+| fit | residual | scale | widths mm |
+| --- | --- | --- | --- |
+| curated seven columns, the assignment on the page | 0.45 mm | 19.63 px/mm | 7.11 6.90 9.52 9.09 7.33 8.00 |
+| best of 560 scored arrangements, live search | 0.40 mm | 32.73 px/mm | 7.82 6.65 8.89 9.85 6.93 7.71 |
+
+The machine search fits the published table better than the curated assignment does, on the same photograph. That is not a
+criticism of the curated set and it is not a defect in the search: a search over 560 arrangements at a free scale will always
+beat one hand-checked set on residual, while knowing nothing about which column belongs to which tooth. The two fits disagree
+by up to 0.6 mm on a width and by 0.15 on a ratio, and both land inside the published ranges.
+
+So residual cannot validate an assignment. It measures how well a set of six widths can be stretched onto a profile, and a
+free scale plus seven columns chosen from twenty-nine candidates is enough freedom to fit almost anything. What separates the
+two is a ratio against a published band, which is why the page leads with ratios, and curation, which is why the curated
+section is the one that carries the stroke distances and the clinical tags.
+
+### The rule for what a live row may print
+
+An uncurated arrangement may report a candidate and may not report a finding. In practice:
+
+- A number a reader can act on as a verdict comes off an uncurated row. Stroke-to-edge distance and the "check clinically" tag
+  are that kind of number, and they appear only on curated rows, where they were measured for that frame.
+- A number that tells the reader how far out the candidate is stays on the row. The standard-deviation distance from the
+  published mean is that kind: deleting it would make an arrangement that is 5.3 SD out look like a modest deviation from a
+  band, and the reader is meant to infer from "one of nineteen arrangements" plus "5.3 SD" that the arrangement is what is
+  wrong. That inference is the page working.
+- The count of arrangements that fit sits above the rows, not below them, because a reader has already believed a number by
+  the time they reach a footnote.
