@@ -144,7 +144,11 @@ function lowerBoundsOf(frame: LoadedFrame | null, best: { boundaries: number[] }
   return out;
 }
 
-function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search: Search) => void }) {
+function FramePanel({
+  onState,
+}: {
+  onState?: (frame: LoadedFrame | null, search: Search, removed: number[]) => void;
+}) {
   const [frame, setFrame] = useState<LoadedFrame | null>(null);
   const [search, setSearch] = useState<Search>({ busy: false, reply: null, error: null });
   // his photograph, drawn in this tab only: an object URL to the file he picked, revoked when another is loaded
@@ -154,8 +158,8 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
   const [history, setHistory] = useState<number[][]>([]);
   // one source for the two panels: the protocol panel reads the same frame and the same worker reply
   useEffect(() => {
-    onState?.(frame, search);
-  }, [frame, search, onState]);
+    onState?.(frame, search, removed);
+  }, [frame, search, removed, onState]);
   const worker = useRef<Worker | null>(null);
   const reqId = useRef(0);
 
@@ -640,8 +644,17 @@ const SEQUENCE = [
   },
 ];
 
-function CaptureProtocol({ frame, search }: { frame: LoadedFrame | null; search: Search }) {
+function CaptureProtocol({
+  frame,
+  search,
+  removed,
+}: {
+  frame: LoadedFrame | null;
+  search: Search;
+  removed: number[];
+}) {
   const cov = coverageOf(frame, search.reply);
+  const searched = cov.candidates - removed.length;
   const complete = cov.state === "complete";
   const missing = [0, 1, 2, 3, 4, 5].filter((i) => !cov.present.includes(i));
   return (
@@ -663,8 +676,10 @@ function CaptureProtocol({ frame, search }: { frame: LoadedFrame | null; search:
             canine boundaries are inside the frame, so the canine width is bounded on both sides on this frame.
           </p>
           <p className="mt-1 text-xs text-white/50">
-            {cov.candidates} candidate columns were read from the strokes; the assignment used seven of them. Coverage
-            says the teeth are in the frame. It does not say the assignment is unique: the search above scored{" "}
+            {cov.candidates} candidate columns were read from the strokes
+            {removed.length ? `, ${removed.length} left out by you, ${searched} searched` : ""}; the assignment used
+            seven of them. Coverage says the teeth are in the frame. It does not say the assignment is unique: the search
+            above scored{" "}
             {(search.reply?.subsets ?? 0).toLocaleString()}{" "}
             {(search.reply?.subsets ?? 0) === 1 ? "arrangement" : "arrangements"} on this frame
             {(search.reply?.subsets ?? 0) === 1 ? ", and one is not a choice." : "."}
@@ -709,9 +724,11 @@ function CaptureProtocol({ frame, search }: { frame: LoadedFrame | null; search:
             measurement.
           </p>
           <p className="mt-2 text-sm text-amber-200">
-            {cov.candidates < 7
-              ? "Check that the frame has all six upper anteriors with both canine boundaries inside it, that the strokes are in the colour this page reads, and that the camera was square to the mouth. Then load it again."
-              : `${cov.candidates} candidate columns were read, more than the seven a complete frame needs, so nothing is missing: the strokes are there and they do not form the published shape at any scale on this frame. Check the contacts they mark - which column is meant as a canine edge, and which two as one tooth's contacts - before taking the photograph again.`}
+            {removed.length
+              ? `${removed.length} of ${cov.candidates} columns are left out by you, so the search ran on ${searched}. Put one back with Undo above to see what it changes; if the frame fits only with a column you believe is not a contact, that is the disagreement worth looking at.`
+              : cov.candidates < 7
+                ? "Check that the frame has all six upper anteriors with both canine boundaries inside it, that the strokes are in the colour this page reads, and that the camera was square to the mouth. Then load it again."
+                : `${cov.candidates} candidate columns were read, more than the seven a complete frame needs, so nothing is missing: the strokes are there and they do not form the published shape at any scale on this frame. Check the contacts they mark - which column is meant as a canine edge, and which two as one tooth's contacts - before taking the photograph again.`}
           </p>
         </div>
       ) : null}
@@ -986,9 +1003,11 @@ export default function DesignPage() {
   const [open, setOpen] = useState(false);
   const [liveFrame, setLiveFrame] = useState<LoadedFrame | null>(null);
   const [liveSearch, setLiveSearch] = useState<Search>({ busy: false, reply: null, error: null });
-  const onFrameState = useCallback((f: LoadedFrame | null, s: Search) => {
+  const [liveRemoved, setLiveRemoved] = useState<number[]>([]);
+  const onFrameState = useCallback((f: LoadedFrame | null, s: Search, r: number[]) => {
     setLiveFrame(f);
     setLiveSearch(s);
+    setLiveRemoved(r);
   }, []);
   const measurable = useMemo(() => spec.teeth.filter((t) => !t.lower_bound), []);
   const withMargin = measurable.filter((t) => (t.margin_mm ?? 0) >= 0);
@@ -1020,7 +1039,7 @@ export default function DesignPage() {
       {CURATED_ONLY ? null : (
         <>
           <FramePanel onState={onFrameState} />
-          <CaptureProtocol frame={liveFrame} search={liveSearch} />
+          <CaptureProtocol frame={liveFrame} search={liveSearch} removed={liveRemoved} />
           <DesignProposal frame={liveFrame} search={liveSearch} />
         </>
       )}
