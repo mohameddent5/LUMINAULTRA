@@ -21,6 +21,7 @@ from finder4 import scale_from
 from finder5 import find5
 from band3 import incisal_rows
 from margin_scallop import tooth_margin
+from margin_mirror import profile, combine
 
 LATERAL=0.62; CANINE=0.51; COV_MIN=0.30
 def paper(k):
@@ -110,11 +111,21 @@ if __name__=='__main__':
                     if 'w_px' in t: TAB[(t['x0'],t['x1'])]=t
     except Exception as e:
         print('table missing:',e)
+    # margin provenance per column, same code path as the table
+    inc=incisal_rows(R['em'],R['upper'])
+    SRC={}
+    if len(R['teeth'])==2 and R['teeth'][0]['x1']==R['teeth'][1]['x0']:
+        midc=R['teeth'][0]['x1']
+        A=profile(R['em'],inc,R['teeth'][0]['x0'],R['teeth'][0]['x1'],R['upper'],midc)
+        B=profile(R['em'],inc,R['teeth'][1]['x0'],R['teeth'][1]['x1'],R['upper'],midc)
+        C=combine(A,B)
+        for k,v in C.items(): SRC[k]=v
     for t in R['teeth']:
         tab=TAB.get((t['x0'],t['x1']))
         if not tab: continue
         t['wmm']=tab['w_mm']; t['cls']=tab['cls']; t['hmm']=tab['contig_mm']
         t['carried']=tab.get('carried'); t['carried_frac']=tab.get('carried_frac'); t['zenith_off']=tab.get('zenith_off')
+        t['margin_src']=tab.get('margin_src'); t['mf']=tab.get('margin_final')
         t['dmm']=tab['derived_mm']; t['smm']=tab['spread_mm']
         t['diff']=tab['contig_mm']-tab['derived_mm']
         t['flag']=abs(t['diff'])>tab['spread_mm']
@@ -133,24 +144,40 @@ if __name__=='__main__':
     except Exception:
         F=Fs=ImageFont.load_default()
     for t in R['teeth']:
+        tab=TAB.get((t['x0'],t['x1']))
         xs=np.arange(t['x0'],t['x1']+1); inc=t['inc']
         MS=tooth_margin(R['em'],inc,t['x0'],t['x1'],R['upper'])
-        top_draw=MS['margin'].copy()
-        curve=MS['curve']
-        measured=t['top']
-        carried=np.isfinite(measured)&np.isfinite(curve)&(np.abs(measured-curve)>3*max(MS.get('mad',2.0),2.0))
-        out_cols=carried
-        edge=curve if curve is not None else top_draw
+        # the drawn top edge IS the curve the height was measured from, read back from the table
+        mf=(tab or {}).get('margin_final')
+        if mf and len(mf['y'])==len(xs):
+            edge=np.array([np.nan if v is None else float(v) for v in mf['y']],float)
+            src=list(mf['src'])
+        else:
+            base=MS['curve'] if MS['curve'] is not None else MS['margin']
+            edge=np.array(base,float); src=['none']*len(xs)
+        fin=np.isfinite(edge)
+        if fin.sum()>=2: edge[~fin]=np.interp(xs[~fin],xs[fin],edge[fin])
         poly=[(x*S,edge[j]*S) for j,x in enumerate(xs)]+[(x*S,inc[x]*S) for x in xs[::-1]]
         col=(255,60,60) if t['flag'] else (0,235,120)
         d.line(poly+[poly[0]],fill=col,width=4)
         for j,x in enumerate(xs):
-            if np.isfinite(measured[j]) and not out_cols[j]:
-                d.ellipse([x*S-2,(measured[j]-2)*S,x*S+2,(measured[j]+2)*S],fill=(255,255,255))
-            elif out_cols[j]:
-                d.line([(x*S,(top_draw[j]-5)*S),(x*S,(top_draw[j]+5)*S)],fill=(255,255,0),width=2)
-        # dimension bars: both heights measured up from the incisal edge at the tooth centre
-        cx0=int((t['x0']+t['x1'])/2)
+            sname='paper'
+            if j<len(src): sname=src[j] if src[j]!='none' else 'paper'
+            if sname=='measured':
+                d.line([(x*S,(edge[j]-3)*S),(x*S,(edge[j]+3)*S)],fill=(0,255,120),width=3)
+            elif sname=='mirrored':
+                if j%6<3: d.line([(x*S,(edge[j]-3)*S),(x*S,(edge[j]+3)*S)],fill=(255,255,255),width=3)
+            else:
+                if j%8<2: d.line([(x*S,(edge[j]-4)*S),(x*S,(edge[j]+4)*S)],fill=(255,215,0),width=2)
+        # dimension bars: drawn at the column whose margin height is the reported median, so the bar's
+        # top lands on the drawn margin instead of floating above or below it
+        sup=[j for j in range(len(xs)) if j<len(src) and src[j]!='none' and np.isfinite(edge[j]) and np.isfinite(inc[xs[j]])]
+        if sup:
+            hh=np.array([abs(inc[xs[j]]-edge[j]) for j in sup])
+            tgt=np.median(hh)
+            cx0=int(xs[sup[int(np.argmin(np.abs(hh-tgt)))]])
+        else:
+            cx0=int((t['x0']+t['x1'])/2)
         if np.isfinite(inc[cx0]) and t.get('hmm') is not None:
             yi=inc[cx0]
             hp=(t['hmm']/t['mmpp']) if t.get('mmpp') else None
@@ -172,7 +199,7 @@ if __name__=='__main__':
             d.line([(x*S,(ytop-10)*S),(x*S,(inc[x]+10)*S)],fill=(255,255,255),width=2)
         if t['wmm']:
             lab=[f"w {t['wmm']:.2f} mm  cls{t['cls']}",
-                 f"H {t['hmm']:.2f} mm primary, curve carried {t['carried']}/{t['x1']-t['x0']+1} cols",
+                 f"H {t['hmm']:.2f} mm  margin "+(("%d measured / %d mirrored / %d paper cols"%(t['margin_src']['measured'],t['margin_src']['mirrored'],t['margin_src']['none'])) if t.get('margin_src') else ("curve carried %s/%d cols"%(t['carried'],t['x1']-t['x0']+1))),
                  f"H {t['dmm']:.2f} +-{t['smm']:.2f}  paper",
                  f"diff {t['diff']:+.2f} mm" + ("  FLAGGED" if t['flag'] else "")]
         else:
@@ -185,7 +212,7 @@ if __name__=='__main__':
             d.text((cx-110,cy+k*28),line,fill=col,font=F if k==3 else Fs)
     d.text((14,big.size[1]-90),"ink-free chain on the inpainted photograph: width from the embrasures, heights measured and derived.",fill=(255,255,255),font=Fs)
     d.text((14,big.size[1]-34),"top edge = cervical margin, about a millimetre apical to the free gingival margin, not a measured gum line; scallop zenith fixed at 0.375 of width from the distal contact (Chu 2009), exponent fitted.",fill=(255,255,255),font=Fs)
-    d.text((14,big.size[1]-62),"cyan bar = primary height (contiguous enamel run), orange dashed = paper cross-check (width x ratio). White dots = measured margin columns, yellow ticks = columns the curve carried.",fill=(255,255,255),font=Fs)
+    d.text((14,big.size[1]-62),"cyan bar = primary height, orange dashed = paper cross-check (width x ratio). Margin provenance on the top edge: green solid = measured on this tooth, white dashes = mirrored from the partner across the midline, yellow dots = paper scallop where neither partner measured.",fill=(255,255,255),font=Fs)
     out='/downloads/inkfree-%s.png'%p
     big.save(out); print('saved',out,big.size)
     json.dump({k:v for k,v in R.items() if k not in ('em',)},open('/tmp/inkfree_%s.json'%p,'w'),indent=1,default=lambda o:None)

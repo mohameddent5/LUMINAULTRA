@@ -26,7 +26,8 @@ from mask_fix import arch_of
 from band3 import incisal_rows
 from band9 import plate_specular, candidates as spec_candidates
 from band8 import texture_candidates
-from margin_scallop import tooth_margin
+from margin_scallop import tooth_margin, fit_constrained
+from margin_mirror import profile, combine
 
 COV_MIN=0.30
 def paper(k):
@@ -76,6 +77,12 @@ def run(p):
     if not spans: out['note']='fewer than two contacts: no width, no derivation'; return out
     widths=[b-a_ for a_,b in spans]
     order=np.argsort(-np.array(widths,float))
+    MIR={}
+    if len(spans)==2 and spans[0][1]==spans[1][0]:
+        midc=spans[0][1]
+        PA=profile(em,inc,spans[0][0],spans[0][1],upper,midc)
+        PB=profile(em,inc,spans[1][0],spans[1][1],upper,midc)
+        MIR=combine(PA,PB)
     for rank,i in enumerate(order):
         x0,x1=spans[i]; wpx=x1-x0
         if mmpp:
@@ -97,10 +104,45 @@ def run(p):
         incs=inc[x0:x1+1]; used=MS['margin']; mok=np.isfinite(used)&np.isfinite(incs)
         ch=float(np.median(np.abs(incs[mok]-used[mok]))) if mok.sum()>=10 else None
         ccov=float(mok.sum())/max(1,x1-x0+1)
+        src_counts=None; mf=None
+        if (x0,x1) in MIR:
+            C=MIR[(x0,x1)]; h=C['h']; ok=np.isfinite(h)
+            if ok.sum()>=10:
+                # the support is this tooth's own confident columns plus the partner's mirrored ones;
+                # the scallop (zenith fixed at 0.375 of width from the distal contact, Chu 2009; exponent
+                # fitted) is then fitted to that support, so the drawn edge and the height are one curve
+                incs=inc[x0:x1+1].astype(float)
+                rows=incs+(-h if upper else h)
+                xsF=np.arange(x0,x1+1,dtype=float)
+                fc=fit_constrained(xsF[ok],rows[ok],x0+zf*(x1-x0))
+                if fc is not None:
+                    curve=fc['yz']+fc['a']*np.abs(xsF-fc['xz'])**fc['p']
+                    good=np.isfinite(incs)&np.isfinite(curve)
+                    sup=ok&np.isfinite(incs)&np.isfinite(curve)
+                    if good.sum()>=10 and sup.sum()>=10:
+                        # the height is read where there is a measurement behind the margin, the same
+                        # column set as before the substitution, so the two numbers are comparable;
+                        # the all-column median is kept alongside it because the scallop dips at the contacts
+                        ch_all=float(np.median(np.abs(incs[good]-curve[good])))
+                        ch=float(np.median(np.abs(incs[sup]-curve[sup])))
+                        ch_raw=float(np.median(h[ok]))
+                        src_counts={k:int((C['src']==k).sum()) for k in ('measured','mirrored','none')}
+                        # what the render draws is this same curve, column for column: the scallop fitted
+                        # to the substituted support (zenith at 0.375 of width, Chu 2009; exponent fitted),
+                        # with the residual against the measured and mirrored columns recorded alongside
+                        drawn=curve
+                        mf=dict(x=[int(v) for v in xsF],
+                                y=[None if not np.isfinite(v) else round(float(v),1) for v in drawn],
+                                src=[str(v) for v in C['src']],
+                                resid_px=round(float(np.median(np.abs(rows[ok]-curve[ok]))),1),
+                                p=round(float(fc['p']),2),
+                                H_all_cols_px=round(ch_all,1),H_support_px=round(ch,1),H_raw_support_px=round(ch_raw,1))
         th,tcov=stat(tcand,x0,x1,inc); sh,scov=stat(scand,x0,x1,inc)
         conv=lambda v:None if v is None else (round(v*mmpp,2) if mmpp else round(v,1))
         flags=[]
-        if MS['flag']: flags.append('scallop curve carried more than a third of the columns')
+        if src_counts is not None:
+            if src_counts['none']>0.34*(x1-x0+1): flags.append('paper fallback on more than a third of the columns')
+        elif MS['flag']: flags.append('scallop curve carried more than a third of the columns')
         for nm,v in (('contiguous enamel',ch),('texture',th),('specular',sh)):
             if v is None: flags.append(nm+' unmeasured')
             elif abs(v-derived)>spread: flags.append('%s %+.0f px from derived, beyond spread'%(nm,v-derived))
@@ -109,7 +151,8 @@ def run(p):
             paper_w=w,paper_resid=None if res is None else round(res,2),ratio=round(r,3),
             derived_px=round(derived,1),spread_px=round(spread,1),derived_mm=conv(derived),spread_mm=conv(spread),
             contig_px=None if ch is None else round(ch,1),contig_mm=conv(ch),contig_cov=round(ccov,2),
-            carried=MS['carried'],carried_frac=round(MS['carried']/max(1,MS['measured']),2),
+            carried=MS['carried'],carried_frac=round(MS['carried']/max(1,MS['measured']),2),margin_src=src_counts,
+            margin_final=mf,
             zenith_row=None if MS['zenith_row'] is None else round(MS['zenith_row'],1),
             zenith_off=None if MS['zenith_off'] is None else round(MS['zenith_off'],2),
             zenith_free=None if MS.get('zenith_free_off') is None else round(MS['zenith_free_off'],2),

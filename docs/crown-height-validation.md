@@ -187,6 +187,67 @@ end and it is not what validates the height. What validates the height is the tw
 estimates above, and the cervical numbers are reported because leaving them out would imply the
 cervical end had been solved.
 
+## The margin when the mask cannot see it: the contralateral tooth
+
+On every usable central the enamel run fails at both ends, 52 to 53 columns of 329 to 335 (15 to
+16 per cent), where the mask merges enamel with the papilla. The earlier version carried those
+columns with the paper scallop, which is a shape and not a measurement. The substitution instead
+takes the partner across the midline: for a tooth T with a partner P sharing the midline contact,
+T's margin at fraction f of its width from that contact is P's measured margin at the same
+fraction, scaled by w_T/w_P. Per column the order is T measured, then P mirrored, then the paper
+scallop, and every column carries its label, so the render can say measured, mirrored or paper and
+never draws a stroke that came from nothing. This is what a dentist does when one side of a central
+is unreadable, and it rests on the maxillary centrals being a near mirror pair.
+
+| Plate | Span | Width | Class | H drawn | H, same estimator as before | Paper cross-check | Diff | Columns measured / mirrored / paper | Fit residual | p |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c4278a6f | 260-594 | 8.66 mm | 1 | 9.20 mm | 9.46 mm | 9.76 +-1.78 | -0.56 | 262 / 20 / 53 | 4.5 px | 1.0 |
+| c4278a6f | 594-922 | 8.50 mm | 1 | 9.96 mm | 9.80 mm | 9.58 +-1.77 | +0.38 | 275 / 2 / 52 | 8.5 px | 3.0 |
+| ex5x | 267-593 | 8.52 mm | 1 | 9.03 mm | 9.17 mm | 9.60 +-1.59 | -0.57 | 242 / 33 / 52 | 9.0 px | 1.3 |
+| ex5x | 593-924 | 8.65 mm | 1 | 9.79 mm | 9.61 mm | 9.74 +-1.60 | +0.05 | 266 / 14 / 52 | 10.1 px | 3.0 |
+| ex6x | 260-594 | 8.66 mm | 1 | 9.22 mm | 9.44 mm | 9.76 +-1.78 | -0.54 | 258 / 24 / 53 | 3.4 px | 1.4 |
+| ex6x | 594-922 | 8.50 mm | 1 | 9.97 mm | 9.80 mm | 9.58 +-1.77 | +0.39 | 277 / 0 / 52 | 8.6 px | 3.0 |
+| 3ec67f9a | 146-319 | 7.30 mm | 4 | 3.44 mm | 3.44 mm | 7.7 +-2.18 | -4.2 FLAGGED | constrained fit failed, own curve kept | - | - |
+
+The height change from the substitution, read with the estimator unchanged (median of the
+per-column margin height over the supported columns), is 0.00 mm on six teeth and -0.06 mm on
+3ec67f9a. The substitution changed what the contour is anchored on, not the height: the mirrored
+columns are 0 to 33 of 335, and the median does not move for that. What it removes is the paper
+scallop over 15 to 16 per cent of each tooth.
+
+The drawn contour is the scallop fitted to that substituted support, zenith fixed at 0.375 of the
+width from the distal contact inside Chu 2009's 0.30 to 0.45 band, exponent fitted. Its median
+residual against the measured and mirrored columns is 3.4 to 10.1 px (0.09 to 0.26 mm). The height
+in the "H drawn" column is read off that same curve, which is why it differs from the estimator
+above by up to 0.26 mm: the bar on the render is drawn at the column whose margin height is the
+reported median, so the bar's top lands on the drawn margin. Six of the seven teeth sit inside the
+paper spread; the diff median is -21 px, -0.54 mm, against the -11 px of the pre-substitution run.
+
+3ec67f9a is the exception and stays flagged. Its substituted support is 141 measured plus 7 mirrored
+columns on a 7.30 mm span, the constrained fit returns nothing on it, and it keeps its own margin at
+3.44 mm against a paper cross-check of 7.7 +-2.18 mm. It is not corrected and it is not in the pooled
+statement.
+
+The substitution gives the pair a check it did not have before. A near mirror pair should read a near
+mirror height, and the pairs read 9.20 against 9.96, 9.03 against 9.79, and 9.22 against 9.97, so
+the left tooth of each pair reads 0.76 to 0.78 mm shorter. The paper cross-check for the same pairs
+reads 9.76 against 9.58, a 0.18 mm asymmetry. The plate does show the left central's gingiva sitting
+more coronally, so the asymmetry is in the photograph rather than introduced by the mirror; it is
+flagged and not corrected, and it is the strongest reason not to take either member of a pair as the
+reference for the other's height.
+
+Checked against the photograph rather than against another model: on four columns of c4278a6f the
+drawn margin row sits within 3 to 5 px (0.08 to 0.13 mm) of the saturation midpoint between the gum
+median and the enamel median for that column. `script/cervical_probe.py` holds the two probes tried,
+one differential and one fixed-threshold; the fixed-threshold probe disagreed by 0.5 to 3 mm and is
+demoted for the reason the absolute-threshold cervical figure was demoted, so the probe is a check on
+four columns, not a calibration.
+
+What the substitution does not do: it cannot recover a margin neither partner shows, it assumes a
+mirror pair (true for the centrals, not for laterals or canines, which is why it is only built when
+two spans share the midline contact), and it fills a mask failure with a labelled neighbour instead
+of fixing the mask.
+
 ## Resolution floor
 
 A tooth span under about 40 px cannot represent 0.3 mm. e1618ec4 and aff43226 fail it and stay in
