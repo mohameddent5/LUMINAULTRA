@@ -202,3 +202,22 @@ tells a dentist what to do with it: under half a millimetre, the measurement sta
 photograph with the whole smile in frame. The threshold itself is not set, and the page says so, because setting it
 needs more frames than these four.
 
+
+## The margin replaced the verdict (2026-12-06)
+
+Every measured tooth now prints three things: the width, the published range, and the margin - the signed distance in
+millimetres to the nearest published bound, positive inside and negative outside. There is no inside/outside column.
+
+Why: a hard yes/no at a published boundary turns a continuous measurement into a verdict the method cannot support. The
+agreement we have measured across frames of the same mouth is 0.25 to 1.07 mm; central L on the wide frame sits 0.02 mm
+over the upper central bound, twelve to fifty times smaller than that agreement. Calling that "out of range" and calling
+it "in range" are both overclaims, so the page prints `-0.02` and the headline counts only what is unambiguous: how many
+widths were measured, and how many have a margin of zero or better.
+
+The change-against-the-mean column is gone with it. A number that says "narrow this central by half a millimetre" while
+the proposal panel says nothing is proposed is a contradiction on the same screen, and the mean is a reference, not a
+target.
+
+At phone width the six teeth are one row each, two lines: the name and the measured width on the first line, the
+published range, the margin and the increment under it. Five columns of prose at 390 px wrap into a block nobody can
+read at a glance, and reading six rows at a glance is the point of the page.

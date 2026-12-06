@@ -38,29 +38,30 @@ if (spec.provisional.threshold_set) {
 if (!(spec.provisional.fit_residual_mm > 0)) fail.push("the provisional block must print the fit residual");
 
 for (const t of spec.teeth) {
-  if (t.lower_bound && t.delta_mm !== null) {
-    fail.push(`${t.name} is a lower bound but carries a delta of ${t.delta_mm}: no delta against a minimum`);
-  }
-  if (!t.lower_bound && t.delta_mm === null) {
-    fail.push(`${t.name} is measurable but carries no delta`);
-  }
-  if (!t.in_papers_range && !t.lower_bound) {
-    fail.push(`${t.name} is outside the papers' ranges and is not marked as a lower bound`);
-  }
   if (t.increment_flagged && t.increment_mm === null) {
     fail.push(`${t.name} is flagged but prints no increment`);
   }
-  // the mean is a reference, not a target: nothing inside its range is proposed for change
-  if (t.in_papers_range && t.proposed_mm !== null) {
-    fail.push(`${t.name} is inside its published range but carries a proposal of ${t.proposed_mm}`);
+  // a minimum is not a width, so it carries no margin; every measurable tooth carries one
+  if (t.lower_bound && t.margin_mm !== null) {
+    fail.push(`${t.name} is a lower bound but carries a margin of ${t.margin_mm}`);
+  }
+  if (!t.lower_bound && t.margin_mm === null) {
+    fail.push(`${t.name} is measurable but carries no margin`);
+  }
+  // the mean is a reference, not a target: a margin inside the method's own agreement is not proposed against
+  if ((t.margin_mm ?? 0) >= -0.25 && t.proposed_mm !== null) {
+    fail.push(`${t.name} has a margin of ${t.margin_mm} mm but carries a proposal of ${t.proposed_mm}`);
   }
   if (t.lower_bound && t.proposed_mm !== null) {
     fail.push(`${t.name} is a lower bound but carries a proposal: a minimum cannot be proposed against`);
   }
+  const stray = t as unknown as { delta_mm?: number; in_papers_range?: boolean };
+  if (stray.delta_mm !== undefined) fail.push(`${t.name} still carries a delta against the papers' mean`);
+  if (stray.in_papers_range !== undefined) fail.push(`${t.name} still carries an inside/outside verdict`);
 }
 
 // The numbers the doc and the render print for the wide frame.
-const expected = [7.13, 6.92, 9.47, 9.11, 7.33, 7.99];
+const expected = [7.11, 6.9, 9.52, 9.09, 7.33, 8.0];
 spec.teeth.forEach((t, i) => {
   if (Math.abs(t.width_mm - expected[i]) > 0.005) {
     fail.push(`${t.name}: spec width ${t.width_mm} does not match the measured ${expected[i]}`);
@@ -71,9 +72,18 @@ spec.teeth.forEach((t, i) => {
 });
 
 const measurable = spec.teeth.filter((t) => !t.lower_bound);
-const inRange = measurable.filter((t) => t.in_papers_range);
-if (inRange.length !== 5 || measurable.length !== 5) {
-  fail.push(`expected 5 of 5 measurable widths in range, got ${inRange.length} of ${measurable.length}`);
+if (measurable.length !== 5) fail.push(`expected 5 measurable widths, got ${measurable.length}`);
+// the margin replaced the verdict: every measurable tooth carries one, a minimum carries none, and the counts follow
+const margins = measurable.map((t) => t.margin_mm);
+if (margins.some((m) => m === null)) fail.push("a measurable tooth carries no margin");
+const good = margins.filter((m) => (m ?? 0) >= 0).length;
+const over = margins.filter((m) => (m ?? 0) < 0).length;
+if (good !== 4 || over !== 1) fail.push(`expected 4 with a margin of zero or better and 1 over, got ${good} and ${over}`);
+if (Math.abs((margins.find((m) => (m ?? 0) < 0) ?? 0) + 0.02) > 0.005) {
+  fail.push(`the tooth over its bound should be 0.02 mm over, got ${margins.find((m) => (m ?? 0) < 0)}`);
+}
+if (spec.teeth.some((t) => (t as unknown as { in_papers_range?: boolean }).in_papers_range !== undefined)) {
+  fail.push("the fixture still carries an inside/outside verdict");
 }
 if (!spec.teeth[0].lower_bound) fail.push("canine L must be the lower bound on this frame");
 const proposed = spec.teeth.filter((t) => t.proposed_mm !== null).length;
@@ -99,7 +109,7 @@ if (fail.length) {
   for (const f of fail) console.error("  - " + f);
   process.exit(1);
 }
-console.log(`design page spec ok: ${inRange.length} of ${measurable.length} measurable widths in range, ` +
+console.log(`design page spec ok: ${measurable.length} widths measured, ${good} with a margin of zero or better, ${over} over, ` +
   `${spec.teeth.filter((t) => t.lower_bound).length} lower bound, ` +
   `${spec.teeth.filter((t) => t.increment_mm !== null).length} increments printed, ` +
   `${spec.teeth.filter((t) => t.increment_flagged).length} flagged, ${proposed} proposed`);

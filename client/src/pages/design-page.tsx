@@ -16,9 +16,10 @@ type Tooth = {
   name: string;
   width_mm: number;
   papers_mm: number;
-  delta_mm: number | null;
+  papers_range: [number, number];
   lower_bound: boolean;
-  in_papers_range: boolean;
+  /** signed distance to the nearest published bound in mm: positive inside, negative outside, null for a minimum */
+  margin_mm: number | null;
   increment_mm: number | null;
   increment_flagged: boolean;
   proposed_mm: number | null;
@@ -329,10 +330,15 @@ function FramePanel() {
   );
 }
 
+function sign(v: number): string {
+  return `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(2)}`;
+}
+
 export default function DesignPage() {
   const [open, setOpen] = useState(false);
   const measurable = useMemo(() => spec.teeth.filter((t) => !t.lower_bound), []);
-  const inRange = measurable.filter((t) => t.in_papers_range).length;
+  const withMargin = measurable.filter((t) => (t.margin_mm ?? 0) >= 0);
+  const over = measurable.filter((t) => (t.margin_mm ?? 0) < 0);
   const lowerBounds = spec.teeth.filter((t) => t.lower_bound);
 
   return (
@@ -341,11 +347,20 @@ export default function DesignPage() {
       <header className="mb-4">
         {/* the result first, in the largest type: the measurement is the finding, the caveats follow it */}
         <p className="text-2xl font-semibold leading-tight">
-          {inRange} of {measurable.length} measurable widths inside the published ranges
+          {measurable.length} widths measured, {withMargin.length} with a margin of zero or better
           {lowerBounds.length
             ? `, ${lowerBounds.length} printed as a minimum (${lowerBounds.map((t) => t.name).join(", ")})`
             : ""}
         </p>
+        {over.length ? (
+          <p className="mt-1 text-sm text-white/70">
+            {over
+              .map((t) => `${t.name} is ${Math.abs(t.margin_mm ?? 0).toFixed(2)} mm over its upper published bound`)
+              .join("; ")}
+            . A margin, not a verdict: our own frames agree to 0.25 to 1.07 mm on the same mouth, so a difference this
+            size is not a deviation this method can call.
+          </p>
+        ) : null}
         <p className="mt-1 text-sm text-white/60">{spec.frame_label}</p>
         <button
           type="button"
@@ -358,59 +373,50 @@ export default function DesignPage() {
         {open ? (
           <ul className="mt-2 space-y-1 text-xs text-white/60">
             <li>Widths are millimetres, measured between the clinician's own contact strokes at k {spec.k_px_per_mm} px/mm.</li>
+            <li>
+              The margin is the signed distance in millimetres to the nearest published bound: positive inside, negative
+              outside. A minimum carries no margin, because a minimum is not a width.
+            </li>
             <li>A lower bound means the tooth continues past the visible arch, so the measured width is a minimum.</li>
             <li>Increments are gingival zenith positions against the printed datum. "Not readable" means his stroke's peak does not sit over the crown.</li>
             <li>* marks a reading that is far out on this frame's own distribution: shown, and not a design target.</li>
             <li>No height is reported. The photograph cannot supply one; see the limits below.</li>
+            <li className="pt-1 font-medium text-amber-300">Why the refusal threshold is not set</li>
+            <li>{spec.provisional.note}</li>
+            <li>{spec.provisional.basis}</li>
+            <li>{spec.provisional.what_to_do}</li>
           </ul>
         ) : null}
       </header>
 
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="text-left text-white/50">
-            <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
-            <th className="border-b border-white/15 py-1 pr-2 font-medium">Measured</th>
-            <th className="border-b border-white/15 py-1 pr-2 font-medium">Papers</th>
-            <th className="border-b border-white/15 py-1 pr-2 font-medium">Change</th>
-            <th className="border-b border-white/15 py-1 font-medium">Increment</th>
-          </tr>
-        </thead>
-        <tbody>
-          {spec.teeth.map((t) => (
-            <tr key={t.name} className="align-top">
-              <td className="border-b border-white/10 py-1 pr-2">{t.name}</td>
-              <td className="border-b border-white/10 py-1 pr-2">
+      {/* one row per tooth, two lines each: the name and the measured width, then the reference values under it. Six rows
+          have to read at a glance on a phone, and five columns of prose at 390 px do not. */}
+      <section>
+        {spec.teeth.map((t) => (
+          <div key={t.name} className="border-b border-white/10 py-2">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-medium">{t.name}</span>
+              <span className="tabular-nums">
                 {widthLabel(t)}
                 {t.lower_bound ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
-              </td>
-              <td className="border-b border-white/10 py-1 pr-2 text-white/60">{t.papers_mm.toFixed(1)}</td>
-              <td className="border-b border-white/10 py-1 pr-2">
-                {t.lower_bound ? (
-                  <span className="text-xs text-amber-300">no change measurable</span>
-                ) : (
-                  `${(t.delta_mm ?? 0) > 0 ? "+" : ""}${(t.delta_mm ?? 0).toFixed(1)}`
-                )}
-              </td>
-              <td className="border-b border-white/10 py-1">
-                {incrementLabel(t)}
-                {t.increment_flagged ? <span className="ml-1 text-xs text-amber-300">not a target</span> : null}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-white/50">
+              papers {t.papers_range[0].toFixed(1)} to {t.papers_range[1].toFixed(1)} mm
+              {" · "}
+              {t.margin_mm === null ? "no margin" : `margin ${sign(t.margin_mm)} mm`}
+              {" · "}
+              increment {incrementLabel(t)}
+              {t.increment_flagged ? " (not a target)" : ""}
+            </p>
+          </div>
+        ))}
+      </section>
 
-      <section className="mt-6 space-y-1 rounded border border-amber-400/40 bg-amber-400/5 p-3">
-        <h2 className="text-sm font-semibold text-amber-300">
-          Provisional: the refusal threshold is not set
-        </h2>
-        <p className="text-sm">
-          Fit residual on this frame: {spec.provisional.fit_residual_mm.toFixed(2)} mm.
-        </p>
-        <p className="text-sm text-white/70">{spec.provisional.note}</p>
-        <p className="text-xs text-white/50">{spec.provisional.basis}</p>
-        <p className="text-sm text-white/70">{spec.provisional.what_to_do}</p>
+      <section className="mt-6 rounded border border-amber-400/40 bg-amber-400/5 p-3">
+        <h2 className="text-sm font-semibold text-amber-300">Provisional: the refusal threshold is not set</h2>
+        <p className="text-sm">Fit residual on this frame: {spec.provisional.fit_residual_mm.toFixed(2)} mm.</p>
+        <p className="text-xs text-white/50">Why, and what the number means for the photograph: see Legend.</p>
       </section>
 
       <section className="mt-6 space-y-3">
