@@ -43,12 +43,14 @@ def arches_of(im,band):
 def find5(im):
     W,H=im.size
     b=band_photometric(im)
+    if b: b=(max(0,min(b[0],H-1)), max(1,min(b[1],H)))   # a band must never index past the frame
     if not b: return dict(band=None,arches=[],split=None)
     top,bot=b
     em=enamel_mask(im); g=np.asarray(im.convert('L')).astype(float)
     arch_list,split=arches_of(im,b)
     res=[]
     for (r0,r1) in arch_list:
+        r0=max(0,min(r0,H-1)); r1=max(r0,min(r1,H-1))   # a band that reaches the bottom row must not index past it
         h=r1-r0
         if h<45: continue
         thick=medf(em[r0:r1+1,:].sum(axis=0).astype(float),5)

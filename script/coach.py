@@ -49,6 +49,51 @@ WORDS = {
 }
 
 
+
+# ---- the measurability check, which replaces the size check -------------------------------
+# Measured on 2026-12-06 (docs/priors-and-methods.md): with the plates downscaled to the phone
+# photograph's own tooth width, local contrast over an 11 px window on the enamel reads 5.90 on
+# all three plates and 2.83 to 4.75 on four of his photographs, and gradient energy over contrast
+# reads 0.26-0.29 against 0.05-0.11. Size is not the discriminator and neither is specular
+# saturation. Three plates are one mouth and four photographs are one mouth, so the cut below is a
+# CANDIDATE and not a rule, and it must become a percentile of the plate's own photometry before
+# it ships.
+CONTRAST_PLATE = 5.90        # the plates, at a matched 164-166 px tooth, all three
+CONTRAST_PHONE = 4.75        # the best of his four photographs
+CONTRAST_CANDIDATE_CUT = 5.0 # between them, 5 percent above the best photograph and 15 below the worst plate
+
+
+def quality(im, box=None):
+    """How much edge structure the enamel carries, on the brightest 40 percent of the region.
+
+    When a tooth region is known it is measured there. When it is not, the frame's brightest 40
+    percent is measured instead and the result says so, because a number about the whole frame is
+    not a number about the teeth.
+    """
+    import numpy as np
+    from scipy import ndimage
+    a = np.asarray((im.crop(tuple(box)) if box else im).convert("RGB")).astype(float)
+    g = a.mean(axis=2)
+    sel = g >= np.percentile(g, 60)
+    if sel.sum() < 200:
+        return {"available": False, "reason": "too few enamel-bright pixels to read edge structure"}
+    lc = float(np.mean(ndimage.generic_filter(g, np.std, size=11)[sel]))
+    gy, gx = np.gradient(g)
+    grad = float(np.sqrt((np.hypot(gx, gy) ** 2).mean()) / (g[sel].std() + 1e-6))
+    return {"available": True, "local_contrast": round(lc, 2), "gradient_over_contrast": round(grad, 3),
+            "region": ("the tooth region" if box else "the brightest 40 percent of the whole frame"),
+            "plate_value": CONTRAST_PLATE, "best_phone_value": CONTRAST_PHONE,
+            "candidate_cut": CONTRAST_CANDIDATE_CUT,
+            "state": "pass" if lc >= CONTRAST_CANDIDATE_CUT else "fail",
+            "basis": ("local contrast over an 11 px window on the enamel, the property that separated "
+                      "three plates at a matched magnification (5.90) from four of his photographs "
+                      "(2.83 to 4.75). A candidate threshold, one mouth on each side")}
+
+
+WORDS_QUALITY = ("This photograph is soft: enamel edge contrast reads %.2f and every plate that measures "
+                 "reads %.2f. Rest the phone on something solid, use your brightest light, and tap the "
+                 "teeth to focus before you shoot.")
+
 def _tooth_list(run):
     return [t for t in (run.get("teeth") or []) if "w_px" in t and "excluded" not in t]
 
@@ -102,7 +147,8 @@ def check(im, run=None, ladder=None):
     teeth = _tooth_list(r)
     x0, x1 = _span(teeth)
     if not teeth or x0 is None:
-        out.update(check="mouth", instruction=WORDS["mouth"],
+        q = quality(im)
+        out.update(check="mouth", instruction=WORDS["mouth"], quality=q,
                    checks=[{"name": "mouth", "state": "fail", "reason": r.get("note") or "no measured tooth"}])
         return out
 
