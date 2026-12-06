@@ -337,3 +337,39 @@ Allowing the tilt moves his frames from 79 to 332 px wrong to 13 to 82 px wrong,
 of his four frames. The remaining cause is that the band's dominant content is not the crowns. Gum, lip
 and beard are symmetric about the face, so the best correlation in the band is the face's axis and not
 the teeth's, which is the same statement as before with the tilt removed as an excuse.
+
+## Four frames at full resolution, against the same four at 1280 (2026-12-06)
+
+He sent four of his own photographs at native resolution, 2212x1659, 1659x2212 and 2544x3392, where the
+tooth row carries 810 to 1280 px and a central sits at about 170 to 275 px. Scored against the contacts
+that bound his own readable teeth, reader-2 clusters, nothing tuned:
+
+    frame                        native              at 1280 long side
+    smile_annotated-e08a287e     6 of 8   mid 663     5 of 7   mid 377
+    smile3_annotated-067fb4df    5 of 13  mid 404     2 of 5   mid 234
+    smile2_annotated-faa05d5a    5 of 6   mid 512     4 of 5   mid 319
+    20261206_045504-33e2ed72     4 of 11  mid 1030    3 of 4   mid 388
+
+Native is equal or better in absolute contact hits on four of four and a wash or worse in pass rate per
+contact, because his strokes resolve into more clusters as resolution rises. So tooth pixel count buys a
+little and does not change the character of the failure, and the chain misses a third to two thirds of
+his contacts at 170 to 275 px, above the 131 px floor where the finder holds on a plate.
+
+The midline truth beside those numbers is derived, not drawn: the contact shared by the two widest
+adjacent readable teeth. It picks a canine on at least one frame, so the column shows that the locator's
+axis moves with resolution and disagrees with his; it is not a measured error until his dental midline is
+named on a frame.
+
+## The per-tooth millimetre figure (2026-12-06)
+
+1796282642668-6a1622b1.jpg, 800x533, is a DSD-style presentation figure: six upper anteriors traced with
+white per-tooth contours over a real dentition, a vertical midline, and under each tooth a tan scale bar
+marked 5 at the middle and 10 at the end, labelled 1 mm. Four of the six bars separate by colour and
+measure 64, 95, 98 and 64 px. A 1.53 spread means they are not one global scale: each bar is drawn to its
+own tooth, so the figure is a per-tooth millimetre standard and not a picture with a ruler in it.
+
+It can serve as width ground truth with two conditions: the bars are overlays, so what they measure is the
+drawn contour, which puts the figure at a paper's standing and not a patient's measurement; and its
+calibration is unverifiable from the image, so each contour width divided by its own bar must give a
+mesiodistal width inside the papers' ranges (central 8.5 to 9.5 mm, lateral 6.5 to 7.5, canine 7.5 to 8.5)
+before it sets anything.
