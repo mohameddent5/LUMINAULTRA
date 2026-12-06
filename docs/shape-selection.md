@@ -409,3 +409,27 @@ pixel features there.
 So the height-of-contour mode cannot take its outline from profiling a row. It has to come from a two-dimensional crown
 segmentation - the finder path the app already runs - and be measured on that mask. That is the next build, and it is not
 done.
+
+
+### The contrast numbers, measured on the pixel distribution rather than row means
+
+`script/embrasure_contrast.py`, per frame, over the rows his blue strokes span and the columns between the outermost
+strokes:
+
+| frame | crown level (90th pct of the band) | deepest minimum near a stroke | median depth | pen edge gradient |
+| --- | --- | --- | --- | --- |
+| wide | 144.3 | 27 to 66 percent | 35.2 | 0.3 |
+| smile3 | 147.6 | 25 to 57 percent | 31.7 | 0.7 |
+| smile_annotated | 216.8 | 39 to 65 percent | 42.6 | 2.9 |
+| smile2 | 156.0 | 32 to 52 percent | 41.0 | 0.2 |
+
+All percentages are of the crown level. The embrasure signal is real and deep: 25 to 66 percent below crown level. The pen
+stroke's own edge is under 3 percent. So luminance does carry the tooth-versus-embrasure edge on these frames, and the
+earlier claim that it does not was drawn from row means, which are dominated by lips, skin and background and say nothing
+about the teeth.
+
+The wall finder's failure therefore sits in the finder, not the signal. Two candidates were tested: the pen edge is not it,
+because the strongest outboard gradient sits at scattered offsets (27, 4, 21, 29, 20, 13, 12 px on the wide frame), not at
+a fixed distance. What is left is the projection: the band-mean profile shows deep minima, while a single-row profile is
+noisy enough that its nearest deep candidate moves about, so the walls should be read off a horizontally projected profile
+over a row window, with the height of contour taken as the row window that gives the widest projection.

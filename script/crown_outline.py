@@ -40,7 +40,11 @@ FRAMES = [("wide", "/downloads/20261206_045504-33e2ed72.jpg"),
           ("smile_annotated", "/downloads/smile_annotated-e08a287e.jpg"),
           ("smile2", "/downloads/smile2_annotated-faa05d5a.jpg")]
 SIX = ["canine L", "lateral L", "central L", "central R", "lateral R", "canine R"]
-DEPTH = 0.05
+# The depth threshold comes from the measured distribution, not from taste: script/embrasure_contrast.py finds the deepest
+# minimum within 20 px of a stroke at 25 to 66 percent of the crown level on all four frames, with a median of 32 to 43
+# percent, while the pen stroke's own edge is under 3 percent of the crown level. A candidate at 15 percent is therefore
+# below every embrasure measured and well above the pen, so it admits real embrasures and rejects pen edges.
+DEPTH = 0.15
 WINDOW = 20
 
 
@@ -100,8 +104,12 @@ for name, path in FRAMES:
             cr = [c for c in candidates(L[y], xr - 2, xr + WINDOW)]
             if not cl or not cr:
                 continue
-            lw = max(cl, key=lambda t: t[1])[0]
-            rw = max(cr, key=lambda t: t[1])[0]
+            # nearest candidate, not the deepest: the deepest in the window is often the next embrasure along or the
+            # window edge, and an embrasure is a near-vertical ridge, so its position should barely move row to row.
+            prev_l = widths and offs_l and (xl + offs_l[-1]) or xl
+            prev_r = widths and offs_r and (xr + offs_r[-1]) or xr
+            lw = min(cl, key=lambda t: abs(t[0] - prev_l))[0]
+            rw = min(cr, key=lambda t: abs(t[0] - prev_r))[0]
             if rw - lw <= 0:
                 continue
             widths.append(rw - lw)
