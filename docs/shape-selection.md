@@ -470,3 +470,25 @@ It also cannot measure a height of contour, for a reason that is structural rath
 tooth-coloured region and adjacent crowns are continuous in it, so at the row where the mask is widest the walls have run into
 the neighbouring teeth. That is why the width at that row is 1.7 to 2.4 mm wider than his interval while the median offsets
 are a pixel. A height-of-contour mode needs per-tooth instance segmentation, not a single tooth-coloured region.
+
+
+### The shipped MobileSAM decoder ignores its prompts
+
+`script/mask_teeth.py` loads the encoder and decoder the app ships (`client/public/models/mobilesam_*.onnx`, identical to
+the copies in `dist/public/models`, same MD5). The encoder works: 1024 by 1024 by 3 in, 1 by 256 by 64 by 64 embeddings out,
+about 2.8 s on this machine.
+
+The decoder does not. Two prompts at opposite corners of the frame - the centre of the central incisor and a point near the
+top-left - return byte-identical masks covering 100 percent of the image, with low-res logits that are positive everywhere
+(0.90 to 11.17). A prompt cannot change the output, so the export is degenerate: the prompt path is frozen and the model
+answers the whole frame whatever it is asked.
+
+The preprocessing is not the cause and was tried properly: uniform scale 1024 / max(h, w) with the image padded to
+1024 x 1024 on the right and bottom, coordinates multiplied by that scale with no pad offset; the same in normalised 0 to 1
+coordinates; the same in original pixel coordinates; the image scaled 0 to 1, 0 to 255 and 0 to 2; and `orig_im_size` in both
+orders. Every combination gives the same whole-frame mask, which is why the coordinate transform can be ruled out as the
+explanation.
+
+So per-tooth instance segmentation is not available from the shipped weights as they stand. What it needs is a decoder
+exported with the prompt inputs actually wired, or a different instance-segmentation model. Until then the height-of-contour
+mode has no independent outline and nothing from this path is printable.
