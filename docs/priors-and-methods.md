@@ -31,3 +31,21 @@ Open: none of these is validated on our photos. Any model fit on his labeled pho
 ### Where his photos disagree with the literature (zenith)
 His hand-placed zenith dots sit at the tooth centre: median offset 0.03 (ex26, n=7, sd 0.16) and 0.00 (ex27, n=7, sd 0.05) of tooth width toward distal, plus the earlier set (median 0.00, sd 0.18, n about 29). Literature says centrals are distal by about 0.11 of width. Differences in method: his dots are drawn on photos by eye (about +-5% of width), the paper measured casts with calipers.
 DECISION (relayed by the main agent as Mohamed's instruction, Telegram 26050818, "papers know better than me"; I did not read the original message myself): the design follows the literature for the zenith, not a blend. Central zenith 1 mm distal = 0.116 of a typical 8.6 mm central width. Lateral zenith 0.4 mm distal (Chu 2009, mean; fetched from https://www.saaad.co.za/images/Stories/Downloads/Articles/Chu_et_al.pdf) = about 0.06 of lateral width (lateral width = 0.75 x 8.6 = 6.45 mm by the RED step). Canine: 97.5% centralized along the long axis (same paper), so centre. Lateral gingival level is about 1 mm more coronal than the line joining central and canine zeniths (same paper). His own measured offsets (about 0.00 to 0.03 of width, n=14 on ex26/ex27, sd 0.05 to 0.16, earlier set about 0.00) are kept here as a recorded disagreement: his dots are by eye on photos, about +-5% of width, so a 0.06 to 0.12 shift is only 1 to 2 label widths. Not deleted.
+
+## The size floor is not located (measured 2026-12-06)
+
+173 px is not the contact finder's floor. It is the narrowest tooth of any class the chain has
+ever measured, and that tooth is a lateral on 3ec67f9a. Both centrals the chain has ever
+measured are 326 px and 334 px (c4278a6f, ex5x, ex6x).
+
+What was measured instead: downscaling the two central plates (c4278a6f, ex5x) and re-running
+the finder puts all three contacts within 14 px of their full-scale positions at every scale
+down to 0.40, which is a tooth width of 131 px, and still 2 or 3 of 3 at 0.20 (66 px). So on
+plate-quality images the finder's floor is below 131 px. On a phone photograph with 168 px
+centrals (image-e8bf96e4) it finds no contact at all. Downscaling a plate is not the same test
+as a photograph at that magnification: the plate keeps its optics, lighting and no compression,
+so 131 px bounds the floor from above and does not set it.
+
+The honest statement: the floor is somewhere between 170 and 326 px and is unknown, because
+the chain fails on real photographs before it reaches the size question. 173 px must not be
+quoted as a floor, and the coach's size check carries it only as a named placeholder.
