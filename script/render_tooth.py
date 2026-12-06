@@ -199,7 +199,7 @@ if __name__=='__main__':
             d.line([(x*S,(ytop-10)*S),(x*S,(inc[x]+10)*S)],fill=(255,255,255),width=2)
         if t['wmm']:
             lab=[f"w {t['wmm']:.2f} mm  cls{t['cls']}",
-                 f"H {t['hmm']:.2f} mm  margin "+(("%d measured / %d mirrored / %d paper cols"%(t['margin_src']['measured'],t['margin_src']['mirrored'],t['margin_src']['none'])) if t.get('margin_src') else ("curve carried %s/%d cols"%(t['carried'],t['x1']-t['x0']+1))),
+                 f"H {t['hmm']:.2f} mm  margin "+(("%d measured / %d mirrored / %d paper cols"%(t['margin_src']['measured'],t['margin_src']['mirrored'],t['margin_src']['none'])) if t.get('margin_src') else ("curve carried %s/%d cols"%(t.get('carried'),t['x1']-t['x0']+1))),
                  f"H {t['dmm']:.2f} +-{t['smm']:.2f}  paper",
                  f"diff {t['diff']:+.2f} mm" + ("  FLAGGED" if t['flag'] else "")]
         else:

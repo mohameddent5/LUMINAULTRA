@@ -111,6 +111,62 @@ the ladder at face distance. The anchor is: at this distance the central's proje
 below the 40 px floor where 0.3 mm cannot be represented. Had the teeth been large enough, the ladder
 would have run; at face distance there is nothing to anchor it to.
 
+## The input specification is part of the product
+
+The chain refuses well and measures rarely, and the reason is the input rather than the maths. So the
+photograph it needs is written down as a requirement, in the words used with a patient, and it sits at
+the top of the page before the drop zone:
+
+- **Retracted.** Lip held clear, or a retractor, so the gum line of the tooth to be measured is in the
+  picture.
+- **The upper front teeth fill the frame**, canine to canine, with a little margin around them.
+- **Square on.** Camera level with the teeth, not from below and not from the side; a view from below
+  swaps the incisal edge and the gum line.
+- **One tooth's cervical margin and incisal edge in the same frame.** That pair is what a crown height is.
+- **Something of known size in the frame**: a periodontal probe, a coin, a ruler. Without it the
+  proportions and the left-right difference are still measured, but every millimetre is a paper
+  millimetre.
+- **A filled, heavily stained or calculus-covered gum line cannot be measured from a photograph.** Shoot
+  a different tooth, or clean that one first. A cavity is not a short tooth.
+
+A smile photograph is still useful, as the design input; the product is the two photographs, not one.
+
+## The cervical-third threshold, recorded as provisional
+
+The line between "enamel at the cervical third" and "material at the cervical third" is 0.60 of the
+cervical third called enamel by the enamel mask. It is provisional, on eight teeth:
+
+| plate | tooth span | cervical third enamel | verdict |
+|---|---|---|---|
+| 3ec67f9a | 319-562 | 0.44 | refused: material |
+| 3ec67f9a | 146-319 | 0.30 | refused: material |
+| c4278a6f | 260-594 | 0.83 | height reported |
+| c4278a6f | 594-922 | 0.75 | height reported |
+| ex5x | 267-593 | 0.70 | height reported |
+| ex5x | 593-924 | 0.83 | height reported |
+| ex6x | 260-594 | 0.83 | height reported |
+| ex6x | 594-922 | 0.75 | height reported |
+
+The gap is 0.44 to 0.70. The threshold moves only if a plate fails that a dentist says should pass, never
+to make a plate pass.
+
+## Can a recovered tooth have a margin drawn?
+
+Tried, and the answer is not yet. The centrals' constrained scallop fit (zenith at 0.375 of the width,
+exponent fitted) runs on a recovered lateral and its numbers are in the response as `margin_attempt`:
+
+| plate | side | columns measured / confident | residual | exponent | height from the curve vs the contiguous run |
+|---|---|---|---|---|---|
+| c4278a6f | left | 226 / 180 | 31.8 px | 3.00 (at the search bound) | 289.6 px vs 286.0 px |
+| ex6x | left | 226 / 184 | 26.7 px | 3.00 (at the search bound) | 286.4 px vs 286.0 px |
+| ex5x | right | 210 / 167 | does not converge | - | - |
+
+The centrals' residuals are 3.4 to 10.1 px on the same plates, so the fit on a recovered tooth is three
+to ten times worse and its exponent sits on the bound: it is not a margin that can be drawn. So
+`margin_drawn` stays false and the tooth keeps its bracket. What the attempt does give is a second,
+independent height estimator, and it agrees with the contiguous enamel run to within 1% on the two
+plates where it ran. That is worth keeping even though the curve is not.
+
 ## Why the perceived set is the locator and the anatomical set is the sizer
 
 The golden proportion is a photographic rule: it describes how widths appear in a two-dimensional

@@ -19,6 +19,11 @@
  .pair{margin-top:10px;padding:12px 14px;border-radius:8px;background:#1a2026;border-left:3px solid #ffb020}
  .pair.match{border-left-color:#00c46a}
  .small{color:#93a1ab;font-size:13px}
+ #spec{margin:12px 22px 4px;padding:14px 16px;border-radius:10px;background:#151b21;border-left:3px solid #4aa3ff;max-width:1000px}
+ #spec h2{font-size:15px;margin:0 0 6px;font-weight:600}
+ #spec ul{margin:6px 0 0;padding-left:20px}
+ #spec li{margin:3px 0}
+ #spec .why{color:#93a1ab;font-size:13px;margin-top:8px}
  #stage{overflow:auto;margin:0 0 40px;background:#0b0d0f}
  canvas{display:block;max-width:none}
 </style></head><body>
@@ -26,6 +31,19 @@
  <h1>Contour and heights</h1>
  <div class="sub">Drop a photograph. The contour is drawn at full size over the image, the heights sit on the tooth, and the two centrals are compared in words. Millimetres only appear when the photograph carries a labelled calibration; otherwise the pixel numbers answer.</div>
 </header>
+<div id="spec">
+ <h2>How to shoot it</h2>
+ <div class="small">This measures crowns, not smiles. It needs a photograph taken for measuring, and it will say so plainly when it gets one taken for something else.</div>
+ <ul>
+  <li><b>Retracted.</b> Lip held clear, or a retractor, so the gum line of the tooth you want measured is in the picture.</li>
+  <li><b>The upper front teeth fill the frame</b>, canine to canine, with a little margin around them. Not the whole face, not one tooth.</li>
+  <li><b>Square on.</b> Camera level with the teeth, not from below and not from the side. A view from below swaps the incisal edge and the gum line.</li>
+  <li><b>One tooth's cervical margin and incisal edge in the same frame.</b> That pair is what a crown height is.</li>
+  <li><b>Something of known size in the frame</b>: a periodontal probe, a coin, a ruler. Without it the proportions and the left-right difference are still measured, but every millimetre is a paper millimetre.</li>
+  <li><b>A filled, heavily stained or calculus-covered gum line cannot be measured</b> from a photograph. Shoot a different tooth, or clean that one first. A cavity is not a short tooth.</li>
+ </ul>
+ <div class="why">A smile photograph is still useful: it is what a design is made on. Send both when you can, the retracted one to measure and the smile one to design.</div>
+</div>
 <div id="drop">Drop a photograph here, or click to choose one</div>
 <div id="status"></div>
 <div id="panel"></div>
