@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DETECT_STEP_PX, detectBoundaries, type Detect } from "../lib/detectEdges";
+import { findNeutralPatch, applyPatch, type Patch } from "../lib/neutralPatch";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import supportRaw from "../../../shared/fixtures/silhouette-support.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
@@ -124,6 +125,8 @@ type LoadedFrame = {
   detect: Detect;
   /** which set the search is running on: the detected contacts, or his strokes when detection could not place seven */
   fromDetect: boolean;
+  /** the neutral reference found in the frame, if there was one: the frame was balanced to it before anything was read */
+  patch: Patch | null;
 };
 
 type Search = { busy: boolean; reply: ShapeReply | null; error: string | null };
@@ -333,6 +336,10 @@ function FramePanel({
       ctx.drawImage(bmp, 0, 0);
       const { data, width, height } = ctx.getImageData(0, 0, bmp.width, bmp.height);
       bmp.close?.();
+      // A neutral reference in the frame is used before anything else reads the pixels: strokes, mask and contacts all
+      // see the balanced frame. With no reference found nothing is changed and the page says so.
+      const patchLook = findNeutralPatch(data, width, height);
+      if (patchLook.patch) applyPatch(data, patchLook.patch);
       const masks = strokeMasks(data, width, height);
       const res = candidateBoundaries(masks);
       // Detection runs first and is the default: his strokes are read where they exist, but the page no longer needs
@@ -345,6 +352,7 @@ function FramePanel({
         height,
         detect: det,
         fromDetect,
+        patch: patchLook.patch,
         candidates: fromDetect ? det.boundaries : res.candidates,
         contactClusters: res.contactClusters,
         fillsAdded: res.fillsAdded,
@@ -397,6 +405,13 @@ function FramePanel({
       <p className="mt-1 text-xs text-white/50">
         The photograph is read in this tab and dropped. Nothing is uploaded and nothing is stored.
       </p>
+      {frame ? (
+        <p className="mt-1 text-xs text-white/50">
+          {frame.patch
+            ? `A neutral reference was found in this frame, covering ${(frame.patch.areaFrac * 100).toFixed(1)} percent of it, and the frame was balanced to it before anything was read: exposure and colour come from that reference and not from a guess.`
+            : "No neutral reference is in this frame, so exposure and white balance are uncorrected and the reading carries that."}
+        </p>
+      ) : null}
       <div className="mt-3">
         <CaptureGuide />
       </div>
@@ -813,10 +828,8 @@ function FramePanel({
                   ? "Every margin above is larger than that, so each of them is a difference the picture can resolve."
                   : `${n} of the ${margins.length} margins above are smaller than that, and those are shown in grey: on this frame they are not differences at all.`;
               })()}{" "}
-              Exposure and white balance are not corrected: the same mouth photographed a stop apart, or under a different
-              colour cast, does not give the same contacts. On the two published frames this was measured on, simple
-              changes to the same photograph moved a width by up to about 4 mm, so read one frame on its own terms and do
-              not compare widths across frames.
+              On the two published frames this was measured on, simple changes to the same photograph moved a width by up
+              to about 4 mm, so read one frame on its own terms and do not compare widths across frames.
             </p>
           ) : null}
           {spread && spread.n ? (
@@ -1014,6 +1027,12 @@ function CaptureProtocol({
       <p className="mt-2 text-xs text-white/50">
         Lock the camera&apos;s exposure and white balance for the whole series, and do not change them between frames:
         nothing on this page corrects for either, and the reading moves with both.
+      </p>
+      <p className="mt-2 text-xs text-white/50">
+        If two frames are going to be compared, put the same grey card beside the teeth in both, on the same side. The app
+        finds a grey card and balances the frame to it before anything is read; it refuses a white card, because
+        brightness cannot tell a white card from enamel, and a shade tab is a colour by design, so it is not a neutral
+        reference at all.
       </p>
     </section>
   );
