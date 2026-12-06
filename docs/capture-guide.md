@@ -231,3 +231,33 @@ either canine is not visible with its contact, the frame is a display crop and n
 Coverage matters and distance does not. The wide frame at 2544 by 3392 measured well and the tightest fit in the
 whole set came from a frame with only two boundaries bounded, so the rule is canine to canine inside the frame,
 not closeness. This corrects earlier advice that the tight close framing was the right size.
+
+## A known dimension in the frame is what turns pixels into millimetres
+
+An object of known size in the frame is what makes a millimetre a measurement; it fixes scale and nothing else. It says
+nothing about what any tooth should measure, and this guide asks the clinician to adopt no standard and no proportion. A
+frame that contains such an object can be converted to millimetres by measuring that object. A frame without one can only be
+converted by fitting a scale to an assumed profile, which is what the app does now, and that is why the design page calls its
+millimetres model estimates rather than measurements.
+
+Every source in this literature that reports millimetres has a known dimension somewhere in the capture, and every source
+that reports ratios does not:
+
+- The northeastern Thai study (n 140, natural dentition, front view at 30 cm) placed a metal sphere of known diameter in the
+  frame and used it as the reference object. That is how its millimetre figures and its ratios both come with a scale.
+- The Korean study (n 60 patients, retracted frontal at 40 cm) standardised to a 1:2 retracted view following the American
+  Academy of Cosmetic Dentistry accreditation photography guide, so its scale comes from the standardised magnification
+  rather than from an object in the frame.
+- The repeatability work on calibrated intraoral photographs (Open Dent J 2017; J Prosthodont Res 2021) used calibrated
+  captures, which is what lets it report a marking tolerance in millimetres at all.
+
+Two further capture facts, stated as fact rather than inference because both are published:
+
+- Pose alone moves the papilla. Up to 10 degrees off frontal shifts papilla height by up to 0.5 mm in at least 80 percent of
+  cases, and beyond 15 degrees by over 0.5 mm in at least 30 percent. A frame taken at an angle therefore cannot support a
+  papilla height claim however good the scale is.
+- The published marking tolerance is about 0.5 mm on calibrated photographs, so a difference the app reports inside that band
+  should not be presented as a finding. It is within the error of marking the boundary at all.
+
+A photograph with a reference object in it is therefore the single change that would move this system from a fitted scale to
+a measured one. That is a statement about the capture, not about the code.

@@ -453,3 +453,20 @@ and 80 rows), so nothing from this finder is printable either.
 
 The row profile and the projected profile are both out. The height-of-contour outline has to come from a two-dimensional
 crown mask, which is the next build.
+
+
+### The tooth-colour mask: agrees with his strokes, and cannot separate two crowns
+
+`script/crown_mask_walls.py` takes the walls from `script/tooth_region.py`, the app's own colour segmentation (high value,
+low saturation, white-to-yellow hue, with the saturation and value cuts taken from each frame's own percentiles). That mask
+reads no strokes, so its edges are edges the strokes did not choose.
+
+Verdict, in the terms the validation was set up to produce: IT AGREES WITH HIM EVERYWHERE, which is the case where the mask
+is following the same features and teaches us nothing new. Median signed offsets on the wide frame are 0.00 to 0.15 mm on
+every tooth, on smile3 0.00 to 0.42 mm. There is no split between the laterals and the canines, so no independent canine
+boundary comes out of this.
+
+It also cannot measure a height of contour, for a reason that is structural rather than numerical: the mask is one
+tooth-coloured region and adjacent crowns are continuous in it, so at the row where the mask is widest the walls have run into
+the neighbouring teeth. That is why the width at that row is 1.7 to 2.4 mm wider than his interval while the median offsets
+are a pixel. A height-of-contour mode needs per-tooth instance segmentation, not a single tooth-coloured region.
