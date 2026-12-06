@@ -246,3 +246,19 @@ Three limits are stated with the rows rather than in a footnote:
   than letting a pooled median stand in for it.
 
 The numbers behind all of this are in docs/shape-selection.md, and the per-boundary table is in docs/from-strokes.md.
+
+## A fitted scale cannot see a mislabelled boundary, and that is why proportions lead the page
+
+The six widths on the design page come from a fit whose scale k is free. A free scale is a degree of freedom that absorbs a
+lot: when a frame's seven boundary columns were assigned to the wrong teeth by one position, every width shifted by one place,
+and the fit still passed on that frame - same residual, same k bounds, same winning subset - because stretching the whole set
+is exactly what a free k does.
+
+What caught it was a ratio. On that frame the lateral/central ratio came out 1.03, five standard deviations above the published
+0.72 +- 0.06, and reading the same seven columns one interval across turned it into 6.85 / 9.48 = 0.722, which is 0.0 SD from
+the published mean. A ratio of two widths on the same frame cancels k, so it is the only number on the page the fit did not
+choose, and it is the only one that could see the error. The millimetres could not: they were fitted onto the profile by
+construction and a shifted assignment fits as well as a correct one.
+
+So the page leads with the four ratios, prints the millimetres below them as a model estimate, and carries one line saying
+exactly this. The empirical reason is the failure above, not a preference for one number over another.
