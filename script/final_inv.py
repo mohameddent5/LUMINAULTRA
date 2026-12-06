@@ -59,17 +59,23 @@ def contiguous_height(em,inc,x0,x1,upper,gap=3):
     return float(np.median(sm)),len(out)/float(max(1,x1-x0+1))
 
 FJ={r['plate']:r for r in json.load(open('/tmp/finder5.json'))}
-def run(p):
-    im=Image.open('/downloads/'+photo_for(p)).convert('RGB'); clean,a=clean_image(im)
-    cyan,blue,red,pen=ink_masks(a); arch=arch_of(cyan,red); upper=arch=='upper'
+
+def run_image(im, plate=None, mmpp=None, errpx=None, arch_hint=None, allow_scale_fallback=False):
+    """The chain on an image, with the calibration handed in rather than looked up.
+
+    A plate from the reference set arrives with a labelled millimetres-per-pixel; an arbitrary
+    upload does not, and then every millimetre comes back None while the pixel numbers still answer.
+    A millimetre is only ever a labelled source.
+    """
+    clean,a=clean_image(im)
+    cyan,blue,red,pen=ink_masks(a); arch=arch_hint or arch_of(cyan,red); upper=arch=='upper'
     em=enamel_mask(clean); inc=incisal_rows(em,upper); W=clean.size[0]
     tcand=texture_candidates(clean,inc,upper)
     m=plate_specular(clean); scand,_=spec_candidates(m['spec'],em,inc,upper)
     fc=find5(clean); foundx=sorted(c['x'] for ar in fc['arches'] for c in ar['contacts'])
     sp=[b-a_ for a_,b in zip(foundx[:-1],foundx[1:])]
-    mmpp=float(G[p]['mm_per_px_from_central']) if p in G else (scale_from(sp) or None)
-    errpx=FJ[p]['med_px'] if (p in FJ and FJ[p].get('med_px')) else None
-    out=dict(plate=p,arch=arch,mmpp=mmpp,errpx=errpx,contacts=foundx,teeth=[])
+    if mmpp is None and allow_scale_fallback: mmpp=scale_from(sp) or None
+    out=dict(plate=plate,arch=arch,mmpp=mmpp,errpx=errpx,contacts=foundx,teeth=[])
     spans=[(int(foundx[i]),int(foundx[i+1])) for i in range(len(foundx)-1)]
     # the contact nearest the midline is the tooth's mesial contact, so its distal contact is the far side
     mids=sorted(set([a for a,b in spans]+[b for a,b in spans]))
@@ -159,9 +165,17 @@ def run(p):
             resid_free=None if MS.get('resid_free_px') is None else round(MS['resid_free_px'],1),
             resid=None if MS.get('resid_px') is None else round(MS['resid_px'],1),
             zenith_constrained=bool(MS.get('zenith_constrained')),zenith_rejected=bool(MS.get('zenith_rejected')),
+            margin_curve=([None if not np.isfinite(v) else round(float(v),1) for v in (mf['y'] if mf else (MS['curve'] if MS['curve'] is not None else MS['margin']))] if (mf or MS['curve'] is not None) else None),
+            incisal=[None if not np.isfinite(v) else round(float(v),1) for v in inc[x0:x1+1]],
             tex_px=None if th is None else round(th,1),tex_mm=conv(th),tex_cov=round(tcov,2),
             spec_px=None if sh is None else round(sh,1),spec_mm=conv(sh),spec_cov=round(scov,2),flags=flags))
     return out
+
+def run(p):
+    im=Image.open('/downloads/'+photo_for(p)).convert('RGB')
+    mmpp=float(G[p]['mm_per_px_from_central']) if p in G else None
+    errpx=FJ[p]['med_px'] if (p in FJ and FJ[p].get('med_px')) else None
+    return run_image(im,plate=p,mmpp=mmpp,errpx=errpx,allow_scale_fallback=True)
 
 if __name__=='__main__':
     rows=[run(p) for p in rep if os.path.exists('/downloads/'+photo_for(p))]

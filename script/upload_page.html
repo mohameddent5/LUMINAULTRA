@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contour and heights</title>
+<style>
+ :root{color-scheme:dark}
+ body{margin:0;background:#111417;color:#e8ecef;font:15px/1.45 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+ header{padding:18px 22px 6px}
+ h1{font-size:19px;margin:0 0 4px;font-weight:600}
+ .sub{color:#93a1ab;font-size:13px;max-width:900px}
+ #drop{margin:14px 22px;border:2px dashed #2c343a;border-radius:10px;padding:26px;text-align:center;color:#93a1ab;cursor:pointer}
+ #drop.hot{border-color:#00c46a;color:#e8ecef}
+ #status{margin:0 22px 10px;font-size:13px;color:#93a1ab;min-height:18px}
+ #panel{margin:0 22px 14px;max-width:1200px}
+ .row{padding:9px 0;border-top:1px solid #222a30}
+ .tooth b{font-weight:600}
+ .flag{color:#ff6b6b}
+ .ok{color:#7fe3a8}
+ .pair{margin-top:10px;padding:12px 14px;border-radius:8px;background:#1a2026;border-left:3px solid #ffb020}
+ .pair.match{border-left-color:#00c46a}
+ .small{color:#93a1ab;font-size:13px}
+ #stage{overflow:auto;margin:0 0 40px;background:#0b0d0f}
+ canvas{display:block;max-width:none}
+</style></head><body>
+<header>
+ <h1>Contour and heights</h1>
+ <div class="sub">Drop a photograph. The contour is drawn at full size over the image, the heights sit on the tooth, and the two centrals are compared in words. Millimetres only appear when the photograph carries a labelled calibration; otherwise the pixel numbers answer.</div>
+</header>
+<div id="drop">Drop a photograph here, or click to choose one</div>
+<div id="status"></div>
+<div id="panel"></div>
+<div id="stage"><canvas id="cv"></canvas></div>
+<input id="file" type="file" accept="image/*" hidden>
+<script>
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+const drop=document.getElementById('drop'), file=document.getElementById('file'),
+      statusEl=document.getElementById('status'), panel=document.getElementById('panel');
+let img=new Image(), data=null;
+
+drop.onclick=()=>file.click();
+file.onchange=e=>{ if(e.target.files[0]) load(e.target.files[0]); };
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('hot')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('hot')}));
+drop.addEventListener('drop',e=>{ const f=e.dataTransfer.files[0]; if(f) load(f); });
+
+function load(f){
+  statusEl.textContent='reading '+f.name+'…';
+  const fr=new FileReader();
+  fr.onload=()=>{ post(fr.result.split(',')[1], f.type||'image/jpeg', f.name); };
+  fr.readAsDataURL(f);
+}
+function post(b64, mime, name){
+  statusEl.textContent='measuring '+(name||'photograph')+'… this takes a few seconds';
+  fetch('/api/v1/contour',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({image:{b64:b64,mime:mime},options:{return_curves:true}})})
+   .then(r=>r.json().then(j=>({s:r.status,j:j})))
+   .then(({s,j})=>{
+     if(s!==200){ statusEl.textContent = s===422 ? 'Nothing measurable on this photograph.' : 'The service could not answer ('+s+').'; panel.innerHTML=''; return; }
+     data=j; img.onload=draw; img.src='data:'+(mime||'image/jpeg')+';base64,'+b64;
+     statusEl.textContent='measured on '+j.image.width+' x '+j.image.height+' px. Engine '+(j.engine&&j.engine.name)+' '+(j.engine&&j.engine.version||'')+' '+(j.engine&&j.engine.commit||'');
+   }).catch(e=>{ statusEl.textContent='Request failed: '+e.message; });
+}
+function mm(v){ return v===null||v===undefined ? 'n/a' : v.toFixed(2)+' mm'; }
+function draw(){
+  cv.width=img.naturalWidth; cv.height=img.naturalHeight;
+  ctx.drawImage(img,0,0);
+  const W=cv.width, fs=Math.max(15, Math.round(W/78)), lw=Math.max(2, Math.round(W/620));
+  ctx.lineJoin='round'; ctx.lineCap='round';
+  for(const t of data.teeth){
+    if(t.contour && t.contour.length>3){
+      ctx.beginPath(); ctx.moveTo(t.contour[0][0],t.contour[0][1]);
+      for(const p of t.contour.slice(1)) ctx.lineTo(p[0],p[1]);
+      ctx.strokeStyle = t.height.flagged ? 'rgba(255,80,80,0.95)' : 'rgba(0,235,120,0.95)';
+      ctx.lineWidth=lw; ctx.stroke();
+    }
+    const at=t.height.at_px;
+    if(at){
+      const [x,yM,yI]=at, up=(yI>yM);
+      const xb=x;
+      ctx.strokeStyle='rgba(0,220,255,0.95)'; ctx.lineWidth=lw;
+      ctx.beginPath(); ctx.moveTo(xb,yI); ctx.lineTo(xb,yM); ctx.stroke();
+      for(const y of [yI,yM]){ ctx.beginPath(); ctx.moveTo(xb-fs*0.6,y); ctx.lineTo(xb+fs*0.6,y); ctx.stroke(); }
+      const tx=Math.min(Math.max(xb+fs*0.8, 4), W-fs*13);
+      const ty=Math.min(yM,yI)-fs*0.5;
+      const px = v => (v===null||v===undefined)?'n/a':v+' px';
+      const lines=[ t.height.primary_mm!==null? mm(t.height.primary_mm)+' crown height' : px(t.height.height_px)+' crown height (no calibration)',
+                    'paper '+(t.height.cross_check_mm!==null? mm(t.height.cross_check_mm)+(t.height.spread_mm!==null?' ±'+t.height.spread_mm.toFixed(2):'') : px(t.height.cross_check_px))+' · diff '+(t.height.diff_mm!==null? mm(t.height.diff_mm) : px(t.height.diff_px)),
+                    'margin '+t.margin.columns.measured+' measured / '+t.margin.columns.mirrored+' mirrored / '+t.margin.columns.paper+' paper' ];
+      ctx.font='600 '+fs+'px -apple-system,Segoe UI,Roboto,sans-serif';
+      const wid=Math.max(...lines.map(l=>ctx.measureText(l).width))+fs*0.6;
+      ctx.fillStyle='rgba(0,0,0,0.72)'; ctx.fillRect(tx-fs*0.3, ty-fs*1.05, wid, fs*1.35*lines.length+fs*0.5);
+      lines.forEach((l,i)=>{ ctx.fillStyle = i===0 ? (t.height.flagged?'#ff8080':'#7fe3a8') : '#dfe7ec';
+        ctx.fillText(l, tx, ty+fs*1.25*i); });
+    }
+  }
+  renderPanel();
+}
+function renderPanel(){
+  const out=[];
+  const cal=data.calibration||{};
+  out.push('<div class="row small">Calibration: '+(cal.source==='labelled'? cal.mm_per_px.toFixed(5)+' mm per pixel, from a labelled source'
+      : (cal.source==='inferred'? cal.mm_per_px.toFixed(5)+' mm per pixel, inferred: '+cal.basis+'. The ratios are measured; the absolute scale is anchored to the paper.'
+      : 'none on this photograph, so no millimetres are shown'))+'</div>');
+  data.teeth.forEach((t,i)=>{
+    const h=t.height;
+    const flags=(t.flags||[]).length? ' <span class="flag">'+t.flags.join('; ')+'</span>' : '';
+    out.push('<div class="row tooth"><b>'+(i===0?'Tooth on the left of the image':'Tooth on the right of the image')+'</b> · '+
+      (t.width_mm!==null? mm(t.width_mm): t.width_px+' px')+' wide · class '+t.class.value+'<br>'+
+      'Crown height '+(h.primary_mm!==null? mm(h.primary_mm): (h.height_px? h.height_px+' px':'n/a'))+
+      '. Paper cross-check '+(h.cross_check_mm!==null? mm(h.cross_check_mm)+(h.spread_mm!==null? ' ±'+h.spread_mm.toFixed(2):'') : (h.cross_check_px? h.cross_check_px+' px':'-'))+
+      ', difference '+(h.diff_mm!==null? mm(h.diff_mm) : (h.diff_px!==null? h.diff_px+' px':'-'))+' '+(h.flagged?'<span class="flag">outside the spread, flagged</span>':'<span class="ok">inside the spread</span>')+'<br>'+
+      '<span class="small">Margin columns: '+t.margin.columns.measured+' measured on this tooth, '+t.margin.columns.mirrored+' mirrored from its partner, '+t.margin.columns.paper+' paper'+
+      (t.margin.residual_px!==null? ', fit residual '+t.margin.residual_px+' px':'')+'</span>'+flags+'</div>');
+  });
+  (data.pairs||[]).forEach(p=>{
+    const a=data.teeth.find(t=>t.id===p.teeth[0]), b=data.teeth.find(t=>t.id===p.teeth[1]);
+    const nm=t=>data.teeth.indexOf(t)===0?'left':'right';
+    if(p.verdict==='unmeasured'){
+      out.push('<div class="pair">The pair is not compared: '+(data.calibration.source!=='labelled'? 'this photograph has no labelled calibration, so the two heights cannot be compared in millimetres' : 'one of the two could not be measured')+'.</div>'); return;
+    }
+    if(p.verdict==='match'){
+      out.push('<div class="pair match">The pair should read the same. They read '+p.gap_mm.toFixed(2)+' mm apart, inside the '+p.tolerance_mm+' mm that reads as equal. Nothing to correct.</div>');
+    } else {
+      out.push('<div class="pair">The pair should read the same and they do not: the tooth on the '+nm(a)+' reads '+p.gap_mm.toFixed(2)+' mm shorter than the one on the '+nm(b)+'. Proposed correction: '+
+        (p.proposal? 'lengthen the '+nm(a)+' by '+p.proposal.delta_mm.toFixed(2)+' mm, or shorten the '+nm(b)+' by the same, so the pair meets in the middle' : 'none')+
+        '. <span class="small">Tolerance '+p.tolerance_mm+' mm: '+p.tolerance_basis+'.</span></div>');
+    }
+  });
+  if((data.excluded||[]).length){
+    out.push('<div class="row"><span class="flag">Excluded, not measured:</span> '+data.excluded.map(e=>'the span at x'+e.span_px[0]+' to '+e.span_px[1]+' ('+e.reason+')').join('; ')+'</div>');
+  }
+  if((data.unmeasured||[]).length){
+    out.push('<div class="row small">Not measured on this photograph: '+data.unmeasured.map(u=>u.name+' ('+u.reason+')').join('; ')+'</div>');
+  }
+  (data.notes||[]).forEach(n=>out.push('<div class="row small">'+n+'</div>'));
+  panel.innerHTML=out.join('');
+}
+// test hook: /?sample=NAME runs the service's own sample through the same path, no upload
+const qs=new URLSearchParams(location.search);
+if(qs.get('sample')){
+  statusEl.textContent='measuring sample '+qs.get('sample')+'…';
+  fetch('/api/v1/sample?name='+encodeURIComponent(qs.get('sample')))
+    .then(r=>r.json()).then(j=>{ if(!j.teeth){ statusEl.textContent='Sample failed.'; return; }
+      data=j; img.onload=draw; img.src='/api/v1/sample?name='+encodeURIComponent(qs.get('sample'))+'&raw=1'; });
+}
+</script></body></html>
