@@ -74,6 +74,7 @@ function draw(){
   }
   const W=cv.width, fs=Math.max(15, Math.round(W/78)), lw=Math.max(2, Math.round(W/620));
   ctx.lineJoin='round'; ctx.lineCap='round';
+  const rects=[];
   for(const t of data.teeth){
     if(t.contour && t.contour.length>3){
       ctx.beginPath(); ctx.moveTo(t.contour[0][0],t.contour[0][1]);
@@ -88,17 +89,27 @@ function draw(){
       ctx.strokeStyle='rgba(0,220,255,0.95)'; ctx.lineWidth=lw;
       ctx.beginPath(); ctx.moveTo(xb,yI); ctx.lineTo(xb,yM); ctx.stroke();
       for(const y of [yI,yM]){ ctx.beginPath(); ctx.moveTo(xb-fs*0.6,y); ctx.lineTo(xb+fs*0.6,y); ctx.stroke(); }
-      const tx=Math.min(Math.max(xb+fs*0.8, 4), W-fs*13);
-      const ty=Math.min(yM,yI)-fs*0.5;
       const px = v => (v===null||v===undefined)?'n/a':v+' px';
       const lines=[ t.height.primary_mm!==null? mm(t.height.primary_mm)+' crown height' : px(t.height.height_px)+' crown height (no calibration)',
                     'paper '+(t.height.cross_check_mm!==null? mm(t.height.cross_check_mm)+(t.height.spread_mm!==null?' ±'+t.height.spread_mm.toFixed(2):'') : px(t.height.cross_check_px))+' · diff '+(t.height.diff_mm!==null? mm(t.height.diff_mm) : px(t.height.diff_px)),
                     'margin '+t.margin.columns.measured+' measured / '+t.margin.columns.mirrored+' mirrored / '+t.margin.columns.paper+' paper' ];
       ctx.font='600 '+fs+'px -apple-system,Segoe UI,Roboto,sans-serif';
       const wid=Math.max(...lines.map(l=>ctx.measureText(l).width))+fs*0.6;
-      ctx.fillStyle='rgba(0,0,0,0.72)'; ctx.fillRect(tx-fs*0.3, ty-fs*1.05, wid, fs*1.35*lines.length+fs*0.5);
+      const bh=fs*1.35*lines.length+fs*0.5;
+      // the drawing is never occluded by its own label: sit the box clear above the tooth's own top
+      // edge, and when two boxes would collide, stack them upward instead of overlapping the contour
+      const toothTop=Math.min(...(t.contour||[[xb,yM]]).map(p=>p[1]));
+      let bx=Math.min(Math.max(xb-wid*0.35, 4), Math.max(4, W-wid-4));
+      let by=toothTop-bh-fs*1.2;
+      const hits=(x,y)=>rects.some(r=>x<r[0]+r[2]&&x+wid>r[0]&&y<r[1]+r[3]&&y+bh>r[1]);
+      for(let k=0;k<8 && (by<4||hits(bx,by));k++) by-=bh+fs*0.5;
+      if(by<4){ by=4; for(let k=0;k<8 && hits(bx,by);k++) bx=Math.min(bx+wid+fs, Math.max(4,W-wid-4)); }
+      rects.push([bx,by,wid,bh]);
+      ctx.fillStyle='rgba(0,0,0,0.72)'; ctx.fillRect(bx,by,wid,bh);
+      ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(bx+wid*0.35, by+bh); ctx.lineTo(xb, Math.min(yM,yI)); ctx.stroke();
       lines.forEach((l,i)=>{ ctx.fillStyle = i===0 ? (t.height.flagged?'#ff8080':'#7fe3a8') : '#dfe7ec';
-        ctx.fillText(l, tx, ty+fs*1.25*i); });
+        ctx.fillText(l, bx+fs*0.3, by+fs*1.15+i*fs*1.35); });
     }
   }
   renderPanel();
