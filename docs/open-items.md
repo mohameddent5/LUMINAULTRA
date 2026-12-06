@@ -1333,3 +1333,20 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   deployment decision and was ruled out. Next attempt: either exclude onnxruntime-web from Vite's dep optimisation so the dev
   server serves ort untouched, or add a single-file build of the studio page the way design-page.tsx has one. Until one of
   those lands, the numbers above are synthetic landmarks only and this item is not closed.
+
+## Batch: the dev server can start the tooth engine again (6 Dec)
+
+- **The fix.** vite.config.ts now has `optimizeDeps: { exclude: ["onnxruntime-web"] }`. ort loads its wasm loader through
+  a dynamic import; the dependency optimiser rewrote that request with a ?import suffix, the worker could not fetch
+  /ort/ort-wasm-simd-threaded.mjs, and the tooth engine fell through all three of its fallbacks with "no available backend
+  found". Excluded from the optimiser, the file is served untouched and the engine starts. Dev only; the build output is
+  unchanged, so the frozen Pages build is unaffected.
+- **What it unblocks.** Every local end-to-end check of the real pipeline in a browser, not just this item.
+- **Developer-loop gap, recorded because it will bite again.** Signing in to the app needs a Postgres database: the dev
+  server falls back to an in-memory store and works, but the production server (`npm start`, the built client) answers
+  "Could not load your data" on sign-up with no database, and it also refuses to start without SESSION_SECRET. So the only
+  way to exercise the real pipeline locally is the dev server. That is a gap in the product's own developer loop, not just
+  in one session, and it is worth closing with a local database path that does not require provisioning anything.
+- **Still open on this item.** The capture-type row lives in the report built by DsdFlow, so the probe has to reach the
+  report step before it can read the clearance. The run got as far as the design step with a real frame and the engine
+  running; no clearance number has been read yet.

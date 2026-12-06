@@ -30,6 +30,11 @@ export default defineConfig({
       "@assets": path.resolve(import.meta.dirname, "attached_assets"),
     },
   },
+  // ort loads its wasm loader through a dynamic import. Vite's dependency optimiser rewrites that request, the worker
+  // then fails to fetch /ort/ort-wasm-simd-threaded.mjs, and the tooth engine cannot start in the dev server (three
+  // fallbacks, all "no available backend found"). Leaving ort out of the optimiser serves the file untouched. Dev only;
+  // the build output is unchanged.
+  optimizeDeps: { exclude: ["onnxruntime-web"] },
   css: {
     postcss: {
       plugins: [],
