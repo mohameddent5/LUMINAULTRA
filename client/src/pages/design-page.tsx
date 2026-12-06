@@ -6,6 +6,7 @@ import supportRaw from "../../../shared/fixtures/silhouette-support.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
 import {
   AGREEMENT_MAX_MM,
+  fitResidualLimitMm,
   inPublishedRange,
   marginMm,
   proportionsToCentral,
@@ -397,6 +398,10 @@ function FramePanel({
   // a width carries twice that in millimetres at this frame's own scale. It is printed beside the table because a margin
   // smaller than it is not a difference the photograph can resolve.
   const contactUncMm = best ? (2 * DETECT_STEP_PX) / best.k : NaN;
+  // A row that misses the published profile by more than this frame can resolve is not a width table, it is a refusal:
+  // the limit is the frame's own contact placement, so it moves with the photograph and is not a chosen constant.
+  const fitLimitMm = best ? fitResidualLimitMm(best.k, DETECT_STEP_PX) : NaN;
+  const fitRefused = best ? best.rms > fitLimitMm : false;
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
 
   return (
@@ -590,7 +595,7 @@ function FramePanel({
             k {search.reply.partial.k.toFixed(2)} px/mm, fit residual {search.reply.partial.rms.toFixed(2)} mm on the{" "}
             {search.reply.partial.measured} {search.reply.partial.measured === 1 ? "tooth" : "teeth"} this frame bounds.
           </p>
-          <table className="mt-2 w-full border-collapse text-sm">
+          <table className={"mt-2 w-full border-collapse text-sm" + (fitRefused ? " hidden" : "")}>
             <thead>
               <tr className="text-left text-white/50">
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
@@ -697,6 +702,21 @@ function FramePanel({
       {best ? (
         <>
           {/* What it measured, then what it could not, in that order: a partial answer, never a failure heading. */}
+          {fitRefused ? (
+            <div className="mt-3 rounded border border-amber-400/40 p-3">
+              <p className="text-lg font-semibold">
+                No widths printed from this frame: the six it found sit {best.rms.toFixed(2)} mm from the published
+                proportions, and this frame can resolve {fitLimitMm.toFixed(2)} mm.
+              </p>
+              <p className="mt-1 text-sm text-white/70">
+                The contacts are real and the arrangement is one; what fails is the fit of the whole row to the papers&apos;
+                profile. A row that misses it by more than the frame&apos;s own contact placement cannot be read as six
+                widths, so nothing is printed and nothing is proposed. Take the frame again: the whole upper arch, both
+                canines inside, the camera square to the teeth.
+              </p>
+            </div>
+          ) : null}
+          {fitRefused ? null : (
           <p className="mt-3 text-lg font-semibold">
             {unknownIdx.length
               ? `Measured ${6 - unknownIdx.length} of 6 teeth on this frame. ${unknownIdx
@@ -709,6 +729,7 @@ function FramePanel({
               : ""}
             .
           </p>
+          )}
           {unknownIdx.length ? (
             <div className="mt-3">
               <CaptureGuide />
@@ -737,6 +758,13 @@ function FramePanel({
           <p className="mt-1 text-xs text-white/60">
             Ratios to the central on the same side, so the scale cancels and nothing here is fitted.
           </p>
+          <p className="mt-1 text-xs text-white/60">
+            Both published bands are measured on frontal photographs, and on a frontal photograph the canine reads narrow:
+            in the Thai study its own mean widths are canine 4.91 mm, lateral 5.91 mm, central 8.13 mm. The Papers column
+            above is the mesiodistal width (canine 8.00 mm), which is a different measurement of the same tooth. So a
+            canine/lateral ratio near 1.1 here is the frontal width of the canine, not a contradiction of the width table,
+            and the SD distances below are against a frontal ratio while the widths above are against mesiodistal means.
+          </p>
           {unknownIdx.length ? (
             <p className="mt-1 text-xs text-amber-200">
               The ratio for {unknownIdx.map((i) => toothLabel(i)).join(" and ")} is not printed: it rests on
@@ -746,7 +774,9 @@ function FramePanel({
           <p className="mt-2 text-xs text-white/50">
             k {best.k.toFixed(2)} px/mm, fit residual {best.rms.toFixed(2)} mm, {search.reply?.subsets.toLocaleString()}{" "}
             arrangements scored, {search.reply?.stats.branches.toLocaleString()} branches in{" "}
-            {search.reply?.ms.toFixed(0)} ms. The threshold for refusing a fit is not set yet.
+            {search.reply?.ms.toFixed(0)} ms. A fit is refused, and no widths are printed, when its residual exceeds{" "}
+            {Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm on this frame: twice the{" "}
+            {DETECT_STEP_PX} px contact grid at this frame&apos;s own scale.
           </p>
           <table className="mt-2 w-full border-collapse text-sm">
             <thead>

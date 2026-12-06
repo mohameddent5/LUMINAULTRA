@@ -1637,3 +1637,46 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
   smile, maxillary anterior, teeth macro; Europe PMC open-access search for intraoral maxillary case reports) produced no
   usable frame: Commons gave either portraits or a 1520x755 mandibular close-up, and the PMC article pages returned no
   direct figure URLs from this environment. The next real test needs one such frame; it is not a code question until then.
+
+## The width table is refused on a fit residual the frame itself cannot resolve
+
+The design page used to print its width table on every frame that produced an arrangement, and said on the page that
+"the threshold for refusing a fit is not set yet". It is set now, and the evidence for it is a survey of 23
+full-resolution clinical panels from five open-access articles (MDPI Dentistry 14(4):205, 14(4):427, 14(7):427,
+14(11):755 and 14(3):166; images taken from the publishers' own servers at 2000-4000 px, where PMC serves 750 px
+downsampled copies). The panels are patient photographs and stay out of the repository; only these numbers are recorded.
+
+The rule: a fit is refused when its residual - the rms distance of the six measured widths from the papers' profile, in
+mm - exceeds the frame's own contact placement, twice the 4 px detection grid divided by that frame's k. It is
+frame-scaled, so a small frame is held to a looser residual than a large one, which is the right way round.
+
+| panel | contacts | residual mm | limit mm | verdict |
+|---|---|---|---|---|
+| 14-00427-g001-p1 | 7 | 0.19 | 0.32 | answers, 6 of 6 in band |
+| 14-00166-g001-p3 | 6 | 0.59 | 0.26 | refuse (a software screenshot: 41 stroke candidates) |
+| 14-00205-g008-p2 | 7 | 0.72 | 0.32 | refuse |
+| 14-00755-g022-p1 | 7 | 1.05 | 0.18 | refuse |
+| 14-00205-g007-p1 | 7 | 1.21 | 0.32 | refuse |
+| 14-00205-g001-p1 | 7 | 1.23 | 0.36 | refuse |
+| 14-00166-g001-p2 | 7 | 1.33 | 1.25 | refuse (full face, 6.4 px/mm) |
+| 14-00205-g008-p1 | 7 | 1.61 | 0.26 | refuse |
+| 14-00205-g007-p2 | 7 | 1.68 | 0.26 | refuse |
+| 14-00755-g025-p2 | 7 | 1.84 | 0.21 | refuse |
+| 14-00755-g025-p1 | 7 | 2.02 | 0.20 | refuse |
+| 9 more | 6 | - | - | refuse before the fit: five crowns, six contacts |
+
+Before the rule, 14 of the 23 answered and 13 of those answers were on frames that are not a retracted frontal of the
+six upper anteriors - software screenshots, a 3D render, full-arch views with the premolars in, a mandibular view, a
+full face. After it, 1 answers and it is the only frame in the set that carries the six with both canines inside the
+frame. Zero wrong answers get through this set.
+
+What that does not establish: 23 panels from 5 articles is one valid frame, so this cannot measure how often a real
+patient is refused. The rule is strict by construction - a genuinely unusual row (a peg lateral, a worn incisal width,
+a wide canine) will be refused rather than printed - and that cost is real and unmeasured here. It needs a set of
+frames from real patients, with the canines inside and known widths, before anyone calls it calibrated.
+
+The ratio rows carry a second, separate correction. The Thai band's canine/lateral 0.80 +/- 0.13 is not upside down:
+that study's own mean widths are canine 4.91 mm, lateral 5.91 mm, central 8.13 mm, measured as pictorial widths on a
+30 cm frontal photograph (PMC6797460, Table 1). The Papers column beside it is the mesiodistal width, canine 8.00 mm.
+Two different measurements of the same tooth, printed side by side until now with no word between them. The page says
+which is which under the ratio rows.

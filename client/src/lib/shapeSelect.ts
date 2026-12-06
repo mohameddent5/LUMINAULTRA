@@ -213,6 +213,22 @@ export function withholdReason(
   return null;
 }
 
+/**
+ * The fit residual a frame has to clear before its width table is printed at all.
+ *
+ * The residual is the rms distance of the six measured widths from the papers' profile, in millimetres: it says how far
+ * the whole row sits from the published proportions at this frame's own scale. The finest thing a frame can resolve is
+ * its own contact placement - two contacts, each on the detection grid, so twice the grid in pixels, divided by the
+ * frame's own k. A row that misses the published profile by more than that is a row this photograph cannot support, and
+ * the page refuses the table rather than printing widths it cannot stand behind.
+ *
+ * This is a frame-scaled criterion and not a tuned constant: the limit moves with k, so a small frame with few pixels
+ * per millimetre is held to a looser residual than a large one, which is the right way round.
+ */
+export function fitResidualLimitMm(kPxPerMm: number, stepPx = 4): number {
+  return Number.isFinite(kPxPerMm) && kPxPerMm > 0 ? (2 * stepPx) / kPxPerMm : NaN;
+}
+
 /** How far our own frames disagree on the same mouth (0.25 to 1.07 mm): a difference below this the method cannot call. */
 export const AGREEMENT_MAX_MM = 1.07;
 
