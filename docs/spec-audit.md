@@ -5,12 +5,12 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 ## Counts
 
 - done and verified: 31
-- done but limited: 82
-- not done: 7
+- done but limited: 83
+- not done: 6
 - impossible as written: 1
 - total requirements: 121
 
-(Counts updated Dec 1 3:16 AM after batch 1; see git log.)
+(Counts updated Dec 1 3:16 AM after batch 1, then Dec 6 after gap 9; see git log.)
 
 ## Top gaps (not done or impossible, by impact)
 
@@ -22,7 +22,7 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 6. Appliance masking and bracket-centre angulation (M8.2, M8.3): not done; no labelled examples.
 7. Linear-light, exposure and white-balance normalisation (M11.4): not built.
 8. Canonical [0,1] coordinate space and SHA-256 asset verification (S3.2, S3.5): not built.
-9. CI with automated before/after images, plus ICC and Bland-Altman (M12.4, M12.7): not built.
+9. CI with automated before/after images, plus ICC and Bland-Altman (M12.4, M12.7): done but limited. The visual job renders the four repo plates on every push and fails on a changed picture; script/agreement-run.mjs feeds script/agreement-stats.mjs with repeated reads through the real metric path, n=3 plates x 3 photometric conditions (docs/regress/agreement.csv). The plates are 192x128 thumbnails and the conditions are one synthetic photometric axis, so this quantifies the reader's own sensitivity, not clinical repeatability.
 10. Float64Array geometry, session release after each pass, hash-pinned weights (S3.1, S3.3, S3.5): limited or not done. (Google Fonts and the iris scale branch were closed in the follow-up commit.)
 
 ## Requirements
@@ -90,10 +90,10 @@ Audit date Dec 1, 2026. Live build 5ff90ab-230004 (https://mohameddent5.github.i
 | M12.1 | Real captures: same subjects, 3+ phones, 3 lighting conditions, +/-10 deg pose | not done | docs/clinic-capture-protocol.md, docs/capture-guide.md | Protocol and analysis command written; no real captures exist. Batch 12 makes the capture itself one cheap step: a guided session panel builds the shot list, each shot opens the locked camera with its target head turn, and the readings come out as a repeatability report and CSV. The evidence is still missing; one phone session produces it. |
 | M12.2 | Synthetic augmentation: brightness, WB, rotation, blur, JPEG, perspective | done but limited | m12gate.mjs, stress_browser.mjs | Dark, bright, blur, noise (and earlier rotation and scale stress). No WB, JPEG or perspective variants. |
 | M12.3 | Coverage: crowding, spacing, brackets, missing teeth, restorations, gingival display, lip thickness, skin tones, face shapes | done but limited | dev set (20 photos) | Several of these categories appear; no subgroup breakdown by skin tone, lip thickness or face shape. |
-| M12.4 | CV or ICC per metric, Bland-Altman, subgroup breakdown | done but limited | script/agreement-stats.mjs, test:agree | ICC(2,1), CV and Bland-Altman tooling, self-tested on synthetic data only. No real multi-condition data yet. |
+| M12.4 | CV or ICC per metric, Bland-Altman, subgroup breakdown | done but limited | script/agreement-stats.mjs, script/agreement-run.mjs, docs/regress/agreement.csv, test:agree | ICC(2,1), CV and Bland-Altman, self-tested, and now fed with repeated reads of the repo plates through the real metric path: n=3 plates (img0 excluded, it reads 3 teeth and refuses dental measurements) x 3 photometric conditions. Incisal-plane cant ICC(2,1) 0.112, Bland-Altman bright-vs-original bias -1.28 deg, limits -6.18 to +3.62; upper-tooth count ICC 0.529, CV 8.4%, bright-vs-original bias 0.00, limits -1.96 to +1.96. The cant CV% (224) is not usable: the metric is a signed angle whose mean is near zero. n=3 makes the ICC estimates imprecise; no real multi-phone or multi-pose data exists. |
 | M12.5 | Targets: angles +/-1.5 deg, ratios 5%, outline ~2 px, zero overlaps | not done | m12-baseline-full.private.json, docs/capture-guide.md | Measured and not met: cant max spread 7.13 deg; 65% of labelled borders within 14 px. Batch 12 attacks the capture side of it (the conditions are now held, not free), which is the part that can be controlled without new labels. No new real measurement yet; the guide's limits are unverified on a phone. |
 | M12.6 | Photo-quality gate: poor photos get a warning, not a confident overlay | done and verified | captureQuality.ts, test:capture |  |
-| M12.7 | Automate before/after images; run the harness in CI | done but limited | .github/workflows/ci.yml | CI runs tsc and npm test on every push (.github/workflows/ci.yml). The eval harness (headless Chrome, the model files and the private labelled photos) is deliberately NOT in CI: the photos and labels must stay out of git. Before/after images stay a manual step run locally with the dev gate (docs/eval-log.md). |
+| M12.7 | Automate before/after images; run the harness in CI | done but limited | .github/workflows/ci.yml (visual job), script/render-regression.mjs | CI runs tsc, npm test and a visual job on every push. The visual job builds the single-file design page, renders it on the four repo plates and fails when a picture moves more than 2.0 of 255 mean absolute RGB; the fresh images are uploaded as an artifact either way. Green on the runner in runs 47687770760 and 47688050637. The eval harness with the private labelled photos stays out of git, so the dev-set gate is still a local step. |
 | B7.1 | Run inference in a Web Worker; cache model files; lighter fallback | done but limited | samWorker.ts, modelStore.ts | SAM runs in a worker and models are cached. Face landmarking is on the main thread. No separate lighter fallback model. |
 | B7.2 | Check SAM licensing before shipping | done and verified | client/public/models/MOBILESAM_LICENSE.txt | MobileSAM licence file shipped; not a legal review. |
 | B7.3 | Treat outputs as measurements with calibrated uncertainty (conformal/TTA); abstain when high | done but limited | stability.ts, metricResult.ts | Abstain exists. Uncertainty is stated as spreads and notes; no conformal calibration. The stability check is an agreement test, not calibrated uncertainty. |

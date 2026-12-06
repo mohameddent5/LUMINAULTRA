@@ -25,7 +25,10 @@ export function analyse(rows) {
   }
   return out;
 }
-if (process.argv[2] === "--selftest") {
+const runDirectly = (process.argv[1] || "").endsWith("agreement-stats.mjs");
+if (!runDirectly) {
+  // imported as a library (script/agreement-run.mjs): export only, do not read a file
+} else if (process.argv[2] === "--selftest") {
   const rows = []; let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
   for (let s = 0; s < 20; s++) for (const [c, off] of [["phoneA", 0], ["phoneB", 0.5], ["phoneC", -0.3]]) rows.push({ subject: "s" + s, condition: c, metric: "cant", value: s * 0.5 + off + rnd() * 0.2 });
   const r = analyse(rows).cant; const ok = r.icc21 > 0.9 && Math.abs(r.blandAltmanVsFirst.phoneB.bias - 0.5) < 0.15;

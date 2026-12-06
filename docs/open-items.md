@@ -1538,3 +1538,38 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
   four plates, and `git status` stays clean.
 - **Why it matters for the gate's purpose.** The images are the evidence a reviewer looks at when the gate goes red; a gate
   that fails without keeping the picture makes a regression harder to diagnose than no gate at all.
+
+## Batch: agreement statistics fed with repeated reads (6 Dec, audit gap 9 second half, M12.4)
+
+- **What was missing.** `script/agreement-stats.mjs` computed ICC(2,1), within-subject CV% and Bland-Altman but had only
+  ever been run on its own synthetic self-test. It needs repeated reads of the same subject, and the private real frames
+  are deliberately outside the repo.
+- **New: `script/agreement-run.mjs`.** Serves the eval build, pins headless Chrome to the wasm provider, and drives the real
+  shipped metric path (`gradeFrame` -> `refineWithSam` -> `autoLines` -> `measureLines`) over the plates that live in the
+  repo, once per photometric condition. The conditions are the app's own stability variants (original, brightness 0.6,
+  brightness 1.45) written in the page's canvas, so the pixels go through the same path the app's do. It writes
+  `subject,condition,metric,value` rows and runs the statistics itself. Usage: `npx vite build --config vite.eval.config.ts`
+  then `CHROME=/usr/bin/google-chrome npm run agree:run`. Each read costs about 45 s on these plates.
+- **`agreement-stats.mjs` now exports without running its CLI**, so the runner can import `analyse` (the self-test still runs
+  directly and still passes).
+- **Result, 3 plates x 3 conditions, 21 rows, `docs/regress/agreement.csv`:**
+  - incisal-plane cant (degrees): n=3, k=3, ICC(2,1) **0.112**. Bland-Altman against the original read: dark bias -0.09 deg
+    (limits -0.46 to +0.28), bright bias -1.28 deg (limits -6.18 to +3.62).
+  - upper-tooth count: n=3, k=3, ICC(2,1) **0.529**, within-subject CV **8.4%**. Dark bias 0.33 teeth (limits -0.80 to +1.47),
+    bright bias 0.00 (limits -1.96 to +1.96).
+  - Per-plate cant range across the three reads: img1 0.69 deg, img2 0.10 deg, img3 **4.17 deg**. Count range: img1 5-6,
+    img2 6-6, img3 6-8.
+- **Excluded and named:** `img0` reads 3 upper teeth, under the 4-tooth floor, so it makes no dental measurements and is not
+  in the cant or count sets. **CV% for the cant (224) is not a usable figure and is not a finding:** the metric is a signed
+  angle whose mean is near zero, so a ratio to the mean means nothing. Read the Bland-Altman limits instead.
+- **What this does and does not say.** It quantifies how much the reader's own numbers move when only light and encoding
+  change, on the plates the CI regression already uses. The plates are 192x128 thumbnails, the conditions are one synthetic
+  photometric axis, there is no second phone, no second pose and no second operator, and n=3 makes the ICC estimates
+  themselves very imprecise. It is not inter-annotator agreement, not clinical repeatability, and not evidence about patient
+  frames. It does agree with B3.8, which measured cant spreads up to 7.13 deg on the private dev set: on these plates the
+  bright read moves the cant of one plate further than the three plates differ from each other, which is why the ICC comes
+  out near zero.
+- **Not put in CI.** The run needs the eval build, Chrome and 45 s per read, and on repo plates it yields three subjects; a
+  job would add about 15 minutes to every push for a number that cannot stand as evidence. The before/after image job stays
+  the CI half of gap 9. The agreement numbers belong where the real frames live, run with the same command and with n
+  recorded.
