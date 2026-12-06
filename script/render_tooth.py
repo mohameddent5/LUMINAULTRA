@@ -149,6 +149,23 @@ if __name__=='__main__':
                 d.ellipse([x*S-2,(measured[j]-2)*S,x*S+2,(measured[j]+2)*S],fill=(255,255,255))
             elif out_cols[j]:
                 d.line([(x*S,(top_draw[j]-5)*S),(x*S,(top_draw[j]+5)*S)],fill=(255,255,0),width=2)
+        # dimension bars: both heights measured up from the incisal edge at the tooth centre
+        cx0=int((t['x0']+t['x1'])/2)
+        if np.isfinite(inc[cx0]) and t.get('hmm') is not None:
+            yi=inc[cx0]
+            hp=(t['hmm']/t['mmpp']) if t.get('mmpp') else None
+            hq=(t['dmm']/t['mmpp']) if t.get('dmm') else None
+            if hp:
+                xb=cx0*S-18
+                d.line([(xb,yi*S),(xb,(yi-hp)*S)],fill=(0,255,255),width=4)
+                d.line([(xb-14,(yi-hp)*S),(xb+14,(yi-hp)*S)],fill=(0,255,255),width=4)
+
+            if hq:
+                xb=cx0*S+18
+                for yy in range(int(yi-hq),int(yi),14):
+                    d.line([(xb,yy*S),(xb,min(yi,(yy+7))*S)],fill=(255,140,0),width=3)
+                d.line([(xb-14,(yi-hq)*S),(xb+14,(yi-hq)*S)],fill=(255,140,0),width=3)
+
         fin=np.isfinite(edge)
         ytop=float(np.nanmin(edge[fin])) if fin.any() else 0.0
         for x in (t['x0'],t['x1']):
@@ -166,8 +183,9 @@ if __name__=='__main__':
         d.rectangle([cx-118,cy-6,cx-118+bw+16,cy+4*28+4],fill=(0,0,0))
         for k,line in enumerate(lab):
             d.text((cx-110,cy+k*28),line,fill=col,font=F if k==3 else Fs)
-    d.text((14,big.size[1]-62),"ink-free chain on the inpainted photograph: width from the embrasures, H primary = contiguous enamel run, H paper = width x paper ratio.",fill=(255,255,255),font=Fs)
-    d.text((14,big.size[1]-34),"margin drawn as the per-tooth scallop (dips at the contacts, one zenith); white dots = columns where the run measured it, yellow ticks = columns the curve carried.",fill=(255,255,255),font=Fs)
+    d.text((14,big.size[1]-90),"ink-free chain on the inpainted photograph: width from the embrasures, heights measured and derived.",fill=(255,255,255),font=Fs)
+    d.text((14,big.size[1]-34),"top edge = cervical margin, about a millimetre apical to the free gingival margin, not a measured gum line; scallop zenith fixed at 0.375 of width from the distal contact (Chu 2009), exponent fitted.",fill=(255,255,255),font=Fs)
+    d.text((14,big.size[1]-62),"cyan bar = primary height (contiguous enamel run), orange dashed = paper cross-check (width x ratio). White dots = measured margin columns, yellow ticks = columns the curve carried.",fill=(255,255,255),font=Fs)
     out='/downloads/inkfree-%s.png'%p
     big.save(out); print('saved',out,big.size)
     json.dump({k:v for k,v in R.items() if k not in ('em',)},open('/tmp/inkfree_%s.json'%p,'w'),indent=1,default=lambda o:None)

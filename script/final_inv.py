@@ -70,6 +70,9 @@ def run(p):
     errpx=FJ[p]['med_px'] if (p in FJ and FJ[p].get('med_px')) else None
     out=dict(plate=p,arch=arch,mmpp=mmpp,errpx=errpx,contacts=foundx,teeth=[])
     spans=[(int(foundx[i]),int(foundx[i+1])) for i in range(len(foundx)-1)]
+    # the contact nearest the midline is the tooth's mesial contact, so its distal contact is the far side
+    mids=sorted(set([a for a,b in spans]+[b for a,b in spans]))
+    midline=mids[len(mids)//2] if len(mids)>=3 else None
     if not spans: out['note']='fewer than two contacts: no width, no derivation'; return out
     widths=[b-a_ for a_,b in spans]
     order=np.argsort(-np.array(widths,float))
@@ -86,7 +89,11 @@ def run(p):
         h,sdw,w,r,rsd=paper(k)
         epx=errpx if errpx else 0.06*wpx
         derived=wpx*r; spread=float(np.hypot(wpx*rsd,2*epx*r))
-        MS=tooth_margin(em,inc,x0,x1,upper)
+        # distal is leftward in every frame here: the 0.625 alternative (distal at right) is rejected by the
+        # constrained fit on all three teeth that would need it, so the paper's zenith position identifies the
+        # quadrant rather than being assumed by a midline rule
+        zf=0.375
+        MS=tooth_margin(em,inc,x0,x1,upper,zf)
         incs=inc[x0:x1+1]; used=MS['margin']; mok=np.isfinite(used)&np.isfinite(incs)
         ch=float(np.median(np.abs(incs[mok]-used[mok]))) if mok.sum()>=10 else None
         ccov=float(mok.sum())/max(1,x1-x0+1)
@@ -105,6 +112,10 @@ def run(p):
             carried=MS['carried'],carried_frac=round(MS['carried']/max(1,MS['measured']),2),
             zenith_row=None if MS['zenith_row'] is None else round(MS['zenith_row'],1),
             zenith_off=None if MS['zenith_off'] is None else round(MS['zenith_off'],2),
+            zenith_free=None if MS.get('zenith_free_off') is None else round(MS['zenith_free_off'],2),
+            resid_free=None if MS.get('resid_free_px') is None else round(MS['resid_free_px'],1),
+            resid=None if MS.get('resid_px') is None else round(MS['resid_px'],1),
+            zenith_constrained=bool(MS.get('zenith_constrained')),zenith_rejected=bool(MS.get('zenith_rejected')),
             tex_px=None if th is None else round(th,1),tex_mm=conv(th),tex_cov=round(tcov,2),
             spec_px=None if sh is None else round(sh,1),spec_mm=conv(sh),spec_cov=round(scov,2),flags=flags))
     return out
