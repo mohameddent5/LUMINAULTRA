@@ -295,3 +295,26 @@ separate enamel from lit skin, because what separates them is not colour but tha
 mouth and bounded by lips. The next route is the inner-lip contour from Face Mesh as the mouth region
 with the colour test run inside it, or per-frame white balance from a neutral reference, and neither is
 built yet.
+
+## The crown row proposes the band, and it does not improve the contacts (2026-12-06)
+
+`script/crown_row.py` inverts the order: tooth-coloured pixels from the plate's absolute cuts, joined
+along the row, largest region that is wider than it is tall and does not run off the frame, and that
+region's own rows are the band. It accepts eight of nine frames and takes the plate's whole frame as its
+region (area 0.437, aspect 2.96), so on a plate it is too loose and the ink band stays the band there.
+
+Same contact list, both bands, his contacts from reader 2's clusters:
+
+    frame             ink-row band        crown-row band
+    0affac0a          6 of 9, mid 375     6 of 9, mid 376
+    5a6a0b05          4 of 6,  mid 320    4 of 6,  mid 306
+    b78b9292          4 of 10, mid 235    3 of 10, mid 327
+    de2975e7          3 of 8,  mid 388    3 of 8,  mid 386
+
+So the band is not what limits these four frames: finding the crown row changes nothing on three and
+loses one on the fourth, and the midline is wrong on all four either way. The mouth region matters for the
+frames where the old band was a forehead and the chain found nothing, not for these.
+
+And the denominators changed with reader 2: his contacts are now clusters, so 0affac0a has 9, 5a6a0b05
+6, b78b9292 10 and de2975e7 8. The earlier 5 of 8, 6 of 10 and 4 of 6 were against raw strokes and are
+not comparable; the numbers to carry forward are the ones above.
