@@ -295,33 +295,45 @@ constant: when the fit residual exceeds a threshold that more frames must set, t
 affected teeth, says why in one line, and says what to do about it.
 
 
-## The browser path: what it reads, and what it does not
+## The browser path
 
 The design page measures a frame the user loads, in the tab, with the same search the tests assert against. Its
 candidate reader is `client/src/lib/frameStrokes.ts`, a port of `shape_select.candidates`, `from_strokes.stroke_masks`
-and `measure_teeth.marks`. What it reads is cyan, red and blue.
+and `measure_teeth.marks`, including the black-pen mask (dark components isolated by shape, thickness from an exact
+Euclidean distance transform).
 
-Checked against the Python path on two of the plates, comparing candidate columns only:
+Checked against the Python path on two plates, comparing candidate columns, then the search:
 
-| plate | Python, blue only | browser port | Python, blue and black |
+| plate | candidates | arrangements | branches |
 | --- | --- | --- | --- |
-| smile3 | 11 columns | 11, identical to 1 px | 17 |
-| wide | 24 columns | 24, identical to 1 px | 33 |
+| smile3 | 17, identical columns | 19 both | 12439 both |
+| wide | 33, identical columns | 800 both | 2762970 both |
 
-So the port is faithful to what it reads. What it reads is not the whole input: his black strokes are not ported. The
-Python path isolates them with a distance transform over dark connected components, and that is a per-frame morphology
-step this port does not carry. The consequence is measured, not hypothetical:
+Boundaries, k, widths and residual agree to the printed digit: the wide frame is k 19.63 px/mm, residual 0.45 mm,
+7.11 6.90 9.52 9.09 7.33 8.00 mm from both paths. So the page measures a new photograph with the path the fixtures were
+checked against, not with a second implementation of it.
 
-- **smile3**: with blue alone the eleven candidates admit **no arrangement** at all (470 branches, zero subsets). The
-  Python path finds 19 subsets on that frame. The browser path refuses where the full path measures.
-- **wide**: with blue alone the walk finds 105 arrangements and picks k 23.84, residual 0.38 mm, five measurable widths
-  with one out of range (lateral R 7.56). The full path picks k 19.64, residual 0.45 mm, five of five in range.
+### Two things the port taught us
 
-A different subset with a smaller residual is not a better fit; it is the same score over a smaller candidate set. Until
-the black-pen mask is ported, the browser path under-reads his marks on any frame he marked in black, and the honest
-label on its numbers is "from the blue contacts only". The frame check runner prints the candidate counts so the
-under-read is visible rather than implied: `script/frame-check.ts`.
+**A smaller residual over a smaller candidate set is not a better fit.** Before the pen mask was ported, the browser
+read only the blue contacts. On the wide frame that smaller candidate set produced 105 arrangements and a winner at
+k 23.84 and residual 0.38 mm, with one width out of range, where the full set produces k 19.63, residual 0.45 mm and one
+width out of range only at central L. The 0.38 looked better and was worse: the same score over fewer candidates. On
+smile3 the blue-only set admitted no arrangement at all, so the page refused a frame that can be measured, which is the
+failure mode that stops someone using the tool.
 
-The lower-bound test is `design_page.edge_test`, not a test applied to every boundary: only the two outermost boundaries
-can be a minimum, and each is tested on its outer side. On the wide frame that is canine L alone, which is what the
-Python path prints.
+**The refusal threshold is relative to a candidate supply, not a bare number.** The residual separated the frames that
+agree with each other from the frame that does not by 2.8x while the candidate set was held fixed. Across two candidate
+methods, 0.38 came with a wrong answer and 0.45 with a right one. So the threshold applies to one candidate method;
+changing the method invalidates it and requires re-deriving it against frames whose answer is known independently.
+
+### Why the page reads the file and not the editor's state
+
+The editor is frozen by Mohamed's standing instruction, and it is the better architecture anyway: the measurement
+depends on a file he can keep, show and re-run, rather than on the state of a tab that closes. The page therefore reads
+the strokes off the loaded image. This is not a temporary compromise to be undone when the editor unfreezes.
+
+### The lower-bound test
+
+`design_page.edge_test`, not a test applied to every boundary: only the two outermost boundaries can be a minimum, and
+each is tested on its outer side. On the wide frame that is canine L alone, which is what the Python path prints.

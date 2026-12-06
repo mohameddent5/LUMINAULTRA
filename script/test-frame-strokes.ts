@@ -11,13 +11,14 @@
  * labelled plate.
  */
 import { candidateBoundaries, columnMedian, edgeLowerBound, incisalProfile, marks, strokeMasks } from "../client/src/lib/frameStrokes";
+import { enumerateSubsetsPruned } from "../client/src/lib/shapeSelect";
 
 const W = 460;
 const H = 320;
 
 type Px = [number, number, number];
 
-function frame(): Uint8ClampedArray {
+function frame(skip = -1): Uint8ClampedArray {
   const data = new Uint8ClampedArray(W * H * 4);
   const skin: Px = [201, 152, 132];
   for (let i = 0, p = 0; i < W * H; i++, p += 4) {
@@ -38,11 +39,12 @@ function frame(): Uint8ClampedArray {
   const RED: Px = [205, 30, 45];
   // seven embrasure boundaries, each marked the way he marks one: two strokes a few pixels apart
   const groups = [60, 115, 170, 228, 280, 330, 382];
-  for (const g of groups) {
+  groups.forEach((g, gi) => {
+    if (gi === skip) return;
     for (const x0 of [g, g + 8]) {
       for (let dx = -1; dx <= 1; dx++) for (let y = 120; y < 220; y++) put(x0 + dx, y, BLUE);
     }
-  }
+  });
   // the incisal stroke, with a gap at x 160: a mark the detector must find
   for (let x = 100; x < 140; x++) for (let dy = -1; dy <= 1; dy++) put(x, 280 + dy, RED);
   for (let x = 180; x < 220; x++) for (let dy = -1; dy <= 1; dy++) put(x, 280 + dy, RED);
@@ -106,6 +108,24 @@ for (let y = 100; y < 200; y++) for (let x = 200; x < 206; x++) {
 }
 const one = candidateBoundaries(strokeMasks(single, W, H));
 check("a single stroke yields a single candidate", one.candidates.length === 1, `got ${one.candidates.length}`);
+
+
+// THE CASE A STRANGER'S PHOTOGRAPH WILL EXERCISE CONSTANTLY: a boundary missing in the middle of the arch. The reader
+// must find six boundaries and stop, and the page must take its not-visible path rather than spacing the missing one in
+// from its neighbours. This is the case where inventing a boundary would look like a better product and be a lie.
+const MISSING = 3;
+const gapCentre = 232;
+const holed = candidateBoundaries(strokeMasks(frame(MISSING), W, H));
+check("a frame missing one boundary yields six candidates", holed.candidates.length === 6, `got ${holed.candidates.length}`);
+check(
+  "the missing boundary is not invented from its neighbours",
+  holed.candidates.every((x) => Math.abs(x - gapCentre) > 40),
+  `candidates ${holed.candidates.map((x) => x.toFixed(1)).join(", ")}`,
+);
+// the page's rule, asserted here rather than only in the page: six boundaries cannot bound six teeth
+check("six boundaries do not reach the measurement path", holed.candidates.length < 7);
+const holedSet = enumerateSubsetsPruned(holed.candidates, W);
+check("no arrangement exists to print", holedSet.length === 0, `got ${holedSet.length}`);
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`);
