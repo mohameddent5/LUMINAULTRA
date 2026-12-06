@@ -62,6 +62,13 @@ export interface IdentifiedTooth {
   relWidth: number | null;
   status: "identified" | "unknown";
   reason: string | null;
+  /**
+   * Plausibility notes. A flag never changes the class or withholds a number:
+   * legitimate inversions (peg lateral at 1.8% pooled prevalence, canine
+   * substitution, microdontia, rotation, retained deciduous) must survive a flag
+   * untouched, and the flag must be able to fire on a real mouth.
+   */
+  flags: string[];
 }
 
 export interface ToothIdentity {
@@ -74,6 +81,8 @@ export interface ToothIdentity {
   classSequence: ToothClass[];
   /** Teeth labelled unknown, which identity-dependent metrics must drop. */
   unknownCount: number;
+  /** Teeth carrying a plausibility flag, none of which loses a number to it. */
+  flagCount: number;
   tolerance: { kind: "mm" | "share"; value: number; basis: string };
   notes: string[];
 }
@@ -86,12 +95,28 @@ export const SYMMETRY_SHARE_FALLBACK = 0.1;
 export const CENTRAL_PAIR_SHARE = 0.33;
 /** A span narrower than this share of the row median is treated as cut by the frame. */
 export const TRUNCATION_SHARE = 0.35;
+/** Pixels from the image border that count as touching it. */
+export const FRAME_EDGE_PX = 2;
+/**
+ * ...or this share of the image width, whichever is larger. A mask clipped by the
+ * frame usually stops a few pixels short of it, and a tooth whose outline is cut
+ * by the photograph has a width that is a lower bound however far short it stops.
+ */
+export const FRAME_EDGE_SHARE = 0.01;
+/** A span this much wider than the rest of its row is two merged masks. */
+export const MERGE_FACTOR = 1.6;
 /** Slots beyond the canine are recorded but never used by an anterior metric. */
 export const ANTERIOR_SLOTS = 3;
 
 export interface IdentifyOptions {
   /** Known midline x, e.g. from the dental-midline keypoint. */
   midlineX?: number;
+  /**
+   * Image width in pixels. A span whose edge reaches the frame border is cut by
+   * the photograph, so its width is a lower bound: that is a geometric fact and
+   * the only kind of condition allowed to reject a tooth.
+   */
+  frameWidth?: number;
   /** Millimetres per pixel, when the frame is calibrated. */
   mmPerPx?: number;
 }
@@ -130,23 +155,27 @@ export function identifyRow(spans: readonly RowSpan[], opts: IdentifyOptions = {
       teeth: clean.map((s, i) => ({
         index: i, side: null, slot: null, fdi: null, toothClass: "unknown" as ToothClass,
         widthPx: s.x1 - s.x0, centrePx: (s.x0 + s.x1) / 2, relWidth: null,
-        status: "unknown" as const, reason: "no adjacent pair to place the midline",
+        status: "unknown" as const, reason: "no adjacent pair to place the midline", flags: [],
       })),
       midlineX: null,
       widthSequencePx,
       classSequence: clean.map(() => "unknown" as ToothClass),
       unknownCount: clean.length,
+      flagCount: 0,
       tolerance,
       notes,
     };
   }
 
   const rowMedian = median(widthSequencePx);
-  // A span cut by the frame edge is shorter than the tooth. Catch both the
-  // declared case and the undeclared one, because a truncated tooth must never
-  // become the class anchor for its side.
+  // Rejection is geometric. A span that reaches the frame border is cut by the
+  // photograph; that is knowable from the outline alone and needs no statistics.
+  // A span far narrower than the row median is only a flag, because a peg
+  // lateral (1.8% pooled prevalence, Hua 2013) is a real mouth, not an error.
+  const frameWidth = opts.frameWidth;
+  const edge = frameWidth != null ? Math.max(FRAME_EDGE_PX, FRAME_EDGE_SHARE * frameWidth) : FRAME_EDGE_PX;
   clean.forEach((s) => {
-    if (!s.truncated && rowMedian > 0 && (s.x1 - s.x0) < TRUNCATION_SHARE * rowMedian) s.truncated = true;
+    if (frameWidth != null && (s.x0 <= edge || s.x1 >= frameWidth - edge)) s.truncated = true;
   });
 
   const rowLeft = clean[0].x0;
@@ -201,18 +230,31 @@ export function identifyRow(spans: readonly RowSpan[], opts: IdentifyOptions = {
       teeth: clean.map((s, i) => ({
         index: i, side: null, slot: null, fdi: null, toothClass: "unknown" as ToothClass,
         widthPx: s.x1 - s.x0, centrePx: (s.x0 + s.x1) / 2, relWidth: null,
-        status: "unknown" as const, reason: "central pair rejected",
+        status: "unknown" as const, reason: "central pair rejected", flags: [],
       })),
       midlineX,
       widthSequencePx,
       classSequence: clean.map(() => "unknown" as ToothClass),
       unknownCount: clean.length,
+      flagCount: 0,
       tolerance,
       notes,
     };
   }
 
   // 3. Slots count outward from the centrals.
+  // Two masks merged into one span is a geometric error, not a size outlier: the
+  // span is far wider than every other tooth in its own row.
+  const others = (i: number) => widthSequencePx.filter((_, j) => j !== i);
+  const mergedInto = (i: number) => {
+    const rest = others(i);
+    if (rest.length < 2) return false;
+    // A merged pair is far wider than the row as a whole AND than any single
+    // other tooth. Comparing only with the row median would flag a central, which
+    // is legitimately the widest tooth in an anterior row.
+    return widthSequencePx[i] > MERGE_FACTOR * median(widthSequencePx) && widthSequencePx[i] > 1.25 * Math.max(...rest);
+  };
+
   const teeth: IdentifiedTooth[] = clean.map((s, i) => {
     const widthPx = s.x1 - s.x0;
     const centrePx = (s.x0 + s.x1) / 2;
@@ -220,7 +262,12 @@ export function identifyRow(spans: readonly RowSpan[], opts: IdentifyOptions = {
     const side: Side = i <= leftCentral ? "UR" : "UL";
     const fdi = slot >= 1 && slot <= 7 ? (side === "UR" ? 10 + slot : 20 + slot) : null;
     const toothClass: ToothClass = slot >= 1 && slot <= 7 ? SLOT_CLASS[slot] : "unknown";
-    const reason = s.truncated ? "span cut by the frame edge" : null;
+    const merged = mergedInto(i);
+    const reason = s.truncated
+      ? "span reaches the frame border, so its width is a lower bound"
+      : merged
+        ? "span is wide enough to be two teeth merged into one mask"
+        : null;
     return {
       index: i,
       side,
@@ -232,6 +279,7 @@ export function identifyRow(spans: readonly RowSpan[], opts: IdentifyOptions = {
       relWidth: null,
       status: reason ? "unknown" : "identified",
       reason,
+      flags: [],
     };
   });
 
@@ -278,9 +326,9 @@ export function identifyRow(spans: readonly RowSpan[], opts: IdentifyOptions = {
     for (const t of [l, r]) {
       if (!t || t.status !== "identified" || t.relWidth == null) continue;
       if (t.relWidth < band[0] || t.relWidth > band[1]) {
-        t.toothClass = "unknown";
-        t.status = "unknown";
-        t.reason = `measured ${(t.relWidth * 100).toFixed(0)}% of its own central, outside the ${(band[0] * 100).toFixed(0)}-${(band[1] * 100).toFixed(0)}% apparent band for slot ${slot}`;
+        t.flags.push(
+          `apparent width ${(t.relWidth * 100).toFixed(0)}% of its own central, outside the ${(band[0] * 100).toFixed(0)}-${(band[1] * 100).toFixed(0)}% frontal-photograph band for slot ${slot}`,
+        );
       }
     }
 
@@ -293,12 +341,28 @@ export function identifyRow(spans: readonly RowSpan[], opts: IdentifyOptions = {
     const gap = Math.abs(l.relWidth - r.relWidth);
     if (gap > limit) {
       const why = `the two sides disagree: ${(l.relWidth * 100).toFixed(0)}% against ${(r.relWidth * 100).toFixed(0)}% of their own central, ${(gap * 100).toFixed(0)}% apart against a ${(limit * 100).toFixed(0)}% limit`;
-      for (const t of [l, r]) {
-        t.toothClass = "unknown";
-        t.status = "unknown";
-        t.reason = why;
-      }
+      for (const t of [l, r]) t.flags.push(why);
       notes.push(`slot ${slot}: ${why}`);
+    }
+  }
+
+  // Apparent ordering. In a frontal photograph the canine normally looks about
+  // 17 percent NARROWER than the lateral (Perez 2019), so an inverted ordering is
+  // the ordinary case and is never a rejection. It is also not an invariant: no
+  // paper reports how often it inverts. So: flag only, and every number stands.
+  for (const side of ["UR", "UL"] as Side[]) {
+    const lat = teeth.find((t) => t.side === side && t.slot === 2) ?? null;
+    const can = teeth.find((t) => t.side === side && t.slot === 3) ?? null;
+    if (lat && can && lat.widthPx > 0 && can.widthPx > lat.widthPx) {
+      const why = `canine appears wider than its own lateral (${Math.round((can.widthPx / lat.widthPx) * 100)}%), the reverse of the usual frontal appearance`;
+      can.flags.push(why);
+      notes.push(`${side}: ${why}`);
+    }
+    const cen = teeth.find((t) => t.side === side && t.slot === 1) ?? null;
+    if (lat && cen && cen.widthPx > 0 && lat.widthPx > cen.widthPx) {
+      const why = `lateral appears wider than its own central (${Math.round((lat.widthPx / cen.widthPx) * 100)}%)`;
+      lat.flags.push(why);
+      notes.push(`${side}: ${why}`);
     }
   }
 
@@ -317,6 +381,7 @@ export function identifyRow(spans: readonly RowSpan[], opts: IdentifyOptions = {
     widthSequencePx,
     classSequence: teeth.map((t) => t.toothClass),
     unknownCount,
+    flagCount: teeth.filter((t) => t.flags.length > 0).length,
     tolerance,
     notes,
   };

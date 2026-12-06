@@ -39,27 +39,32 @@ ok("the supplied midline is named in the notes", supplied.notes.some((n) => /mid
 
 // one side's lateral is 34% narrower than the other's, relative to their own centrals
 const asym = identifyRow(row([70, 144, 160, 158, 87, 80]));
-ok("a disagreeing pair of laterals is not labelled", asym.teeth[1].toothClass === "unknown" && asym.teeth[4].toothClass === "unknown",
+ok("a disagreeing pair of laterals keeps its class", asym.teeth[1].toothClass === "lateral" && asym.teeth[4].toothClass === "lateral",
   asym.classSequence.join(","));
-ok("the disagreement is reported with both shares", asym.teeth[1].reason != null && /disagree/.test(asym.teeth[1].reason!), String(asym.teeth[1].reason));
+ok("the disagreement is flagged with both shares", asym.teeth[1].flags.some((f) => /disagree/.test(f)), JSON.stringify(asym.teeth[1].flags));
 ok("the canines are unaffected by a lateral disagreement", asym.teeth[0].toothClass === "canine" && asym.teeth[5].toothClass === "canine");
 
 // a tooth far outside the apparent band for its slot is unknown, not reclassified
 const wideCanine = identifyRow(row([70, 95, 160, 158, 90, 140]));
-ok("a canine as wide as a lateral is not called a canine", wideCanine.teeth[5].toothClass === "unknown", wideCanine.classSequence.join(","));
-ok("the band reason names the slot", /apparent band for slot 3/.test(wideCanine.teeth[5].reason ?? ""), String(wideCanine.teeth[5].reason));
+ok("a canine as wide as a lateral is still a canine", wideCanine.teeth[5].toothClass === "canine", wideCanine.classSequence.join(","));
+ok("the band flag names the slot", wideCanine.teeth[5].flags.some((f) => /band for slot 3/.test(f)), JSON.stringify(wideCanine.teeth[5].flags));
 const narrowLateral = identifyRow(row([70, 60, 160, 158, 95, 80]));
-ok("a lateral far too narrow for its slot is unknown", narrowLateral.teeth[1].toothClass === "unknown", narrowLateral.classSequence.join(","));
+ok("a lateral far too narrow for its band is flagged, never reclassified", narrowLateral.teeth[1].toothClass === "lateral" && narrowLateral.teeth[1].flags.length > 0, JSON.stringify(narrowLateral.teeth[1].flags));
 
 // a span cut by the frame edge
 const cut = identifyRow([{ x0: 0, x1: 40, truncated: true }, ...row([95, 160, 158, 90, 80], 40)]);
 ok("a truncated tooth is unknown, not guessed", cut.teeth[0].toothClass === "unknown", cut.classSequence.join(","));
-ok("the truncation reason is stated", /frame edge/.test(cut.teeth[0].reason ?? ""));
+ok("the truncation reason is stated", /frame border/.test(cut.teeth[0].reason ?? ""), String(cut.teeth[0].reason));
 ok("a truncated tooth does not shift the classes outward", cut.teeth[1].toothClass === "lateral" && cut.teeth[2].toothClass === "central");
 
-// an undeclared narrow edge span is caught by the width rule
-const undeclared = identifyRow(row([20, 95, 160, 158, 90, 80]));
-ok("an undeclared cut span is caught by its width", undeclared.teeth[0].status === "unknown", undeclared.classSequence.join(","));
+// a span touching the frame border is cut, and that is geometry, not statistics
+const undeclared = identifyRow([{ x0: 0, x1: 40 }, ...row([95, 160, 158, 90, 80], 40)], { frameWidth: 700 });
+ok("a span touching the border is unknown from geometry alone", undeclared.teeth[0].status === "unknown", undeclared.classSequence.join(","));
+ok("a span that reaches the far border is unknown too",
+  identifyRow(row([70, 95, 160, 158, 90, 78]), { frameWidth: 158 }).teeth[5].status === "unknown");
+ok("a span stopping just short of the border is still cut (1% of width)",
+  identifyRow(row([70, 95, 160, 158, 90, 74]), { frameWidth: 647 }).teeth[5].status === "unknown",
+  identifyRow(row([70, 95, 160, 158, 90, 74]), { frameWidth: 647 }).classSequence.join(","));
 
 // fewer than two teeth
 const single = identifyRow(row([160]));
@@ -77,10 +82,11 @@ const mmId = identifyRow(mmRow, { mmPerPx: 0.05 });
 ok("a calibrated frame applies the published millimetre limit", mmId.tolerance.kind === "mm" && mmId.tolerance.value === SYMMETRY_LIMIT_MM,
   JSON.stringify(mmId.tolerance));
 ok("the calibrated tolerance names its source", /Kokich/.test(mmId.tolerance.basis), mmId.tolerance.basis);
-ok("a gap inside the fallback share but outside 0.5 mm fails only when calibrated",
+ok("a side disagreement flags and never rejects, calibrated or not",
   identifyRow(row([70, 95, 160, 158, 82, 80])).teeth[1].status === "identified" &&
-  identifyRow(row([70, 95, 160, 158, 82, 80]), { mmPerPx: 0.05 }).teeth[1].status === "unknown",
-  String(identifyRow(row([70, 95, 160, 158, 82, 80]), { mmPerPx: 0.05 }).teeth[1].reason));
+  identifyRow(row([70, 95, 160, 158, 82, 80]), { mmPerPx: 0.05 }).teeth[1].status === "identified" &&
+  identifyRow(row([70, 95, 160, 158, 82, 80]), { mmPerPx: 0.05 }).teeth[1].flags.length > 0,
+  JSON.stringify(identifyRow(row([70, 95, 160, 158, 82, 80]), { mmPerPx: 0.05 }).teeth[1].flags));
 
 // an eight-tooth row: everything past the canine is posterior
 const eight = identifyRow(row([60, 70, 95, 160, 158, 90, 80, 65]));
@@ -90,7 +96,8 @@ ok("the canines are still found in an eight-tooth row", teethOfClass(eight, "can
 
 // no tooth is ever silently dropped
 ok("every input span comes back as a tooth", identifyRow(row([70, 95, 160, 158, 90, 80])).teeth.length === 6);
-ok("unknown teeth are counted for the report", asym.unknownCount === 2, String(asym.unknownCount));
+ok("unknown teeth are counted for the report", asym.unknownCount === 0, String(asym.unknownCount));
+ok("flagged teeth are counted separately from unknown", asym.flagCount === 2, String(asym.flagCount));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

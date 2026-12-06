@@ -31,5 +31,24 @@ ok("every row names its role", four.rows.every((r) => ["target", "readout", "com
 ok("every row prints a limit or an ideal", four.rows.every((r) => r.limit.length > 0));
 ok("the calibration line names the assumption", /8.5 mm/.test(four.calibration), four.calibration);
 
+// One row builder, two outputs. The standalone image renders whatever this
+// pipeline writes, so a divergence between the image and the app page is caught
+// here: dump-panel.ts must emit exactly the rows buildPanel() produces.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const dir = mkdtempSync(join(tmpdir(), "panel-parity-"));
+const fixture = join(dir, "spans.json");
+const outJson = join(dir, "rows.json");
+const fw = 1280;
+writeFileSync(fixture, JSON.stringify({ spans: spans([228, 281, 282, 244]), top: [152, 165, 171, 94], bottom: [464, 485, 482, 408], frameWidth: fw }));
+execFileSync("npx", ["tsx", "script/dump-panel.ts", fixture, outJson], { stdio: "pipe" });
+const dumped = JSON.parse(readFileSync(outJson, "utf8"));
+const direct = buildPanel(spans([228, 281, 282, 244]), [152, 165, 171, 94], [464, 485, 482, 408], { frameWidth: fw });
+ok("the image renderer's row count equals the component's", dumped.rows.length === direct.rows.length, `${dumped.rows.length} vs ${direct.rows.length}`);
+ok("the dumped rows are the component's rows, value for value", JSON.stringify(dumped.rows) === JSON.stringify(direct.rows));
+ok("the parity fixture carries the flag and calibration blocks", dumped.flagCount === direct.flagCount && dumped.calibration === direct.calibration);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

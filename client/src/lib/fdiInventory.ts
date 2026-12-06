@@ -57,10 +57,24 @@ export interface FdiInventory {
 /** Own engineering cut-off, not validated: below this solidity the outline is ragged or merged. */
 export const INDISTINCT_SOLIDITY = 0.85;
 /** Own bands around the photo-measured norms (lateral ~0.70, canine ~0.525 of the central). */
+/**
+ * Apparent frontal width of a slot as a share of the central, from photographs.
+ *
+ * The basis is FRONTAL-PHOTOGRAPH APPARENT WIDTH, not true mesiodistal width.
+ * True width has the canine 0.9-1.0 mm wider than the lateral, but in a frontal
+ * photograph the relation inverts because a canine is rotated in the arch and
+ * only its mesial half faces the camera: lateral/central 0.616 and
+ * canine/lateral 0.832 (Perez 2019, photographs of casts), i.e. a canine about
+ * 0.51 of the central. Bands built on true-width ratios judge apparent widths
+ * against the wrong population and refuse normal mouths.
+ *
+ * The tolerance around each published mean is an engineering cut-off, not a
+ * paper threshold, and a span outside its band is FLAGGED, never reclassified.
+ */
 export const SLOT_RELWIDTH_BANDS: Record<number, [number, number]> = {
   1: [0.75, 1.33], // the two centrals should be within a third of each other
-  2: [0.5, 0.95], // lateral ~0.70 of the central
-  3: [0.35, 0.75], // canine ~0.525 of the central in apparent frontal width
+  2: [0.5, 0.74], // apparent frontal 0.616 of the central (Perez 2019)
+  3: [0.39, 0.63], // apparent frontal ~0.51 of the central (Perez 2019)
 };
 
 const SLOT_NAMES = ["central", "lateral", "canine", "first premolar", "second premolar", "first molar", "second molar"];

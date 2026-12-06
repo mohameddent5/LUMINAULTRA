@@ -45,6 +45,9 @@ export interface PanelData {
   refuseReason: string | null;
   toothCount: number;
   identifiedCount: number;
+  /** Plausibility flags in words; none of them withholds a number. */
+  flagCount: number;
+  flags: string[];
   classSequence: string;
   calibration: string;
   identity: ToothIdentity;
@@ -66,8 +69,13 @@ const ratioPair = (a: number | null, b: number | null) =>
  * Build the panel from measured spans. `spans` are left to right; `top` and
  * `bottom` are the measured cervical line and incisal edge per tooth.
  */
-export function buildPanel(spans: { x0: number; x1: number }[], top: number[], bottom: number[]): PanelData {
-  const identity = identifyRow(spans);
+export function buildPanel(
+  spans: { x0: number; x1: number }[],
+  top: number[],
+  bottom: number[],
+  opts: { frameWidth?: number } = {},
+): PanelData {
+  const identity = identifyRow(spans, { frameWidth: opts.frameWidth });
   // A row that spans both arches is refused before anything is measured on it: the
   // heights would belong to two occlusal planes. The panel says so in words rather
   // than printing n/a rows with no explanation.
@@ -202,13 +210,66 @@ export function buildPanel(spans: { x0: number; x1: number }[], top: number[], b
   const gl = relOf(lateralL) ?? relOf(lateralR);
   // A canine on either side supports the comparison; requiring the left one made
   // an available metric read n/a on rows whose class sequence plainly had a canine.
-  const gc = relOf(identity.teeth[middle - 3]) ?? relOf(identity.teeth[middle + 2]);
+  // A canine the geometry rejected (frame cut, merged mask) still refuses it: a
+  // comparison built on a partial tooth is worse than no comparison.
+  const canineIdentified = identity.teeth.filter((t) => t.toothClass === "canine" && t.status === "identified");
+  const gc = canineIdentified.length ? relOf(canineIdentified[0]) : null;
   rows.push({
     id: "golden_percentage",
     label: "Golden proportion",
     value: gl == null || gc == null ? "n/a" : `1 : ${gl.toFixed(2)} : ${gc.toFixed(2)}`,
     limit: "comparison only, never scored",
     status: "comparison",
+    role: "comparison",
+  });
+
+  // Plausibility flags. Two bases, both labelled: the published canine-to-lateral
+  // height ratio (clinical 1.12, anatomic 1.14-1.16) compared against the
+  // patient's own lateral, and the software floors at mean minus two SD (canine
+  // width 6.5 mm, height 6.8 mm). Width ordering is not tested here at all,
+  // because a frontal photograph makes the canine look narrower than the lateral.
+  const flags: string[] = identity.teeth.flatMap((t) => t.flags.map((f) => `${t.toothClass} ${t.index + 1}: ${f}`));
+  for (const can of canineIdentified) {
+    const lat = identity.teeth.find(
+      (t) => t.side === can.side && t.slot === 2 && t.status === "identified",
+    );
+    const canH = heights[can.index]?.heightMm ?? null;
+    const latH = lat ? heights[lat.index]?.heightMm ?? null : null;
+    if (canH != null && latH != null && latH > 0 && canH / latH < 0.9) {
+      flags.push(
+        `canine ${can.index + 1}: measured height ${canH.toFixed(1)} mm is ${(canH / latH).toFixed(2)} of its adjacent lateral, against a published 1.12 clinical / 1.14-1.16 anatomic canine-to-lateral height ratio`,
+      );
+    }
+    if (mmPerPx) {
+      const canWmm = can.widthPx * mmPerPx;
+      if (canWmm < 6.5) flags.push(`canine ${can.index + 1}: apparent width ${canWmm.toFixed(1)} mm is under the 6.5 mm software floor (mean 7.69 minus 2 SD), a convention not a paper threshold`);
+      if (canH != null && canH < 6.8) flags.push(`canine ${can.index + 1}: height ${canH.toFixed(1)} mm is under the 6.8 mm software floor (mean 9.13 minus 2 SD), a convention not a paper threshold`);
+    }
+  }
+  rows.push({
+    id: "class_sequence",
+    label: "Class sequence",
+    value: identity.classSequence.map((c) => CLASS_LETTER[c] ?? "?").join(" "),
+    limit: "slots counted from the midline; ? is unknown, and a flagged tooth keeps its class",
+    status: "comparison",
+    role: "comparison",
+  });
+  rows.push({
+    id: "measured_spans",
+    label: "Tooth widths / heights",
+    value: mmPerPx
+      ? spans.map((sp, i) => `${((sp.x1 - sp.x0) * mmPerPx).toFixed(1)}/${heights[i]?.heightMm != null ? (heights[i]!.heightMm as number).toFixed(1) : "n/a"}`).join("  ")
+      : "n/a",
+    limit: "mm, left to right, width/height per tooth",
+    status: mmPerPx ? "comparison" : "na",
+    role: "comparison",
+  });
+  rows.push({
+    id: "plausibility_flags",
+    label: "Plausibility flags",
+    value: flags.length === 0 ? "none" : `${flags.length}`,
+    limit: flags.length === 0 ? "no ordering or floor flag fired" : flags.slice(0, 2).join("; "),
+    status: flags.length === 0 ? "green" : "amber",
     role: "comparison",
   });
 
@@ -219,6 +280,8 @@ export function buildPanel(spans: { x0: number; x1: number }[], top: number[], b
     refuseReason: arch.reason,
     toothCount: spans.length,
     identifiedCount: identified,
+    flagCount: flags.length,
+    flags,
     classSequence: identity.classSequence.map((c) => CLASS_LETTER[c] ?? "?").join(" "),
     calibration: calibrationNote(calibration),
     identity,
