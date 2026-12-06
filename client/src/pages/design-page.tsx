@@ -313,6 +313,9 @@ function FramePanel({
   const best = search.reply?.best ?? null;
   // the seven the width fit chose, so the panel can show the rejected candidates as rejected
   const chosen = best?.boundaries ?? [];
+  // the ends of the enamel row are where the teeth pass under the lip: a fit that rests on one is not placeable
+  const unplaceable = frame?.fromDetect ? frame.detect.unplaceable : [];
+  const blocked = best ? best.boundaries.filter((b) => unplaceable.includes(b)) : [];
   // the same scored arrangements, read across instead of picked: no second search and no re-scoring
   const spread = search.reply?.spread ?? null;
   const unpinned = best && spread && spread.n ? spread.span.map((v, i) => (v > AGREEMENT_MAX_MM ? i : -1)).filter((i) => i >= 0) : [];
@@ -432,12 +435,10 @@ function FramePanel({
               return (
                 <span
                   key={`d-${x}-${i}`}
-                  className={`absolute w-[2px] ${
-                    frame.detect.weak.includes(x)
-                      ? "bg-rose-400"
-                      : chosen.includes(x)
-                        ? "bg-emerald-400"
-                        : "bg-white/25"
+                  className={`absolute ${
+                    frame.detect.unplaceable.includes(x)
+                      ? "w-0 border-l-2 border-dashed border-yellow-400"
+                      : `w-[2px] ${frame.detect.weak.includes(x) ? "bg-rose-400" : chosen.includes(x) ? "bg-emerald-400" : "bg-white/25"}`
                   }`}
                   style={{
                     left: `${(x / frame.width) * 100}%`,
@@ -451,7 +452,11 @@ function FramePanel({
           <p className="mt-1 text-xs text-white/50">
             {frame.detect.boundaries.length} candidate contacts, all of them drawn. Green are the seven the width fit
             chose for the front six; grey are the ones it rejected; red is a contact the page put in itself, by
-            splitting one block of enamel that held two teeth. The photograph is read in this tab and dropped.
+            splitting one block of enamel that held two teeth.{" "}
+            {frame.detect.unplaceable.length
+              ? `${frame.detect.unplaceable.length === 1 ? "The dashed yellow line is" : "The two dashed yellow lines are"} where the enamel tapers away under the lip: ${frame.detect.unplaceable.length === 1 ? "that is not a contact" : "those are not contacts"} I can place.`
+              : "No line here is under the lip."}{" "}
+            The photograph is read in this tab and dropped.
           </p>
         </div>
       ) : null}
@@ -603,7 +608,20 @@ function FramePanel({
         </div>
       ) : null}
 
-      {best ? (
+      {best && blocked.length ? (
+        <div className="mt-3">
+          <p className="text-lg font-semibold text-amber-300">No arrangement can be placed on this frame</p>
+          <p className="mt-1 text-sm text-amber-200">
+            The arrangement that fits rests on the outer edge of the smile
+            {blocked.length === 2 ? " on both sides" : ""}, where the enamel tapers away under the lip. That edge is not
+            a contact I can place, so the canine width it would give is not measured, no range is printed and nothing is
+            proposed for that tooth. Everything else on the frame still holds; this one boundary is the reason the
+            answer stops here.
+          </p>
+        </div>
+      ) : null}
+
+      {best && !blocked.length ? (
         <>
           <p className="mt-3 text-lg font-semibold">
             {inRange} of {measurableIdx.length} measurable widths inside the published ranges
@@ -933,6 +951,9 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
   const best = search.reply?.best ?? null;
   // the seven the width fit chose, so the panel can show the rejected candidates as rejected
   const chosen = best?.boundaries ?? [];
+  // the ends of the enamel row are where the teeth pass under the lip: a fit that rests on one is not placeable
+  const unplaceable = frame?.fromDetect ? frame.detect.unplaceable : [];
+  const blocked = best ? best.boundaries.filter((b) => unplaceable.includes(b)) : [];
   const lower = useMemo(() => lowerBoundsOf(frame, best), [frame, best]);
 
   // the ratios on the same frame, so a width proposal can be checked against the scale-free number beside it

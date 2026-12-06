@@ -49,6 +49,8 @@ export type Detect = {
   six: number[];
   /** contacts the page put in itself by splitting one block of enamel, left to right: the weakest lines on the page */
   weak: number[];
+  /** the two ends of the enamel row: the teeth pass under the lip there, so no contact can be placed on them */
+  unplaceable: number[];
   /** median crown height on this frame, in pixels */
   heightPx: number;
   /** plain words for what it did, or what it could not decide and where */
@@ -65,6 +67,7 @@ function emptyDetect(note: string): Detect {
     boundaries: [],
     six: [],
     weak: [],
+    unplaceable: [],
     heightPx: NaN,
     note,
     maskSmall: { w: 0, h: 0, step: 4, data: new Uint8Array(0) },
@@ -415,11 +418,36 @@ export function detectBoundaries(
   const note = bounds.length < 7
     ? `I found ${bounds.length} candidate contacts on this frame, and a front six needs seven.${splitNote}`
     : `I found ${bounds.length} candidate contacts on this frame. Which seven of them carry the front six is decided by the width search on the papers' ranges, not by me.${splitNote}`;
+  // The ends of the row are only unplaceable when the enamel tapers away there, which is what a crown passing under the
+  // lip looks like: at the outer edge of that crown the enamel is shorter than at its inner edge. A canine fully in
+  // view does not taper, and its distal contact is placeable. Ordinal, within one crown, so no new constant.
+  const colHeight = (x: number, y0: number, y1: number): number => {
+    const gx = Math.min(sw - 1, Math.max(0, Math.round(x / step)));
+    let top = -1;
+    let bot = -1;
+    for (let y = Math.max(0, Math.round(y0 / step)); y <= Math.min(sh - 1, Math.round(y1 / step)); y++) {
+      if (mask[y * sw + gx]) {
+        if (top < 0) top = y;
+        bot = y;
+      }
+    }
+    return top < 0 ? 0 : (bot - top) * step;
+  };
+  const unplaceable: number[] = [];
+  const firstCrown = row2[0];
+  const lastCrown = row2[row2.length - 1];
+  if (colHeight(firstCrown.x0 + 2, firstCrown.y0, firstCrown.y1) < colHeight(firstCrown.x1 - 2, firstCrown.y0, firstCrown.y1)) {
+    unplaceable.push(bounds[0]);
+  }
+  if (colHeight(lastCrown.x1 - 2, lastCrown.y0, lastCrown.y1) < colHeight(lastCrown.x0 + 2, lastCrown.y0, lastCrown.y1)) {
+    unplaceable.push(bounds[bounds.length - 1]);
+  }
   return {
     teeth: teethOf(bounds),
     boundaries: bounds,
     six: [],
     weak: weakOnPage,
+    unplaceable,
     heightPx,
     note,
     maskSmall,
