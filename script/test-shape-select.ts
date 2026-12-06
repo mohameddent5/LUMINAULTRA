@@ -7,7 +7,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { enumerateSubsets, enumerateSubsetsPruned, bestSubset, kBounds, combinationCount, type Subset } from "../client/src/lib/shapeSelect";
+import { enumerateSubsets, enumerateSubsetsPruned, bestSubset, bestPartial, kBounds, combinationCount, type Subset } from "../client/src/lib/shapeSelect";
 
 type Frame = {
   width_px: number;
@@ -87,6 +87,29 @@ for (const [name, f] of Object.entries(fx.frames)) {
       fail.push(`${name}/loo: loo rms ${loo.looRms} vs ${f.expected.loo.loo_rms}`);
     }
   }
+}
+
+
+// The partial fit: smile2's nine candidate columns, recorded here as numbers only, fitted by shape_select.select_partial
+// at the time the fixture was made. A frame that bounds two teeth must report two and leave four alone.
+const smile2Cands = [68, 388, 476, 528, 612, 796, 978, 1097, 1333];
+const part = bestPartial(smile2Cands, 1659);
+if (!part) {
+  fail.push("smile2 partial: no run survived the floor, expected two measured teeth");
+} else {
+  const wantBounds = [612, 796, 978];
+  if (part.boundaries.length !== 3 || part.boundaries.some((x, i) => Math.abs(x - wantBounds[i]) > 0.01)) {
+    fail.push(`smile2 partial boundaries ${part.boundaries.join(", ")} do not match ${wantBounds.join(", ")}`);
+  }
+  if (Math.abs(part.k - 20.33) > 0.005) fail.push(`smile2 partial k ${part.k} does not match 20.33`);
+  if (Math.abs(part.mm[0] - 9.05) > 0.005 || Math.abs(part.mm[1] - 8.95) > 0.005) {
+    fail.push(`smile2 partial widths ${part.mm.map((v) => v.toFixed(2)).join(", ")} do not match 9.05, 8.95`);
+  }
+  if (Math.abs(part.rms - 0.05) > 0.005) fail.push(`smile2 partial residual ${part.rms} does not match 0.05`);
+  if (part.profileFrom !== 2 || part.measured !== 2) {
+    fail.push(`smile2 partial covers profile ${part.profileFrom} for ${part.measured} teeth, expected 2 for 2`);
+  }
+  if (part.measured >= 6) fail.push("smile2 partial claims six teeth from a frame that bounds two");
 }
 
 if (fail.length) {

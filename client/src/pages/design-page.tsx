@@ -108,7 +108,7 @@ function FramePanel() {
       setFrame(loaded);
       canvas.width = 0;
       canvas.height = 0; // the pixels are gone once the numbers exist
-      if (res.candidates.length < 7) return;
+      if (res.candidates.length < 3) return; // fewer than three boundaries cannot bound a single tooth
       if (!worker.current) {
         worker.current = new Worker(new URL("../lib/shapeWorker.ts", import.meta.url), { type: "module" });
       }
@@ -182,12 +182,74 @@ function FramePanel() {
         </div>
       ) : null}
 
-      {frame && frame.candidates.length > 0 && frame.candidates.length < 7 ? (
+      {frame && frame.candidates.length > 0 && frame.candidates.length < 3 ? (
         <div className="mt-3 rounded border border-amber-400/40 bg-amber-400/5 p-3">
-          <p className="text-sm font-semibold text-amber-300">Not enough boundaries for six teeth</p>
+          <p className="text-sm font-semibold text-amber-300">Nothing measurable on this frame</p>
           <p className="mt-1 text-sm text-white/70">
-            The strokes define {frame.candidates.length} boundar{frame.candidates.length === 1 ? "y" : "ies"}; six
-            anterior teeth need seven. Nothing is measured.
+            The strokes define {frame.candidates.length} boundar{frame.candidates.length === 1 ? "y" : "ies"}, and a
+            tooth needs two. Nothing is measured.
+          </p>
+        </div>
+      ) : null}
+
+      {search.reply?.partial ? (
+        <div className="mt-3">
+          <p className="text-lg font-semibold">
+            {search.reply.partial.measured} width{search.reply.partial.measured === 1 ? "" : "s"} measured,{" "}
+            {6 - search.reply.partial.measured} not visible
+          </p>
+          <p className="text-xs text-white/50">
+            k {search.reply.partial.k.toFixed(2)} px/mm, fit residual {search.reply.partial.rms.toFixed(2)} mm on the{" "}
+            {search.reply.partial.measured} tooth{search.reply.partial.measured === 1 ? "" : "s"} this frame bounds.
+          </p>
+          <table className="mt-2 w-full border-collapse text-sm">
+            <thead>
+              <tr className="text-left text-white/50">
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Measured</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Papers</th>
+                <th className="border-b border-white/15 py-1 font-medium">Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {search.reply.partial.mm.map((mm, j) => {
+                const i = search.reply!.partial!.profileFrom + j;
+                const inRange = inPublishedRange(SIX[i], mm);
+                return (
+                  <tr key={`p-${i}`} className="align-top">
+                    <td className="border-b border-white/10 py-1 pr-2">{SIX[i]}</td>
+                    <td className="border-b border-white/10 py-1 pr-2">{mm.toFixed(1)}</td>
+                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(1)}</td>
+                    <td className="border-b border-white/10 py-1">
+                      {inRange ? <span className="text-white/40">none</span> : `${mm - PROFILE[i] > 0 ? "+" : ""}${(mm - PROFILE[i]).toFixed(1)}`}
+                    </td>
+                  </tr>
+                );
+              })}
+              {Array.from({ length: 6 - search.reply.partial.measured }).map((_, j) => {
+                const idx = Array.from({ length: 6 }, (_, i) => i).filter(
+                  (i) => i < search.reply!.partial!.profileFrom || i >= search.reply!.partial!.profileFrom + search.reply!.partial!.measured,
+                )[j];
+                if (idx === undefined) return null;
+                return (
+                  <tr key={`nv-${idx}`} className="align-top text-white/30">
+                    <td className="border-b border-white/10 py-1 pr-2">{SIX[idx]}</td>
+                    <td className="border-b border-white/10 py-1 pr-2">not visible</td>
+                    <td className="border-b border-white/10 py-1 pr-2">{PROFILE[idx].toFixed(1)}</td>
+                    <td className="border-b border-white/10 py-1">nothing estimated</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {search.reply.partial.measured < 6 ? (
+            <p className="mt-2 text-sm font-medium text-amber-300">
+              The frame does not contain canine to canine. Retake it with the full front six in view.
+            </p>
+          ) : null}
+          <p className="mt-1 text-sm text-white/70">
+            Nothing is estimated for the teeth that are not visible. Coverage and precision are separate failures with
+            separate fixes: a fit can be tight on the two teeth a frame shows and still be blind to the other four.
           </p>
         </div>
       ) : null}

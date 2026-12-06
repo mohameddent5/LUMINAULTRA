@@ -6,7 +6,7 @@
  * A frame the user loads gets its candidates from `frameStrokes.ts` and they arrive here. The pruned walk on a wide
  * frame is millions of branches, which is why this does not run on the main thread.
  */
-import { bestSubset, enumerateSubsetsPruned, type Criterion, type Subset, type WalkStats } from "./shapeSelect";
+import { bestPartial, bestSubset, enumerateSubsetsPruned, type Criterion, type Partial, type Subset, type WalkStats } from "./shapeSelect";
 
 export type ShapeRequest = { id: number; candidates: number[]; frameWidthPx: number };
 
@@ -15,6 +15,8 @@ export type ShapeReply = {
   subsets: number;
   best: Subset | null;
   byCriterion: { plain: Subset | null; trim1: Subset | null; loo: Subset | null };
+  /** the visible part of the arch, when seven boundaries are not usable */
+  partial: Partial | null;
   stats: WalkStats;
   ms: number;
 };
@@ -26,16 +28,31 @@ self.onmessage = (e: MessageEvent) => {
   const stats: WalkStats = { branches: 0, leaves: 0 };
   let reply: ShapeReply;
   try {
+    if (m.candidates.length < 7) {
+      const partial = bestPartial(m.candidates, m.frameWidthPx);
+      const reply: ShapeReply = {
+        id: m.id,
+        subsets: 0,
+        best: null,
+        byCriterion: { plain: null, trim1: null, loo: null },
+        partial,
+        stats,
+        ms: performance.now() - t0,
+      };
+      (self as unknown as Worker).postMessage(reply);
+      return;
+    }
     const subs = enumerateSubsetsPruned(m.candidates, m.frameWidthPx, stats);
     const pick = (c: Criterion) => bestSubset(subs, c);
     const byCriterion = { plain: pick("plain"), trim1: pick("trim1"), loo: pick("loo") };
-    reply = { id: m.id, subsets: subs.length, best: byCriterion.plain, byCriterion, stats, ms: performance.now() - t0 };
+    reply = { id: m.id, subsets: subs.length, best: byCriterion.plain, byCriterion, partial: null, stats, ms: performance.now() - t0 };
   } catch (err) {
     reply = {
       id: m.id,
       subsets: 0,
       best: null,
       byCriterion: { plain: null, trim1: null, loo: null },
+      partial: null,
       stats,
       ms: performance.now() - t0,
     };

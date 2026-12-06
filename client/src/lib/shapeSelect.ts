@@ -201,3 +201,53 @@ export function combinationCount(n: number, k = 7): number {
   for (let i = 0; i < k; i++) c = (c * (n - i)) / (i + 1);
   return Math.round(c);
 }
+
+export type Partial = {
+  boundaries: number[];
+  k: number;
+  mm: number[];
+  rms: number;
+  /** index into PROFILE of the first tooth the run covers */
+  profileFrom: number;
+  measured: number;
+};
+
+/**
+ * The visible part of the arch, when seven boundaries are not usable. Port of `shape_select.select_partial`: take a
+ * contiguous run of boundaries, fit it to the matching part of the profile, and report how many of the six were
+ * measured. Longer runs win over tighter fits, so a frame that bounds four teeth is not beaten by a two-tooth fit with
+ * a smaller residual; among runs of the same length the tighter one wins.
+ *
+ * The teeth the run does not cover are not estimated. That is the whole point of the rule: a partial answer plus an
+ * honest count is worth more than six numbers where four are invented.
+ */
+export function bestPartial(candidates: readonly number[], frameWidthPx: number, maxLen = 6): Partial | null {
+  const kb = kBounds(frameWidthPx);
+  let best: { key: [number, number]; part: Partial } | null = null;
+  for (let mlen = 2; mlen <= maxLen; mlen++) {
+    for (let start = 0; start + mlen + 1 <= candidates.length; start++) {
+      const run = candidates.slice(start, start + mlen + 1);
+      const w = run.slice(1).map((x, i) => x - run[i]);
+      if (Math.min(...w) <= 0) continue;
+      for (let p0 = 0; p0 + mlen <= PROFILE.length; p0++) {
+        const prof = PROFILE.slice(p0, p0 + mlen);
+        let num = 0;
+        let den = 0;
+        for (let i = 0; i < mlen; i++) {
+          num += w[i] * prof[i];
+          den += prof[i] * prof[i];
+        }
+        const k = num / den;
+        if (k < kb[0] || k > kb[1]) continue;
+        const mm = w.map((v) => v / k);
+        if (Math.min(...mm) < SMALLEST_MM) continue;
+        const rms = Math.sqrt(mm.reduce((a, v, i) => a + (v - prof[i]) ** 2, 0) / mlen);
+        const key: [number, number] = [-mlen, rms];
+        if (!best || key[0] < best.key[0] || (key[0] === best.key[0] && key[1] < best.key[1])) {
+          best = { key, part: { boundaries: run, k, mm, rms, profileFrom: p0, measured: mlen } };
+        }
+      }
+    }
+  }
+  return best ? best.part : null;
+}
