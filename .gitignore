@@ -23,3 +23,6 @@ dist-eval/
 # eval harness build output (never committed)
 client/dist-eval2/
 dist-eval2/
+
+__pycache__/
+*.pyc
