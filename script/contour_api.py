@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 import final_inv as FI
 import ladder as LD
+import proposal as PR
 
 API_VERSION = "1.2.1"
 TOL_MM = 0.5
@@ -208,6 +209,8 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
                 "ladder": {"available": False,
                            "reason": "the ladder needs a measured central pair, and on this photograph there is no tooth to anchor it",
                            "locate_rule": LOCATE_RULE, "size_rule": SIZE_RULE},
+                "proposal": {"available": False, "teeth": [],
+                             "reason": "no measured tooth to anchor a proposal on: a proposal sits on a measurement, and on this photograph there is none"},
                 "excluded": [], "unmeasured": [{"name": "any tooth", "reason": r["note"]}],
                 "notes": ["nothing was measured on this photograph"]}
     teeth, excluded, flags_all = [], [], []
@@ -309,6 +312,8 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
                      "reason": ("the ladder needs a measured central pair and a known arch; on this photograph "
                                 + ("the arch could not be read" if not arch_known else "there is no central pair")),
                      "locate_rule": LOCATE_RULE, "size_rule": SIZE_RULE})
+    r["width_px_image"] = im.size[0]
+    prop = PR.build(r, mmpp)
     notes = []
     if arch_known:
         notes.append("the top edge is the cervical margin, about a millimetre apical to the free gingival margin, not a measured gum line")
@@ -317,7 +322,7 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
     return {"api_version": API_VERSION, "request_id": "req_" + uuid.uuid4().hex[:16], "engine": engine(),
             "image": {"width": im.size[0], "height": im.size[1]}, "calibration": calib,
             "role": role, "role_reason": role_reason, "refusals": refusals,
-            "teeth": teeth, "pairs": pairs, "ladder": ladder_block,
+            "teeth": teeth, "pairs": pairs, "ladder": ladder_block, "proposal": prop,
             "excluded": excluded, "unmeasured": unmeasured, "notes": notes}
 
 if __name__ == "__main__":

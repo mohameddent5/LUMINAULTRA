@@ -130,8 +130,31 @@ function draw(){
         ctx.fillText(l, bx+fs*0.3, by+fs*1.15+i*fs*1.35); });
     }
   }
+  drawProposal(fs, lw);
   drawLadder(rects, fs, lw);
   renderPanel();
+}
+function drawProposal(fs, lw){
+  const p=data.proposal||{};
+  if(!p.available || !(p.teeth||[]).length) return;
+  // the proposal is its own colour, dashed, and labelled: a proposal may be an opinion, it may not look
+  // like a measurement
+  let k=0;
+  for(const t of p.teeth){
+    if(!t.contour || t.contour.length<4) continue;
+    ctx.save(); ctx.setLineDash([fs*0.8,fs*0.5]);
+    ctx.strokeStyle='rgba(196,120,255,0.95)'; ctx.lineWidth=lw;
+    ctx.beginPath(); ctx.moveTo(t.contour[0][0],t.contour[0][1]);
+    for(const q of t.contour.slice(1)) ctx.lineTo(q[0],q[1]);
+    ctx.stroke(); ctx.restore();
+    ctx.font='600 '+Math.round(fs*0.9)+'px -apple-system,Segoe UI,Roboto,sans-serif';
+    ctx.fillStyle='rgba(196,120,255,0.95)';
+    const cx=(t.span_px[0]+t.span_px[1])/2;
+    const lx=Math.min(Math.max(cx-fs*2.5,4),Math.max(4,cv.width-fs*7));
+    const ly=t.cervical_y-fs*0.5-k*fs*1.15;          // stagger so two labels never sit on each other
+    ctx.fillText('proposed '+t.name, lx, ly);
+    k++;
+  }
 }
 function drawLadder(rects, fs, lw){
   const lad=data.ladder||{};
@@ -188,7 +211,7 @@ function renderPanel(){
         ? '<span class="flag">Crown height not reported:</span> '+h.refusal.missing+'. <b>What to do:</b> '+h.refusal.what_to_do+'. <span class="small">Enamel in the cervical third '+
           (h.refusal.evidence.enamel_cervical_third===null?'not measurable':h.refusal.evidence.enamel_cervical_third)+
           ', measured margin columns '+h.refusal.evidence.measured_margin_columns+'</span><br>'
-        : 'Crown height '+(h.primary_mm!==null? mm(h.primary_mm): (h.height_px? h.height_px+' px':'n/a')))+
+        : 'Crown height '+(h.primary_mm!==null? mm(h.primary_mm): (h.height_px? h.height_px+' px':'n/a'))+'.<br>')+
       (h.available===false ? '' :
         'Paper cross-check '+(h.cross_check_mm!==null? mm(h.cross_check_mm)+(h.spread_mm!==null? ' ±'+h.spread_mm.toFixed(2):'') : (h.cross_check_px? h.cross_check_px+' px':'-'))+
         ', difference '+(h.diff_mm!==null? mm(h.diff_mm) : (h.diff_px!==null? h.diff_px+' px':'-'))+' '+(h.flagged?'<span class="flag">outside the spread, flagged</span>':'<span class="ok">inside the spread</span>')+'<br>')+
@@ -209,6 +232,15 @@ function renderPanel(){
         '. <span class="small">Tolerance '+p.tolerance_mm+' mm: '+p.tolerance_basis+'.</span></div>');
     }
   });
+  const prop=data.proposal||{};
+  if(prop.available){
+    out.push('<div class="pair" style="border-left-color:#c478ff"><b>Proposed smile</b> '+prop.summary+
+      '. <span class="small">Built on: '+prop.basis.join('; ')+'. '+prop.notes.join(' ')+'</span></div>');
+    out.push('<div class="row small">'+prop.teeth.map(t=>t.name+' on the '+t.side+' at '+(t.width_mm!==null? mm(t.width_mm): t.width_px+' px')+
+      ' wide, crown '+(t.height_mm!==null? mm(t.height_mm): t.height_px+' px')).join(' · ')+'</div>');
+  } else if(prop.reason){
+    out.push('<div class="row small">No proposed smile: '+prop.reason+'.</div>');
+  }
   const lad=data.ladder||{};
   if(lad.available){
     out.push('<div class="pair" style="border-left-color:#4aa3ff"><b>'+lad.summary.split(':')[0]+':</b>'+lad.summary.slice(lad.summary.indexOf(':')+1)+
