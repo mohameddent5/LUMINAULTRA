@@ -1324,6 +1324,12 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
 - **Test.** npm run test:captype, 24 checks in all (the 8 older ones plus the new ones). New ones: clearance 0 at the edge, 0.9 for a lip 9 px below a 10 px crown,
   null for no lip / one tooth / a lip contour that does not span the centrals, the 0.5 cut, both end-to-end suggestions, and
   that a clearance-suggested retracted type withholds the three metrics.
-- **Limit that stays.** No real photograph has been run through it yet: the face mesh only exists in the browser bundle and
-  the single-file design build does not include the flow that shows this row, so the first real numbers need the app served
-  in a headless browser. Until that runs, the numbers above are synthetic landmarks only and this item is not closed.
+- **Limit that stays.** No real photograph has been run through it yet, and the two routes to one were both tried and both
+  fail for environment reasons, not code reasons. (a) The dev server serves the app and the flow reaches step 3, but the
+  tooth engine cannot start there: ort's worker fetches /ort/ort-wasm-simd-threaded.mjs and Vite rewrites it with ?import,
+  so the fetch fails and all three fallbacks report "no available backend found". (b) The production server serves the built
+  client with working ort, but it needs SESSION_SECRET (refuses to start without it) and a Postgres database, and with no
+  database the sign-up answers "Could not load your data", so the flow cannot be entered. Provisioning a database is a
+  deployment decision and was ruled out. Next attempt: either exclude onnxruntime-web from Vite's dep optimisation so the dev
+  server serves ort untouched, or add a single-file build of the studio page the way design-page.tsx has one. Until one of
+  those lands, the numbers above are synthetic landmarks only and this item is not closed.
