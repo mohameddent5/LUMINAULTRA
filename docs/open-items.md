@@ -1427,3 +1427,23 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   outline engine could not read saw no type at all, so the retraction warning was missing exactly where the read was weakest.
 - **Still open.** No real frame in this sandbox has both a face and a usable outline read, so the clearance still has no
   measured value anywhere. That needs a photo with a face and clear separate teeth.
+
+## Batch: training checkpoint, three finished runs (6 Dec, read from the artifacts)
+
+Job logs still come back BlobNotFound, so every number below comes from the uploaded artifacts (train.log plus the model files).
+
+- **YOLOX 100 epochs, mosaic 0.3** (run 47555438441, branch luminultra/train-runner, 1 h): final epoch loss 4.565. The run
+  that fitted ended at 1.5. So 100 epochs changed nothing, the underfit diagnosis holds, and the permissive-detector route is
+  closed without a GPU and a larger model. Exported onnx at 512 and 768 exists in the artifact for the record only.
+- **Mask R-CNN on the CC BY per-tooth polygons** (run 47554388086, 531 images at 320 px, resnet50-FPN v2, 3 epochs, about
+  3 h): train loss 0.381; val mask IoU 0.892, 0.895, 0.886 over the three epochs; share of masks above 0.5 IoU 0.994 to
+  1.000; 180 ground-truth masks from the export's own val folder. It fits. Two limits: the val folder is the same export and
+  photo series as the training half, so the number is in-distribution and says nothing about the private plates; and the curve
+  is flat from the first epoch, so either the data is easy or the split shares series, and the log cannot separate those.
+- **Mask R-CNN on synthetic polygons** (run 47568894024, 552 images, 2 epochs, 4 h 20): val IoU 0.957. This shows the model
+  can learn our own generator and nothing about photographs, so it is not progress on the product.
+- **The decisive score still cannot run:** `/home/sandbox/lum/private` is empty, so the mask model cannot be scored on the
+  nine dev plates. The weights (176 MB `.pth`) download from the artifact and torchvision works locally, so the score is one
+  script away when the plates return.
+- **Standing conclusion:** without a GPU and a real-photo segmentation score the app stays on the finder path (61/76/12), the
+  AGPL detector stays unshippable, and the mask route is the only one worth keeping alive.
