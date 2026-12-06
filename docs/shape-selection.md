@@ -107,9 +107,15 @@ of the four (1.31 mm) and is the fit that is missing both canines. So the frame-
 spread evenly: it is concentrated in the frames whose boundary sets are incomplete, which is a framing problem
 the capture rule fixes and not an accuracy problem in the measurement.
 
-## Snapping the chosen boundaries onto the shadow peaks
+## Snapping the chosen boundaries onto the shadow peaks: closed
 
-His hand decides which contact; the shadow decides where exactly. Each selected boundary was moved to the
+**This question is closed.** His boundaries stay unsnapped on every path that prints a number, and the shadow is
+a flag, never a mover: it may warn that a boundary looks wrong, and it may not move one. The table below is what
+closed it. A better tolerance, a different peak detector or a per-tooth setting is the same experiment again and
+does not reopen it; a new result would need a different signal, not a different knob on this one.
+
+His hand decides which contact, and it also decides where exactly. The experiment was to let the shadow decide
+the position instead. Each selected boundary was moved to the
 nearest shadow peak within a tolerance, then the set was re-measured and re-fitted with the same profile.
 Restricted spreads, excluding the incomplete smile_annotated frame:
 
