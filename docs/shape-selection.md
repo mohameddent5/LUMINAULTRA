@@ -388,3 +388,24 @@ from the contact width by the half-thickness of the stroke. It is not yet an ind
 The next build, not done: segment the crown independently of his strokes (the bright region across the arch, split at the
 embrasure minima), take each tooth's extent per row from that outline, and measure the height of contour there. Only then
 does the second mode carry a number the strokes did not choose, and only then is it worth printing beside the first.
+
+
+### Two attempts at an independent crown outline, both negative, same tell
+
+`script/crown_outline.py` finds walls as the deepest luminance minimum within 20 px outboard of each stroke.
+`script/crown_redness.py` finds them as the local maximum of redness (R - (G+B)/2), on the reasoning that the interproximal
+papilla is far redder than enamel. Both were validated the way they should be: signed offsets of each segmented wall from
+his stroke, per tooth, expecting agreement on the centrals and laterals and a mesial pull on the canines.
+
+Neither produced that pattern. Both produced a fixed offset on every tooth: luminance gave 0.46 mm outboard on both sides of
+all six wide-frame teeth, redness gave 0.92 mm outboard on the left and 0.00 on the right, which is 18 px against a 20 px
+window. A constant across six teeth is the detector reporting its own window, not anatomy.
+
+The reason is in the pixels and it matches the three-way image test: the wide frame's row luminance inside his band averages
+about 75 of 255 with a whole-image brightest row of 142, and both luminance and redness are monotone within a millimetre of
+his strokes. There is no one-dimensional extremum to find, which is another way of saying his strokes are not sitting on
+pixel features there.
+
+So the height-of-contour mode cannot take its outline from profiling a row. It has to come from a two-dimensional crown
+segmentation - the finder path the app already runs - and be measured on that mask. That is the next build, and it is not
+done.
