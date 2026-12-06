@@ -32,6 +32,10 @@ const fail: string[] = [];
 if (spec.teeth.length !== 6) fail.push(`expected 6 teeth, got ${spec.teeth.length}`);
 if (spec.photo_stored) fail.push("the spec must not carry a photograph: patient frames never enter the repository");
 if (spec.limits.length < 2) fail.push("both method limits must be stated on the page");
+if (spec.provisional.threshold_set) {
+  fail.push("the refusal threshold is marked as set: it is not, and saying so is the honest interim");
+}
+if (!(spec.provisional.fit_residual_mm > 0)) fail.push("the provisional block must print the fit residual");
 
 for (const t of spec.teeth) {
   if (t.lower_bound && t.delta_mm !== null) {

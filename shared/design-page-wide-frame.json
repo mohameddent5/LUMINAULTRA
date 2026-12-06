@@ -102,5 +102,12 @@
   "note": "No measured tooth on this frame is outside its published range, so nothing is proposed and the measured contours stand. Canine L cannot be assessed because its width is a minimum."
  },
  "source": "script/design_page.py from the shape-selected boundary set; numbers identical to docs/output-spec.md",
- "fixture_note": "This file is the fixture the tests run against, not the app's data source: the app computes the same output client side from a frame the user loads and the strokes they draw. It carries numbers only, no photograph and no patient identifier."
+ "fixture_note": "This file is the fixture the tests run against, not the app's data source: the app computes the same output client side from a frame the user loads and the strokes they draw. It carries numbers only, no photograph and no patient identifier.",
+ "provisional": {
+  "fit_residual_mm": 0.45,
+  "threshold_set": false,
+  "note": "The refusal threshold is not set. Setting it needs more frames than the four we have: of the three candidate properties measured, only the fit residual separates the frames that reproduce across photographs from the one that does not, and a threshold fitted to a single failing frame would be a guess wearing a number. Until it is set, this measurement is provisional.",
+  "basis": "fit residual 0.45 mm on this frame against 1.26 mm on the frame whose central R does not reproduce; the best-to-runner-up margin and the count of subsets within ten percent both point the wrong way and are not used.",
+  "what_to_do": "If a future frame's residual exceeds the threshold once it is set, no widths are printed for the affected teeth and the app asks for a frame containing canine to canine."
+ }
 }

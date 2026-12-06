@@ -31,6 +31,7 @@ type Spec = {
   proposal: { profile_mm: number[]; rule: string; n_proposed: number; note: string };
   source: string;
   fixture_note: string;
+  provisional: { fit_residual_mm: number; threshold_set: boolean; note: string; basis: string; what_to_do: string };
 };
 
 const spec = JSON.parse(specRaw) as Spec;
@@ -114,6 +115,18 @@ export default function DesignPage() {
           ))}
         </tbody>
       </table>
+
+      <section className="mt-6 space-y-1 rounded border border-amber-400/40 bg-amber-400/5 p-3">
+        <h2 className="text-sm font-semibold text-amber-300">
+          Provisional: the refusal threshold is not set
+        </h2>
+        <p className="text-sm">
+          Fit residual on this frame: {spec.provisional.fit_residual_mm.toFixed(2)} mm.
+        </p>
+        <p className="text-sm text-white/70">{spec.provisional.note}</p>
+        <p className="text-xs text-white/50">{spec.provisional.basis}</p>
+        <p className="text-sm text-white/70">{spec.provisional.what_to_do}</p>
+      </section>
 
       <section className="mt-6 space-y-3">
         <h2 className="text-sm font-semibold text-white/80">Limits of the method</h2>
