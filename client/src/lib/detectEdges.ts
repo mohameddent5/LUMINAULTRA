@@ -18,7 +18,7 @@
  *
  * Pure functions only: no DOM, no canvas.
  */
-import { SIX_MM } from "./shapeSelect";
+import { SIX_MM, anySubset } from "./shapeSelect";
 
 export const CENTRAL_W_MM = 9.0;
 export const W_OVER_H = 0.78;
@@ -73,6 +73,53 @@ function emptyDetect(note: string): Detect {
     maskSmall: { w: 0, h: 0, step: 4, data: new Uint8Array(0) },
     debug: { lCut: NaN, yCut: NaN, blobs: 0, row: 0, mouth: [0, 0, 0, 0], gapDrops: [], innerDrops: [] },
   };
+}
+
+/**
+ * Otsu's split of one field of the frame: the cut that best separates its values into two groups by between-class
+ * variance. It is a standard method with no free number, and the number it returns is this frame's own, so a bright
+ * frame and a dim frame are read on their own terms.
+ */
+function otsuCut(v: Float32Array): number {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < v.length; i++) {
+    const x = v[i];
+    if (x < lo) lo = x;
+    if (x > hi) hi = x;
+  }
+  if (!(hi > lo)) return hi;
+  const bins = 64;
+  const scale = bins / (hi - lo);
+  const hist = new Float64Array(bins);
+  for (let i = 0; i < v.length; i++) hist[Math.min(bins - 1, Math.floor((v[i] - lo) * scale))]++;
+  let sum = 0;
+  for (let b = 0; b < bins; b++) sum += (lo + (b + 0.5) / scale) * hist[b];
+  let w0 = 0;
+  let m0 = 0;
+  let best = -1;
+  let cut = hi;
+  for (let b = 0; b < bins; b++) {
+    w0 += hist[b];
+    if (!w0) continue;
+    const w1 = v.length - w0;
+    if (!w1) break;
+    m0 += (lo + (b + 0.5) / scale) * hist[b];
+    const d = m0 / w0 - (sum - m0) / w1;
+    const between = w0 * w1 * d * d;
+    if (between > best) {
+      best = between;
+      cut = lo + (b + 1) / scale;
+    }
+  }
+  return cut;
+}
+
+/** Median filter of width three, so one noisy column cannot make a contact. */
+function smooth3(v: number[]): number[] {
+  const out = v.map((x) => x);
+  for (let i = 1; i + 1 < v.length; i++) out[i] = median([v[i - 1], v[i], v[i + 1]]);
+  return out;
 }
 
 function median(v: number[]): number {
@@ -158,10 +205,14 @@ export function detectBoundaries(
   const sh = Math.floor(height / step);
   const gL = new Float32Array(sw * sh);
   const gY = new Float32Array(sw * sh);
+  // red minus green: the gingiva and the lip carry it, enamel does not. It is a second reading of the same frame and it
+  // is only used when the mouth-contrast reading finds no row at all (a retracted frame, where the teeth fill the frame).
+  const gP = new Float32Array(sw * sh);
   for (let y = 0; y < sh; y++) {
     for (let x = 0; x < sw; x++) {
       let l = 0;
       let yy = 0;
+      let pk = 0;
       let k = 0;
       for (let dy = 0; dy < step; dy++) {
         const py = y * step + dy;
@@ -172,11 +223,13 @@ export function detectBoundaries(
           const i = py * width + px;
           l += lum[i];
           yy += yellow[i];
+          pk += (data[i * 4] - data[i * 4 + 1]) / 255;
           k++;
         }
       }
       gL[y * sw + x] = k ? l / k : 0;
       gY[y * sw + x] = k ? yy / k : 0;
+      gP[y * sw + x] = k ? pk / k : 0;
     }
   }
 
@@ -224,6 +277,150 @@ export function detectBoundaries(
     }
   }
 
+  /**
+   * The second reading, for a frame that is filled with teeth. A retracted intraoral frame has no dark mouth around the
+   * crowns, so the mouth-contrast mask cannot separate them; what separates them there is the shadow of each embrasure,
+   * a dark column along an otherwise continuous band of enamel.
+   *
+   * Both cuts are the frame's own: Otsu's split of its luminance, and Otsu's split of its red-minus-green. Enamel is the
+   * part of the frame above the first and below the second, so no weight is invented and a bright frame and a dim one are
+   * read on their own terms. Contacts are the dark columns of that band, and two candidates are never closer than the
+   * papers' narrowest tooth (6.5 mm over the 11.54 mm crown height), so a tooth cannot be split by its own shading.
+   */
+  // Two masks are available for the band reading: the mouth-contrast one above, which is right when the teeth sit in a
+  // dark mouth and comes back as one merged block when they fill the frame, and the frame's own Otsu split, which is
+  // right when the frame is filled with teeth. Each is read the same way and the frame keeps the reading the papers can
+  // fit; if neither fits, the one that found more contacts.
+  const otsuMask = (): Uint8Array => {
+    // Enamel is what is not pink and carries the yellow that dentine gives it; white paper and the retractor ring carry
+    // neither. Both cuts are the frame's own: Otsu on red-minus-green, then Otsu on luminance *inside* the cells that
+    // passed, which is the population that actually matters - on a bright photograph a cut taken over the whole frame
+    // sits above the cervical third of every crown and leaves only the incisal edges.
+    const tP = otsuCut(gP);
+    const keep = new Uint8Array(sw * sh);
+    const vals: number[] = [];
+    for (let i = 0; i < sw * sh; i++) {
+      if (gP[i] <= tP && gY[i] > 0.02) {
+        keep[i] = 1;
+        vals.push(gL[i]);
+      }
+    }
+    if (vals.length < 100) return new Uint8Array(sw * sh);
+    const tL = otsuCut(new Float32Array(vals));
+    const m2 = new Uint8Array(sw * sh);
+    for (let i = 0; i < sw * sh; i++) if (keep[i] && gL[i] > tL) m2[i] = 1;
+    return m2;
+  };
+  /**
+   * One reading of one mask, as a band of teeth. The band is found by projection, not by connected blocks: a row of
+   * crowns that touch each other is not a set of separate islands, but it is still a horizontal band of enamel, so the
+   * rows that carry enamel are split from the rows that do not by Otsu's cut of the row counts. That is the frame's own
+   * number again, and it does not care whether the crowns are separated or merged.
+   */
+  const readBandOf = (m2: Uint8Array): Detect | null => {
+    const rowCnt = new Float32Array(sh);
+    for (let y = 0; y < sh; y++) {
+      let c = 0;
+      for (let x = 0; x < sw; x++) c += m2[y * sw + x];
+      rowCnt[y] = c;
+    }
+    const rowCut = otsuCut(rowCnt);
+    let bestY0 = 0;
+    let bestY1 = -1;
+    let runY0 = -1;
+    for (let y = 0; y <= sh; y++) {
+      const on = y < sh && rowCnt[y] > rowCut;
+      if (on && runY0 < 0) runY0 = y;
+      if (!on && runY0 >= 0) {
+        if (y - runY0 > bestY1 - bestY0) {
+          bestY0 = runY0;
+          bestY1 = y;
+        }
+        runY0 = -1;
+      }
+    }
+    if (bestY1 - bestY0 < 3) return null;
+    const y0Px = bestY0 * step;
+    const y1Px = Math.min(height, bestY1 * step);
+    const bandH = y1Px - y0Px;
+    if (bandH < height * 0.02) return null;
+    // the columns of the band: enamel present in this column anywhere in the band rows
+    const colOn: boolean[] = [];
+    for (let x = 0; x < sw; x++) {
+      let on = false;
+      for (let y = bestY0; y < bestY1; y++) if (m2[y * sw + x]) {
+        on = true;
+        break;
+      }
+      colOn.push(on);
+    }
+    let cx0 = 0;
+    let cx1 = -1;
+    let rx = -1;
+    for (let x = 0; x <= sw; x++) {
+      const on = x < sw && colOn[x];
+      if (on && rx < 0) rx = x;
+      if (!on && rx >= 0) {
+        if (x - rx > cx1 - cx0) {
+          cx0 = rx;
+          cx1 = x;
+        }
+        rx = -1;
+      }
+    }
+    if (cx1 - cx0 < 4) return null;
+    // the profile: the median luminance of this column over the band rows, at full resolution. A contact is a dark
+    // column running most of the crown's height, which is exactly what the median over the band picks up.
+    const x0Px = cx0 * step;
+    const x1Px = Math.min(width, cx1 * step);
+    const prof: number[] = [];
+    for (let x = x0Px; x < x1Px; x++) {
+      const vals: number[] = [];
+      for (let y = y0Px; y < y1Px; y += 2) vals.push(lum[y * width + x]);
+      prof.push(median(vals));
+    }
+    const sm = smooth3(prof);
+    const nCol = sm.length;
+    if (nCol < 8) return null;
+    const minSep = (MIN_SEP_PER_HEIGHT * bandH) / 1;
+    const valleys: number[] = [];
+    for (let i = 1; i + 1 < nCol; i++) {
+      if (sm[i] <= sm[i - 1] && sm[i] <= sm[i + 1] && (sm[i] < sm[i - 1] || sm[i] < sm[i + 1])) valleys.push(i);
+    }
+    valleys.sort((a, b) => sm[a] - sm[b]);
+    const kept: number[] = [];
+    for (const v of valleys) if (kept.every((k) => Math.abs(k - v) >= minSep)) kept.push(v);
+    kept.sort((a, b) => a - b);
+    const all = [x0Px, ...kept.map((i) => x0Px + i), x1Px];
+    const bounds: number[] = [];
+    for (const x of all) if (!bounds.length || x - bounds[bounds.length - 1] >= 3) bounds.push(x);
+    const teeth: DetectTooth[] = [];
+    for (let i = 0; i + 1 < bounds.length; i++) teeth.push({ x0: bounds[i], x1: bounds[i + 1], y0: y0Px, y1: y1Px });
+    const note =
+      (bounds.length < 7
+        ? `I found ${bounds.length} candidate contacts on this frame, and a front six needs seven.`
+        : `I found ${bounds.length} candidate contacts on this frame. Which seven of them carry the front six is decided by the width search on the papers' ranges, not by me.`) +
+      " This frame is filled with teeth, so the enamel was read as a band and a contact as a dark column along it.";
+    return {
+      teeth,
+      boundaries: bounds,
+      six: [],
+      weak: [],
+      unplaceable: [],
+      heightPx: bandH,
+      note,
+      maskSmall: { w: sw, h: sh, step, data: m2 },
+      debug: { lCut: rowCut, yCut: bandH, blobs: 0, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: [], innerDrops: [] },
+    };
+  };
+  const readBand = (): Detect | null => {
+    const cands = [readBandOf(mask), readBandOf(otsuMask())].filter((d): d is Detect => d !== null);
+    if (!cands.length) return null;
+    const fit = cands.find((d) => anySubset(d.boundaries, width));
+    if (fit) return fit;
+    return cands.reduce((a, b) => (b.boundaries.length > a.boundaries.length ? b : a));
+  };
+
   // 2. crowns: connected blocks of enamel of a plausible size and solidity. Skin highlights are wispy, so a block that
   // fills little of its own box is not a tooth.
   const blobs = components(mask, sw, sh)
@@ -247,6 +444,8 @@ export function detectBoundaries(
     .map((b) => ({ x0: b.x0 * step, x1: (b.x1 + 1) * step, y0: b.y0 * step, y1: (b.y1 + 1) * step, area: b.area * step * step }));
 
   if (blobs.length < 2) {
+    const band0 = readBand();
+    if (band0) return band0;
     const maskCount = mask.reduce((a, v) => a + v, 0);
     return {
       teeth: [],
@@ -310,6 +509,11 @@ export function detectBoundaries(
   row = run;
 
   if (row.length < 2) {
+    // A retracted intraoral frame is filled with teeth: the crowns touch, the mouth is not a dark surround, and there is
+    // no row of separate bright islands to find. Read the frame a second way before giving up: enamel is the bright part
+    // of the frame that is not pink, and a contact is a dark column along that band.
+    const band = readBand();
+    if (band) return band;
     return emptyDetect("I found enamel on this frame but not a row of crowns beside each other, so I cannot place a contact.");
   }
 
@@ -475,6 +679,12 @@ export function detectBoundaries(
   const hLast = quarterHeights(lastCrown);
   if (underLip(hFirst[0], hFirst[1], hFirst[2])) unplaceable.push(bounds[0]);
   if (underLip(hLast[3], hLast[2], hLast[1])) unplaceable.push(bounds[bounds.length - 1]);
+  // A reading the papers cannot fit is not an answer: before it is returned, the frame gets the second reading. On a
+  // frame the first reading fits, the second is never consulted, so nothing that works today changes.
+  if (bounds.length < 7 || !anySubset(bounds, width)) {
+    const band1 = readBand();
+    if (band1) return band1;
+  }
   return {
     teeth: teethOf(bounds),
     boundaries: bounds,

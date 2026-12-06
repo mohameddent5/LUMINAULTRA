@@ -102,6 +102,35 @@ export function enumerateSubsets(candidates: readonly number[], frameWidthPx: nu
   return out;
 }
 
+/**
+ * True as soon as one seven-boundary subset of these candidates fits this frame: the same k bounds and the same smallest
+ * tooth the full search uses, stopped at the first hit. It answers one question only - can the papers fit a front six to
+ * this reading of the frame - and it is used to choose between two readings, never to score a tooth.
+ */
+export function anySubset(candidates: readonly number[], frameWidthPx: number): boolean {
+  const kb = kBounds(frameWidthPx);
+  const n = candidates.length;
+  if (n < 7) return false;
+  const profSq = PROFILE.reduce((a, v) => a + v * v, 0);
+  const pick = new Array<number>(7);
+  const rec = (start: number, depth: number): boolean => {
+    if (depth === 7) {
+      let num = 0;
+      for (let i = 0; i < 6; i++) num += (candidates[pick[i + 1]] - candidates[pick[i]]) * PROFILE[i];
+      const k = num / profSq;
+      if (k < kb[0] || k > kb[1]) return false;
+      for (let i = 0; i < 6; i++) if ((candidates[pick[i + 1]] - candidates[pick[i]]) / k < SMALLEST_MM) return false;
+      return true;
+    }
+    for (let i = start; i <= n - (7 - depth); i++) {
+      pick[depth] = i;
+      if (rec(i + 1, depth + 1)) return true;
+    }
+    return false;
+  };
+  return rec(0, 0);
+}
+
 export type Criterion = "plain" | "trim1" | "loo";
 
 export function bestSubset(subsets: readonly Subset[], criterion: Criterion): Subset | null {
