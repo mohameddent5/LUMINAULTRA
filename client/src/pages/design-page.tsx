@@ -287,7 +287,31 @@ function FramePanel() {
                   .join(", ")})`
               : ""}
           </p>
-          <p className="text-xs text-white/50">
+          {/* the same scale-free check the fixture view leads with, computed from this frame's own selection */}
+          <table className="mt-2 w-full border-collapse text-sm">
+            <thead>
+              <tr className="text-left text-white/50">
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Proportion</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Ratio</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Photo</th>
+                <th className="border-b border-white/15 py-1 font-medium">Mesiodistal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {proportionsToCentral(best.mm.map((mm, i) => ({ name: `${SIX[i]} ${i < 3 ? "L" : "R"}`, width_mm: mm, lower_bound: lower[i] }))).map((p) => (
+                <tr key={p.name} className="align-top">
+                  <td className="border-b border-white/10 py-1 pr-2">{p.name}</td>
+                  <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{p.ratio.toFixed(2)}</td>
+                  <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">{p.photo.toFixed(2)}</td>
+                  <td className="border-b border-white/10 py-1 tabular-nums text-white/60">{p.mesiodistal.toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-1 text-xs text-white/60">
+            Ratios to the central on the same side, so the scale cancels and nothing here is fitted.
+          </p>
+          <p className="mt-2 text-xs text-white/50">
             k {best.k.toFixed(2)} px/mm, fit residual {best.rms.toFixed(2)} mm, {search.reply?.subsets.toLocaleString()}{" "}
             arrangements scored, {search.reply?.stats.branches.toLocaleString()} branches in{" "}
             {search.reply?.ms.toFixed(0)} ms. The threshold for refusing a fit is not set yet.
