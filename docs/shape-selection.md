@@ -215,3 +215,30 @@ that were kept.
 Two of the four frames cannot take this test at all: smile_annotated has 4 of 6 boundaries and smile2 has 2 of
 6, and neither admits a seven-boundary subset inside the k bounds. So the robust-fit question exists on two
 frames, and on both of them it is answered the same way: the fit is not dragging a tooth.
+
+## Candidate generation: a different job from snapping, and why one is closed and the other is not
+
+Snapping is closed: a shadow peak is not precise enough to MOVE a boundary the clinician placed, and the measured
+curve turns back up after 10 px because the mechanism is noise at every tolerance. Candidate generation is not that
+question and does not reopen it. A false candidate costs a subset that scores badly and is discarded, while a
+missing candidate costs a tooth that cannot be measured at all. The asymmetry in cost is what makes one use safe
+and the other unsafe: a generator may propose anything, and only the selection decides, whereas a mover edits the
+clinician's own mark and there is nothing downstream to reject it.
+
+So the shadow and peak evidence is allowed as a CANDIDATE GENERATOR ONLY, and this is the sentence that keeps the
+two questions apart in a year's time.
+
+### The bottleneck is supply, not selection
+
+Selection is solved to the limit of the evidence. On smile3 his cyan and red strokes run continuously across a
+220 px gap between two candidates, so the contact-cluster rule finds no boundary inside central L at all, and no
+loss function can choose a boundary that was never offered: plain, trimmed, Huber and leave-one-out all return the
+same subset because the alternative needs a boundary that does not exist. Candidate generation therefore decides
+whether this works on a photograph the clinician did not draw himself.
+
+Three sources are to be merged and deduplicated, each reported separately so the supply is attributable:
+
+    contact clusters     as now; works when the strokes are discrete ticks
+    incisal curvature    a cusp between two fossae or a step in the red stroke; works on a continuous sweep
+    shadow and peaks     candidate generation only, never a mover
+
