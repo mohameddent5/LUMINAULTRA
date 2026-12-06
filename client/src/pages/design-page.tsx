@@ -3,10 +3,13 @@ import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import supportRaw from "../../../shared/fixtures/silhouette-support.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
 import {
+  AGREEMENT_MAX_MM,
   inPublishedRange,
   marginMm,
   proportionsToCentral,
+  proposalText,
   PROFILE,
+  RANGES,
   type Proportion,
   type Subset,
 } from "../lib/shapeSelect";
@@ -129,6 +132,15 @@ function incrementLabel(t: Tooth): string {
  * The four states are distinct on purpose. No strokes found is not the same as too few boundaries, which is not the
  * same as no arrangement fitting the papers' table, and none of them is a measurement.
  */
+/** The two outermost boundaries are the only ones that can be a lower bound, each tested on its outer side: the arch ends there. */
+function lowerBoundsOf(frame: LoadedFrame | null, best: { boundaries: number[] } | null): boolean[] {
+  if (!best || !frame) return [];
+  const out = new Array<boolean>(6).fill(false);
+  out[0] = edgeLowerBound(frame.incisal, best.boundaries[0], "left");
+  out[5] = edgeLowerBound(frame.incisal, best.boundaries[6], "right");
+  return out;
+}
+
 function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search: Search) => void }) {
   const [frame, setFrame] = useState<LoadedFrame | null>(null);
   const [search, setSearch] = useState<Search>({ busy: false, reply: null, error: null });
@@ -188,13 +200,7 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
 
   const best = search.reply?.best ?? null;
   // only the two outermost boundaries can be a lower bound, and each is tested on its outer side: the arch ends there
-  const lower = useMemo(() => {
-    if (!best || !frame) return [] as boolean[];
-    const out = new Array<boolean>(6).fill(false);
-    out[0] = edgeLowerBound(frame.incisal, best.boundaries[0], "left");
-    out[5] = edgeLowerBound(frame.incisal, best.boundaries[6], "right");
-    return out;
-  }, [best, frame]);
+  const lower = useMemo(() => lowerBoundsOf(frame, best), [best, frame]);
 
   const measurableIdx = best ? best.mm.map((_, i) => i).filter((i) => !lower[i]) : [];
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
@@ -567,6 +573,206 @@ function CaptureProtocol({ frame, search }: { frame: LoadedFrame | null; search:
   );
 }
 
+
+/**
+ * Rules a proposal normally applies that have no published numeric basis in what was read. Each is named so that its
+ * absence from the table above cannot be read as a silent recommendation, and none of them carries a number.
+ */
+const NO_BASIS: readonly { rule: string; why: string }[] = [
+  {
+    rule: "Incisal edge to the lower lip, as a tolerance",
+    why: "described as parallel or not (Tjan 1984, abstract only) and rated by category (Parekh 2006, abstract only); no mm tolerance exists in either.",
+  },
+  {
+    rule: "How far a smile arc may deviate",
+    why: "flat, ideal and excessive arcs exist as categories (Parekh 2006, abstract only); no mm deviation from a fitted arc is tied to a perception outcome.",
+  },
+  {
+    rule: "Incisal embrasure depth, central to lateral and lateral to canine",
+    why: "only embrasure shape preference was read (round over rectangular, abstract only). The one paper on embrasure heights was not read, so it is not claimed silent.",
+  },
+  {
+    rule: "Tooth shape from face or arch shape",
+    why: "three studies find no relation or a weak one (full abstracts), two small ones find an association; none shows a usable prediction. This is convention.",
+  },
+  {
+    rule: "A single ideal buccal corridor value",
+    why: "measured, and the papers disagree: acceptable limits from 2 percent to 17 percent of smile width (one via a systematic review).",
+  },
+  {
+    rule: "Zenith position of the lateral and the canine, as a design target",
+    why: "the perception thresholds reached this round are secondary reporting inside a systematic review; the primary sources were not re-opened.",
+  },
+  {
+    rule: "The papilla and contact rule, as a design target",
+    why: "the measured values describe untreated dentitions, and the two preference studies disagree with each other.",
+  },
+  {
+    rule: "Canine apparent width on a smile photograph",
+    why: "no published error band exists for the smile view against the retracted view. The canine row above is that estimate and nothing more.",
+  },
+  {
+    rule: "Central dominance as a width ratio target from smile photographs",
+    why: "the ratios exist and are printed, but no study validates them as a design target against an esthetic outcome.",
+  },
+  {
+    rule: "The lateral incisor edge 1.2 mm above the central",
+    why: "reached only through a systematic review; the originals behind it were not opened, and the reported range is 1.1 to 2.0 mm.",
+  },
+];
+
+/**
+ * The design proposal. Additive: it reads the same frame and the same worker reply as the panels above and proposes
+ * only where a published range exists. A rule with no published numeric basis is listed as not proposed, never
+ * printed as a number, and golden proportion is not a target anywhere on this page.
+ */
+function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: Search }) {
+  const cov = coverageOf(frame, search.reply);
+  const best = search.reply?.best ?? null;
+  const lower = useMemo(() => lowerBoundsOf(frame, best), [frame, best]);
+
+  const rows = best
+    ? SIX.map((cls, i) => ({
+        name: `${cls} ${i < 3 ? "L" : "R"}`,
+        cls,
+        measured: best.mm[i],
+        lower: lower[i] ?? false,
+        band: RANGES[cls],
+        text: proposalText(best.mm[i], RANGES[cls], lower[i] ?? false),
+      }))
+    : [];
+
+  const nProposed = rows.filter((r) => r.text.startsWith("narrow") || r.text.startsWith("widen")).length;
+  const nMinimum = rows.filter((r) => r.lower).length;
+  const nInside = rows.filter((r) => !r.lower && r.text === "no change proposed").length;
+
+  return (
+    <section className="mb-6 rounded border border-white/15 p-3">
+      <h2 className="text-sm font-semibold text-white/80">Design proposal: what the papers allow, and what they do not</h2>
+
+      {cov.state === "none" ? (
+        <p className="mt-1 text-xs text-white/60">
+          Load a frame above. This panel proposes a change only where a published range exists for that tooth, and only on
+          a frame that carries all six upper anteriors. Everything it cannot hold to a number is named at the bottom.
+        </p>
+      ) : null}
+
+      {cov.state === "partial" || cov.state === "failed" ? (
+        <div className="mt-1">
+          <p className="text-sm font-semibold text-amber-300">No proposal on this frame</p>
+          <p className="mt-1 text-xs text-white/70">
+            {cov.state === "partial"
+              ? `This frame carries ${cov.present.length} of the six upper anteriors, so there is no six-tooth width table to propose from.`
+              : "No run of the candidate columns matched the published profile at a scale this frame allows, so the app cannot say which teeth are present."}{" "}
+            A proposal drawn from a partial run would name a change to a tooth the frame does not carry.
+          </p>
+          <p className="mt-2 text-sm text-amber-200">
+            The same rule as above: a frame that does not carry all six does not get a proposal. Move back, or take the
+            frame again with both canine boundaries inside it.
+          </p>
+        </div>
+      ) : null}
+
+      {cov.state === "complete" && best ? (
+        <div className="mt-1">
+          <p className="text-sm text-white/85">
+            {nProposed === 0
+              ? "No tooth is proposed for change."
+              : `${nProposed} ${nProposed === 1 ? "tooth is" : "teeth are"} proposed for change.`}{" "}
+            {nInside} of {rows.length} measured widths sit inside their published band
+            {nMinimum ? `, and ${nMinimum} is a minimum` : ""}.
+          </p>
+
+          <table className="mt-2 w-full text-xs">
+            <thead>
+              <tr className="text-left text-white/45">
+                <th className="py-1 pr-2 font-medium">Tooth</th>
+                <th className="py-1 pr-2 font-medium">Measured</th>
+                <th className="py-1 pr-2 font-medium">Published band</th>
+                <th className="py-1 font-medium">Proposal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.name}>
+                  <td className="border-b border-white/10 py-1 pr-2">{r.name}</td>
+                  <td className="border-b border-white/10 py-1 pr-2">
+                    {r.measured.toFixed(2)}
+                    {r.lower ? <span className="ml-1 text-amber-300">or more</span> : null}
+                  </td>
+                  <td className="border-b border-white/10 py-1 pr-2 text-white/60">
+                    {r.band[0].toFixed(1)} to {r.band[1].toFixed(1)}
+                  </td>
+                  <td
+                    className={`border-b border-white/10 py-1 ${
+                      r.text.startsWith("no proposal") ? "text-amber-300" : r.text === "no change proposed" ? "text-white/55" : "text-emerald-200"
+                    }`}
+                  >
+                    {r.text}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <p className="mt-2 text-xs text-white/60">
+            A change is proposed only where the measured width falls outside the published band by more than the{" "}
+            {AGREEMENT_MAX_MM} mm our own frames agree to on the same mouth. Inside the band there is nothing to propose:
+            the published mean is a reference, not a target. A proposal that moves every tooth carries no judgement.
+          </p>
+
+          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-white/50">
+            Where each printed number comes from
+          </h3>
+          <ul className="mt-1 space-y-1 text-xs text-white/60">
+            <li>
+              <span className="text-white/80">The per-tooth bands</span> (central 8.5 to 9.5, lateral 6.5 to 7.5, canine
+              7.5 to 8.5 mm) are the papers&apos; mesiodistal ranges. Status: read in full in an earlier round. The two
+              papers behind the adjacent height-over-width ratios disagree by about 4 percent on the central, which is the
+              scale of disagreement to expect inside one source.
+            </li>
+            <li>
+              <span className="text-white/80">The ratios, printed because they need no scale:</span> Thai, n 140, frontal
+              photographs at 30 cm, lateral to central 0.72 &plusmn; 0.06 and canine to lateral 0.80 &plusmn; 0.13 (read in
+              full earlier); Korean, n 60, retracted frontal at 40 cm, 0.72 &plusmn; 0.058 and 0.83 &plusmn; 0.092 (read in
+              full earlier). Neither band is averaged with the other.
+            </li>
+            <li>
+              <span className="text-white/80">Golden proportion is not a target.</span> It held between central and lateral
+              in 31.3 percent of men and 27.1 percent of women in 376 dental-student smiles (abstract only), it was not
+              found in an esthetic-smile sample (full abstract), nor on casts (abstract only), and a 52-study review found
+              no consistent golden proportion (abstract only). No golden-proportion number appears anywhere on this page.
+            </li>
+          </ul>
+
+          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-white/50">
+            Not proposed: no published basis
+          </h3>
+          <p className="mt-1 text-xs text-white/55">
+            Ten rules a design proposal normally applies, none of which has a measured value with a study behind it in what
+            was read this round. They are named so that their absence above cannot be read as a silent recommendation.
+            None of them carries a number here, and absence from this list would not mean a rule is well supported.
+          </p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-xs text-white/60">
+            {NO_BASIS.map((g) => (
+              <li key={g.rule}>
+                <span className="text-white/75">{g.rule}:</span> {g.why}
+              </li>
+            ))}
+          </ol>
+
+          <p className="mt-3 text-xs text-white/55">
+            A proposal here is a width, and only a width. No height is proposed: the cyan stroke is the free gingival
+            margin, so no height measured off it is a crown height. The millimetres come from a scale fitted to the
+            profile, so this compares a model estimate against a published band. It is not a measurement of the tooth, and
+            it is not a treatment plan.
+          </p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function sign(v: number): string {
   return `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(2)}`;
 }
@@ -610,6 +816,7 @@ export default function DesignPage() {
         <>
           <FramePanel onState={onFrameState} />
           <CaptureProtocol frame={liveFrame} search={liveSearch} />
+          <DesignProposal frame={liveFrame} search={liveSearch} />
         </>
       )}
       <header className="mb-4">

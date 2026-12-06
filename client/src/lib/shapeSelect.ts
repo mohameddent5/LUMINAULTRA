@@ -130,6 +130,25 @@ export const RANGES: Record<string, readonly [number, number]> = {
   central: [8.5, 9.5],
 };
 
+/** How far our own frames disagree on the same mouth (0.25 to 1.07 mm): a difference below this the method cannot call. */
+export const AGREEMENT_MAX_MM = 1.07;
+
+/**
+ * The proposal for one tooth, as words. A change is proposed only when the measured width falls outside the published
+ * band by more than our own frames agree to; a lower bound is never placed against a band, because it is not a width.
+ * No mean is a target: inside the band there is nothing to propose.
+ */
+export function proposalText(widthMm: number, band: readonly [number, number], lowerBound: boolean): string {
+  if (lowerBound) return "no proposal: this width is a minimum, so it cannot be placed against the band";
+  if (widthMm >= band[0] && widthMm <= band[1]) return "no change proposed";
+  const over = widthMm > band[1] ? widthMm - band[1] : band[0] - widthMm;
+  if (over <= AGREEMENT_MAX_MM) {
+    return `no change proposed: ${over.toFixed(2)} mm outside the band, which is inside the ${AGREEMENT_MAX_MM} mm our own frames agree to`;
+  }
+  const toFar = widthMm > band[1] ? widthMm - band[0] : band[1] - widthMm;
+  return `${widthMm > band[1] ? "narrow" : "widen"} by ${over.toFixed(2)} to ${toFar.toFixed(2)} mm`;
+}
+
 export function inPublishedRange(toothName: string, widthMm: number): boolean {
   const cls = toothName.split(" ")[0];
   const r = RANGES[cls];

@@ -6,7 +6,7 @@
  * It reads shared/design-page-wide-frame.json, the same file the app view imports.
  */
 import { readFileSync } from "node:fs";
-import { proportionsToCentral } from "../client/src/lib/shapeSelect";
+import { AGREEMENT_MAX_MM, proposalText, proportionsToCentral } from "../client/src/lib/shapeSelect";
 import { resolve } from "node:path";
 
 type Tooth = {
@@ -95,7 +95,7 @@ if (proposed !== spec.proposal.n_proposed) {
 
 // the frame-loading path, guarded so it cannot be dropped or quietly replaced by a second selection path
 import { readFileSync } from "node:fs";
-import { proportionsToCentral } from "../client/src/lib/shapeSelect";
+import { AGREEMENT_MAX_MM, proposalText, proportionsToCentral } from "../client/src/lib/shapeSelect";
 const page = readFileSync("client/src/pages/design-page.tsx", "utf8");
 if (!page.includes("function FramePanel")) fail.push("the design page has no frame-loading panel");
 if (!page.includes("candidateBoundaries(masks)")) fail.push("the frame panel does not read candidates from the loaded frame");
@@ -116,7 +116,8 @@ if (workerSrc.includes("enumerateSubsets(") && !workerSrc.includes("enumerateSub
 // so these numbers are stroke geometry and not something the fit chose. Asserted from the fixture widths.
 const props = proportionsToCentral(spec.teeth);
 if (props.length !== 4) fail.push(`expected 4 proportions (lateral and canine, both sides), got ${props.length}`);
-const wantRatio = [0.725, 0.806, 1.03, 1.091];
+// in tooth order: lateral L / central L, canine L / lateral L, lateral R / central R, canine R / lateral R
+const wantRatio = [0.725, 1.03, 0.806, 1.091];
 props.forEach((p, i) => {
   if (Math.abs(p.ratio - wantRatio[i]) > 0.006) fail.push(`${p.name}: ratio ${p.ratio.toFixed(3)} does not match ${wantRatio[i]}`);
   // the published band is the Thai natural-dentition one: lateral/central 0.72 +- 0.06, canine/lateral 0.80 +- 0.13
@@ -128,9 +129,11 @@ props.forEach((p, i) => {
   if (Math.abs(p.sdDistance - wantDist) > 1e-6) fail.push(`${p.name}: SD distance ${p.sdDistance} is not (ratio - mean) / sd`);
   // the second band is the Korean study: lateral/central 0.720 (1/1.389), canine/lateral 0.833 +- 0.092
   const wantKMean = p.name.startsWith("canine") ? 0.833 : 1 / 1.389;
-  const wantKSd = p.name.startsWith("canine") ? 0.092 : 0.113 / 1.389;
+  // the paper prints central/lateral 1.389 +- 0.113; inverted by the delta method that is 0.0586, and the page stores
+  // 0.058. Checked to 0.002 so a typo still fails while the third decimal is not claimed to be the paper's.
+  const wantKSd = p.name.startsWith("canine") ? 0.092 : 0.113 / 1.389 ** 2;
   if (Math.abs(p.koreanMean - wantKMean) > 1e-3) fail.push(`${p.name}: Korean band mean ${p.koreanMean} is not the published one`);
-  if (Math.abs(p.koreanSd - wantKSd) > 1e-3) fail.push(`${p.name}: Korean band SD ${p.koreanSd} is not the published one`);
+  if (Math.abs(p.koreanSd - wantKSd) > 2e-3) fail.push(`${p.name}: Korean band SD ${p.koreanSd} is not the published one`);
   if (Math.abs(p.koreanSdDistance - (p.ratio - p.koreanMean) / p.koreanSd) > 1e-6) fail.push(`${p.name}: Korean SD distance is wrong`);
   if (p.lowerBound !== p.name.startsWith("canine L")) fail.push(`${p.name}: lower-bound flag is wrong`);
 });
@@ -138,3 +141,28 @@ console.log(`design page spec ok: ${measurable.length} widths measured, ${good} 
   `${spec.teeth.filter((t) => t.lower_bound).length} lower bound, ` +
   `${spec.teeth.filter((t) => t.increment_mm !== null).length} increments printed, ` +
   `${spec.teeth.filter((t) => t.increment_flagged).length} flagged, ${proposed} proposed`);
+
+// the proposal's rules, as rules: a mean is not a target, a lower bound is not a width, and a difference this method
+// cannot call does not become a proposal
+const cases: { w: number; band: readonly [number, number]; lower: boolean; want: string; why: string }[] = [
+  { w: 9.0, band: [8.5, 9.5], lower: false, want: "no change proposed", why: "inside the band" },
+  { w: 9.5, band: [8.5, 9.5], lower: false, want: "no change proposed", why: "on the upper bound" },
+  { w: 9.6, band: [8.5, 9.5], lower: false, want: "no change proposed: 0.10 mm outside", why: "outside by less than the frames agree to" },
+  { w: 11.0, band: [8.5, 9.5], lower: false, want: "narrow by 1.50 to 2.50 mm", why: "outside by more than the frames agree to" },
+  { w: 5.0, band: [6.5, 7.5], lower: false, want: "widen by 1.50 to 2.50 mm", why: "below the band, outside by more than the frames agree to" },
+  { w: 7.11, band: [7.5, 8.5], lower: true, want: "no proposal", why: "a minimum is not a width" },
+];
+for (const c of cases) {
+  const got = proposalText(c.w, c.band, c.lower);
+  if (!got.startsWith(c.want)) fail.push(`proposal ${c.w} mm in [${c.band.join(", ")}]${c.lower ? " as a minimum" : ""}: got "${got}", expected "${c.want}" (${c.why})`);
+  if (got.includes("0.618") || /ideal|perfect|flawless/i.test(got)) fail.push(`proposal ${c.w} mm: carries a word or a golden-proportion number it must not ("${got}")`);
+  if (c.lower && /\d\.\d\d mm/.test(got)) fail.push(`proposal ${c.w} mm as a minimum: prints a millimetre ("${got}")`);
+}
+if (AGREEMENT_MAX_MM !== 1.07) fail.push("the agreement band is not the 1.07 mm the frames support");
+
+// this file pushed failures and then printed ok without ever reading them: a green run proved nothing
+if (fail.length) {
+  console.error("design page spec FAILED");
+  for (const f of fail) console.error("  - " + f);
+  process.exit(1);
+}
