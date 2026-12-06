@@ -1350,3 +1350,21 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
 - **Still open on this item.** The capture-type row lives in the report built by DsdFlow, so the probe has to reach the
   report step before it can read the clearance. The run got as far as the design step with a real frame and the engine
   running; no clearance number has been read yet.
+
+## Batch: what the credential is, recorded so it is not hunted for again (6 Dec)
+
+- **It is a Neon Postgres password**, not a GitHub token and not an app secret: the connection string for role
+  `neondb_owner` on database `neondb` at endpoint `ep-floral-sound-ah20zv7c-pooler.c-3.us-east-1.aws.neon.tech`, with owner
+  rights on that database. The password itself is deliberately not written down here.
+- **It is still in git history** at commits 436007c, 1ac2c9a and 76ba833, committed in `.env` (one line, DATABASE_URL). The
+  file was untracked later but never purged, and the repository is public (the GitHub page loads without signing in), so the
+  string has been readable by anyone since those commits.
+- **Revocation** is Neon Console, console.neon.tech, project for that endpoint, branch, Postgres database, Roles,
+  neondb_owner, Reset password (path checked against neon.com/docs/manage/roles, 1 Dec 2026). A reset takes effect on the
+  next connection.
+- **What a reset does not fix.** The old string stays in public history and is worthless only once the password is reset;
+  purging history needs a force-push, which is barred here. No second secret sat beside it: `.env` held only DATABASE_URL and
+  `.replit`'s env section held only PORT.
+- **Unestablished from the record:** the Neon project's display name, and whether the live site listed in the repo's
+  homepage field (luminaultra-sandy.vercel.app) is configured with this connection string. If it is, resetting the password
+  breaks it until it is given the new one.
