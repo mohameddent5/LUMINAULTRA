@@ -79,6 +79,7 @@ function load() {
       const enc = await make(await bytesOf(eb, ENC_URL, "mobilesam_encoder.onnx"));
       const dec = await make(await bytesOf(db, DEC_URL, "mobilesam_decoder.onnx"));
       samStage = "models ready";
+      perfLog("sessions loaded");
       return { enc, dec };
     })().catch((e) => {
       sessions = null;
@@ -86,6 +87,55 @@ function load() {
     });
   }
   return sessions;
+}
+
+/**
+ * S3.3, the release half. The two SAM sessions are kept between readings on purpose: releasing them makes every later
+ * photo pay the model load again, which is the wrong trade for a session where a second photo follows. They are
+ * released only once the engine has been idle for RELEASE_IDLE_MS, so a phone that took one photo and went back to the
+ * report is not holding the weights. A release never happens while a reading is in flight, the timer restarts on every
+ * reading, and the next reading reloads the same pinned bytes through the same code, so a photo's numbers are the ones
+ * it would produce with the session never released. __samIdleMs overrides the window for tests; 0 disables the release.
+ */
+export const RELEASE_IDLE_MS = 90000;
+let samInFlight = 0;
+let samIdleTimer: ReturnType<typeof setTimeout> | null = null;
+const idleWindowMs = (): number => {
+  const raw = (globalThis as { __samIdleMs?: number }).__samIdleMs;
+  const v = Number(raw);
+  return raw !== undefined && Number.isFinite(v) ? Math.max(0, v) : RELEASE_IDLE_MS;
+};
+/** Mark the start of a reading: the sessions are in use, so the idle release must not fire. */
+export function noteSamUse(): void {
+  samInFlight++;
+  if (samIdleTimer) { clearTimeout(samIdleTimer); samIdleTimer = null; }
+}
+/** Mark the end of a reading and arm the idle release if nothing else is running. */
+export function releaseSamWhenIdle(): void {
+  samInFlight = Math.max(0, samInFlight - 1);
+  if (samIdleTimer) { clearTimeout(samIdleTimer); samIdleTimer = null; }
+  const ms = idleWindowMs();
+  if (ms <= 0 || samInFlight > 0 || !sessions) return;
+  samIdleTimer = setTimeout(() => {
+    samIdleTimer = null;
+    if (samInFlight > 0) return;
+    void releaseSam();
+  }, ms);
+}
+/** Free the sessions now. Safe to call when nothing is loaded. */
+export async function releaseSam(): Promise<void> {
+  const p = sessions;
+  if (!p) return;
+  sessions = null;
+  try {
+    const { enc, dec } = await p;
+    await enc.release();
+    await dec.release();
+    perfLog(`sessions released after ${Math.round(idleWindowMs() / 1000)} s idle; the next reading reloads them`);
+    // tell the page, so a release is observable instead of being an invisible memory decision (worker only)
+    const w = self as unknown as { document?: unknown; postMessage?: (m: unknown) => void };
+    if (!w.document) w.postMessage?.({ samReleased: true, idleMs: Math.round(idleWindowMs()) });
+  } catch { /* nothing left to reuse either way */ }
 }
 
 /** Start loading the models in the background (camera screen), so the tooth reading does not pay for it later. */
@@ -806,6 +856,15 @@ export async function samTeeth(
  * null when the model returns nothing usable. The caller decides whether it fits; nothing here is a finding.
  */
 export async function samFitBox(canvas: Cvs, box: SamBox, side?: number): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number; bbox?: { x0: number; y0: number; x1: number; y1: number; sw: number; sh: number; sc: number; mdLen: number; emb: number } } | null> {
+  noteSamUse();
+  try {
+    return await samFitBoxInner(canvas, box, side);
+  } finally {
+    releaseSamWhenIdle();
+  }
+}
+
+async function samFitBoxInner(canvas: Cvs, box: SamBox, side?: number): Promise<{ poly: { x: number; y: number }[]; iou: number; areaFrac: number; widthFrac: number; bbox?: { x0: number; y0: number; x1: number; y1: number; sw: number; sh: number; sc: number; mdLen: number; emb: number } } | null> {
   const { enc, dec } = await load();
   // Scale the crop to the same side the finder uses for a whole photo. Prompts and the mask come back in the encoder
   // frame, so a crop encoded at its own small size put the mask in the wrong place: measured on ex7, the mask landed
@@ -997,6 +1056,15 @@ function splitWithBand(a: SamTeeth, b: SamTeeth, by: number): SamTeeth {
 }
 
 export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
+  noteSamUse();
+  try {
+    return await samTeethRobustInner(canvas, roi, onProgress, mouth);
+  } finally {
+    releaseSamWhenIdle();
+  }
+}
+
+async function samTeethRobustInner(canvas: Cvs, roi?: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
   (globalThis as { __samPerf?: string[] }).__samPerf = [];
   const tStart = performance.now();
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.

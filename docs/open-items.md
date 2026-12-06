@@ -1593,3 +1593,24 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
 - **Not done, and why.** S3.1's Float64Array is a memory formality over geometry that is already plain JS doubles on CPU
   and therefore deterministic; S3.3's session release stays a deliberate tradeoff (releasing the SAM session makes every
   later photo pay the model load again), and a release-on-idle option is still not built.
+
+## Batch: release-on-idle for the SAM sessions (6 Dec, S3.3)
+
+- **What was asked:** free the tooth-model sessions when the engine is idle, as a memory decision only: it must not change
+  a single measurement, and it must not make a second photo pay the model load twice.
+- **Built.** `releaseSam()` in `samTeeth.ts` frees both sessions; `noteSamUse()` / `releaseSamWhenIdle()` wrap every reading
+  (`samTeethRobust` and `samFitBox`), so the idle timer restarts on each reading and a release cannot run while one is in
+  flight. The window is 90 s, overridable with `__samIdleMs` (0 disables it) and passed to the worker in its cfg message,
+  because a worker does not inherit page globals. A release posts one message to the page, so it is observable rather than
+  an invisible memory decision.
+- **Verified on a real plate (img3, eval build, headless Chrome, wasm provider), four readings, numbers identical in all
+  four:** incisal-plane 1.0044 deg and 7 upper teeth every time. With a 2.5 s window and a 4 s gap, exactly one release was
+  observed; with the release disabled, zero. So the release fires, and the reading it follows and the reading after it are
+  the same numbers.
+- **A correction to the earlier rationale.** The audit said the session was kept because releasing it would make every later
+  photo pay the model load again. That is not what happens in the worker path: `runInWorker` terminates the worker at the
+  start of every reading, so a fresh worker and a fresh model load are paid per photo already. The release therefore frees
+  the weights during idle and adds no load; it does not save one either. Making a second photo skip the load would mean
+  keeping the worker between readings, which is the opposite decision and is not made here.
+- **Not done:** intermediate tensors and bitmaps are not explicitly released (only the sessions), and nothing was measured
+  on a phone where the memory pressure is the reason for the feature. Both are written here rather than assumed.

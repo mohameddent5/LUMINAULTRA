@@ -9,6 +9,14 @@ function get(): Worker | null {
   try {
     if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof createImageBitmap === "undefined") return (worker = null);
     worker = new Worker(new URL("./samWorker.ts", import.meta.url), { type: "module" });
+    // S3.3: a worker that frees its sessions while idle says so, so the release is visible (and testable) rather than
+    // being an invisible memory decision. The worker is replaced on the next reading, so this log lives on the page.
+    worker.addEventListener("message", (e: MessageEvent) => {
+      const d = e.data as { samReleased?: boolean; idleMs?: number } | undefined;
+      if (!d?.samReleased) return;
+      const g = globalThis as { __samReleaseLog?: { idleMs: number; at: number }[] };
+      (g.__samReleaseLog ||= []).push({ idleMs: d.idleMs ?? 0, at: Date.now() });
+    });
   } catch { worker = null; }
   return worker;
 }
@@ -48,7 +56,7 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
   resetSam();
   const w = get();
   if (!w) return Promise.reject(Object.assign(new Error("workers unavailable"), { stage: "start" }));
-  w.postMessage({ type: "cfg", threads: p.threads, side: p.side, df: curDf(), outer: Number((globalThis as { __samOuter?: number }).__samOuter) || 0, end: (globalThis as { __samEndProfile?: number }).__samEndProfile === 0 ? 0 : 1, batch: Number((globalThis as { __samBatch?: number }).__samBatch) || 0, ep: (globalThis as { __samEP?: string }).__samEP || "", diag: (globalThis as { __samDiag?: number }).__samDiag === 1 ? 1 : 0 });
+  w.postMessage({ type: "cfg", threads: p.threads, side: p.side, df: curDf(), outer: Number((globalThis as { __samOuter?: number }).__samOuter) || 0, end: (globalThis as { __samEndProfile?: number }).__samEndProfile === 0 ? 0 : 1, batch: Number((globalThis as { __samBatch?: number }).__samBatch) || 0, ep: (globalThis as { __samEP?: string }).__samEP || "", diag: (globalThis as { __samDiag?: number }).__samDiag === 1 ? 1 : 0, idle: (globalThis as { __samIdleMs?: number }).__samIdleMs });
   return createImageBitmap(canvas).then((bitmap) => new Promise<SamTeeth | null>((resolve, reject) => {
     const id = ++seq;
     const done = () => { w.removeEventListener("message", on); w.removeEventListener("error", onErr); };
