@@ -67,7 +67,7 @@ def coarse_row(x0,x1,ylo,yhi,up=False):
 
 runs=[]
 for c in arcs:
-    if c['w']<35: continue
+    if c['w']<24: continue
     sl=c['sl']; ids=np.unique(labc[sl]); ids=ids[ids>0]
     m=np.isin(labc[sl],ids)&cyan[sl]; ys,xs=np.where(m)
     xs=xs+sl[1].start; ys=ys+sl[0].start
@@ -87,16 +87,16 @@ for c in arcs:
             if gap>10: segs.append((start,j-gap)); start=None; gap=0
     if start is not None: segs.append((start,len(cols)-1))
     for (s0,s1) in segs:
-        if s1-s0<25: continue
+        if s1-s0<20: continue
         p=prof[s0:s1+1].copy(); p=np.where(np.isnan(p),np.nanmedian(p),p)
         sm=np.array([np.median(np.pad(p,(3,3),mode='edge')[k:k+7]) for k in range(len(p))])
         cuts=[]
         for k in range(12,len(sm)-12):
-            if sm[k]<=sm[k-10]-6 and sm[k]<=sm[k+10]-6 and sm[k]==sm[k-3:k+4].min():
+            if sm[k]<=sm[k-10]-4 and sm[k]<=sm[k+10]-4 and sm[k]==sm[k-3:k+4].min():
                 if not cuts or k-cuts[-1]>40: cuts.append(k)
         prev=0
         for k in cuts+[len(sm)]:
-            if k-prev>=25: runs.append((int(cols[s0+prev]),int(cols[s0+k-1]),prof[s0+prev:s0+k]))
+            if k-prev>=20: runs.append((int(cols[s0+prev]),int(cols[s0+k-1]),prof[s0+prev:s0+k]))
             prev=k+1
 runs.sort(key=lambda r:(np.nanmedian(r[2])>480, r[0]))
 
@@ -153,7 +153,10 @@ for (x0,x1,prof) in runs:
                 if mi.sum()>=0.3*len(cols):
                     m_inc=np.interp(np.arange(len(m_inc)),np.arange(len(m_inc))[mi],m_inc[mi])
                     m_inc=sm(m_inc)
-    dc=np.abs(cerv-m_cerv) if not np.all(np.isnan(m_cerv)) else None
+    dcall=np.abs(cerv-m_cerv) if not np.all(np.isnan(m_cerv)) else None
+    # only the columns where his cyan arc actually has ink: a span mismatch is not an offset
+    dcm=(np.abs(cerv[ok]-m_cerv[ok]) if (not np.all(np.isnan(m_cerv)) and ok.sum()>10) else None)
+    dc=dcm if dcm is not None else dcall
     di=(np.abs(inc-m_inc) if oki.sum()>=0.6*len(cols) and not np.all(np.isnan(m_inc)) else None)
     # his walls: the strokes at this tooth's two contacts
     ymid=(cymed+float(np.nanmedian(inc)))/2.0 if not np.all(np.isnan(inc)) else cymed
@@ -186,6 +189,9 @@ for (x0,x1,prof) in runs:
     row=dict(arch=arch,x0=x0,x1=x1,w_mm=round((x1-x0)*MMPX,1),
              cerv_mm=(float(np.median(dc))*MMPX if dc is not None else None),
              cerv_worst=(float(np.nanmax(dc))*MMPX if dc is not None else None),
+             cerv_all=(float(np.median(dcall))*MMPX if dcall is not None else None),
+             cerv_all_worst=(float(np.nanmax(dcall))*MMPX if dcall is not None else None),
+             ink_cover=(round(float(ok.mean()),2)),
              inc_mm=(float(np.median(di))*MMPX if di is not None else None),
              inc_worst=(float(np.nanmax(di))*MMPX if di is not None else None),
              wall=wall_d)
@@ -209,6 +215,12 @@ def summ(key,wkey):
 
 print(f'{PLATE}: {len(out)} tooth positions from his arcs')
 summ('cerv_mm','cerv_worst'); summ('inc_mm','inc_worst')
+print('  (cervical measured over his ink columns only; all-column figures for comparison)')
+for arch in ('upper','lower'):
+    v=[r for r in out if isinstance(r,dict) and r['arch']==arch and r.get('cerv_all') is not None]
+    if v:
+        print(f'  {arch:5s} all columns: median {np.median([r["cerv_all"] for r in v]):.2f} mm, '
+              f'worst tooth {max(r["cerv_all_worst"] for r in v):.2f} mm')
 for r in out:
     if not isinstance(r,dict): continue
     c='n/a' if r['cerv_mm'] is None else f"{r['cerv_mm']:.2f}/{r['cerv_worst']:.2f}"
