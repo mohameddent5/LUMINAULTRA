@@ -48,3 +48,42 @@ line" comes out at rows 332-767 on a frame whose incisal line is at 578-658.
 `script/score_annotation.py` scores the chain against a label: his contact strokes against the
 finder's proposed contacts, his crown height against the paper's height over width, and the chain's
 own refusal on the same frame. Nothing in either script changes the measurement chain.
+
+## His cyan is the free gingival margin, not the cervical margin
+
+Do not read a cyan stroke as the cervical margin. He draws the visible gum line, which on his own
+plates sits a median 0.81 to 1.20 mm coronal to the cervical margin, with a tail to 2 mm. A
+millimetre on a 9.67 mm central crown is about ten percent of its height, and that is exactly the
+offset measured: his hand gives height over width 0.996 and 1.047 for the two widest teeth against
+the paper's 1.127, so 8 to 12 percent flatter, and his hand and the paper agree once the landmark
+is corrected.
+
+Two consequences, both recorded here so nobody has to rediscover them.
+
+1. Any label he draws carries the same correction. `height_px` in this format is the height of the
+   **clinical crown he can see**, not the anatomical crown, and a comparison against a paper crown
+   height must either correct for the gingival offset or be reported as a visible-crown comparison.
+2. The correction is a stated prior of about 1 mm, not a measurement of his gum on a given frame.
+   Where a frame shows the gum clearly enough to measure the free gingival margin, measure it and
+   use the measured value; otherwise say the correction is the stated one.
+
+## The standing metric
+
+`script/reference.py` scores the chain against every label in this set and prints, per contact, the
+pixel error against his stroke (a contact counts as found within 12 px), and per tooth, his height
+against the chain's height or the chain's refusal. It runs on both frames every run.
+
+Baseline at the first commit of the harness, nothing tuned:
+
+    image-0affac0a.jpg   chain refused, 0 of 8 contacts found, no tooth measured
+    image-b78b9292.jpg   chain refused, 0 of 10 contacts found, no tooth measured
+
+## Why the contacts are missed, measured at his own strokes
+
+At each of his contact positions the enamel mask's thickness profile has no embrasure minimum to
+find. On image-0affac0a the mask calls 49 percent of the tooth band enamel and the thickness at his
+contacts reads 202 to 208 px in a band 207 px tall, so the whole crown is "enamel" and there is
+nothing to dip. Only 2 of his 9 strokes even clear the finder's own prominence gate (10 percent of
+band height). On image-b78b9292 the mask covers 30 percent of the band and thickness at his strokes
+reads 100 to 160 px against a 211 px band; 5 of 14 strokes clear the gate. The gate is not what
+fails first: the mask is.
