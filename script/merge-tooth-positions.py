@@ -1,8 +1,7 @@
-"""Merge over-segmented tooth positions on 23d3965c.
+"""Merge over-segmented positions by class-relative width, not by tuning the count.
 
-Two fragments belong to one tooth when no wall stroke separates them and their combined
-width is still plausible for a single tooth. Reports the count against the 26 teeth the
-plate shows, so 26 is a checkable target rather than an assumption.
+A fragment is narrower than any tooth in its arch can be, and if no wall stroke separates
+it from a neighbour it is part of that neighbour. The count is a check, not the goal.
 """
 import numpy as np, json
 from PIL import Image
@@ -16,29 +15,34 @@ R,Gc,B=a[...,0],a[...,1],a[...,2]
 mx=a.max(axis=2); mn=a.min(axis=2); sat=(mx-mn)/(mx+1e-9)
 cyan=(B>110)&(Gc>110)&(R<120)&(B-R>45)&(Gc-R>35)
 wallm=((B>110)&(B-R>55)&(B-Gc>35)&(R<130))|(mx<95)
-def comps(m,minpx,dil=5):
-    l,_=ndimage.label(ndimage.binary_dilation(m,np.ones((dil,dil))))
-    out=[]
-    for i,sl in enumerate(ndimage.find_objects(l),1):
-        n=int((m[sl]&(l[sl]==i)).sum())
-        if n<minpx: continue
-        out.append(dict(sl=sl,n=n,w=sl[1].stop-sl[1].start,h=sl[0].stop-sl[0].start))
-    return l,out
-labc,arcs=comps(cyan,150)
-labw,walls=comps(wallm,250)
-walls=[w for w in walls if w['h']>=35 and w['w']<=60]
-walls=[w for w in walls if wallm[w['sl']].sum()/max(1,w['h'])<=8]
-wallx=[]
-for w_ in walls:
-    sl=w_['sl']; ys,xs=np.where(wallm[sl]); wallx.append(float(np.median(xs+sl[1].start)))
+dt=ndimage.distance_transform_edt((mx<95))
+lab,_=ndimage.label((mx<95))
+penx=[]
+for i,sl in enumerate(ndimage.find_objects(lab),1):
+    part=(lab[sl]==i); ar=int(part.sum())
+    if ar<120: continue
+    h=sl[0].stop-sl[0].start; w=sl[1].stop-sl[1].start
+    thick=2*float(dt[sl][part].max())
+    if thick<=9 and max(h,w)/max(1,thick)>=4 and h>=1.2*w:
+        ys,xs=np.where(part); penx.append(float(np.median(xs+sl[1].start)))
+lab2,_=ndimage.label(ndimage.binary_dilation(((B>110)&(B-R>55)&(B-Gc>35)&(R<130)),np.ones((5,5))))
+bluex=[]
+for i,sl in enumerate(ndimage.find_objects(lab2),1):
+    part=((B>110)&(B-R>55)&(B-Gc>35)&(R<130))[sl]&(lab2[sl]==i)
+    if part.sum()<250: continue
+    ys,xs=np.where(part); bluex.append(float(np.median(xs+sl[1].start)))
+wallx=penx+bluex
+labc,_n=ndimage.label(ndimage.binary_dilation(cyan,np.ones((5,5))))
+arcs=[]
+for i,sl in enumerate(ndimage.find_objects(labc),1):
+    part=cyan[sl]&(labc[sl]==i)
+    if part.sum()<150: continue
+    ys,xs=np.where(part); arcs.append((xs+sl[1].start, ys+sl[0].start))
 runs=[]
-for c in arcs:
-    if c['w']<24: continue
-    sl=c['sl']; ids=np.unique(labc[sl]); ids=ids[ids>0]
-    m=np.isin(labc[sl],ids)&cyan[sl]; ys,xs=np.where(m)
-    xs=xs+sl[1].start; ys=ys+sl[0].start
-    x0,x1=int(xs.min()),int(xs.max()); cols=np.arange(x0,x1+1)
-    prof=np.full(len(cols),np.nan)
+for (xs,ys) in arcs:
+    x0,x1=int(xs.min()),int(xs.max())
+    if x1-x0<24: continue
+    cols=np.arange(x0,x1+1); prof=np.full(len(cols),np.nan)
     for j,x in enumerate(cols):
         s=ys[xs==x]
         if len(s): prof[j]=np.median(s)
@@ -62,32 +66,32 @@ for c in arcs:
                 if not cuts or k-cuts[-1]>40: cuts.append(k)
         prev=0
         for k in cuts+[len(sm)]:
-            if k-prev>=20: runs.append([int(cols[s0+prev]),int(cols[s0+k-1])])
+            if k-prev>=20:
+                runs.append(dict(x0=int(cols[s0+prev]),x1=int(cols[s0+k-1]),
+                                 arch='upper' if np.nanmedian(prof[s0:s0+1])<480 or np.nanmedian(ys)<480 else 'lower'))
             prev=k+1
-runs.sort()
-# arch tag from the cervical level: fragments are only merged inside one arch
-tagged=[]
-for (x0,x1) in runs:
-    tagged.append([x0,x1,'upper' if (x0+x1)/2 < 1000 and False else None])
-lab2,_=ndimage.label(np.ones((1,1)))
-arcs_by_run=[]
-for (x0,x1,t) in tagged:
-    ys,xs=np.where(cyan[:, x0:x1+1])
-    arcs_by_run.append((x0,x1,'upper' if (len(ys) and np.median(ys)<480) else 'lower'))
-runs=[(x0,x1,a) for (x0,x1,a) in arcs_by_run]
-before=len(runs)
-merged=[]
-for (x0,x1,arch) in runs:
-    if merged and merged[-1][2]==arch:
-        merged[-1]=list(merged[-1])
-        px0,px1,_=merged[-1]
-        gap=x0-px1
-        w_prev=(px1-px0)*MMPX; w_new=(x1-x0)*MMPX; w_tot=(x1-px0)*MMPX
-        sep=[w for w in wallx if px1-6<=w<=x0+6]
-        if gap<=12 and not sep and w_tot<=1.8*max(w_prev,w_new) and w_tot<=9.5:
-            merged[-1]=[px0,x1,arch]; continue
-    merged.append([x0,x1,arch])
-print(f'positions before merge {before}, after merge {len(merged)} (plate shows 26 teeth)')
-for (x0,x1,arch) in merged:
-    print(f'  {arch:5s} x{x0:4d}-{x1:4d}  w {(x1-x0)*MMPX:4.1f} mm')
-json.dump(dict(before=before,merged=merged),open('/tmp/positions-23d3965c.json','w'))
+for r in runs:
+    r['w']=(r['x1']-r['x0'])*MMPX
+runs.sort(key=lambda r:(r['arch'],r['x0']))
+# fragment: narrower than any tooth in its arch (anterior minimum ~3.3 mm at the cervix)
+def merge_pass(rs):
+    changed=False
+    out=[]
+    for r in rs:
+        if out:
+            p=out[-1]
+            gap=r['x0']-p['x1']
+            sep=[w for w in wallx if p['x1']-4<=w<=r['x0']+4]
+            frag = p['w']<3.2 or r['w']<3.2
+            if p['arch']==r['arch'] and frag and gap<=14 and not sep and (p['w']+r['w'])<=6.5:
+                p['x1']=r['x1']; p['w']=(p['x1']-p['x0'])*MMPX; changed=True; continue
+        out.append(dict(r))
+    return out,changed
+cur=runs
+for _ in range(6):
+    cur,ch=merge_pass(cur)
+    if not ch: break
+print(f'positions: {len(runs)} before, {len(cur)} after class-relative merge (plate shows 26 teeth)')
+for r in sorted(cur,key=lambda r:(r['arch'],r['x0'])):
+    print(f"  {r['arch']:5s} x{r['x0']:4d}-{r['x1']:4d}  w {r['w']:4.1f} mm")
+json.dump(cur,open('/tmp/positions2-23d3965c.json','w'),indent=1)
