@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luminaultra/contour-api.v1.json",
+  "title": "Contour API v1.0.0 response",
+  "type": "object",
+  "required": ["api_version", "request_id", "engine", "image", "calibration", "teeth", "pairs", "excluded", "unmeasured", "notes"],
+  "additionalProperties": true,
+  "properties": {
+    "api_version": { "type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$" },
+    "request_id": { "type": "string" },
+    "engine": {
+      "type": "object",
+      "required": ["kind", "name", "version"],
+      "properties": {
+        "kind": { "enum": ["chain", "model"] },
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "commit": { "type": ["string", "null"] }
+      }
+    },
+    "image": { "type": "object", "required": ["width", "height"], "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } },
+    "calibration": {
+      "type": "object",
+      "required": ["mm_per_px", "source"],
+      "properties": {
+        "mm_per_px": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "source": { "enum": ["labelled", "none"] },
+        "plate": { "type": ["string", "null"] }
+      }
+    },
+    "teeth": { "type": "array", "items": { "$ref": "#/$defs/tooth" } },
+    "pairs": { "type": "array", "items": { "$ref": "#/$defs/pair" } },
+    "excluded": { "type": "array", "items": { "type": "object", "required": ["span_px", "reason"], "properties": { "span_px": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }, "reason": { "type": "string" } } } },
+    "unmeasured": { "type": "array", "items": { "type": "object", "required": ["name", "reason"], "properties": { "name": { "type": "string" }, "reason": { "type": "string" } } } },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "tooth": {
+      "type": "object",
+      "required": ["id", "arch", "span_px", "width_px", "width_mm", "class", "contour", "margin", "height", "flags"],
+      "properties": {
+        "id": { "type": "string" },
+        "arch": { "enum": ["upper", "lower", "unknown"] },
+        "span_px": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
+        "width_px": { "type": "integer", "minimum": 1 },
+        "width_mm": { "type": ["number", "null"] },
+        "class": {
+          "type": "object",
+          "required": ["value", "basis"],
+          "properties": {
+            "value": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "basis": { "type": "string" },
+            "paper_width_mm": { "type": ["number", "null"] }
+          }
+        },
+        "contour": { "type": "array", "minItems": 4, "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } },
+        "margin": {
+          "type": "object",
+          "required": ["curve", "columns", "residual_px", "source"],
+          "properties": {
+            "curve": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } },
+            "columns": {
+              "type": "object",
+              "required": ["measured", "mirrored", "paper"],
+              "properties": { "measured": { "type": "integer", "minimum": 0 }, "mirrored": { "type": "integer", "minimum": 0 }, "paper": { "type": "integer", "minimum": 0 } }
+            },
+            "zenith_frac_from_distal": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "exponent": { "type": ["number", "null"] },
+            "residual_px": { "type": ["number", "null"] },
+            "source": { "type": "string" }
+          }
+        },
+        "height": {
+          "type": "object",
+          "required": ["primary_mm", "primary_basis", "cross_check_mm", "spread_mm", "diff_mm", "flagged"],
+          "properties": {
+            "primary_mm": { "type": ["number", "null"] },
+            "primary_basis": { "type": "string" },
+            "cross_check_mm": { "type": ["number", "null"] },
+            "cross_check_basis": { "type": "string" },
+            "spread_mm": { "type": ["number", "null"] },
+            "diff_mm": { "type": ["number", "null"] },
+            "flagged": { "type": "boolean" }
+          }
+        },
+        "flags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "pair": {
+      "type": "object",
+      "required": ["teeth", "gap_mm", "verdict", "proposal"],
+      "properties": {
+        "teeth": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+        "gap_mm": { "type": ["number", "null"] },
+        "expected": { "type": "string" },
+        "verdict": { "enum": ["match", "disagrees", "unmeasured"] },
+        "proposal": {
+          "type": ["object", "null"],
+          "required": ["tooth", "delta_mm", "direction", "basis"],
+          "properties": {
+            "tooth": { "type": "string" },
+            "delta_mm": { "type": "number" },
+            "direction": { "enum": ["increase", "decrease"] },
+            "basis": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

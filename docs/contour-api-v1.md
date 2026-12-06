@@ -1,0 +1,122 @@
+# Contour API, version 1.0.0
+
+This is the seam between the app and whatever produces the contour. It is written down and versioned
+because the thing behind it is temporary and the interface is not: today the Python chain answers it,
+later a trained model answers it, and the app must not be able to tell which one replied. The chain is
+a label factory. Its job is to produce trustworthy labels from his plates, and the endpoint is the
+part that survives when the model replaces the chain's insides.
+
+Two rules follow from that, and they are the whole design:
+
+1. The response never says how the answer was made, except in `engine`, which names the engine and
+   its version so a label set can be traced. Everything else is the measurement.
+2. Nothing is left implicit. Every number carries its estimator and, where it is in millimetres, the
+   calibration it came from. A quantity that was not measured is `null` with a reason, never `0`, and
+   never absent.
+
+## POST /api/v1/contour
+
+Request, `application/json`:
+
+```json
+{
+  "image": { "b64": "<base64>", "mime": "image/jpeg" },
+  "calibration_hint": { "mm_per_px": 0.02612, "source": "labelled" },
+  "options": { "arch": "upper", "return_curves": true }
+}
+```
+
+`calibration_hint` is optional and is only ever the hint. The plate's own labelled calibration wins;
+with no calibration anywhere, every millimetre field comes back `null` and the pixel fields carry the
+answer, because a millimetre without a labelled source is not a measurement.
+
+Response, `200`, `application/json`, schema in `shared/contour-api.v1.json`:
+
+```json
+{
+  "api_version": "1.0.0",
+  "request_id": "req_...",
+  "engine": { "kind": "chain", "name": "final_inv", "version": "1.0.0", "commit": "765ad94" },
+  "image": { "width": 1280, "height": 640 },
+  "calibration": { "mm_per_px": 0.02612, "source": "labelled", "plate": "c4278a6f" },
+  "teeth": [
+    {
+      "id": "t1",
+      "arch": "upper",
+      "span_px": [260, 594],
+      "width_px": 334,
+      "width_mm": 8.66,
+      "class": { "value": 1, "basis": "nearest paper apparent width", "paper_width_mm": 8.5 },
+      "contour": [[260, 430], [261, 429], "..."],
+      "margin": {
+        "curve": [[260, 165.1], "..."],
+        "columns": { "measured": 262, "mirrored": 20, "paper": 53 },
+        "zenith_frac_from_distal": 0.375,
+        "exponent": 1.0,
+        "residual_px": 4.5,
+        "source": "measured, then the partner across the midline scaled by the pair width ratio, then the paper scallop"
+      },
+      "height": {
+        "primary_mm": 9.20,
+        "primary_basis": "median of the per-column margin height over the columns that carry a measurement",
+        "cross_check_mm": 9.76,
+        "cross_check_basis": "width x paper height/width ratio, paper spread and contact error in quadrature",
+        "spread_mm": 1.78,
+        "diff_mm": -0.56,
+        "flagged": false
+      },
+      "flags": []
+    }
+  ],
+  "pairs": [
+    {
+      "teeth": ["t1", "t2"],
+      "gap_mm": 0.76,
+      "expected": "a near mirror pair should read a near mirror height",
+      "verdict": "disagrees",
+      "proposal": { "tooth": "t1", "delta_mm": 0.38, "direction": "increase", "basis": "split the gap evenly, the smaller tooth is the one the photograph shows short" }
+    }
+  ],
+  "excluded": [{ "span_px": [319, 562], "reason": "merged span, a contact inside it is missing" }],
+  "unmeasured": [{ "name": "specular height", "reason": "gloss covers 2 to 14 per cent of the columns" }],
+  "notes": ["the top edge is the cervical margin, about a millimetre apical to the free gingival margin"]
+}
+```
+
+## What the app may rely on
+
+- `teeth[].contour` is a closed polygon in image pixels, first point repeated at the end.
+- `teeth[].height.primary_mm` is the number to show. `cross_check_mm` and `spread_mm` are the
+  independent check; when `abs(diff_mm) > spread_mm`, `flagged` is true and the tooth must be shown
+  flagged. A flag is never corrected silently.
+- `pairs[].proposal` is the point of the response, not decoration: a number without a proposed
+  correction is half the product. When a pair disagrees, the app says so and shows the proposal.
+- `margin.columns` must add up to the span width plus one, and the app may draw provenance from
+  `margin.curve` plus the per-column source labels in `margin.columns` order if `return_curves` asked
+  for them.
+- `excluded` and `unmeasured` must be shown. A missing tooth is named, never dropped.
+
+## Errors
+
+| Status | Body | When |
+|---|---|---|
+| 400 | `{error: "no_image"}` | no image or unreadable bytes |
+| 422 | `{error: "nothing_measured", unmeasured: [...]}` | the image was readable and nothing could be measured |
+| 503 | `{error: "engine_unavailable"}` | the engine behind the seam is down |
+
+## Versioning
+
+`api_version` is `MAJOR.MINOR.PATCH`. Additive fields are a MINOR bump and the app must ignore fields
+it does not know. A field's meaning never changes inside a major version. Removing a field or changing
+its meaning is a new path, `/api/v2/contour`, and v1 keeps answering until the app has moved.
+
+The engine's own version is separate and lives in `engine.version`. Swapping the chain for a model is
+not an API change: same request, same response, different `engine`.
+
+## Training labels
+
+The same response is the label record. A label set written from this API carries, per tooth, the
+contour, the margin curve with its per-column provenance, the height with its estimator, and the pair
+verdict with its proposal. The judgement is part of the label: a model trained only on the contour
+learns to draw, and a model trained on the contour plus the pair verdict learns the thing he actually
+wants, which is to be told that these two should match and by how much they do not.

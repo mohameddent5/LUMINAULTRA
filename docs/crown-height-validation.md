@@ -230,11 +230,17 @@ statement.
 
 The substitution gives the pair a check it did not have before. A near mirror pair should read a near
 mirror height, and the pairs read 9.20 against 9.96, 9.03 against 9.79, and 9.22 against 9.97, so
-the left tooth of each pair reads 0.76 to 0.78 mm shorter. The paper cross-check for the same pairs
-reads 9.76 against 9.58, a 0.18 mm asymmetry. The plate does show the left central's gingiva sitting
-more coronally, so the asymmetry is in the photograph rather than introduced by the mirror; it is
-flagged and not corrected, and it is the strongest reason not to take either member of a pair as the
-reference for the other's height.
+the left tooth of each pair reads 0.76 to 0.78 mm shorter.
+
+That repetition is a repeatability result, not three cases. c4278a6f, ex5x and ex6x are one mouth
+processed three ways, so the sample here is n = 1 mouth and 3 processing paths, not n = 3 patients
+and not three independent observations of an asymmetry. What it says is that the estimator returns
+the same pair gap to within 0.02 mm through three different plates of the same mouth, which is the
+stronger claim of the two, and it says nothing about how common that gap is. The paper cross-check
+for the same pairs reads 9.76 against 9.58, a 0.18 mm asymmetry, and the plate does show the left
+central's gingiva sitting more coronally, so the gap is in the photograph rather than introduced by
+the mirror. It is flagged and not corrected, it is not evidence about any other mouth, and it is the
+strongest reason not to take either member of a pair as the reference for the other's height.
 
 Checked against the photograph rather than against another model: on four columns of c4278a6f the
 drawn margin row sits within 3 to 5 px (0.08 to 0.13 mm) of the saturation midpoint between the gum
