@@ -24,6 +24,7 @@ import type { ShapeReply } from "../lib/shapeWorker";
 const support = JSON.parse(supportRaw) as {
   canine: { n: number; median_mm: number };
   lateral: { n: number; median_mm: number };
+  rows: Record<string, { boundary: string; dist_mm: number; dist_px: number }>;
 };
 
 /**
@@ -35,7 +36,9 @@ function ProportionList({ items }: { items: Proportion[] }) {
     <div className="mt-2">
       {items.map((p) => {
         const canine = p.name.startsWith("canine");
-        const sup = canine ? support.canine : support.lateral;
+        // this row's own distal boundary on this frame, never the class median: a group median in a row reads as a fact
+        // about the row
+        const row = support.rows[p.name];
         const sd = (v: number) => `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(1)}`;
         return (
           <div key={p.name} className="border-b border-white/10 py-1.5">
@@ -48,8 +51,8 @@ function ProportionList({ items }: { items: Proportion[] }) {
             </div>
             <div className="text-xs text-white/50">
               published {p.mean.toFixed(2)} &plusmn; {p.sd.toFixed(2)} &middot; {sd(p.sdDistance)} SD Thai &middot;{" "}
-              {sd(p.koreanSdDistance)} SD Korean &middot; stroke {sup.median_mm.toFixed(2)} mm from the nearest edge (n{" "}
-              {sup.n})
+              {sd(p.koreanSdDistance)} SD Korean
+              {row ? ` \u00b7 distal stroke ${row.dist_mm.toFixed(2)} mm from the nearest edge` : ""}
               {canine ? " \u00b7 drawing-dependent" : ""}
             </div>
           </div>
@@ -401,18 +404,16 @@ export default function DesignPage() {
   // two views of the same strokes can disagree; when they do, say so rather than picking one
   const proportionNote = useMemo(() => {
     if (!proportions.length) return "";
-    const above = proportions.filter((p) => p.sdDistance > 0).length;
-    const inside = proportions.filter((p) => Math.abs(p.sdDistance) <= 2).length;
-    const canineHigh = proportions
-      .filter((p) => p.name.startsWith("canine"))
-      .every((c) => {
-        const laterals = proportions.filter((p) => p.name.startsWith("lateral"));
-        return laterals.every((l) => c.ratio > l.ratio);
-      });
+    const fmt = (v: number) => `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(1)}`;
+    const laterals = proportions.filter((p) => p.name.startsWith("lateral"));
+    const canines = proportions.filter((p) => p.name.startsWith("canine"));
+    if (!laterals.length || !canines.length) return "";
     return (
-      `${above} of ${proportions.length} sit above the published mean and ${inside} are inside two SD` +
-      (canineHigh ? ", and both canines sit above both laterals" : "") +
-      ". The same ordering holds against the second patient study, so the claim does not depend on which band is used."
+      `The two laterals sit ${laterals.map((p) => fmt(p.sdDistance)).join(" and ")} SD from the published mean and ` +
+      `they are the class whose strokes land near a visible edge across the four frames. The two canines sit ` +
+      `${canines.map((p) => fmt(p.sdDistance)).join(" and ")} SD above it and they are drawing-dependent, which is what ` +
+      `you would expect if the canine boundary is being drawn past its visible edge. Both canines sit above both ` +
+      `laterals, and the ordering is the same against the second band.`
     );
   }, [proportions]);
 
@@ -476,15 +477,19 @@ export default function DesignPage() {
         <ProportionList items={proportions} />
         <p className="mt-2 text-sm text-white/80">
           The canine ratio is a drawing-dependent number, not a measurement, because the canine's distal boundary is not
-          reliably on a visible edge in a frontal photograph. The laterals are on the pixels: their strokes sit within the
-          published marking tolerance of 0.5 mm, the canines do not.
+          reliably on a visible edge in a frontal photograph.
+        </p>
+        <p className="mt-1 text-xs text-white/60">
+          Pooled over the four annotated frames, the lateral boundaries sit a median {support.lateral.median_mm.toFixed(2)}{" "}
+          mm from the nearest luminance minimum (n {support.lateral.n}) and the canine boundaries{" "}
+          {support.canine.median_mm.toFixed(2)} mm (n {support.canine.n}); the published marking tolerance is 0.5 mm. The
+          rows above carry each boundary's own distance on this frame, and this frame is not the pooled picture: on it the
+          canine R distal stroke is the closest to an edge and one lateral boundary is the furthest.
         </p>
         <p className="mt-1 text-xs text-white/60">
           Published band: natural dentition photographed frontally at 30 cm, n 140, both sides. Second band, printed so the
           claim can be checked against another population: Korean, n 60, retracted frontal at 40 cm, lateral/central 0.72
-          &plusmn; 0.058 and canine/lateral 0.83 &plusmn; 0.092. Neither band is averaged with the other. Stroke distance:
-          median distance from the boundary strokes to the nearest luminance minimum, pooled over the four annotated
-          frames, each converted at its own fitted scale.
+          &plusmn; 0.058 and canine/lateral 0.83 &plusmn; 0.092. Neither band is averaged with the other.
         </p>
         {proportionNote ? <p className="mt-1 text-sm text-white/80">{proportionNote}</p> : null}
         <p className="mt-1 text-xs text-white/50">

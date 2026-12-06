@@ -40,9 +40,22 @@ def pooled(group):
 
 canine = [r for r in rows if r["label"].startswith("canine")]
 lateral = [r for r in rows if r["label"].startswith("lateral")]
+# the fixture view's four rows are the wide frame's, so each row carries the distance of its own distal boundary on that
+# frame: the outer wall of the tooth named first, which is the boundary that sets the numerator of the ratio
+WIDE_ROWS = {"lateral L / central L": "canine L/lateral L",
+             "lateral R / central R": "lateral R/canine R",
+             "canine L / lateral L": "canine L distal",
+             "canine R / lateral R": "canine R distal"}
+rows_out = {}
+for ratio, label in WIDE_ROWS.items():
+    hit = [r for r in rows if r["frame"] == "wide" and r["label"] == label]
+    if hit:
+        rows_out[ratio] = {"boundary": label, "dist_mm": hit[0]["a_dist_mm"], "dist_px": hit[0]["a_dist"]}
+
 out = {"source": "script/silhouette.py on the four annotated frames; mm = px / k, k being px per mm",
        "marking_tolerance_mm": 0.5,
-       "canine": pooled(canine), "lateral": pooled(lateral)}
+       "canine": pooled(canine), "lateral": pooled(lateral),
+       "rows": rows_out}
 print(json.dumps(out, indent=1))
 with open("shared/fixtures/silhouette-support.json", "w") as f:
     json.dump(out, f, indent=1)

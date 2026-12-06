@@ -14,5 +14,27 @@
   "min_mm": 0.148,
   "max_mm": 1.223,
   "within_5px": 2
+ },
+ "rows": {
+  "lateral L / central L": {
+   "boundary": "canine L/lateral L",
+   "dist_mm": 0.815,
+   "dist_px": 16
+  },
+  "lateral R / central R": {
+   "boundary": "lateral R/canine R",
+   "dist_mm": 1.223,
+   "dist_px": 24
+  },
+  "canine L / lateral L": {
+   "boundary": "canine L distal",
+   "dist_mm": 0.611,
+   "dist_px": 12
+  },
+  "canine R / lateral R": {
+   "boundary": "canine R distal",
+   "dist_mm": 0.255,
+   "dist_px": 5
+  }
  }
 }
