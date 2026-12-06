@@ -18,7 +18,7 @@
  *
  * Pure functions only: no DOM, no canvas.
  */
-import { SIX_MM, anySubset } from "./shapeSelect";
+import { SIX_MM, SMALLEST_MM, anySubset } from "./shapeSelect";
 
 export const CENTRAL_W_MM = 9.0;
 export const W_OVER_H = 0.78;
@@ -318,47 +318,32 @@ export function detectBoundaries(
    * number again, and it does not care whether the crowns are separated or merged.
    */
   const readBandOf = (m2: Uint8Array): Detect | null => {
-    const rowCnt = new Float32Array(sh);
-    for (let y = 0; y < sh; y++) {
-      let c = 0;
-      for (let x = 0; x < sw; x++) c += m2[y * sw + x];
-      rowCnt[y] = c;
-    }
-    const rowCut = otsuCut(rowCnt);
-    let bestY0 = 0;
-    let bestY1 = -1;
-    let runY0 = -1;
-    for (let y = 0; y <= sh; y++) {
-      const on = y < sh && rowCnt[y] > rowCut;
-      if (on && runY0 < 0) runY0 = y;
-      if (!on && runY0 >= 0) {
-        if (y - runY0 > bestY1 - bestY0) {
-          bestY0 = runY0;
-          bestY1 = y;
-        }
-        runY0 = -1;
-      }
-    }
-    if (bestY1 - bestY0 < 3) return null;
-    const y0Px = bestY0 * step;
-    const y1Px = Math.min(height, bestY1 * step);
-    const bandH = y1Px - y0Px;
-    if (bandH < height * 0.02) return null;
-    // the columns of the band: enamel present in this column anywhere in the band rows
-    const colOn: boolean[] = [];
+    // The crown's own vertical extent, column by column. A row projection lands on the brightest rows - the incisal edge
+    // on a bright photograph - and collapses the band to a strip, which put 9 px gaps into the candidates on the first
+    // attempt. The top and the bottom of the enamel in each column are what the frame itself says a crown's height is.
+    const tops: number[] = [];
+    const bots: number[] = [];
     for (let x = 0; x < sw; x++) {
-      let on = false;
-      for (let y = bestY0; y < bestY1; y++) if (m2[y * sw + x]) {
-        on = true;
-        break;
+      let t = -1;
+      let b = -1;
+      for (let y = 0; y < sh; y++) {
+        if (!m2[y * sw + x]) continue;
+        if (t < 0) t = y;
+        b = y;
       }
-      colOn.push(on);
+      tops.push(t);
+      bots.push(b);
     }
+    const heights = tops.map((t, x) => (t >= 0 ? (bots[x] - t + 1) * step : 0)).filter((h) => h > 0);
+    if (!heights.length) return null;
+    const crownH = median(heights);
+    if (!(crownH > 10)) return null;
+    // the columns of the band: the longest run of columns that carry enamel
     let cx0 = 0;
     let cx1 = -1;
     let rx = -1;
     for (let x = 0; x <= sw; x++) {
-      const on = x < sw && colOn[x];
+      const on = x < sw && tops[x] >= 0;
       if (on && rx < 0) rx = x;
       if (!on && rx >= 0) {
         if (x - rx > cx1 - cx0) {
@@ -369,29 +354,46 @@ export function detectBoundaries(
       }
     }
     if (cx1 - cx0 < 4) return null;
-    // the profile: the median luminance of this column over the band rows, at full resolution. A contact is a dark
-    // column running most of the crown's height, which is exactly what the median over the band picks up.
-    const x0Px = cx0 * step;
-    const x1Px = Math.min(width, cx1 * step);
+    // the profile: the median luminance of each column over that column's own enamel, cut at one crown height so that a
+    // lower row of teeth cannot stretch the band. A contact is a dark column running most of the crown's height.
     const prof: number[] = [];
-    for (let x = x0Px; x < x1Px; x++) {
+    let y0Px = Infinity;
+    let y1Px = -Infinity;
+    for (let gx = cx0; gx < cx1; gx++) {
+      const t = tops[gx];
+      const b = Math.min(bots[gx], t + Math.round(crownH / step) - 1);
+      const ya = t * step;
+      const yb = Math.min(height, (b + 1) * step);
+      if (ya < y0Px) y0Px = ya;
+      if (yb > y1Px) y1Px = yb;
       const vals: number[] = [];
-      for (let y = y0Px; y < y1Px; y += 2) vals.push(lum[y * width + x]);
+      for (let x = gx * step; x < Math.min(width, (gx + 1) * step); x++) {
+        for (let y = ya; y < yb; y += 2) vals.push(lum[y * width + x]);
+      }
       prof.push(median(vals));
     }
     const sm = smooth3(prof);
     const nCol = sm.length;
     if (nCol < 8) return null;
-    const minSep = (MIN_SEP_PER_HEIGHT * bandH) / 1;
+    // Two contacts cannot be closer than the papers' narrowest tooth at the largest scale this frame allows: the six
+    // anteriors cannot be wider than the frame, so k <= width / 48 mm, and 6.5 mm at that k is the floor in pixels.
+    // The floor is the papers' narrowest tooth at the largest scale the band allows: six anteriors are 48 mm across and
+    // cannot be wider than the band, so k <= band width / 48 mm and 6.5 mm at that k is the closest two contacts can be.
+    const minSep = (SMALLEST_MM * (cx1 - cx0)) / SIX_MM;
     const valleys: number[] = [];
     for (let i = 1; i + 1 < nCol; i++) {
       if (sm[i] <= sm[i - 1] && sm[i] <= sm[i + 1] && (sm[i] < sm[i - 1] || sm[i] < sm[i + 1])) valleys.push(i);
     }
     valleys.sort((a, b) => sm[a] - sm[b]);
-    const kept: number[] = [];
+    // The band's two ends are candidates like any other: on a wide view the band covers more than the six anteriors, so
+    // which seven boundaries carry the front six is the fit's decision, not this stage's. The floor applies between all
+    // of them, ends included, and the ends are kept first because they are the crown outlines.
+    const kept: number[] = [0, nCol - 1];
     for (const v of valleys) if (kept.every((k) => Math.abs(k - v) >= minSep)) kept.push(v);
     kept.sort((a, b) => a - b);
-    const all = [x0Px, ...kept.map((i) => x0Px + i), x1Px];
+    const x0Px = cx0 * step;
+    const x1Px = Math.min(width, cx1 * step);
+    const all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
     const bounds: number[] = [];
     for (const x of all) if (!bounds.length || x - bounds[bounds.length - 1] >= 3) bounds.push(x);
     const teeth: DetectTooth[] = [];
@@ -407,10 +409,10 @@ export function detectBoundaries(
       six: [],
       weak: [],
       unplaceable: [],
-      heightPx: bandH,
+      heightPx: crownH,
       note,
       maskSmall: { w: sw, h: sh, step, data: m2 },
-      debug: { lCut: rowCut, yCut: bandH, blobs: 0, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: [], innerDrops: [] },
+      debug: { lCut: crownH, yCut: minSep, blobs: 0, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: [], innerDrops: [] },
     };
   };
   const readBand = (): Detect | null => {
