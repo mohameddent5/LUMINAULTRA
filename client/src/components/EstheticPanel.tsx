@@ -224,10 +224,10 @@ export function buildPanel(spans: { x0: number; x1: number }[], top: number[], b
 }
 
 const DOT: Record<PanelStatus, string> = {
-  green: "bg-emerald-400",
-  amber: "bg-amber-400",
-  na: "bg-white/25",
-  comparison: "bg-white/40",
+  green: "#34d399",
+  amber: "#fbbf24",
+  na: "rgba(255,255,255,0.25)",
+  comparison: "rgba(255,255,255,0.45)",
 };
 
 export default function EstheticPanel({ data }: { data: PanelData }) {
@@ -242,25 +242,25 @@ export default function EstheticPanel({ data }: { data: PanelData }) {
 
   const Row = ({ row }: { row: PanelRow }) => (
     <li className="flex items-start gap-3 py-2.5" data-testid={`row-${row.id}`}>
-      <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${DOT[row.status]}`} aria-hidden="true" />
+      <span style={{ marginTop: 6, height: 11, width: 11, flexShrink: 0, borderRadius: 999, background: DOT[row.status] }} aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] leading-tight text-white">{row.label}</span>
-        <span className="block text-[11px] leading-tight text-white/45">{row.limit}</span>
+        <span style={{ display: "block", fontSize: 15, lineHeight: 1.25, color: "#ffffff" }}>{row.label}</span>
+        <span style={{ display: "block", fontSize: 11, lineHeight: 1.25, color: "rgba(255,255,255,0.45)" }}>{row.limit}</span>
       </span>
-      <span className={`shrink-0 text-[15px] font-semibold ${row.status === "na" ? "text-white/40" : "text-white"}`}>
+      <span style={{ flexShrink: 0, fontSize: 15, fontWeight: 600, color: row.status === "na" ? "rgba(255,255,255,0.4)" : "#ffffff" }}>
         {row.value}
       </span>
     </li>
   );
 
   return (
-    <section className="w-full max-w-[520px] rounded-xl bg-[#161b21] p-6 text-white" data-testid="esthetic-panel">
-      <header className="mb-1">
-        <h2 className="text-2xl font-semibold tracking-tight">Esthetic analysis</h2>
-        <p className="mt-1 text-[12px] text-white/45">
+    <section style={{ width: "100%", maxWidth: 560, borderRadius: 12, background: "#161b21", padding: 24, color: "#ffffff" }} data-testid="esthetic-panel">
+      <div style={{ marginBottom: 4 }}>
+        <div style={{ fontSize: 24, fontWeight: 600, color: "#ffffff", margin: 0, background: "transparent", lineHeight: 1.2 }}>Esthetic analysis</div>
+        <p style={{ marginTop: 4, fontSize: 12, color: "rgba(255,255,255,0.55)", background: "transparent" }}>
           frontal retracted view · {data.toothCount} teeth measured · {data.identifiedCount} identified
         </p>
-      </header>
+      </div>
 
       {data.refused && (
         <div className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 p-3" data-testid="row-refused">
@@ -273,25 +273,25 @@ export default function EstheticPanel({ data }: { data: PanelData }) {
       )}
 
       <div className="mt-4">
-        <h3 className="text-[11px] font-semibold tracking-wider text-white/40">DESIGN TARGETS</h3>
+        <h3 style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", color: "rgba(255,255,255,0.4)" }}>DESIGN TARGETS</h3>
         <ul className="divide-y divide-white/5">{groups.target.map((r) => <Row key={r.id} row={r} />)}</ul>
       </div>
 
       <div className="mt-4">
-        <h3 className="text-[11px] font-semibold tracking-wider text-white/40">READOUTS</h3>
+        <h3 style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", color: "rgba(255,255,255,0.4)" }}>READOUTS</h3>
         <ul className="divide-y divide-white/5">{groups.readout.map((r) => <Row key={r.id} row={r} />)}</ul>
       </div>
 
       <div className="mt-4">
-        <h3 className="text-[11px] font-semibold tracking-wider text-white/40">COMPARISON ONLY</h3>
+        <h3 style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", color: "rgba(255,255,255,0.4)" }}>COMPARISON ONLY</h3>
         <ul className="divide-y divide-white/5">{groups.comparison.map((r) => <Row key={r.id} row={r} />)}</ul>
       </div>
 
-      <footer className="mt-5 border-t border-white/10 pt-3">
-        <h3 className="text-[11px] font-semibold tracking-wider text-amber-400">CALIBRATION</h3>
-        <p className="mt-1 text-[12px] leading-snug text-white/70">{data.calibration}</p>
-        <p className="mt-2 text-[11px] text-white/40">Class sequence {data.classSequence} · green within limits, amber outside ideal, grey comparison only, n/a not measurable on this frame.</p>
-      </footer>
+      <div style={{ marginTop: 20, borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 12 }}>
+        <h3 style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", color: "#fbbf24" }}>CALIBRATION</h3>
+        <p style={{ marginTop: 4, fontSize: 12, lineHeight: 1.35, color: "rgba(255,255,255,0.75)" }}>{data.calibration}</p>
+        <p style={{ marginTop: 8, fontSize: 11, color: "rgba(255,255,255,0.45)" }}>Class sequence {data.classSequence} · green within limits, amber outside ideal, grey comparison only, n/a not measurable on this frame.</p>
+      </div>
     </section>
   );
 }

@@ -25,7 +25,8 @@ function parseList(value: string | null): number[] | null {
 
 export default function Esthetic() {
   const data = useMemo(() => {
-    const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+    const fromHash = window.location.hash.split("?")[1];
+    const params = new URLSearchParams(fromHash ?? window.location.search.replace(/^\?/, ""));
     const w = parseList(params.get("w")) ?? EXAMPLE.w;
     const t = parseList(params.get("t")) ?? EXAMPLE.t;
     const b = parseList(params.get("b")) ?? EXAMPLE.b;
@@ -37,8 +38,8 @@ export default function Esthetic() {
     <div className="min-h-[70vh] w-full bg-[#0f1317] px-6 py-10">
       <div className="mx-auto flex max-w-5xl flex-col gap-6">
         <div>
-          <h1 className="text-lg font-semibold text-white">Esthetic analysis</h1>
-          <p className="mt-1 max-w-[640px] text-[13px] leading-snug text-white/50">
+          <h1 style={{ fontSize: 18, fontWeight: 600, color: "#ffffff", background: "transparent" }}>Esthetic analysis</h1>
+          <p style={{ marginTop: 6, maxWidth: 640, fontSize: 13, lineHeight: 1.4, color: "rgba(255,255,255,0.55)" }}>
             Every value below is measured from the row, and every millimetre carries the calibration that
             produced it. A row whose input is missing reads n/a with the reason instead of a plausible number.
           </p>
