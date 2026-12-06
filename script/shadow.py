@@ -196,7 +196,9 @@ def locate(clean, top, bot, min_spacing=40):
             continue
         if cands and x - cands[-1]["x"] <= min_spacing:
             if combined[x] > cands[-1]["score"]:
-                cands[-1] = {"x": x, "score": float(combined[x])}
+                cands[-1] = {"x": x, "score": float(combined[x]),
+                             "shadow": float(sh[x] / (s95 + 1e-9)),
+                             "mask": float(np.clip(prom[x], 0, None) / (p95 + 1e-9))}
             continue
         cands.append({"x": x, "score": float(combined[x]),
                       "shadow": float(sh[x] / (s95 + 1e-9)),
@@ -243,3 +245,83 @@ def midline_between(clean, top, bot, x0, x1):
         if best is None or c > best[0]:
             best = (c, m)
     return best
+
+
+def verdict(clean, top, bot, min_spacing=40, tol=14):
+    """Run each signal as its own locator and let them agree, or refuse and name the disagreement.
+
+    The instruction this implements: where the two signals disagree the output is the refusal with the
+    disagreement named, not the average of two opinions. A contact both signals place is reported as
+    agreed; a contact only one signal places is reported with the signal that placed it and its x; the
+    midline is reported only when the two chains agree on the same outermost contacts, because the
+    midline is computed from them.
+    """
+    from enamel_band import enamel_mask
+    prof = profile(clean, top, bot)
+    if prof is None:
+        return {"verdict": "refuse", "reason": "band too short to score"}
+    em = enamel_mask(clean)
+    band = em[top:bot + 1, :]
+    thick = medf(band.sum(axis=0).astype(float), 5)
+    W = len(thick)
+    prom = np.zeros(W)
+    for x in range(60, W - 60):
+        lm = thick[max(0, x - 55):x - 10].max()
+        rm = thick[x + 10:x + 55].max()
+        prom[x] = min(lm, rm) - thick[x]
+
+    def chain_of(score):
+        cands = []
+        for x in range(60, W - 60):
+            if score[x] <= 0:
+                continue
+            if score[x] != score[max(0, x - min_spacing // 2):x + min_spacing // 2 + 1].max():
+                continue
+            if cands and x - cands[-1]["x"] <= min_spacing:
+                if score[x] > cands[-1]["score"]:
+                    cands[-1] = {"x": x, "score": float(score[x])}
+                continue
+            cands.append({"x": x, "score": float(score[x])})
+        if cands:
+            hi = max(c["score"] for c in cands)
+            cands = [c for c in cands if c["score"] >= 0.15 * hi]
+        return _dp_chain(cands)
+
+    sh = prof["score"]
+    s95 = np.percentile(sh[sh > 0], 95) if (sh > 0).any() else 1.0
+    pc = np.clip(prom, 0, None)
+    p95 = np.percentile(pc[pc > 0], 95) if (pc > 0).any() else 1.0
+    a = chain_of(sh / (s95 + 1e-9))
+    b = chain_of(pc / (p95 + 1e-9))
+    agreed, shadow_only = [], []
+    for c in a:
+        if any(abs(c["x"] - d["x"]) <= tol for d in b):
+            agreed.append(c["x"])
+        else:
+            shadow_only.append(c["x"])
+    mask_only = [d["x"] for d in b if not any(abs(d["x"] - c["x"]) <= tol for c in a)]
+    out = {"shadow": [c["x"] for c in a], "mask": [d["x"] for d in b],
+           "agreed": agreed, "shadow_only": shadow_only, "mask_only": mask_only}
+    if len(agreed) < 3:
+        out.update({"verdict": "refuse",
+                    "reason": ("the two signals place only %d contacts in common, and three are needed to "
+                               "anchor a ladder" % len(agreed))})
+        return out
+    if shadow_only or mask_only:
+        parts = []
+        if shadow_only:
+            parts.append("the shadow places %s and the enamel thickness does not"
+                         % ", ".join(str(x) for x in shadow_only))
+        if mask_only:
+            parts.append("the enamel thickness places %s and the shadow does not"
+                         % ", ".join(str(x) for x in mask_only))
+        out.update({"verdict": "refuse",
+                    "reason": "the two signals agree on %s but disagree elsewhere: %s"
+                              % (", ".join(str(x) for x in agreed), "; ".join(parts))})
+        return out
+    lo, hi = min(agreed), max(agreed)
+    mid = midline_between(clean, top, bot, lo, hi)
+    out.update({"verdict": "accept", "contacts": agreed,
+                "midline": (None if mid is None else {"x": mid[1], "correlation": round(mid[0], 3)}),
+                "reason": "both signals place the same %d contacts" % len(agreed)})
+    return out

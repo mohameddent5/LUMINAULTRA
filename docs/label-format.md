@@ -210,3 +210,48 @@ plate, 1 px from the truth, and wrong on all three phone frames, because there t
 cheek and beard and his smile is canted, so the axis of symmetry of the band is not the dental
 midline. It is usable where the crowns are the dominant content of the band and not otherwise, and
 that is the same regime boundary the whole chain has: close-up yes, portrait no.
+
+## The band as a tooth-coloured region, and where it works (2026-12-06)
+
+`script/tooth_region.py` defines the band by colour and connectivity rather than by rows: per pixel
+high value, low saturation, hue in the white-to-yellow range; the largest connected component's
+bounding box is the band. The saturation and value cuts are this frame's own percentiles.
+
+    plate c4278a6f   accepted  coverage 21.5 percent  largest region 76 percent  border 0.00  bbox 268-922 x 176-501
+    image-0affac0a   refused   coverage 1.6 percent   purity 0.35
+    image-b78b9292   refused   coverage 0.7 percent   purity 0.13
+    image-de2975e7   refused   coverage 12.7 percent  purity 0.60, largest region a bright corner
+    image-d3384b8b   refused   coverage 1.4 percent   purity 0.34
+    image-e8bf96e4   refused   coverage 0.6 percent   purity 0.11, largest region the bottom edge
+    image-5a6a0b05   refused   coverage 0.8 percent   purity 0.21, largest region the bottom-left corner
+
+So colour plus connectivity works where the crowns fill the frame and fails where the frame carries the
+face, which is the same operating boundary the row band had, and the difference is that this one refuses
+instead of returning a forehead. The cause is the normalisation, not the colour test: the cuts are the
+whole frame's percentiles, and on his frames beard, skin and shadow dominate, so the 35th percentile of
+saturation sits low and the tooth test becomes far stricter than enamel needs. The frame's photometry is
+not the mouth's photometry. A mouth-sized region for the cuts, or absolute cuts in a colour space where
+low saturation and a white-to-yellow hue are physical, are the two candidate fixes, neither measured yet.
+
+## What his four frames can and cannot say about his precision (2026-12-06)
+
+Central crown height over width, per frame, nothing pooled: 0affac0a 1.047 and 1.044; b78b9292 0.996
+and 0.397; de2975e7 0.705 and 0.453; 5a6a0b05 0.831 and 0.981. The 0.397 is a 119.5 px wide tooth
+given a 47.5 px height, and his two centrals inside one frame agree to 0.003, so the spread is the
+reader pairing his red segment to the wrong cyan segment where the incisal line is partly drawn, not
+his hand. Crown height repeatability therefore cannot be estimated from these frames.
+
+Tooth width as a fraction of the frame's widest tooth repeats to about 2 percent on the first tooth and
+9 percent on the second (5a6a0b05 0.451, 0.730, 0.991, 1.000 against de2975e7 0.449, 0.667, 0.573,
+1.000). The central-to-central ratio is 1.41, 1.12, 1.50 and 1.01 across the four frames, and the
+interval count changes with distance (six, five, four, four), so stroke pairing is the dominant error.
+The contact tolerance stays at about 10 px, and it cannot be sharpened across frames until the pairing
+is fixed.
+
+Locator on the fourth frame, band from his own ink rows: contacts 181, 265, 346, 455, 562, 638, 686, 739
+against his 225, 275.5, 354, 460.5, 568, so 4 of 5 inside 12 px and the miss is his 225 found at 265.
+Midline 320 at correlation 0.658, wrong against his 460.5.
+
+Bug fixed the same run: the thinning step rebuilt a candidate without its two per-signal scores, which
+raised as soon as two candidates fell inside the minimum spacing. It fires only on a crowded frame, and
+the fourth frame is one; the four earlier frames are unchanged by the fix.
