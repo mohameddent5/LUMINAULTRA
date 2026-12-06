@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import supportRaw from "../../../shared/fixtures/silhouette-support.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
@@ -129,9 +129,13 @@ function incrementLabel(t: Tooth): string {
  * The four states are distinct on purpose. No strokes found is not the same as too few boundaries, which is not the
  * same as no arrangement fitting the papers' table, and none of them is a measurement.
  */
-function FramePanel() {
+function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search: Search) => void }) {
   const [frame, setFrame] = useState<LoadedFrame | null>(null);
   const [search, setSearch] = useState<Search>({ busy: false, reply: null, error: null });
+  // one source for the two panels: the protocol panel reads the same frame and the same worker reply
+  useEffect(() => {
+    onState?.(frame, search);
+  }, [frame, search, onState]);
   const worker = useRef<Worker | null>(null);
   const reqId = useRef(0);
 
@@ -409,12 +413,170 @@ function FramePanel() {
   );
 }
 
+/**
+ * Coverage: does this frame carry all six upper anteriors with BOTH canine boundaries inside it?
+ *
+ * This is the rule docs/capture-guide.md states, and it is deliberately a question about coverage rather than about
+ * closeness. A complete six-tooth assignment means seven boundary columns are in the frame. A partial run of the
+ * profile means the frame holds some of the arch and the run tells us which teeth, because the fit reports which part
+ * of the profile it matched. Neither state is a measurement of the whole smile.
+ */
+type Coverage = {
+  state: "none" | "complete" | "partial" | "failed";
+  present: number[];
+  columns: number | null;
+  frameWidth: number | null;
+  candidates: number;
+};
+
+function coverageOf(frame: LoadedFrame | null, reply: ShapeReply | null): Coverage {
+  if (!frame) return { state: "none", present: [], columns: null, frameWidth: null, candidates: 0 };
+  const candidates = frame.candidates.length;
+  if (reply?.best) {
+    return { state: "complete", present: [0, 1, 2, 3, 4, 5], columns: reply.best.boundaries.length, frameWidth: frame.width, candidates };
+  }
+  const part = reply?.partial;
+  if (part && part.measured > 0) {
+    const present: number[] = [];
+    for (let i = 0; i < part.measured; i++) present.push(part.profileFrom + i);
+    return { state: "partial", present, columns: part.boundaries.length, frameWidth: frame.width, candidates };
+  }
+  return { state: "failed", present: [], columns: null, frameWidth: frame.width, candidates };
+}
+
+function toothName(i: number): string {
+  return `${SIX[i]} ${i < 3 ? "L" : "R"}`;
+}
+
+/** the frames a case needs, in the order they are taken, each with the one thing that makes it usable */
+const SEQUENCE = [
+  {
+    n: 1,
+    frame: "Full face, wide smile",
+    usable: "eyes to chin in frame, camera level with the mouth",
+    job: "facial reference lines, midline and smile line; not where widths are measured",
+  },
+  {
+    n: 2,
+    frame: "Full face, at rest",
+    usable: "same distance and angle as frame 1, so the two can be compared",
+    job: "rest position and incisal display",
+  },
+  {
+    n: 3,
+    frame: "Retracted frontal, teeth slightly parted",
+    usable: "all six upper anteriors with both canine boundaries inside the frame",
+    job: "canine mesiodistal width is defined here; the ratios are measured from the smile frame",
+  },
+];
+
+function CaptureProtocol({ frame, search }: { frame: LoadedFrame | null; search: Search }) {
+  const cov = coverageOf(frame, search.reply);
+  const complete = cov.state === "complete";
+  const missing = [0, 1, 2, 3, 4, 5].filter((i) => !cov.present.includes(i));
+  return (
+    <section className="mb-6 rounded border border-white/15 p-3">
+      <h2 className="text-sm font-semibold text-white/80">Capture protocol: does this frame carry all six?</h2>
+
+      {cov.state === "none" ? (
+        <p className="mt-1 text-xs text-white/60">
+          Load a frame above and this panel says whether it carries all six upper anteriors with both canine boundaries
+          inside it. Coverage, not closeness: a frame can be sharp, well lit and still be missing a canine.
+        </p>
+      ) : null}
+
+      {complete ? (
+        <div className="mt-1">
+          <p className="text-sm font-semibold text-emerald-300">Coverage: complete</p>
+          <p className="mt-1 text-xs text-white/70">
+            Seven boundary columns in the frame, six teeth between them: {cov.present.map(toothName).join(", ")}. Both
+            canine boundaries are inside the frame, so the canine width is bounded on both sides on this frame.
+          </p>
+          <p className="mt-1 text-xs text-white/50">
+            {cov.candidates} candidate columns were read from the strokes; the assignment used seven of them. Coverage
+            says the teeth are in the frame. It does not say the assignment is unique - the search above found several
+            that fit.
+          </p>
+        </div>
+      ) : null}
+
+      {cov.state === "partial" ? (
+        <div className="mt-1">
+          <p className="text-sm font-semibold text-amber-300">Coverage: incomplete</p>
+          <p className="mt-1 text-xs text-white/70">
+            This frame carries {cov.present.length} of the six upper anteriors: {cov.present.map(toothName).join(", ")}.
+            Missing: {missing.map(toothName).join(", ")}.
+          </p>
+          <ul className="mt-1 list-disc pl-5 text-xs text-white/60">
+            {missing.map((i) => {
+              const adjacentToRun = cov.present.includes(i + 1) || cov.present.includes(i - 1);
+              return (
+                <li key={i}>
+                  {toothName(i)}:{" "}
+                  {adjacentToRun
+                    ? "one contact is in the frame, the contact on its far side is outside it"
+                    : "both of its contacts are outside the frame"}
+                  .
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-sm text-amber-200">
+            A frame that does not carry all six does not get a six-tooth width table. Move back, or take the frame again
+            with the whole smile inside it, until both canine boundaries are in view.
+          </p>
+        </div>
+      ) : null}
+
+      {cov.state === "failed" ? (
+        <div className="mt-1">
+          <p className="text-sm font-semibold text-amber-300">Coverage: failed</p>
+          <p className="mt-1 text-xs text-white/70">
+            {cov.candidates} candidate columns were read from the strokes and no run of them matched the published
+            profile at a scale this frame allows, so the app cannot say which teeth are present. Nothing here is a
+            measurement.
+          </p>
+          <p className="mt-2 text-sm text-amber-200">
+            Check that the frame has all six upper anteriors with both canine boundaries inside it, that the strokes are
+            in the colour this page reads, and that the camera was square to the mouth. Then load it again.
+          </p>
+        </div>
+      ) : null}
+
+      <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-white/50">
+        The frames a case needs, in order
+      </h3>
+      <ol className="mt-1 space-y-2">
+        {SEQUENCE.map((f) => (
+          <li key={f.n} className="border-l border-white/15 pl-2">
+            <p className="text-sm text-white/85">
+              {f.n}. {f.frame}
+            </p>
+            <p className="text-xs text-white/60">Usable when: {f.usable}.</p>
+            <p className="text-xs text-white/45">{f.job}.</p>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-2 text-xs text-white/50">
+        The canines come from frame 3. The ratios come from frame 1. Canine mesiodistal width is defined on a retracted
+        view; on a frontal smile photograph it is an estimate, and no published error band exists for that estimate.
+      </p>
+    </section>
+  );
+}
+
 function sign(v: number): string {
   return `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(2)}`;
 }
 
 export default function DesignPage() {
   const [open, setOpen] = useState(false);
+  const [liveFrame, setLiveFrame] = useState<LoadedFrame | null>(null);
+  const [liveSearch, setLiveSearch] = useState<Search>({ busy: false, reply: null, error: null });
+  const onFrameState = useCallback((f: LoadedFrame | null, s: Search) => {
+    setLiveFrame(f);
+    setLiveSearch(s);
+  }, []);
   const measurable = useMemo(() => spec.teeth.filter((t) => !t.lower_bound), []);
   const withMargin = measurable.filter((t) => (t.margin_mm ?? 0) >= 0);
   const over = measurable.filter((t) => (t.margin_mm ?? 0) < 0);
@@ -442,7 +604,12 @@ export default function DesignPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 text-white/90">
-      {CURATED_ONLY ? null : <FramePanel />}
+      {CURATED_ONLY ? null : (
+        <>
+          <FramePanel onState={onFrameState} />
+          <CaptureProtocol frame={liveFrame} search={liveSearch} />
+        </>
+      )}
       <header className="mb-4">
         {/* the result first, in the largest type: the measurement is the finding, the caveats follow it */}
         <p className="text-2xl font-semibold leading-tight">
