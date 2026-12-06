@@ -22,8 +22,12 @@ const input = JSON.parse(readFileSync(inPath, "utf8")) as {
   top: number[];
   bottom: number[];
   frameWidth?: number;
+  heightsWithheld?: string | null;
 };
-const data = buildPanel(input.spans, input.top, input.bottom, { frameWidth: input.frameWidth });
+const data = buildPanel(input.spans, input.top, input.bottom, {
+  frameWidth: input.frameWidth,
+  heightsWithheld: input.heightsWithheld ?? null,
+});
 writeFileSync(outPath, JSON.stringify(data, null, 1));
 console.log(
   `${data.toothCount} teeth, ${data.identifiedCount} identified, classes ${data.classSequence}, ${data.rows.length} rows${data.refused ? ", row refused: " + data.refuseReason : ""}`,

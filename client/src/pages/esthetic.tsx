@@ -30,8 +30,27 @@ export default function Esthetic() {
     const w = parseList(params.get("w")) ?? EXAMPLE.w;
     const t = parseList(params.get("t")) ?? EXAMPLE.t;
     const b = parseList(params.get("b")) ?? EXAMPLE.b;
-    const spans = w.map((width, i) => ({ x0: i * 1000, x1: i * 1000 + width }));
-    return buildPanel(spans, t, b);
+    // The synthetic layout keeps every span clear of the frame border, so the
+    // geometric frame cut never fires on a row that was not cut by a photograph.
+    // fw= sets the real image width when the caller wants the cut to apply.
+    const BASE = 1000;
+    // x= carries the real pixel spans ("40:252,252:597,..."), which keeps the
+    // distance from the frame border and therefore the geometric cut identical to
+    // the standalone render. Without it the synthetic layout is used.
+    const real = (params.get("x") ?? "")
+      .split(",")
+      .map((pair) => pair.split(":").map((v) => Number(v.trim())))
+      .filter((pair) => pair.length === 2 && pair.every((v) => Number.isFinite(v)));
+    const spans = real.length
+      ? real.map(([x0, x1]) => ({ x0, x1 }))
+      : w.map((width, i) => ({ x0: BASE + i * 1000, x1: BASE + i * 1000 + width }));
+    const syntheticWidth = BASE + (w.length - 1) * 1000 + w[w.length - 1] + BASE;
+    const fw = Number(params.get("fw") ?? "");
+    const frameWidth = Number.isFinite(fw) && fw > 0 ? fw : syntheticWidth;
+    // h=withheld carries a plate whose enamel mask merged, so the panel can say
+    // "heights withheld" in words instead of printing a number or a bare n/a.
+    const withheld = params.get("h") === "withheld" ? "the enamel mask spans the whole row, so no crown height is printed" : null;
+    return buildPanel(spans, t, b, { frameWidth, heightsWithheld: withheld });
   }, []);
 
   return (

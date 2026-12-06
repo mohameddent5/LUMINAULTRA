@@ -34,7 +34,7 @@ ok("a supplied width without pixels is not an anchor", chooseCalibration({ suppl
 // 5. the panel note
 const note = calibrationNote(assumed);
 ok("the note carries the source", /8.5 mm/.test(note), note);
-ok("the note says the millimetres are estimates", /estimate, not a measurement/.test(note), note);
+ok("the note says the widths are estimates and the heights are not", /Widths inherit that assumption/.test(note) && /Heights are measured/.test(note), note);
 const rulerNote = calibrationNote(ruler);
 ok("a measured source is not called an estimate", !/estimate/.test(rulerNote), rulerNote);
 ok("no scale is stated plainly", /withheld/.test(calibrationNote(null)));

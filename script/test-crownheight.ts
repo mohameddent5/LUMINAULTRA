@@ -22,7 +22,8 @@ ok("without a scale no calibration source is claimed", unscaled.calibrationSourc
 // a worn tooth: short crown, wide ratio, flagged, and no ratio printed
 const worn = measuredCrownHeight({ cervicalY: 100, incisalY: 275, widthPx: 170, toothClass: "central", mmPerPx: 0.05 });
 ok("a crown far from the paper expectation is flagged", worn.state === "flag", worn.state);
-ok("a flagged tooth prints no ratio", worn.ratio === null, String(worn.ratio));
+ok("a flagged tooth still prints its measured ratio", worn.ratio !== null, String(worn.ratio));
+ok("the flagged ratio is the measured one, not the paper one", Math.abs((worn.ratio as number) - 170 / 175) < 1e-9, String(worn.ratio));
 ok("a flagged tooth keeps its measured height for the reader", worn.heightPx === 175);
 ok("the flag explains the window it failed", /outside/.test(worn.reason ?? ""), String(worn.reason));
 

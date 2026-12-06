@@ -56,7 +56,11 @@ export interface CrownHeight {
   /** Same height in millimetres, only with a scale. */
   heightMm: number | null;
   widthMm: number | null;
-  /** Width over height. Null when the tooth is flagged or an edge is missing. */
+  /**
+   * Width over height. Kept even when the ratio sits outside the population
+   * window: a measured ratio that disagrees with the norm is a finding, not a
+   * failed computation. Null only when an edge did not measure.
+   */
   ratio: number | null;
   state: HeightState;
   reason: string | null;
@@ -127,13 +131,17 @@ export function measuredCrownHeight(input: CrownHeightInput): CrownHeight {
   const ratio = input.widthPx / heightPx;
 
   if (ratio < window[0] || ratio > window[1]) {
+    // The measurement outranks the prior. The ratio is printed and flagged: a
+    // crown genuinely wider relative to its height than the population norm is a
+    // clinical finding, and withholding it would be the same mistake as printing
+    // the prior and calling it a measurement.
     return {
       heightPx,
       heightMm,
       widthMm,
-      ratio: null,
+      ratio,
       state: "flag",
-      reason: `measured ${ratio.toFixed(2)} width/height sits outside ${window[0].toFixed(2)}-${window[1].toFixed(2)}, twice the deviation of the paper band (${band.basis}), so one of the two edges is wrong and no ratio is printed`,
+      reason: `measured ${ratio.toFixed(2)} width/height sits outside ${window[0].toFixed(2)}-${window[1].toFixed(2)}, twice the deviation of the paper band (${band.basis}); printed and flagged, not withheld`,
       band,
       window,
       calibrationSource,

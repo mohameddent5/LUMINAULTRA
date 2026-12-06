@@ -50,6 +50,8 @@ export interface PanelData {
   flags: string[];
   classSequence: string;
   calibration: string;
+  /** Where each quantity came from, printed with the panel. */
+  sources: string[];
   identity: ToothIdentity;
 }
 
@@ -73,7 +75,7 @@ export function buildPanel(
   spans: { x0: number; x1: number }[],
   top: number[],
   bottom: number[],
-  opts: { frameWidth?: number } = {},
+  opts: { frameWidth?: number; heightsWithheld?: string | null } = {},
 ): PanelData {
   const identity = identifyRow(spans, { frameWidth: opts.frameWidth });
   // A row that spans both arches is refused before anything is measured on it: the
@@ -87,10 +89,11 @@ export function buildPanel(
   const calibration = chooseCalibration({ centralWidthPx: centralPx });
   const mmPerPx = calibration?.mmPerPx ?? null;
 
+  const heightsWithheld = opts.heightsWithheld ?? null;
   const heights = measuredRow(
     spans.map((_, i) => ({
-      cervicalY: refused ? null : top[i] ?? null,
-      incisalY: refused ? null : bottom[i] ?? null,
+      cervicalY: refused || heightsWithheld ? null : top[i] ?? null,
+      incisalY: refused || heightsWithheld ? null : bottom[i] ?? null,
       widthPx: widths[i],
       toothClass: identity.teeth[i]?.toothClass ?? "unknown",
       mmPerPx,
@@ -102,11 +105,25 @@ export function buildPanel(
   const cw = heights[centralIdx[0]]?.ratio != null && heights[centralIdx[1]]?.ratio != null
     ? ((heights[centralIdx[0]].ratio as number) + (heights[centralIdx[1]].ratio as number)) / 2
     : null;
+  // A measured ratio outside the population band is printed and flagged, not
+  // withheld: a crown wider relative to its height than the norm is a finding.
+  // n/a is reserved for a height that did not measure, which is a different thing.
+  const heightMissing = heightsWithheld
+    ? `height withheld: ${heightsWithheld}`
+    : heights[centralIdx[0]]?.heightPx == null || heights[centralIdx[1]]?.heightPx == null
+      ? "height not measured on one central: the gingival margin was not found"
+      : null;
+  const cwPair = ratioPair(
+    heights[centralIdx[0]]?.ratio ?? null,
+    heights[centralIdx[1]]?.ratio ?? null,
+  );
   rows.push({
     id: "central_wl_ratio",
-    label: "Central W/H ratio",
-    value: cw == null ? "n/a" : cw.toFixed(2),
-    limit: "ideal 0.75-0.85; natural 0.86-0.92",
+    label: "Central W/H ratio, left / right",
+    value: cw == null ? "n/a" : cwPair,
+    limit: cw == null && heightMissing
+      ? heightMissing
+      : "ideal 0.75-0.85; natural 0.86-0.92 (population band, printed and flagged when outside)",
     status: cw == null ? "na" : cw >= 0.75 && cw <= 0.85 ? "green" : "amber",
     role: "target",
   });
@@ -264,6 +281,18 @@ export function buildPanel(
     status: mmPerPx ? "comparison" : "na",
     role: "comparison",
   });
+  const heightState = heightsWithheld
+    ? { value: "withheld", limit: `heights withheld, merged mask: ${heightsWithheld}`, status: "na" as PanelStatus }
+    : { value: "measured", limit: "gingival margin to incisal edge, validated against the operator's ink", status: "green" as PanelStatus };
+  rows.push({
+    id: "height_state",
+    label: "Crown height source",
+    value: heightState.value,
+    limit: heightState.limit,
+    status: heightState.status,
+    role: "comparison",
+  });
+
   rows.push({
     id: "plausibility_flags",
     label: "Plausibility flags",
@@ -284,6 +313,11 @@ export function buildPanel(
     flags,
     classSequence: identity.classSequence.map((c) => CLASS_LETTER[c] ?? "?").join(" "),
     calibration: calibrationNote(calibration),
+    sources: [
+      "widths: " + (mmPerPx ? "assumed from an 8.5 mm central, or a measured tooth when one is supplied" : "no scale"),
+      "heights: " + (heightsWithheld ? "withheld, merged mask" : "measured from the gingival margin to the incisal edge"),
+      "ratios: measured width over measured height, printed and flagged when outside the population band",
+    ],
     identity,
   };
 }
@@ -355,6 +389,11 @@ export default function EstheticPanel({ data }: { data: PanelData }) {
       <div style={{ marginTop: 20, borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 12 }}>
         <h3 style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", color: "#fbbf24" }}>CALIBRATION</h3>
         <p style={{ marginTop: 4, fontSize: 12, lineHeight: 1.35, color: "rgba(255,255,255,0.75)" }}>{data.calibration}</p>
+        {data.sources.map((line) => (
+          <p key={line} style={{ marginTop: 2, fontSize: 11, lineHeight: 1.35, color: "rgba(255,255,255,0.55)" }} data-testid="source-line">
+            {line}
+          </p>
+        ))}
         <p style={{ marginTop: 8, fontSize: 11, color: "rgba(255,255,255,0.45)" }}>Class sequence {data.classSequence} · green within limits, amber outside ideal, grey comparison only, n/a not measurable on this frame.</p>
       </div>
     </section>

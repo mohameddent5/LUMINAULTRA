@@ -106,5 +106,10 @@ export function chooseCalibration(input: CalibrationInput): CalibrationChoice | 
 export function calibrationNote(choice: CalibrationChoice | null): string {
   if (!choice) return "No scale on this frame: millimetres are withheld.";
   const base = `${choice.label} (${choice.mmPerPx.toFixed(4)} mm/px).`;
-  return choice.assumed ? `${base} Every millimetre here is an estimate, not a measurement.` : base;
+  // The scale is assumed; the quantities are not equally so. Widths inherit the
+  // assumption, heights are measured on the photograph, and saying "every
+  // millimetre is an estimate" now understates a real measurement.
+  return choice.assumed
+    ? `${base} Widths inherit that assumption. Heights are measured on the photograph, gingival margin to incisal edge, and do not.`
+    : base;
 }
