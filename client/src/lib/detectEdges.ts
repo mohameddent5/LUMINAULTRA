@@ -334,7 +334,8 @@ export function detectBoundaries(
       tops.push(t);
       bots.push(b);
     }
-    const heights = tops.map((t, x) => (t >= 0 ? (bots[x] - t + 1) * step : 0)).filter((h) => h > 0);
+    const colH = tops.map((t, x) => (t >= 0 ? (bots[x] - t + 1) * step : 0));
+    const heights = colH.filter((h) => h > 0);
     if (!heights.length) return null;
     const crownH = median(heights);
     if (!(crownH > 10)) return null;
@@ -354,6 +355,23 @@ export function detectBoundaries(
       }
     }
     if (cx1 - cx0 < 4) return null;
+    // The band's ends are the canines' outlines, so a column inside the band that carries only a sliver - the retractor's
+    // reflection, the lip running into the enamel - must not be the end of the row: it would put the canine's outline
+    // outside the tooth and widen every tooth on that side. Within the band, the columns that carry a crown and the
+    // columns that carry a sliver are split by Otsu's cut of their own heights, taken over this band only, so a wide
+    // view's premolars cannot drag the cut down.
+    const bandH = colH.slice(cx0, cx1).filter((h) => h > 0);
+    if (bandH.length >= 4) {
+      const hCut = otsuCut(new Float32Array(bandH));
+      let a = cx0;
+      while (a < cx1 && !(colH[a] > hCut)) a++;
+      let b = cx1 - 1;
+      while (b > a && !(colH[b] > hCut)) b--;
+      if (b - a >= 4) {
+        cx0 = a;
+        cx1 = b + 1;
+      }
+    }
     // the profile: the median luminance of each column over that column's own enamel, cut at one crown height so that a
     // lower row of teeth cannot stretch the band. A contact is a dark column running most of the crown's height.
     const prof: number[] = [];
@@ -375,8 +393,6 @@ export function detectBoundaries(
     const sm = smooth3(prof);
     const nCol = sm.length;
     if (nCol < 8) return null;
-    // Two contacts cannot be closer than the papers' narrowest tooth at the largest scale this frame allows: the six
-    // anteriors cannot be wider than the frame, so k <= width / 48 mm, and 6.5 mm at that k is the floor in pixels.
     // The floor is the papers' narrowest tooth at the largest scale the band allows: six anteriors are 48 mm across and
     // cannot be wider than the band, so k <= band width / 48 mm and 6.5 mm at that k is the closest two contacts can be.
     const minSep = (SMALLEST_MM * (cx1 - cx0)) / SIX_MM;
@@ -390,6 +406,7 @@ export function detectBoundaries(
     // of them, ends included, and the ends are kept first because they are the crown outlines.
     const kept: number[] = [0, nCol - 1];
     for (const v of valleys) if (kept.every((k) => Math.abs(k - v) >= minSep)) kept.push(v);
+    kept.sort((a, b) => a - b);
     kept.sort((a, b) => a - b);
     const x0Px = cx0 * step;
     const x1Px = Math.min(width, cx1 * step);

@@ -28,7 +28,7 @@ type Expect = { contacts: number; arrangements: number; rms: number; mm: number[
 
 // what the page prints on each frame, to the hundredth of a millimetre
 const KNOWN: Record<string, Expect> = {
-  Jg004_full: { contacts: 7, arrangements: 1, rms: 0.69, mm: [8.26, 7.38, 7.73, 9.14, 6.68, 8.96] },
+  Jg004_full: { contacts: 7, arrangements: 1, rms: 0.55, mm: [8.44, 7.54, 7.9, 9.34, 6.83, 8.08] },
 };
 
 const dir = process.env.LUMINA_REAL_FRAMES ?? "/tmp/frames2";
