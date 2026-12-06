@@ -1447,3 +1447,19 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
   script away when the plates return.
 - **Standing conclusion:** without a GPU and a real-photo segmentation score the app stays on the finder path (61/76/12), the
   AGPL detector stays unshippable, and the mask route is the only one worth keeping alive.
+
+## Batch: capture type closed, built and tested, no real clearance measured (6 Dec)
+
+- **Closed as far as this sandbox allows.** The type is suggested from the face mesh (posed / relaxed / close-up), retracted is
+  suggested from the lip-to-incisal clearance above half a central crown height, the withholding of smile arc, gum display and
+  lower third follows the type, and the type is now shown even when the outline read fails (23fa8b9). 24 unit checks green.
+- **What was searched for a real number, and what each gave.** His two frames: no face found at all, so the clearance cannot
+  exist there. The CC BY clinical frames: no usable outline read, so `samOk` stays false and the full findings never mount;
+  PMC10757758-i01 does give a face, and there the shipped note prints "posed ... the lip-to-edge clearance is not measurable
+  here", because the outline read found no teeth to measure from. PMC6518017-g001 did not reach the design step at all in the
+  probe. So no frame here has both a face and usable outlines, and the clearance has no measured value anywhere.
+- **The honest limit, in one line:** the clearance feature is built, unit-tested and visible on the page, but it has never
+  measured a real photograph, and nothing in this sandbox can change that. It needs one photo with a face and clear separate
+  anterior teeth.
+- **Not a defect, a data gap.** The frames are the limit, not the code: a photograph with a face and a readable anterior row is
+  an ordinary smile photo, and none of the four frames available is one.
