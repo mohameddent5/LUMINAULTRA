@@ -162,3 +162,72 @@ export function measuredRow(
 ): (CrownHeight & { fdi: number | null })[] {
   return teeth.map((t) => ({ ...measuredCrownHeight(t), fdi: t.fdi ?? null }));
 }
+
+/**
+ * Is this row one arch?
+ *
+ * A row that mixes the upper and lower arch looks fine tooth by tooth and is
+ * nonsense as a row: the heights belong to two different occlusal planes and
+ * every ratio across the row compares a lower incisor with an upper one. On
+ * plate e1618ec4 the measured row held one upper tooth and five lower ones, and
+ * nothing in the per-tooth numbers said so.
+ *
+ * The test is clustering, not a fixed spread, because a real upper arch curves:
+ * the cervical line rises toward the canines by a third of a crown height on a
+ * wide smile photograph. A gap larger than this share of the median crown height
+ * separates two arches; a smooth curve never produces one.
+ */
+export interface RowEdge {
+  /** Cervical line y for the tooth. */
+  topY: number;
+  /** Incisal edge y for the tooth. */
+  bottomY: number;
+}
+
+export interface ArchCheck {
+  singleArch: boolean;
+  /** Sizes of the top clusters, left to right. One cluster means one arch. */
+  topClusters: number[];
+  /** Sizes of the bottom clusters. */
+  bottomClusters: number[];
+  /** Why the row was rejected, when it was. */
+  reason: string | null;
+}
+
+/** A vertical gap larger than this share of the median crown height splits arches. */
+export const ARCH_SPLIT_SHARE = 0.45;
+
+function clusterCounts(values: number[], split: number): number[] {
+  const v = [...values].sort((a, b) => a - b);
+  if (v.length === 0) return [];
+  const out: number[][] = [[v[0]]];
+  for (const x of v.slice(1)) {
+    if (x - out[out.length - 1][out[out.length - 1].length - 1] > split) out.push([x]);
+    else out[out.length - 1].push(x);
+  }
+  return out.map((c) => c.length);
+}
+
+/** Check that a row of measured teeth sits on one arch. */
+export function archCheck(edges: readonly RowEdge[]): ArchCheck {
+  if (edges.length < 2) {
+    return { singleArch: false, topClusters: [], bottomClusters: [], reason: "fewer than two teeth, so the arch cannot be checked" };
+  }
+  const heights = edges.map((e) => e.bottomY - e.topY).filter((h) => h > 0);
+  const medianHeight = heights.length ? [...heights].sort((a, b) => a - b)[Math.floor(heights.length / 2)] : 0;
+  if (!(medianHeight > 0)) {
+    return { singleArch: false, topClusters: [], bottomClusters: [], reason: "no positive crown height on this row, so the arch cannot be checked" };
+  }
+  const split = ARCH_SPLIT_SHARE * medianHeight;
+  const topClusters = clusterCounts(edges.map((e) => e.topY), split);
+  const bottomClusters = clusterCounts(edges.map((e) => e.bottomY), split);
+  if (topClusters.length > 1 || bottomClusters.length > 1) {
+    return {
+      singleArch: false,
+      topClusters,
+      bottomClusters,
+      reason: `the row spans more than one arch: ${topClusters.length} cervical cluster${topClusters.length === 1 ? "" : "s"} and ${bottomClusters.length} incisal cluster${bottomClusters.length === 1 ? "" : "s"} at a ${ARCH_SPLIT_SHARE} crown-height split`,
+    };
+  }
+  return { singleArch: true, topClusters, bottomClusters, reason: null };
+}

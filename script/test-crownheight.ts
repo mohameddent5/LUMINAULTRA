@@ -62,5 +62,17 @@ ok("every tooth comes back from a row", rowOut.length === 3);
 ok("an unmeasurable tooth stays in the row as unavailable", rowOut[2].state === "unavailable" && rowOut[2].fdi === 12);
 ok("the measurable teeth carry their ratio", rowOut[0].ratio != null && rowOut[1].ratio != null);
 
+
+// a row that mixes both arches must be caught before anything is measured on it
+import { archCheck, ARCH_SPLIT_SHARE } from "../client/src/lib/crownHeight";
+const oneArch = archCheck([{ topY: 167, bottomY: 442 }, { topY: 85, bottomY: 488 }, { topY: 111, bottomY: 475 }, { topY: 57, bottomY: 418 }]);
+ok("a curved single arch passes the arch check", oneArch.singleArch === true, JSON.stringify(oneArch));
+const twoArches = archCheck([{ topY: 73, bottomY: 124 }, { topY: 180, bottomY: 235 }, { topY: 176, bottomY: 247 }, { topY: 181, bottomY: 249 }]);
+ok("a row mixing both arches is rejected", twoArches.singleArch === false, JSON.stringify(twoArches));
+ok("the rejection names the clusters", /more than one arch/.test(twoArches.reason ?? ""), String(twoArches.reason));
+ok("the split is a share of the crown height", ARCH_SPLIT_SHARE === 0.45);
+ok("one tooth cannot be checked", archCheck([{ topY: 100, bottomY: 200 }]).singleArch === false);
+ok("a row with no positive height is rejected", archCheck([{ topY: 200, bottomY: 100 }, { topY: 200, bottomY: 100 }]).singleArch === false);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
