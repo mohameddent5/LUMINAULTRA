@@ -175,3 +175,47 @@ inner-lip box 207-742 x 707-871, so the two agree on the aperture's left edge an
 120 px wider at the right commissure. The other seven frames are refused with named reasons: the ring
 is not closed and the enclosed hole is 0.02 to 0.06 percent of the frame (five frames), the hole is
 taller than wide (two frames), or the hole runs to the frame edge and is a shadow under the jaw (one).
+
+## The transport check, and why it is not the cause (2026-12-06)
+
+Every photograph he has sent is 1280 px on its long side and 117 to 223 KB, and the plate we trust is
+1280 on its long side at 65 KB, so a messenger's limit and re-encode are real. Tested by taking the
+plate, resampling it to a 165 px central (the matched magnification the contrast numbers were taken
+at) and re-encoding it:
+
+    lossless PNG        local contrast 7.51   gradient over contrast 0.745
+    JPEG q95, 49 KB     7.59   0.766   (2.12 bits per pixel)
+    JPEG q80, 23 KB     7.62   0.764   (0.99 bits per pixel, his rate)
+    JPEG q63, 16 KB     7.62   0.765   (0.69 bits per pixel)
+
+Contrast does not fall and the locator is unchanged at every level: 131, 296, 461, 567 against the
+scaled truth 128, 293, 455. His files carry 0.78 to 1.44 bits per pixel against the plate's 0.70, so
+his are less compressed per pixel than the plate we trust. The transport is flagged as provenance, not
+as a cause, and `coach.transport()` flags a frame at 1280 on the long side and under 250 KB with the
+words to ask for the original.
+
+And a correction the same test forced: measured on the whole frame's brightest 40 percent, which is what
+`coach.quality` does with no tooth region, his frames read 4.49, 5.09, 5.75, 5.77, 6.05, 6.79, 10.39 and
+11.16 against the plate's 7.51 at matched magnification. Two of his frames are sharper than the plate.
+The 5.90 against 2.83 to 4.75 gap was a region mismatch, the plate inside its tooth region against his
+frames on their brightest 40 percent, which on his photographs is forehead, cheek and lip. The contrast
+cut at 5.0 has no validated separation and does not ship as a threshold.
+
+The app's own camera never passes through a messenger, so this class of failure cannot occur inside the
+product, which means the phone is very likely sufficient and what has been diagnosed here is how he
+shows me the pictures rather than what his camera can do.
+
+## A mouth region is accepted by what it contains (2026-12-06)
+
+`script/mouth_region.py` validates a candidate region instead of trusting the model that proposed it: it
+must hold tooth-coloured pixels covering at least 6 percent of itself, spanning at least 40 percent of
+its width, and those pixels must not lie mostly above or below it. A model's confidence is provenance,
+not evidence.
+
+    image-de2975e7  landmark box 207-742 x 707-871   refused: 60 percent of the tooth-coloured rows lie above it
+                    lips box 224-540 x 724-841       refused: 61 percent lie above it
+    image-5a6a0b05  landmark box 379-735 x 683-750   refused: 63 percent lie above it
+    image-d3384b8b  landmark box 223-601 x 710-742   refused: 66 percent lie above it
+
+Every candidate region on every frame that has one is refused, which is the honest state: no frame he has
+sent yet carries a mouth region this system can validate, and the refusal names the region and the reason.
