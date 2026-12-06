@@ -36,5 +36,53 @@
    "dist_mm": 0.255,
    "dist_px": 5
   }
- }
+ },
+ "per_frame": {
+  "wide": {
+   "canine_n": 3,
+   "canine_med": 0.61,
+   "lateral_n": 2,
+   "lateral_med": 0.84,
+   "ratios": {
+    "canineL/lateralL": 1.029,
+    "lateralL/centralL": 0.731,
+    "centralR/lateralR": 1.243,
+    "lateralR/canineR": 0.917
+   }
+  },
+  "smile3": {
+   "canine_n": 3,
+   "canine_med": 0.75,
+   "lateral_n": 2,
+   "lateral_med": 0.54,
+   "ratios": {
+    "canineL/lateralL": 0.722,
+    "lateralL/centralL": 1.032,
+    "centralR/lateralR": 1.043,
+    "lateralR/canineR": 1.057
+   }
+  },
+  "smile_annotated": {
+   "canine_n": 2,
+   "canine_med": 0.91,
+   "lateral_n": 1,
+   "lateral_med": 0.2,
+   "ratios": {
+    "canineL/lateralL": 0.641,
+    "lateralL/centralL": 1.5,
+    "centralR/lateralR": 0.904
+   }
+  },
+  "smile2": {
+   "canine_n": 1,
+   "canine_med": 0.69,
+   "lateral_n": 1,
+   "lateral_med": 0.15,
+   "ratios": {
+    "canineL/lateralL": 1.011
+   }
+  }
+ },
+ "frames_canine_further": 3,
+ "frames_counted": 4
 }

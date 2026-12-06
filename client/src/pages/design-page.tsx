@@ -25,6 +25,8 @@ const support = JSON.parse(supportRaw) as {
   canine: { n: number; median_mm: number };
   lateral: { n: number; median_mm: number };
   rows: Record<string, { boundary: string; dist_mm: number; dist_px: number }>;
+  frames_canine_further: number;
+  frames_counted: number;
 };
 
 /**
@@ -483,8 +485,10 @@ export default function DesignPage() {
           Pooled over the four annotated frames, the lateral boundaries sit a median {support.lateral.median_mm.toFixed(2)}{" "}
           mm from the nearest luminance minimum (n {support.lateral.n}) and the canine boundaries{" "}
           {support.canine.median_mm.toFixed(2)} mm (n {support.canine.n}); the published marking tolerance is 0.5 mm. The
-          rows above carry each boundary's own distance on this frame, and this frame is not the pooled picture: on it the
-          canine R distal stroke is the closest to an edge and one lateral boundary is the furthest.
+          canine boundaries sit further from an edge than the laterals on {support.frames_canine_further} of the{" "}
+          {support.frames_counted} annotated frames, and this is the exception: on it the canine R distal stroke is the
+          closest to an edge and one lateral boundary is the furthest. The rows above carry each boundary's own distance on
+          this frame.
         </p>
         <p className="mt-1 text-xs text-white/60">
           Published band: natural dentition photographed frontally at 30 cm, n 140, both sides. Second band, printed so the
