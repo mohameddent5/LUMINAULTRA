@@ -186,4 +186,19 @@ it measured, and every tooth it cannot bound is left unprinted rather than estim
 smile_annotated gives 4 of 6 at k 14.81 with rms 1.31, and smile2 gives 2 of 6 at k 20.33 with rms 0.05, which is
 the tightest fit in the whole set. So a frame that shows only two boundaries still returns a scale and those two
 widths, and says so; it does not fail, and it does not invent the teeth it cannot see.
+### K-best, and what the runtime path is
+
+K=4 reproduces the brute-force winner on both fixture frames (smile3: K=1 and K=2 pick the wrong subset, K=4
+returns 1.820; the wide frame agrees at every K). The enumeration is kept as the REFERENCE implementation that the
+test asserts against, not as the runtime path. If a future frame disagrees, the test catches it and the number to
+raise is K, not the algorithm.
+
+### What the fit residual means in clinical terms
+
+The residual is how far the measured set of six sits from the published proportions, in millimetres. On his own
+frames it is under half a millimetre when the photograph bounds the teeth and over a millimetre when it does not
+(0.45 mm on the wide frame, 1.26 mm on smile3, whose central R does not reproduce across frames). So the number
+tells a dentist what to do with it: under half a millimetre, the measurement stands; over a millimetre, retake the
+photograph with the whole smile in frame. The threshold itself is not set, and the page says so, because setting it
+needs more frames than these four.
 
