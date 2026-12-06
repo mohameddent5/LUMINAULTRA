@@ -221,3 +221,28 @@ target.
 At phone width the six teeth are one row each, two lines: the name and the measured width on the first line, the
 published range, the margin and the increment under it. Five columns of prose at 390 px wrap into a block nobody can
 read at a glance, and reading six rows at a glance is the point of the page.
+
+## The proportions, and what the page is allowed to say about them (2026-12-06)
+
+The ratio comparison is the page's primary result, above the millimetres, because a ratio of two intervals on the same frame
+cancels the fitted scale and is the only number on the page the fit did not choose. Four rows in published terms, one per
+side: lateral L / central L, lateral R / central R, canine L / lateral L, canine R / lateral R.
+
+Two published patient bands are printed and neither is averaged into the other: Thai, n 140, natural dentition, front view at
+30 cm, lateral/central 0.72 +- 0.06 and canine/lateral 0.80 +- 0.13, which is primary; and Korean, n 60, retracted frontal at
+40 cm per the AACD guide, lateral/central 0.720 and canine/lateral 0.833 +- 0.092, in its own SD-distance column and named in
+one line under the table. The claim on the page is the ordering, not the distance to the mean.
+
+Three limits are stated with the rows rather than in a footnote:
+
+- A canine width that is a minimum makes its ratio a minimum too, so canine L carries a minimum marker and the note that its
+  true value is higher than printed and its SD distance an underestimate.
+- The canine ratio is a drawing-dependent number, not a measurement, because the canine's distal boundary is not reliably on a
+  visible edge in a frontal photograph. The page says exactly that and no more: not that the canine is wide, not that it is
+  normal, not that the drawing is wrong.
+- Each row carries its own boundary's distance to the nearest luminance minimum on this frame, and the pooled medians for the
+  two classes sit in the sentence beneath with their n. On the wide frame, the one the page prints, the canine R distal stroke
+  is the closest to an edge and one lateral boundary the furthest, so the page says that this frame is the exception rather
+  than letting a pooled median stand in for it.
+
+The numbers behind all of this are in docs/shape-selection.md, and the per-boundary table is in docs/from-strokes.md.

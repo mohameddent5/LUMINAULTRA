@@ -41,3 +41,42 @@ Two ways forward, and they are not exclusive:
 The detector does not disappear, it is demoted to a pre-fill: it proposes contacts, he corrects them, and no
 number is ever sourced from it alone. Every correction is a labelled pair, and that is how the model he wants
 gets trained.
+
+## Per-boundary image test, all four annotated frames (2026-12-06)
+
+For every selected boundary, the distance from his stroke to the nearest local luminance minimum, searched in +-25 px and
+restricted to local minima so a row cannot win by landing on the window edge, converted at each frame's own fitted scale.
+Produced by `script/silhouette.py`; the pooled summary the page reads is `shared/fixtures/silhouette-support.json`.
+
+| frame | boundary | px | mm |
+| --- | --- | --- | --- |
+| wide | canine L distal | 12 | 0.61 |
+| wide | canine L/lateral L | 16 | 0.82 |
+| wide | lateral L/central L | 9 | 0.46 |
+| wide | central midline | 22 | 1.12 |
+| wide | central R/lateral R | 23 | 1.17 |
+| wide | lateral R/canine R | 24 | 1.22 |
+| wide | canine R distal | 5 | 0.26 |
+| smile3 | canine L distal | 18 | 0.75 |
+| smile3 | canine L/lateral L | 10 | 0.42 |
+| smile3 | lateral L/central L | 16 | 0.67 |
+| smile3 | central midline | 22 | 0.92 |
+| smile3 | central R/lateral R | 23 | 0.96 |
+| smile3 | lateral R/canine R | 10 | 0.42 |
+| smile3 | canine R distal | 23 | 0.96 |
+| smile_annotated | canine L distal | 19 | 1.28 |
+| smile_annotated | canine L/lateral L | 8 | 0.54 |
+| smile_annotated | lateral L/central L | 3 | 0.20 |
+| smile_annotated | central midline | none | none |
+| smile_annotated | central R/lateral R | 5 | 0.34 |
+| smile2 | canine L/lateral L | 14 | 0.69 |
+| smile2 | lateral L/central L | 3 | 0.15 |
+| smile2 | central R/lateral R | 11 | 0.54 |
+
+Group medians, converted at each frame's own k and then pooled: canine boundaries 0.69 mm (n 9, range 0.26 to 1.28), lateral
+boundaries 0.44 mm (n 6, range 0.15 to 1.22). The published marking tolerance on calibrated photographs is about 0.5 mm.
+
+Per frame, the canine median exceeds the lateral median on three of the four frames - smile3 0.75 against 0.54,
+smile_annotated 0.91 against 0.20, smile2 0.69 against 0.15 - and the wide frame is the exception at 0.61 against 0.84. The
+per-frame medians rest on one to three boundaries each, so the pooled split is the stronger statement and the frame-level one
+is thin.
