@@ -352,6 +352,17 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
             measured.{" "}
             There is no range across arrangements either: nothing was scored to read one from.
           </p>
+          {/* two failures, two fixes: missing columns is a coverage problem, columns present and no fit is an
+              annotation problem, and telling him to retake the photograph sends him to fix the wrong thing */}
+          {frame && frame.candidates.length >= 7 ? (
+            <p className="mt-2 text-sm text-amber-200">
+              Your strokes are all there: {frame.candidates.length} candidate columns were read, more than the seven a
+              complete frame needs, so this is not a missing boundary. What failed is the shape. No seven of them form the
+              published profile at any scale this frame allows. Check the contacts your strokes mark - which column you
+              meant as a canine edge, and which two you meant as one tooth&apos;s contacts - before taking the photograph
+              again.
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -585,8 +596,9 @@ function CaptureProtocol({ frame, search }: { frame: LoadedFrame | null; search:
             measurement.
           </p>
           <p className="mt-2 text-sm text-amber-200">
-            Check that the frame has all six upper anteriors with both canine boundaries inside it, that the strokes are
-            in the colour this page reads, and that the camera was square to the mouth. Then load it again.
+            {cov.candidates < 7
+              ? "Check that the frame has all six upper anteriors with both canine boundaries inside it, that the strokes are in the colour this page reads, and that the camera was square to the mouth. Then load it again."
+              : `${cov.candidates} candidate columns were read, more than the seven a complete frame needs, so nothing is missing: the strokes are there and they do not form the published shape at any scale on this frame. Check the contacts they mark - which column is meant as a canine edge, and which two as one tooth's contacts - before taking the photograph again.`}
           </p>
         </div>
       ) : null}
