@@ -1,6 +1,7 @@
+import os
 import numpy as np, sys
 from PIL import Image
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from contact_finder import clean_image, photo_for, wall_contacts, rep
 from enamel_band import enamel_mask
 from finder4 import cluster, medf

@@ -94,7 +94,7 @@ function draw(){
                     'paper '+(t.height.cross_check_mm!==null? mm(t.height.cross_check_mm)+(t.height.spread_mm!==null?' ±'+t.height.spread_mm.toFixed(2):'') : px(t.height.cross_check_px))+' · diff '+(t.height.diff_mm!==null? mm(t.height.diff_mm) : px(t.height.diff_px)),
                     'margin '+t.margin.columns.measured+' measured / '+t.margin.columns.mirrored+' mirrored / '+t.margin.columns.paper+' paper' ];
       ctx.font='600 '+fs+'px -apple-system,Segoe UI,Roboto,sans-serif';
-      const wid=Math.max(...lines.map(l=>ctx.measureText(l).width))+fs*0.6;
+      const wid=Math.max(...lines.map(l=>ctx.measureText(l).width))+fs*1.1;
       const bh=fs*1.35*lines.length+fs*0.5;
       // the drawing is never occluded by its own label: sit the box clear above the tooth's own top
       // edge, and when two boxes would collide, stack them upward instead of overlapping the contour
@@ -112,7 +112,43 @@ function draw(){
         ctx.fillText(l, bx+fs*0.3, by+fs*1.15+i*fs*1.35); });
     }
   }
+  drawLadder(rects, fs, lw);
   renderPanel();
+}
+function drawLadder(rects, fs, lw){
+  const lad=data.ladder||{};
+  if(!lad.available || !lad.confirmed) return;
+  const ys=data.teeth.filter(t=>t.height&&t.height.at_px).map(t=>t.height.at_px);
+  const yTop=ys.length?Math.min(...ys.map(a=>Math.min(a[1],a[2]))):0,
+        yBot=ys.length?Math.max(...ys.map(a=>Math.max(a[1],a[2]))):cv.height;
+  for(const s of lad.sides){
+    for(const t of s.teeth){
+      if(t.status!=='confirmed') continue;
+      const [x0,x1]=t.span_px;
+      ctx.save(); ctx.setLineDash([fs*0.7,fs*0.5]);
+      ctx.strokeStyle='rgba(120,200,255,0.95)'; ctx.lineWidth=Math.max(1,lw-1);
+      for(const x of [x0,x1]){ ctx.beginPath(); ctx.moveTo(x,yTop); ctx.lineTo(x,yBot); ctx.stroke(); }
+      ctx.restore();
+      const lines=[t.name+' · '+(t.width_mm!==null&&t.width_mm!==undefined? mm(t.width_mm): t.width_px+' px')+' · '+t.measured_frac_of_central.toFixed(2)+' of the central',
+                   (t.height&&t.height.primary_mm!==null&&t.height.primary_mm!==undefined)
+                     ? 'crown height '+mm(t.height.primary_mm)+' · h/w '+t.height.measured_h_over_w.toFixed(2)+' vs paper '+t.height.paper_h_over_w.toFixed(2)
+                     : 'crown height unmeasured on this tooth',
+                   'no margin drawn yet'];
+      ctx.font='600 '+fs+'px -apple-system,Segoe UI,Roboto,sans-serif';
+      const wid=Math.max(...lines.map(l=>ctx.measureText(l).width))+fs*1.1, bh=fs*1.35*lines.length+fs*0.5;
+      // the box sits under the span's own left edge, clear of the drawing; the two dashed edges are the
+      // connection to the tooth, so no leader line is drawn across the contour
+      let bx=Math.min(Math.max(x0-fs*0.2,4),Math.max(4,cv.width-wid-4));
+      let by=yBot+fs*0.8;
+      if(by+bh>cv.height-4) by=Math.max(4,yTop-bh-fs*1.2);
+      const hits=(x,y)=>rects.some(r=>x<r[0]+r[2]&&x+wid>r[0]&&y<r[1]+r[3]&&y+bh>r[1]);
+      for(let k=0;k<6 && hits(bx,by);k++) by+=bh+fs*0.4;
+      if(by+bh>cv.height-4) by=Math.max(4,yTop-bh-fs*1.2);
+      rects.push([bx,by,wid,bh]);
+      ctx.fillStyle='rgba(0,0,0,0.72)'; ctx.fillRect(bx,by,wid,bh);
+      lines.forEach((l,i)=>{ ctx.fillStyle = i===0 ? '#9fd8ff' : '#dfe7ec'; ctx.fillText(l,bx+fs*0.3,by+fs*1.15+i*fs*1.35); });
+    }
+  }
 }
 function renderPanel(){
   const out=[];
@@ -150,6 +186,34 @@ function renderPanel(){
         '. <span class="small">Tolerance '+p.tolerance_mm+' mm: '+p.tolerance_basis+'.</span></div>');
     }
   });
+  const lad=data.ladder||{};
+  if(lad.available){
+    out.push('<div class="pair" style="border-left-color:#4aa3ff"><b>'+lad.summary.split(':')[0]+':</b>'+lad.summary.slice(lad.summary.indexOf(':')+1)+
+      '<div class="small" style="margin-top:6px">Where a contact is placed: '+lad.locate_rule+' Where the size comes from: '+lad.size_rule+'</div></div>');
+    for(const s of lad.sides){
+      for(const t of s.teeth){
+        if(t.status==='confirmed'){
+          out.push('<div class="row tooth"><b>'+t.name+' on the '+s.side+'</b> · '+(t.width_mm!==null? mm(t.width_mm): t.width_px+' px')+' wide · '+
+            t.measured_frac_of_central.toFixed(2)+' of the central\'s apparent width · contact '+(t.offset_px>0?'+':'')+t.offset_px+' px from the paper\'s prediction<br>'+
+            (t.height&&t.height.primary_mm!==null
+              ? 'Crown height '+mm(t.height.primary_mm)+' against the paper\'s '+mm(t.height.paper_h_mm)+' for a '+t.name+'; h/w '+t.height.measured_h_over_w.toFixed(2)+' vs '+t.height.paper_h_over_w.toFixed(2)+
+                ' ('+(t.height.sd_from_paper>0?'+':'')+t.height.sd_from_paper+' sd, '+(t.height.within_paper_spread?'inside':'outside')+' the paper\'s spread)'
+              : 'Crown height not measured on this tooth: '+(t.height&&t.height.note? t.height.note:'no enamel run to read'))+'<br>'+
+            '<span class="small">How the contact was confirmed: '+t.provenance+'. '+t.margin_note+'.</span></div>');
+        } else {
+          out.push('<div class="row tooth"><b>'+t.name+' on the '+s.side+'</b> · <span class="'+(t.status==='not_in_frame'?'flag':'small')+'">'+
+            (t.status==='not_in_frame'?'not in the photograph':(t.status==='not_reached'?'not searched':'present but unmeasured'))+'</span> · '+t.reason+
+            '. <b>What to do:</b> '+t.what_to_do+'.'+(t.seen?' <span class="small">('+t.seen+')</span>':'')+'</div>');
+        }
+      }
+    }
+    const cc=(lad.anatomical_cross_check||[]).filter(c=>c.anatomical!=='not run');
+    if(cc.length){
+      out.push('<div class="row small">Cross-check with the anatomical ratios: '+cc.map(c=>c.name+' on the '+c.side+', '+c.note).join('; ')+'.</div>');
+    }
+  } else if(lad.reason){
+    out.push('<div class="row small">Beyond the pair: '+lad.reason+'.</div>');
+  }
   if((data.excluded||[]).length){
     out.push('<div class="row"><span class="flag">Excluded, not measured:</span> '+data.excluded.map(e=>'the span at x'+e.span_px[0]+' to '+e.span_px[1]+' ('+e.reason+')').join('; ')+'</div>');
   }

@@ -8,7 +8,7 @@ against his ink's verdict on every plate.
 """
 import numpy as np, sys, os
 from PIL import Image
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import enamel_mask
 from contact_finder import clean_image, photo_for, ink_masks, rep
 from finder4 import medf

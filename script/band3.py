@@ -14,7 +14,7 @@ provisional spans are NOT load-bearing and must never be reported as measurement
 import numpy as np, json, sys, os
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import enamel_mask, CROWN_MM
 from contact_finder import clean_image, photo_for, ink_masks, wall_contacts, rep, G
 from finder4 import cluster, scale_from, medf

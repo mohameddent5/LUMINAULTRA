@@ -1,6 +1,7 @@
+import os
 import numpy as np, json, sys
 from PIL import Image, ImageDraw
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from contact_finder import ink_masks, clean_image, find_contacts, photo_for, wall_contacts
 import importlib
 vc=json.load(open('/tmp/contact_validation.json'))

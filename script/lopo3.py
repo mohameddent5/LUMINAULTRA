@@ -10,7 +10,7 @@ Scored against the ink the chain never saw: his cyan cervical arc, his red incis
 import numpy as np, json, os, sys
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import enamel_mask, CROWN_MM
 from contact_finder import ink_masks, clean_image, find_contacts, photo_for, rep, G
 import cv2

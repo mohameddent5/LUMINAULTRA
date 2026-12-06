@@ -1,4 +1,4 @@
-# Contour API, version 1.1.0
+# Contour API, version 1.2.0
 
 This is the seam between the app and whatever produces the contour. It is written down and versioned
 because the thing behind it is temporary and the interface is not: today the Python chain answers it,
@@ -34,7 +34,7 @@ Response, `200`, `application/json`, schema in `shared/contour-api.v1.json`:
 
 ```json
 {
-  "api_version": "1.1.0",
+  "api_version": "1.2.0",
   "request_id": "req_...",
   "engine": { "kind": "chain", "name": "final_inv", "version": "1.0.0", "commit": "765ad94" },
   "image": { "width": 1280, "height": 640 },
@@ -98,6 +98,39 @@ pair is compared, and the app says so plainly.
 Unknown arch refuses. If the arch cannot be read, no margin is drawn, because a margin walked the wrong
 way round on a view from below is a confident line in the gum.
 
+## The ladder beyond the pair (1.2.0)
+
+`ladder` carries the teeth outside the measured central pair. From each central's distal contact the
+paper's ratio predicts where the next tooth's contact should be, and the same locator confirms or
+refuses it locally rather than searching the frame. `ladder.available` is false with a `reason` when
+there is no central pair or no readable arch.
+
+Which rule does which job is part of the response, because it is the sentence that makes the choice
+defensible rather than arbitrary:
+
+- `ladder.locate_rule` — the perceived ratios (golden proportion), a photographic rule: it describes
+  how widths appear in a two-dimensional projection, and it is what places a contact in a photograph.
+- `ladder.size_rule` — the anatomical ratios (crown table): real mesiodistal width, and what the
+  millimetre cross-check and the height ratio are read against.
+
+Each `ladder.sides[].teeth[]` entry has one of four statuses, and they are deliberately distinct so a
+dentist can tell them apart from the message alone:
+
+| status | meaning | what the app shows |
+|---|---|---|
+| `confirmed` | a contact held up across search scales | a measured tooth: span, width, provenance, height, and the note that no margin is drawn yet |
+| `present_but_unmeasured` | the tooth should be there, no contact held up | the reason and what to do about it |
+| `not_in_frame` | the photograph ends before this tooth's contact | that the photograph is cropped, not that the search failed, and to shoot wider, canine to canine |
+| `not_reached` | the walk stopped at the tooth before it | that the tooth is measured from the one before it, so there is no anchor for it here |
+
+A recovered tooth carries `margin_drawn: false` and says why: the constrained margin fit the centrals
+use has not been run outside them, and an unfinished margin is worse than none. `height` on a recovered
+tooth is the contiguous enamel run over the recovered span, the same function the centrals use, and it
+is a projected height, not a mesiodistal one.
+
+`anatomical_cross_check` reports, for each confirmed contact, where the anatomical ratio would have
+placed the same contact. It is a cross-check, not a second opinion to choose from.
+
 ## What the app may rely on
 
 - `teeth[].contour` is a closed polygon in image pixels, first point repeated at the end.
@@ -110,6 +143,8 @@ way round on a view from below is a confident line in the gum.
   `margin.curve` plus the per-column source labels in `margin.columns` order if `return_curves` asked
   for them.
 - `excluded` and `unmeasured` must be shown. A missing tooth is named, never dropped.
+- `ladder.sides[].teeth[].status` is shown for every tooth the walk considered, including the refusals.
+  A refusal is part of the result, not an absence of one.
 
 ## Errors
 

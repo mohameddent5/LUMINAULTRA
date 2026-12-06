@@ -10,7 +10,7 @@ across the crown, with enamel on both flanks, located at the narrowest point of 
 import numpy as np, json, os, sys
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import enamel_mask, CROWN_MM
 from contact_finder import ink_masks, clean_image, wall_contacts, photo_for, rep, truth, G
 import cv2

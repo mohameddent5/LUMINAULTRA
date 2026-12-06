@@ -8,7 +8,7 @@ a third of its crown height is a top failure, reported rather than smoothed over
 import numpy as np, sys, json, os
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import enamel_mask, CROWN_MM
 from finder4 import medf
 def onesided(im, vfloor=80, smax=115, exmax=30, smooth=1.5, maxfrac=1.0/3.0):

@@ -1,7 +1,8 @@
+import os
 import numpy as np, sys
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from contact_finder import clean_image, photo_for, ink_masks
 from mask_fix import arch_of
 from band9 import plate_specular

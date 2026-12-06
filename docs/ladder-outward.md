@@ -111,8 +111,43 @@ the ladder at face distance. The anchor is: at this distance the central's proje
 below the 40 px floor where 0.3 mm cannot be represented. Had the teeth been large enough, the ladder
 would have run; at face distance there is nothing to anchor it to.
 
-## Next
+## Why the perceived set is the locator and the anatomical set is the sizer
 
-Wiring this into the API and the page: each side's lateral reported as either a recovered span with its
-offset and height check, or a named refusal (out of frame / present but unmeasured / unstable). The
-refusals are the useful half of this at present, since only three plates of four recover one lateral.
+The golden proportion is a photographic rule: it describes how widths appear in a two-dimensional
+projection. The crown table is an anatomical rule: it describes real mesiodistal width. So the app
+locates with the photographic rule and sizes with the anatomical one, and says which rule is doing
+which. That is not a compromise between two papers, it is each paper doing the job it was written for,
+and it is exactly the difference between a photograph and a mouth.
+
+Worth recording as a finding: on his plates the recovered laterals measure 0.67, 0.63 and 0.67 of the
+central's apparent width against the golden 0.62, so the first time the ladder was tested against real
+plates it held within a twentieth of the ratio. Three teeth is not a calibration and nothing was tuned
+to it.
+
+The honest sentence: **a lateral on three plates of four, never a canine, nothing on the fourth, on a
+cropped set. Partial, not working.**
+
+## Wired into the interface (API 1.2.0)
+
+`POST /api/v1/contour` now carries a `ladder` object, and the page shows it:
+
+- a confirmed tooth is shown as a measured tooth with its own provenance: the span, the width, how many
+  crop widths confirmed the contact, the crown height against the paper's, and the note that no margin
+  is drawn on a recovered tooth yet;
+- `present_but_unmeasured` says the tooth should be there and nothing held up across search scales,
+  with what to do about it;
+- `not_in_frame` says the photograph ends before the tooth's contact: shoot wider, canine to canine in
+  the frame. A missing canine because the photograph is cropped is not the same as a missing canine
+  because the search failed, and he has to be able to tell those apart from the message alone;
+- `not_reached` says the walk stopped at the tooth before it, because each tooth is placed from the
+  contact of the one before it.
+
+Direction is a parameter of the walk, not a special case: a walk is (anchor contact, sign, steps) where
+a step is (name, ratio). Inward is the same walk with the sign flipped and the step list reversed,
+which is how the contralateral tooth closes a pair. The other arch is the same walk with the band and
+the incisal direction swapped; what is missing for it is finding the lower band, not the walk.
+
+Also fixed on the way: 43 scripts in `script/` put `/tmp` at the front of `sys.path`, a leftover from
+where they were developed, so a clean clone imported whatever happened to be in `/tmp` instead of the
+repo's own modules. They now resolve their own directory, and `enamel_band.py` and `finder4.py`, which
+the chain imports, are in the repo.

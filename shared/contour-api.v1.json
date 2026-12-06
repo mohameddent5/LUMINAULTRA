@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://luminaultra/contour-api.v1.json",
- "title": "Contour API v1.0.0 response",
+ "title": "Contour API v1 response",
  "type": "object",
  "required": [
   "api_version",
@@ -183,6 +183,213 @@
      },
      "what_to_do": {
       "type": "string"
+     }
+    }
+   }
+  },
+  "ladder": {
+   "type": "object",
+   "description": "The ladder beyond the measured pair: from each central's distal contact, the paper's ratio predicts where the next tooth's contact should be, and the same locator confirms or refuses it locally. Additive in 1.2.0.",
+   "required": [
+    "available"
+   ],
+   "properties": {
+    "available": {
+     "type": "boolean"
+    },
+    "reason": {
+     "type": "string"
+    },
+    "anchor": {
+     "type": "object",
+     "properties": {
+      "span_left_px": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "span_right_px": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "width_px": {
+       "type": "number"
+      },
+      "midline_px": {
+       "type": "number"
+      }
+     }
+    },
+    "direction": {
+     "type": "string"
+    },
+    "locate_rule": {
+     "type": "string",
+     "description": "which rule places a contact, and why it is that one"
+    },
+    "size_rule": {
+     "type": "string",
+     "description": "which rule the millimetres and the height ratio are read against, and why it is that one"
+    },
+    "confirmed": {
+     "type": "integer"
+    },
+    "summary": {
+     "type": "string"
+    },
+    "sides": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "side": {
+        "enum": [
+         "left",
+         "right"
+        ]
+       },
+       "sentence": {
+        "type": "string"
+       },
+       "teeth": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "name",
+          "status"
+         ],
+         "properties": {
+          "name": {
+           "enum": [
+            "lateral",
+            "canine"
+           ]
+          },
+          "status": {
+           "enum": [
+            "confirmed",
+            "present_but_unmeasured",
+            "not_in_frame",
+            "not_reached"
+           ]
+          },
+          "predicted_px": {
+           "type": [
+            "number",
+            "null"
+           ]
+          },
+          "span_px": {
+           "type": "array",
+           "items": {
+            "type": "integer"
+           }
+          },
+          "width_px": {
+           "type": "integer"
+          },
+          "width_mm": {
+           "type": [
+            "number",
+            "null"
+           ]
+          },
+          "offset_px": {
+           "type": "number"
+          },
+          "offset_frac_of_central": {
+           "type": "number"
+          },
+          "measured_frac_of_central": {
+           "type": "number"
+          },
+          "provenance": {
+           "type": "string"
+          },
+          "margin_drawn": {
+           "type": "boolean"
+          },
+          "margin_note": {
+           "type": "string"
+          },
+          "height": {
+           "type": "object",
+           "properties": {
+            "primary_px": {
+             "type": "number"
+            },
+            "primary_mm": {
+             "type": [
+              "number",
+              "null"
+             ]
+            },
+            "measured_h_over_w": {
+             "type": "number"
+            },
+            "paper_h_over_w": {
+             "type": "number"
+            },
+            "paper_h_mm": {
+             "type": "number"
+            },
+            "sd_from_paper": {
+             "type": [
+              "number",
+              "null"
+             ]
+            },
+            "within_paper_spread": {
+             "type": "boolean"
+            },
+            "basis": {
+             "type": "string"
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          },
+          "reason": {
+           "type": "string"
+          },
+          "what_to_do": {
+           "type": "string"
+          },
+          "seen": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "anatomical_cross_check": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "side": {
+        "type": "string"
+       },
+       "anatomical": {
+        "type": "string"
+       },
+       "anatomical_offset_frac_of_central": {
+        "type": "number"
+       },
+       "note": {
+        "type": "string"
+       }
+      }
      }
     }
    }

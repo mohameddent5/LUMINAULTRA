@@ -1,10 +1,11 @@
+import os
 """3ec67f9a fill rebuild: the residual comes from ink over near-black interproximal shadow.
 Mask = detected ink, dilated, restricted to the low-brightness region; fill by Telea, then by
 column-wise median of unfilled neighbours, and measure residual ink pixels for each."""
 import numpy as np, json, sys
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from contact_finder import ink_masks, photo_for
 import cv2
 p='3ec67f9a'

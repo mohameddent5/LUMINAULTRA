@@ -4,7 +4,7 @@ correction exists for. Where the mask already ends on the margin the gate leaves
 import numpy as np, sys, json, os
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import enamel_mask, CROWN_MM
 from mask_fix import arch_of
 from enamel_band import CROWN_MM as _CM

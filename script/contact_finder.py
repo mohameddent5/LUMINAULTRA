@@ -11,7 +11,7 @@ no stroke beside it is recorded as unconfirmed, never as an error.
 import numpy as np, json, os, sys
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import enamel_mask, CROWN_MM
 import cv2
 

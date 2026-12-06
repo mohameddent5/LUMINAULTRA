@@ -1,6 +1,6 @@
 import numpy as np, sys, os, json
 from PIL import Image, ImageDraw
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from contact_finder import photo_for, ink_masks
 from finder5 import find5
 from contact_finder import clean_image

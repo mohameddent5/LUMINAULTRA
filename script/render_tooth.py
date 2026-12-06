@@ -14,7 +14,7 @@ not assigned.
 """
 import numpy as np, json, sys, os
 from PIL import Image, ImageDraw, ImageFont
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import enamel_mask, CROWN_MM
 from contact_finder import clean_image, photo_for, ink_masks, rep, G
 from finder4 import scale_from

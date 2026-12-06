@@ -1,8 +1,9 @@
+import os
 """Contact finder vs his wall strokes. Error in px and in mm, per plate, per arch.
 Scale per plate: paper apparent-width prior (Perez 2019, Abdulkarim 2025) fitted to the
 finder's own teeth, class by width rank; stated per plate because these plates carry no ruler."""
 import numpy as np, json, sys
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from contact_finder import wall_contacts, clean_image, find_contacts, photo_for, rep, truth, G
 from enamel_band import CROWN_MM
 from PIL import Image

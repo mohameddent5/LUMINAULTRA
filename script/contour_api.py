@@ -10,8 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from PIL import Image
 import final_inv as FI
+import ladder as LD
 
-API_VERSION = "1.1.0"
+API_VERSION = "1.2.0"
 TOL_MM = 0.5
 TOL_BASIS = ("half a millimetre between the two central incisors' incisal edges, the difference "
              "usually taken as imperceptible; a stated assumption, not a measurement")
@@ -83,6 +84,98 @@ def _role(r, teeth):
     return ("measure",
             "This photograph can be measured: the arch is readable and at least one tooth has its cervical margin and its incisal edge in the frame.", [])
 
+LOCATE_RULE = ("perceived ratios (golden proportion): a photographic rule, how widths appear in a "
+               "two-dimensional projection. It is what places a contact in a photograph.")
+SIZE_RULE = ("anatomical ratios (crown table): real mesiodistal width. It is what the millimetre "
+             "cross-check and the height ratio are read against.")
+
+
+def _side_sentence(side, ts):
+    """One line per side, in the words you would use across a chair."""
+    if not ts:
+        return "%s: nothing to walk, no contact to start from" % side
+    bits = []
+    for t in ts:
+        if t["status"] == "confirmed":
+            bits.append("%s confirmed at %s px, %s of the central's apparent width%s" % (
+                t["name"], t["width_px"], t["measured_frac_of_central"],
+                (", crown height %s mm" % t["height"]["primary_mm"]) if t.get("height", {}).get("primary_mm") else ""))
+        elif t["status"] == "not_in_frame":
+            bits.append("%s not in the photograph" % t["name"])
+        elif t["status"] == "not_reached":
+            if bits:
+                bits[-1] += ", so the %s was not searched (it is measured from the tooth before it)" % t["name"]
+            else:
+                bits.append("%s not searched" % t["name"])
+        else:
+            bits.append("%s present but unmeasured" % t["name"])
+    return "%s: %s" % (side, "; ".join(bits))
+
+
+def _ladder_block(lad, mmpp):
+    """The ladder as the interface carries it: a confirmed tooth with its provenance, or a named refusal."""
+    per = lad.get("perceived") or {}
+    ana = lad.get("anatomical") or {}
+    if not per.get("anchor"):
+        return {"available": False, "reason": (per.get("notes") or ["no central pair to anchor on"])[0],
+                "locate_rule": LOCATE_RULE, "size_rule": SIZE_RULE}
+    a = per["anchor"]
+    sides, cross = [], []
+    for side in ("left", "right"):
+        ts = []
+        for t in (per.get("sides", {}).get(side) or []):
+            e = {"name": t["tooth"], "status": t["status"], "predicted_px": t.get("predicted_px")}
+            if t["status"] == "confirmed":
+                h = t.get("height") or {}
+                e.update({"span_px": t["span_px"], "width_px": t["width_px"],
+                          "width_mm": t.get("width_mm") if mmpp else None,
+                          "offset_px": t["offset_px"], "offset_frac_of_central": t["offset_frac"],
+                          "measured_frac_of_central": t["measured_frac"],
+                          "provenance": t["provenance"], "margin_drawn": False,
+                          "margin_note": ("no margin is drawn on a recovered tooth yet: the constrained fit the "
+                                          "centrals use has not been run outside them, and an unfinished margin is "
+                                          "worse than none")})
+                if "h_over_w" in h:
+                    e["height"] = {"primary_px": h["h_px"], "primary_mm": h.get("h_mm") if mmpp else None,
+                                   "measured_h_over_w": h["h_over_w"], "paper_h_over_w": h["paper_h_over_w"],
+                                   "paper_h_mm": h["paper_h_mm"], "sd_from_paper": h["sd_from_paper"],
+                                   "within_paper_spread": (h["sd_from_paper"] is not None and abs(h["sd_from_paper"]) <= 1.0),
+                                   "basis": ("contiguous enamel run over the recovered span, the same function the "
+                                             "centrals use; a projected height, not a mesiodistal one")}
+                else:
+                    e["height"] = {"note": h.get("note", "height unmeasured")}
+                at = next((x for x in (ana.get("sides", {}).get(side) or [])
+                           if x["tooth"] == t["tooth"]), None)
+                if at is None:
+                    cross.append({"name": t["tooth"], "side": side, "anatomical": "not run"})
+                elif at["status"] == "confirmed":
+                    cross.append({"name": t["tooth"], "side": side, "anatomical": "confirmed",
+                                  "anatomical_offset_frac_of_central": at["offset_frac"],
+                                  "note": ("the anatomical ratio places this contact %s of a tooth width from where "
+                                           "the photograph shows it" % at["offset_frac"])})
+                else:
+                    cross.append({"name": t["tooth"], "side": side, "anatomical": at["status"],
+                                  "note": "the anatomical ratio would put this contact outside the photograph or on nothing"})
+            else:
+                e.update({"reason": t.get("reason"), "what_to_do": t.get("what_to_do")})
+                if t.get("seen"):
+                    e["seen"] = t["seen"]
+            ts.append(e)
+        sides.append({"side": side, "teeth": ts, "sentence": _side_sentence(side, ts)})
+    confirmed = sum(1 for s in sides for t in s["teeth"] if t["status"] == "confirmed")
+    joined = "; ".join(s["sentence"] for s in sides)
+    summary = ("Beyond the pair, %d tooth confirmed: %s." % (confirmed, joined) if confirmed
+               else "Beyond the pair, nothing confirmed: %s." % joined)
+    return {"available": True,
+            "anchor": {"span_left_px": a["span_left_px"], "span_right_px": a["span_right_px"],
+                       "width_px": a["width_px"], "midline_px": a["midline_px"]},
+            "direction": "outward, both sides of the midline",
+            "locate_rule": LOCATE_RULE, "size_rule": SIZE_RULE,
+            "sides": sides, "confirmed": confirmed,
+            "anatomical_cross_check": cross,
+            "summary": summary}
+
+
 def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
     r = FI.run_image(im, plate=plate, mmpp=mmpp, errpx=None, allow_scale_fallback=False)
     arch_known = bool(r.get("arch_known"))
@@ -93,7 +186,11 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
                 "role": "none",
                 "role_reason": "I cannot find a tooth in this photograph, so there is nothing to measure and nothing to draw.",
                 "refusals": _role(r, [])[2],
-                "teeth": [], "pairs": [], "excluded": [], "unmeasured": [{"name": "any tooth", "reason": r["note"]}],
+                "teeth": [], "pairs": [],
+                "ladder": {"available": False,
+                           "reason": "the ladder needs a measured central pair, and on this photograph there is no tooth to anchor it",
+                           "locate_rule": LOCATE_RULE, "size_rule": SIZE_RULE},
+                "excluded": [], "unmeasured": [{"name": "any tooth", "reason": r["note"]}],
                 "notes": ["nothing was measured on this photograph"]}
     teeth, excluded, flags_all = [], [], []
     for k, t in enumerate(r["teeth"]):
@@ -163,6 +260,12 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
         unmeasured.append({"name": "specular height", "reason": "gloss covers too few columns to measure a per-tooth height"})
     if any("texture" in f for f in flags_all):
         unmeasured.append({"name": "texture height", "reason": "texture runs short of the paper cross-check on this photograph, recorded as a negative and not used"})
+    lad = LD.from_run(im, r, mmpp) if (arch_known and len(r.get("contacts") or []) >= 3) else None
+    ladder_block = (_ladder_block(lad, mmpp) if lad is not None else
+                    {"available": False,
+                     "reason": ("the ladder needs a measured central pair and a known arch; on this photograph "
+                                + ("the arch could not be read" if not arch_known else "there is no central pair")),
+                     "locate_rule": LOCATE_RULE, "size_rule": SIZE_RULE})
     notes = []
     if arch_known:
         notes.append("the top edge is the cervical margin, about a millimetre apical to the free gingival margin, not a measured gum line")
@@ -171,7 +274,8 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
     return {"api_version": API_VERSION, "request_id": "req_" + uuid.uuid4().hex[:16], "engine": engine(),
             "image": {"width": im.size[0], "height": im.size[1]}, "calibration": calib,
             "role": role, "role_reason": role_reason, "refusals": refusals,
-            "teeth": teeth, "pairs": pairs, "excluded": excluded, "unmeasured": unmeasured, "notes": notes}
+            "teeth": teeth, "pairs": pairs, "ladder": ladder_block,
+            "excluded": excluded, "unmeasured": unmeasured, "notes": notes}
 
 if __name__ == "__main__":
     from contact_finder import photo_for

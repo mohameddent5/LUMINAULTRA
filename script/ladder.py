@@ -1,4 +1,4 @@
-"""The ladder outward from the measured central: local confirmation, not a global search.
+"""The ladder: from a measured contact outward to the teeth the finder never proposes.
 
 Only midline views survive the contact finder, so the measured set is nearly all centrals. A smile
 needs the laterals and the canines, and the paper supplies where their contacts should be: the
@@ -16,8 +16,18 @@ quantity:
                the central, canine 0.51 of the central
 
 A photograph is a projection, so the perceived ratios are the ones that should place a contact in it;
-the anatomical ones are what the tooth actually measures. Which one lands on real contacts is a
-question for the plates, not for us, so both are run and reported.
+the anatomical ones are what the tooth actually measures. That is not a compromise between two papers,
+it is each paper doing the job it was written for: the app locates with the photographic rule (the
+golden proportion, which describes how widths appear in a two-dimensional projection) and sizes with
+the anatomical one (the crown table, which describes real mesiodistal width). Both are run and
+reported, and the API ships the perceived set as the locator while keeping the anatomical one as the
+cross-check.
+
+Direction is a parameter, not a special case. A walk is (anchor contact, sign, steps), where a step is
+(name, ratio). Outward from the central on the left is sign -1 with steps lateral then canine; inward
+from a lateral is the same walk with the sign flipped and the step list reversed, which is how the
+contralateral tooth closes a pair. The other arch is the same walk with the band and the incisal
+direction swapped; what is missing for it is finding the lower band, not the walk.
 
 The confirmation crop is the one search parameter, and it is not free. The finder's neighbourhoods are
 fixed in pixels (+-55 px for the enamel-thickness dip), so on a close-up plate a 0.15-wide crop and a
@@ -27,6 +37,9 @@ proposes it at all. One crop width would therefore be a threshold of ours dresse
 confirmation is run at five crop widths and a candidate is accepted only when at least two of them
 agree within 0.05 of the central's width. That is a stability test, not a vote: a single-crop hit is
 reported as unstable and refused.
+
+Three outcomes, kept distinct on purpose, because a dentist reading a refusal has to be able to tell
+them apart: confirmed, present but unmeasured, and not in the photograph.
 
 Guards: a predicted contact outside the frame is an exclusion, never an extrapolation; a window with
 no stable candidate means the tooth is present but unmeasured, never invented; a recovered tooth whose
@@ -48,6 +61,19 @@ WIN = 0.15          # acceptance window half width, as a fraction of the central
 CROPS = (0.15, 0.20, 0.25, 0.30, 0.40)   # confirmation crop half widths, same unit
 AGREE = 0.05        # two crops agree when their contacts sit within this of the central's width
 CLASS = {"lateral": 2, "canine": 3}
+SIDE_NAME = {-1: "left", 1: "right"}
+
+WORDS = {
+    "not_in_frame": ("the photograph ends before this tooth's contact, so the tooth is outside the picture "
+                     "rather than missing from my search",
+                     "shoot wider, canine to canine in the frame, with the camera square on"),
+    "present_but_unmeasured": ("the tooth should be there and I could not confirm a contact: nothing inside "
+                               "the search window held up across search scales",
+                               "a wider frame at the same magnification, or a second view from slightly "
+                               "off-axis, gives the search something to confirm"),
+    "unstable": ("I found one candidate at a single search scale and would not put a tooth on it",
+                 "reframe so the tooth is not at the edge of the crop, or shoot from slightly off-axis"),
+}
 
 
 def contacts_of(clean):
@@ -58,14 +84,14 @@ def contacts_of(clean):
 def local_confirm(clean, pred, w, band):
     """Confirm a predicted contact on native-scale crops, and require it to survive more than one crop.
 
-    Returns (x, score, crops) or (None, None, votes) where votes is every single-crop hit, so a refusal
-    can say what was seen and why it was not accepted.
+    Returns (x, score, votes, crops) or (None, None, votes, []) where votes is every single-crop hit, so
+    a refusal can say what was seen and why it was not accepted.
     """
     W, H = clean.size
     y0, y1 = band
     votes = []
     if y1 - y0 < 40:
-        return None, None, votes
+        return None, None, votes, []
     for cf in CROPS:
         half = cf * w
         x0 = int(max(0, pred - half)); x1 = int(min(W, pred + half))
@@ -82,8 +108,7 @@ def local_confirm(clean, pred, w, band):
                 if abs(x - pred) <= WIN * w:
                     votes.append((cf, x, float(c.get("score", 0.0))))
     if not votes:
-        return None, None, votes
-    # cluster by position, then keep the largest cluster that more than one crop width supports
+        return None, None, votes, []
     votes.sort(key=lambda v: v[1])
     clusters = []
     for v in votes:
@@ -95,10 +120,9 @@ def local_confirm(clean, pred, w, band):
     best = clusters[0]
     crops = sorted(set(v[0] for v in best))
     if len(crops) < 2:
-        return None, None, votes
+        return None, None, votes, []
     x = float(np.median([v[1] for v in best]))
-    score = max(v[2] for v in best)
-    return x, score, votes
+    return x, max(v[2] for v in best), votes, crops
 
 
 def height_ratio_check(clean, em, inc, upper, span, cls, mmpp):
@@ -115,20 +139,84 @@ def height_ratio_check(clean, em, inc, upper, span, cls, mmpp):
     h, sd, wp, ratio, rsd = FI.paper(cls)
     out = dict(h_px=round(h_px, 1), w_px=wpx, cov=round(cov, 2),
                h_over_w=round(h_px / float(wpx), 3), paper_h_over_w=round(ratio, 3),
-               diff=round(h_px / float(wpx) - ratio, 3))
+               diff=round(h_px / float(wpx) - ratio, 3),
+               sd_from_paper=(round((h_px / float(wpx) - ratio) / rsd, 2) if rsd else None),
+               paper_h_mm=round(h, 2), paper_sd_mm=round(sd, 2), paper_w_mm=round(wp, 2))
     if mmpp:
-        out.update(h_mm=round(h_px * mmpp, 2), w_mm=round(wpx * mmpp, 2), paper_h_mm=round(h, 2),
-                   paper_sd_mm=round(sd, 2))
+        out.update(h_mm=round(h_px * mmpp, 2), w_mm=round(wpx * mmpp, 2))
     return out
 
 
-def ladder(clean, upper, mmpp, ratios, band=None, em=None, inc=None):
-    cs = contacts_of(clean)
-    xs = [c[0] for c in cs]
-    res = dict(contacts=xs, teeth=[], notes=[])
-    if len(xs) < 2:
-        res["notes"].append("fewer than two contacts: no central to anchor on")
-        return res
+def walk(clean, anchor_x, sign, steps, w, band, contacts, used, mmpp=None, em=None, inc=None, upper=None):
+    """Walk from one contact in one direction, confirming or refusing each step.
+
+    sign -1 walks toward decreasing x, +1 toward increasing x. Each step carries the paper's ratio for
+    the tooth it is looking for, so the step list, not the direction, is what changes between an
+    outward ladder and an inward one.
+    """
+    out = []
+    prev = anchor_x
+    side = SIDE_NAME[sign]
+    stopped = None
+    for si, (name, frac) in enumerate(steps):
+        pred = prev + sign * frac * w
+        half = WIN * w
+        if pred - half < 0 or pred + half > clean.size[0] - 1:
+            reason, todo = WORDS["not_in_frame"]
+            out.append(dict(tooth=name, side=side, status="not_in_frame", predicted_px=round(pred, 1),
+                            reason=reason, what_to_do=todo))
+            stopped = si
+            break
+        cand = [(x, s) for (x, s) in contacts if abs(x - pred) <= half and x not in used]
+        src = "global"
+        votes, crops = [], []
+        if not cand:
+            x, s, votes, crops = local_confirm(clean, pred, w, band)
+            cand = [(x, s)] if x is not None else []
+            src = "local"
+        if not cand:
+            key = "unstable" if votes else "present_but_unmeasured"
+            reason, todo = WORDS[key]
+            out.append(dict(tooth=name, side=side, status="present_but_unmeasured", predicted_px=round(pred, 1),
+                            reason=reason, what_to_do=todo,
+                            seen=("%d single-crop hits: %s" % (len(votes), ", ".join("%.2f:%.0f" % (v[0], v[1]) for v in votes)))
+                            if votes else None))
+            stopped = si
+            break
+        x, s = max(cand, key=lambda c: (c[1], -abs(c[0] - pred)))
+        used.add(x)
+        t = dict(tooth=name, side=side, status="confirmed",
+                 span_px=[int(round(min(prev, x))), int(round(max(prev, x)))],
+                 predicted_px=round(pred, 1), found_px=int(round(x)),
+                 offset_px=round(x - pred, 1), offset_frac=round((x - pred) / float(w), 3),
+                 measured_frac=round(abs(x - prev) / float(w), 3), score=round(float(s), 2),
+                 width_px=int(abs(x - prev)), source=src,
+                 provenance=("the run's own contact, already inside the window" if src == "global" else
+                             "confirmed by the same locator at %d crop widths (%s of the central's width), native scale"
+                             % (len(crops), ", ".join("%.2f" % c for c in crops))))
+        if mmpp:
+            t["width_mm"] = round(abs(x - prev) * mmpp, 2)
+        if em is not None and inc is not None and upper is not None:
+            t["height"] = height_ratio_check(clean, em, inc, upper, t["span_px"], CLASS.get(name), mmpp)
+        out.append(t)
+        prev = x
+    if stopped is not None:
+        # the walk is sequential: a tooth is placed from the contact of the one before it, so once a step
+        # fails the rest are not searched, and saying so is better than leaving them out of the picture
+        for name, frac in steps[stopped + 1:]:
+            out.append(dict(tooth=name, side=side, status="not_reached", predicted_px=None,
+                            reason=("the walk stops at the first tooth it cannot place: this tooth is measured from "
+                                    "the one before it, so there is no anchor for it here"),
+                            what_to_do="place the tooth before it first: a photograph where that one is measurable "
+                                       "gives the walk its next step"))
+    return out
+
+
+def anchor_of(contacts):
+    """The central pair: the two widest spans that share a contact."""
+    xs = [c[0] for c in contacts]
+    if len(xs) < 3:
+        return None
     spans = [(xs[i], xs[i + 1]) for i in range(len(xs) - 1)]
     best = None
     for i in range(len(spans) - 1):
@@ -138,61 +226,46 @@ def ladder(clean, upper, mmpp, ratios, band=None, em=None, inc=None):
         if best is None or w > best[0]:
             best = (w, i)
     if best is None:
-        res["notes"].append("no two spans share a contact: no central pair")
-        return res
+        return None
     i = best[1]
-    mid = spans[i][1]
+    return dict(index=i, span_left=spans[i], span_right=spans[i + 1],
+                width_px=int(best[0]), midline_px=spans[i][1])
+
+
+def ladder(clean, upper, mmpp, ratios, band=None, em=None, inc=None, contacts=None):
+    """The outward ladder on both sides of the measured central pair."""
+    cs = ([(float(x), 0.0) for x in contacts] if contacts is not None else contacts_of(clean))
+    res = dict(contacts=[c[0] for c in cs], anchor=None, sides={}, teeth=[], notes=[])
+    a = anchor_of(cs)
+    if a is None:
+        res["notes"].append("fewer than three contacts: no central pair to anchor on")
+        return res
+    w = a["width_px"]
+    res["anchor"] = dict(span_left_px=list(a["span_left"]), span_right_px=list(a["span_right"]),
+                         width_px=w, midline_px=a["midline_px"])
     lat_r, can_r = ratios
-    used = set(xs)
-    for span in (spans[i], spans[i + 1]):
-        x0, x1 = span
-        w = x1 - x0
-        if w <= 0:
-            continue
-        far = x0 if abs(x1 - mid) < abs(x0 - mid) else x1      # the end farther from the midline
-        d = -1 if far == x0 else 1
-        prev = far
-        for name, frac in (("lateral", lat_r), ("canine", can_r)):
-            pred = prev + d * frac * w
-            half = WIN * w
-            if pred - half < 0 or pred + half > clean.size[0] - 1:
-                res["teeth"].append(dict(tooth=name, side="L" if d < 0 else "R", span_px=[prev, None],
-                                         predicted=round(pred, 1),
-                                         excluded="predicted contact outside the frame, so no search was made"))
-                break
-            cand = [(x, s) for (x, s) in cs if abs(x - pred) <= half and x not in used]
-            src = "global"
-            votes = []
-            if not cand:
-                x, s, votes = local_confirm(clean, pred, w, band)
-                cand = [(x, s)] if x is not None else []
-                src = "local"
-            if not cand:
-                note = ("no contact inside the window: the tooth is present but unmeasured"
-                        if not votes else
-                        "single-crop hits only (%s): unstable, refused rather than accepted"
-                        % ", ".join("%.2f:%.0f" % (v[0], v[1]) for v in votes))
-                res["teeth"].append(dict(tooth=name, side="L" if d < 0 else "R", span_px=[prev, None],
-                                         predicted=round(pred, 1), unmeasured=note))
-                break
-            x, s = max(cand, key=lambda c: c[1])
-            used.add(x)
-            t = dict(tooth=name, side="L" if d < 0 else "R",
-                     span_px=[int(round(min(prev, x))), int(round(max(prev, x)))],
-                     predicted=round(pred, 1), found=int(round(x)),
-                     offset_px=round(x - pred, 1), offset_frac=round((x - pred) / float(w), 3),
-                     measured_frac=round(abs(x - prev) / float(w), 3), score=round(float(s), 2),
-                     width_px=int(abs(x - prev)), source=src)
-            if src == "local":
-                t["crops"] = sorted(set(v[0] for v in votes
-                                        if abs(v[1] - x) <= AGREE * w))
-            if em is not None and inc is not None:
-                t["height"] = height_ratio_check(clean, em, inc, upper, t["span_px"], CLASS[name], mmpp)
-            if mmpp:
-                t["width_mm"] = round(abs(x - prev) * mmpp, 2)
-            res["teeth"].append(t)
-            prev = x
+    steps = [("lateral", lat_r), ("canine", can_r)]
+    used = set(c[0] for c in cs)
+    # left of the midline the walk goes toward decreasing x; right of it, toward increasing x
+    for sign, span in ((-1, a["span_left"]), (1, a["span_right"])):
+        anchor_x = span[0] if sign < 0 else span[1]
+        teeth = walk(clean, anchor_x, sign, steps, w, band, cs, used, mmpp=mmpp, em=em, inc=inc, upper=upper)
+        res["sides"][SIDE_NAME[sign]] = teeth
+        res["teeth"].extend(teeth)
     return res
+
+
+def from_run(im, run, mmpp):
+    """Both ratio sets on one photograph, anchored on the run's own contacts."""
+    clean, a = clean_image(im)
+    upper = (run.get("arch") == "upper")
+    em = enamel_mask(clean); inc = incisal_rows(em, upper)
+    from finder5 import band_photometric
+    band = band_photometric(clean) or (0, clean.size[1] - 1)
+    out = {}
+    for rn, rs in RATIOS.items():
+        out[rn] = ladder(clean, upper, mmpp, rs, band=band, em=em, inc=inc, contacts=run.get("contacts"))
+    return out
 
 
 def load(p):
@@ -239,7 +312,6 @@ def probe_photo(path):
     out["floor_px"] = 40
     out["under_floor"] = w < 40
     out["magnification_needed"] = round(40.0 / w, 2) if w < 40 else 1.0
-    # geometry only: where the paper's predicted contacts would have fallen, frame or no frame
     i = widths.index(w)
     x0, x1 = spans[i]
     d = -1 if i == 0 else 1
@@ -258,19 +330,15 @@ def probe_photo(path):
 
 
 def _fmt(t):
-    if t.get("found"):
+    if t.get("status") == "confirmed":
         s = "%s %s %s w=%dpx off %+.1fpx (%+.2f w) measured %.2f of central" % (
             t["tooth"], t["side"], t["span_px"], t["width_px"], t["offset_px"], t["offset_frac"], t["measured_frac"])
-        if t.get("crops"):
-            s += " crops %s" % ",".join("%.2f" % c for c in t["crops"])
-        if "height" in t:
+        if t.get("height") and "h_over_w" in t["height"]:
             hh = t["height"]
-            if "h_over_w" in hh:
-                s += " | h/w %.2f vs paper %.2f (%+.2f) cov %.2f" % (hh["h_over_w"], hh["paper_h_over_w"], hh["diff"], hh["cov"])
-            else:
-                s += " | height %s" % hh.get("note")
+            s += " | h/w %.2f vs paper %.2f (%+.2f sd) cov %.2f" % (hh["h_over_w"], hh["paper_h_over_w"],
+                                                                   hh["sd_from_paper"], hh["cov"])
         return s
-    return "%s %s refused: %s" % (t["tooth"], t["side"], t.get("excluded") or t.get("unmeasured"))
+    return "%s %s %s: %s" % (t["tooth"], t["side"], t["status"], t["reason"])
 
 
 if __name__ == "__main__":
@@ -291,7 +359,7 @@ if __name__ == "__main__":
     for p in plates:
         for rn in ("perceived", "anatomical"):
             r = run_plate(p, rn)
-            got = [t for t in r["teeth"] if t.get("found")]
+            got = [t for t in r["teeth"] if t.get("status") == "confirmed"]
             print("%-9s %-11s contacts %d  recovered %d" % (p, rn, len(r["contacts"]), len(got)))
             for t in r["teeth"]:
                 print("      " + _fmt(t))

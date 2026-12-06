@@ -1,3 +1,4 @@
+import os
 """Cervical line by the steepest saturation rise, per column, no absolute threshold.
 
 Per column walk apically from the incisal row, build the saturation profile, smooth it over 5 rows,
@@ -6,7 +7,7 @@ own height above the incisal edge). Reported as photo-minus-drawn; positive mean
 line is coronal of the drawn one, i.e. the drawn margin is too apical and the height is inflated.
 """
 import json,sys,numpy as np
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
 from render_tooth import chain
 from contact_finder import clean_image, photo_for

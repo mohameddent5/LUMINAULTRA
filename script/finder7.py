@@ -12,7 +12,7 @@ Reported per plate: recall against his wall strokes, positional error in mm, and
 import numpy as np, json, os, sys
 from PIL import Image
 from scipy import ndimage
-sys.path.insert(0,'/tmp')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from enamel_band import CROWN_MM
 from contact_finder import clean_image, wall_contacts, photo_for, rep, truth, G
 from finder4 import cluster, scale_from, medf
