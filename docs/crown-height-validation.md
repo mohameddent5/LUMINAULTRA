@@ -168,6 +168,25 @@ paper's zenith requires, so the curve is carrying the measurement and the photog
 They are flagged, not corrected, and the threshold was not tuned to hide them. Nothing in any
 render is drawn as a measured gingival margin.
 
+## The cervical check, and why it is not the validation
+
+The cervical work is kept as an independent check on the plates where the gloss operator fires, but
+its weight has to be stated with its column counts. The normalised per-plate specular run gives:
+
+| Plate | Specular columns | Kept after the scallop curve | Columns carrying his cyan | Median cervical offset | Worst |
+|---|---|---|---|---|---|
+| c4278a6f | 60 | 0 | 5 | 0.89 mm | 2.34 mm |
+| ex5x | 122 | 66 | 6 | 2.93 mm | 5.35 mm |
+| ex6x | 61 | 0 | 9 | 1.29 mm | 2.37 mm |
+| 3ec67f9a | 109 | 60 | 190 | 43.90 mm | 47.22 mm |
+| 36e79a73, ec39b78c, e1618ec4, aff43226 | 0 | 0 | - | unmeasured | - |
+
+So the cervical check rests on 5, 6 and 9 columns on the three usable plates, and 190 on a plate
+where the operator is gross by 43.90 mm. It is not evidence of millimetre accuracy on the cervical
+end and it is not what validates the height. What validates the height is the two independent
+estimates above, and the cervical numbers are reported because leaving them out would imply the
+cervical end had been solved.
+
 ## Resolution floor
 
 A tooth span under about 40 px cannot represent 0.3 mm. e1618ec4 and aff43226 fail it and stay in
