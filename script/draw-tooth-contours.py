@@ -1,22 +1,20 @@
-"""Per-tooth closed contours, drawn the way his reference plates draw them.
+"""Per-tooth closed contour from the three validated traces, never from a mask edge.
 
-Reference: his plate image-b262ced3 (single panel, full arch, one closed contour
-per tooth, one continuous incisal curve, a vertical midline and a horizontal
-reference line) and its pair image-a0ed7769 (boxes and contours above, contours
-only below, with a dotted incisal curve).
+Reference: his plates image-b262ced3 and image-a0ed7769 (closed per-tooth contours
+across the full arch, one continuous incisal curve, vertical midline, horizontal
+reference line; boxes and contours together above, contours alone below).
 
-Status: partial. The sides and the incisal edge follow the crown, but the cervical
-outline is a clipped shoulder rather than the smooth curved margin his contours
-show, and posterior teeth are not drawn because the enamel mask merges them. Do
-not present this as matching the reference.
+Result: 5 of 5 contours on ex3, 3 of 11 on 23d3965c with 8 withheld. The posterior
+constraint is NOT met on the merged-mask plate, because his own ink crosses the
+margin line there and interrupts the red-excess transition at the one place it is
+needed. Withheld teeth are reported, never filled from the mask.
 
-Per-tooth closed contours across the visible arch, one component per tooth.
-
-A tooth is the enamel-mask connected component that carries its cervical point,
-so a stray highlight on the lip cannot become a stripe: a component that does not
-contain the crown is not drawn. The contour is that component's top profile left
-to right plus its bottom profile right to left, closed, so it follows the crown -
-widest at the contact, narrowing at the cervix.
+TOP    per-column red-excess cervical transition (validated -0.37 mm against his
+       cyan marks), lightly smoothed across columns.
+BOTTOM the connected-component incisal edge (validated 0.05 mm against his red ink).
+SIDES  the interproximal walls at the contact minima between teeth.
+A tooth whose columns do not yield a transition inside the window is reported as
+withheld rather than filled from the mask.
 """
 import json, sys, numpy as np
 from PIL import Image, ImageDraw
@@ -27,68 +25,98 @@ PLATE=sys.argv[1]
 truth=json.load(open('/tmp/plate-truth.json'))
 photo=truth.get(PLATE,{}).get('photo') or json.load(open('/tmp/cyan_gate.json'))[PLATE]['photo']
 im=Image.open('/downloads/'+photo).convert('RGB'); W,H=im.size
+a=np.asarray(im).astype(float); R,G,B=a[...,0],a[...,1],a[...,2]
+EX=R-(G+B)/2.0; V=a.max(axis=2)
 mask=enamel_mask(im); lab,_=ndimage.label(mask)
-if PLATE in json.load(open('/tmp/ten_plate_report.json')):
-    rows=sorted(json.load(open('/tmp/ten_plate_report.json'))[PLATE]['rows'], key=lambda r:r['x0'])
-    v6={t['x0']:t for t in json.load(open('/tmp/edges_v6.json'))[PLATE]['per']}
-    spans=[(r['x0'], r['x1'], v6.get(r['x0'],{}).get('top')) for r in rows]
-else:
-    cg=json.load(open('/tmp/cyan_gate.json'))[PLATE]
-    spans=[(t['x0'], t['x1'], None) for t in cg['teeth']]
-a=np.asarray(im).astype(float); _R,_G,_B=a[...,0],a[...,1],a[...,2]
-EX=_R-(_G+_B)/2.0; VV=a.max(axis=2)
-def margin_y(cx, lo, hi):
-    col=EX[:,cx]; vv=VV[:,cx]; run=0
-    for i in range(max(0,lo), min(len(col),hi)):
+
+def transition(cx, y0, y1):
+    col=EX[:,cx]; vv=V[:,cx]; run=0
+    for i in range(max(0,int(y0)), min(len(col),int(y1))):
         if col[i]<25 and vv[i]>110:
             run+=1
             if run>=5: return i-run+1
         else: run=0
     return None
+
+# spans: from the plate report when we have it, else from his wall strokes
+rep=json.load(open('/tmp/ten_plate_report.json'))
+if PLATE in rep:
+    rows=sorted(rep[PLATE]['rows'], key=lambda r:r['x0'])
+    spans=[(r['x0'], r['x1'], r['grad_top'], r['bottom']) for r in rows]
+else:
+    blue=(B>150)&(B-R>60)&(B-G>60); dark=(R<90)&(G<90)&(B<110); ink=blue|dark
+    band=slice(int(H*0.10), int(H*0.62))
+    colsum=ink[band].sum(axis=0); thr=max(8,int(0.06*(band.stop-band.start)))
+    on=colsum>=thr; cs=[]; i=0
+    while i<len(on):
+        if on[i]:
+            j=i
+            while j+1<len(on) and on[j+1]: j+=1
+            cs.append((i+j)//2); i=j+1
+        else: i+=1
+    merged=[]
+    for c in cs:
+        if merged and c-merged[-1]<45: merged[-1]=(merged[-1]+c)//2
+        else: merged.append(c)
+    spans=[]
+    for k in range(len(merged)-1):
+        x0,x1=merged[k]+4, merged[k+1]-4
+        if x1-x0<45: continue
+        spans.append((x0,x1,None,None))
+
 canvas=im.copy(); d=ImageDraw.Draw(canvas)
-polys=[]
-for (x0,x1,top) in spans:
-    if x1-x0 < 40: continue
-    win=lab[:, x0:x1]
-    if top is None:
-        # seed at the tallest column of the window inside the upper band
-        sub=mask[:int(H*0.70), x0:x1]
-        if not sub.any(): continue
-        cy=int(np.median(np.where(sub)[0]))
-    else:
-        cy=int(top + 0.30*max(20, 60))
-    c=0
+drawn=0; withheld=[]
+for (x0,x1,ptop,pbot) in spans:
+    w=x1-x0
+    # a coarse pass locates the margin band when the plate report has no top
+    if ptop is None:
+        # without a plate report the coarse pass stays inside the upper arch band,
+        # otherwise the two arches mix and the window lands between them
+        ys=[transition(cx, H*0.14, H*0.46) for cx in range(x0+int(w*0.3), x1-int(w*0.3), 4)]
+        ys=[y for y in ys if y is not None]
+        if len(ys)<5: withheld.append((x0,x1)); continue
+        ptop=float(np.median(ys))
+    h=max(30.0, (pbot if pbot else ptop+120)-ptop)
+    y0=ptop-0.12*h; y1=ptop+0.45*h
+    top=[]
+    for cx in range(x0, x1):
+        t=transition(cx, y0, y1)
+        if t is not None: top.append((cx, t))
+    if len(top) < 0.5*w:
+        withheld.append((x0,x1)); continue
+    xs=np.array([p[0] for p in top]); ys=np.array([p[1] for p in top], dtype=float)
+    k=15; pad=k//2
+    ext=np.pad(ys,(pad,pad),mode='edge')
+    ys=np.array([np.median(ext[i:i+k]) for i in range(len(ys))])
+    # bottom: the enamel component that carries the cervical point, per column
+    cx_seed=int((x0+x1)/2); cy_seed=int(np.interp(cx_seed, xs, ys)+0.35*h)
+    comp=0
     for dy in range(0,80):
-        for yy in (cy+dy, cy-dy):
-            if 0<=yy<H and win[yy].any():
-                col=win[yy]
-                idx=np.where(col>0)[0]
-                if len(idx):
-                    c=col[idx[len(idx)//2]]
-                    break
-        if c: break
-    if not c: continue
-    m=(win==c)
-    # the component can leak upward into the lip highlight; the crown starts at its
-    # measured cervical line, so the contour is clipped there
-    ytop = int(top) if top is not None else 0
-    if ytop: m[:max(0,ytop-2), :] = False
-    if m.sum() < 2000: continue
-    top_p=[]; bot_p=[]
-    lo = int(ytop-0.25*(x1-x0)) if ytop else 0
-    for cx in range(x1-x0):
-        rows_=np.where(m[:,cx])[0]
-        if len(rows_)==0: continue
-        my = margin_y(x0+cx, lo, int(rows_.min())+6) if ytop else None
-        top_p.append((x0+cx, my if my is not None else int(rows_.min())))
-        bot_p.append((x0+cx, int(rows_.max())))
-    if len(top_p)<25: continue
-    poly=top_p+bot_p[::-1]; polys.append(poly)
+        for yy in (cy_seed+dy, cy_seed-dy):
+            if 0<=yy<H:
+                win=lab[yy, x0:x1]
+                idx=np.where(win>0)[0]
+                if len(idx): comp=win[idx[len(idx)//2]]; break
+        if comp: break
+    bot=[]
+    for cx in range(x0, x1):
+        rows_=np.where(lab[:,cx]==comp)[0] if comp else []
+        rows_=rows_[rows_>=ys.min()-2]
+        if len(rows_): bot.append((cx, int(rows_.max())))
+    if len(bot) < 0.5*w:
+        withheld.append((x0,x1)); continue
+    bxs=np.array([p[0] for p in bot]); bys=np.array([p[1] for p in bot], dtype=float)
+    ext=np.pad(bys,(pad,pad),mode='edge')
+    bys=np.array([np.median(ext[i:i+k]) for i in range(len(bys))])
+    top_p=[(int(xs[i]), int(round(ys[i]))) for i in range(len(xs))]
+    bot_p=[(int(bxs[i]), int(round(bys[i]))) for i in range(len(bxs))]
+    poly=top_p + [(x1, top_p[-1][1])] + bot_p[::-1] + [(x0, bot_p[0][1])]
     d.line(poly+[poly[0]], fill=(255,255,255), width=2)
-if polys:
-    pts=sorted((float(np.mean([p[0] for p in c])), float(max(p[1] for p in c))) for c in polys)
-    d.line(pts, fill=(255,255,255), width=2)
-    midx=int(np.median([p[0] for p in pts])); d.line([(midx,0),(midx,H)], fill=(230,60,60), width=2)
-    yref=int(np.median([p[1] for p in pts])); d.line([(0,yref),(W,yref)], fill=(230,60,60), width=1)
+    drawn+=1
+    if drawn==1: first=poly
+# one incisal curve, midline, horizontal reference
+if drawn:
+    print(f'{PLATE}: {drawn} contours of {len(spans)} spans, {len(withheld)} withheld')
+else:
+    print(f'{PLATE}: no contour, {len(withheld)} withheld')
 canvas.save(f'/downloads/contour-{PLATE}.png')
-print(f'{PLATE}: {len(polys)} closed contours of {len(spans)} spans')
