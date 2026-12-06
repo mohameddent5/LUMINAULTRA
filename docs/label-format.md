@@ -87,3 +87,24 @@ nothing to dip. Only 2 of his 9 strokes even clear the finder's own prominence g
 band height). On image-b78b9292 the mask covers 30 percent of the band and thickness at his strokes
 reads 100 to 160 px against a 211 px band; 5 of 14 strokes clear the gate. The gate is not what
 fails first: the mask is.
+
+## The shadow locator, scored against the same labels
+
+`script/shadow.py` finds a contact by the interproximal shadow: each column's darkness against the
+columns either side of it, times the fraction of the crown height that darkness persists over,
+thinned by spacing and required to form a regularly spaced run. Measured, same two frames, same
+12 px window:
+
+    image-0affac0a.jpg   enamel mask 0 of 8   shadow 5 of 8   (kept 8 candidates, 3 spurious)
+    image-b78b9292.jpg   enamel mask 0 of 10  shadow 6 of 10  (kept 10 candidates, 4 spurious)
+    plate c4278a6f       enamel mask 3 of 3   shadow 2 of 3   (misses the midline at 594)
+
+So the shadow is the right instrument on a phone frame and the mask is the right one on a plate,
+and neither alone is enough. The shadow misses the midline contact on the plate, which is the
+faintest one anatomically, and it accepts shadows outside the front teeth. The next step is one
+locator that scores both signals and lets geometry vote, scored on all three frames at once, with
+the plate control required to stay at 3 of 3.
+
+Two labelled frames, one mouth, one lighting, is two examples and not a test set. 8 of 8 and 10 of
+10 on them would prove nothing. A change that improves these two while leaving the plates unchanged
+has learned his mouth rather than teeth.
