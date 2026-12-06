@@ -1279,3 +1279,22 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   before the Share step in the harness ("no report-view"), so either the app refuses a soft frame before that step or the
   flow stalls on it. The owner's own card (case 4da4641507) shows the warning line, so the path is reachable in the app.
   Next attempt: find the refusal reason in the page text at that step rather than guessing at blur strength.
+
+### Annotation defects: a checker that names them (Dec 6)
+
+- Built `client/src/lib/labelSet.ts`, `script/check-labels.ts` (`npm run check:labels [dir]`, default
+  `/downloads/labels`) and `script/test-labelset.ts` (`npm run test:labelset`, 13 checks, all passing).
+- What it names, per file: unknown format, missing source, an empty set (a refusal is not a label set), a tooth index
+  outside 1-6, a class that is not 1/2/3, a span that is not two numbers or not left-to-right, a `width_px` that
+  disagrees with its own span (tolerance 1.5 px), an `h_over_w` that disagrees with its own height and width (0.02), a
+  contour point outside the frame, two teeth sharing an interval, a repeated tooth index. Across files: two annotation
+  sets for one photograph, and a constant offset between them - the median displacement of matched tooth centroids,
+  reported in pixels with its spread, which is the signature the ex9/ex3 pair turned out to have (the same photo file,
+  a second set 20-40 px off).
+- It never edits a label. A correction is a new version with a logged reason (annotation-protocol rule 2), so this only
+  reports, and exits 1 when anything is wrong so it can sit in front of an evaluation run rather than after it.
+- Not yet run on the private set: `/downloads/labels` does not exist in this sandbox, so the evidence here is the
+  fixture set, which reproduces each defect class including the shifted second set (reported as "every matched tooth
+  moves by about (12.0, -8.0) px, spread 0.0 px"). Running it where the set lives is one command.
+- Related, same session: the neutral-reference finder's two false-positive guards are now tests too - a neutral studio
+  wall behind the subject and a bright page of text must both be refused (`test:neutralpatch`).

@@ -102,6 +102,44 @@ console.log("neutral patch:");
   ok(!look.patch, `a white card is refused, because brightness cannot tell it from enamel (${look.why})`);
 }
 {
+  // a real photograph's studio wall is neutral, large and flat, and it must never be read as a card. The size rule is
+  // what refuses it: a wall fills more of the frame than any card held beside the teeth.
+  const d = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const p = (y * W + x) * 4;
+      const inFace = x > 150 && x < 330 && y > 60 && y < 300;
+      const inTeeth = x > 190 && x < 290 && y > 170 && y < 215;
+      const v = inTeeth ? [0.60, 0.58, 0.54] : inFace ? [0.33, 0.21, 0.16] : [0.24, 0.24, 0.245];
+      const out = px(v);
+      d[p] = out[0];
+      d[p + 1] = out[1];
+      d[p + 2] = out[2];
+      d[p + 3] = 255;
+    }
+  }
+  const look = findNeutralPatch(d, W, H);
+  ok(!look.patch, `a neutral studio wall behind the subject is not read as a card (${look.why})`);
+}
+{
+  // the other false positive worth guarding: a bright page, which is the brightest and most neutral thing in its own
+  // frame. It must not fire, and it is why the size floor is not lowered to reach small patches.
+  const d = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const p = (y * W + x) * 4;
+      const text = y % 40 < 8 && x > 40 && x < W - 40 && (x * 7 + y * 3) % 23 > 6;
+      const out = px(text ? [0.05, 0.05, 0.05] : [0.86, 0.86, 0.86]);
+      d[p] = out[0];
+      d[p + 1] = out[1];
+      d[p + 2] = out[2];
+      d[p + 3] = 255;
+    }
+  }
+  const look = findNeutralPatch(d, W, H);
+  ok(!look.patch, `a bright page of text is not read as a card (${look.why})`);
+}
+{
   // the negative that matters: the frames the product is pinned to carry no reference, so the patch path must claim
   // nothing on them. A false positive here would silently re-balance a frame whose numbers are pinned.
   const dirs = [process.env.LUMINA_REAL_FRAMES ?? "/tmp/frames2", "/tmp/frames"];
