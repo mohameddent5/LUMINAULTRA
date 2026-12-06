@@ -82,6 +82,15 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
     med_abs = float(np.median([abs(r["inc_mm"]) for r in rows]))
     flagged = [bool(inc_readable[i] and abs(rows[i]["inc_mm"]) > 2.0 * med_abs) for i in range(6)]
     lower_bound = [edge_test(rd, int(sel[0]), "left"), False, False, False, False, edge_test(rd, int(sel[-1]), "right")]
+    LO = {"canine": 7.5, "lateral": 6.5, "central": 8.5}
+    HI = {"canine": 8.5, "lateral": 7.5, "central": 9.5}
+    inr = [bool(LO[NAMES[i].split()[0]] <= rows[i]["width_mm"] <= HI[NAMES[i].split()[0]]) for i in range(6)]
+    n_in = sum(1 for i in range(6) if inr[i] and not lower_bound[i])
+    n_lb = sum(1 for i in range(6) if lower_bound[i])
+    n_out = [NAMES[i] for i in range(6) if not inr[i] and not lower_bound[i]]
+    propose = [bool(not inr[i] and not lower_bound[i]) for i in range(6)]
+    n_prop = sum(1 for v in propose if v)
+
 
     def outline(d, x0, x1, fill, line, w=3):
         xs = [x for x in range(x0 + 6, x1 - 5) if not (np.isnan(cy[x]) or np.isnan(rd[x]))]
@@ -149,6 +158,8 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
     edges = [mid - ideal[2] - ideal[1] - ideal[0], mid - ideal[2] - ideal[1], mid - ideal[2], mid,
              mid + ideal[3], mid + ideal[3] + ideal[4], mid + ideal[3] + ideal[4] + ideal[5]]
     for i in range(6):
+        if not propose[i]:
+            continue
         xs = [x for x in range(int(min(sel[i], edges[i])) + 4, int(max(sel[i + 1], edges[i + 1])) - 3)
               if not (np.isnan(cy[x]) or np.isnan(rd[x]))]
         ytop = min(cy[x] for x in xs) if xs else datum
@@ -162,6 +173,9 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
             xa, xb = sorted((a * s, b * s))
             d.rectangle([xa, (ytop - Y0) * s, xb, (ybot - Y0) * s], fill=(255, 0, 255, 60))
     for i, x in enumerate(edges):
+        near = [j for j in (i - 1, i) if 0 <= j < 6]
+        if not any(propose[j] for j in near):
+            continue
         lb_edge = (i == 0 and lower_bound[0]) or (i == 6 and lower_bound[5])
         if lb_edge:
             for yy in range(0, PH, 22):
@@ -169,6 +183,8 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
         else:
             d.line([(x * s, 0), (x * s, PH)], fill=(255, 0, 255, 255), width=4)
     for i in range(6):
+        if not propose[i]:
+            continue
         xm = ((edges[i] + edges[i + 1]) / 2.0) * s
         d.text((xm - d.textlength(NAMES[i], font=font(13)) / 2.0, PH - 92), NAMES[i], font=font(13), fill=(255, 140, 255, 255))
         d.text((xm - 18, PH - 74), "%.1f" % PROFILE[i], font=font(20), fill=(255, 140, 255, 255))
@@ -205,6 +221,9 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
             dd.text((10, y), t, font=f2, fill=(255, 225, 120)); y += 26
         return b
 
+    # A tooth is proposed for change only when its measured width falls outside the published range for that tooth,
+    # or when a stated constraint requires it. Inside the range there is nothing to propose: the mean is a reference
+    # and not a target.
     bad_inc = ["%s at %.0f%% of the interval" % (NAMES[i], 100 * frac[i]) for i in range(6) if not inc_readable[i]]
     flg = ["%s %+.1f mm at %.0f%% of its interval, %.1f mm above the incisal edge"
            % (NAMES[i], rows[i]["inc_mm"], 100 * frac[i], sep_peak[i] / k) for i in range(6) if flagged[i]]
@@ -217,16 +236,19 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
                 "design target (%s). '>=' marks a tooth whose outer boundary is the edge of the visible arch, so its "
                 "width is a lower bound (%s). The dashed outline is a contour the pixels do not support as a "
                 "crown shape: the peak of his cyan sits at the end of that tooth's interval." % (", ".join(bad_inc), "; ".join(flg), ", ".join(lb)))
-    bB = banner("PROPOSAL: the papers' profile 8.0 7.0 9.0 9.0 7.0 8.0 mm on the measured midline, drawn on his own teeth",
-                "magenta is where the proposed contact sits; the shaded band is the material the shift adds or removes. "
-                "not a clinical plan, and the proposal changes width only: height is not measurable from his line. "
-                "No delta is printed against a lower bound, because a minimum has no measurable change.")
-    LO = {"canine": 7.5, "lateral": 6.5, "central": 8.5}
-    HI = {"canine": 8.5, "lateral": 7.5, "central": 9.5}
-    inr = [bool(LO[NAMES[i].split()[0]] <= rows[i]["width_mm"] <= HI[NAMES[i].split()[0]]) for i in range(6)]
-    n_in = sum(1 for i in range(6) if inr[i] and not lower_bound[i])
-    n_lb = sum(1 for i in range(6) if lower_bound[i])
-    n_out = [NAMES[i] for i in range(6) if not inr[i] and not lower_bound[i]]
+    if n_prop == 0:
+        head_b = ("PROPOSAL: none. No measured tooth is outside the published range, so nothing is proposed and the "
+                  "measured contours stand")
+        body_b = ("the mean is a reference, not a target: a 9.5 mm central is not narrowed to 9.0 because the average is "
+                  "9.0. canine L cannot be assessed at all because its width is a minimum. the papers' profile is not "
+                  "drawn, because drawing it would propose a change this patient does not need")
+    else:
+        head_b = ("PROPOSAL: %d tooth%s outside the published range, moved to the papers' value on the measured midline"
+                  % (n_prop, "" if n_prop == 1 else "s"))
+        body_b = ("magenta is the proposed contact and the shaded band is the material added or removed. teeth inside "
+                  "their range print no change. not a clinical plan, and width only: height is not measurable from his "
+                  "line. no delta is printed against a lower bound, because a minimum has no measurable change")
+    bB = banner(head_b, body_b)
     bC = banner("CHECKS  widths: %d of the %d measurable inside the papers' ranges; %d printed as a lower bound (%s); %s"
                 % (n_in, 6 - n_lb, n_lb, ", ".join(NAMES[i] for i in range(6) if lower_bound[i]),
                    ("out of range: " + ", ".join(n_out)) if n_out else "nothing out of range"),

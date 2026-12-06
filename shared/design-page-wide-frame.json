@@ -18,7 +18,8 @@
    "lower_bound": true,
    "in_papers_range": false,
    "increment_mm": null,
-   "increment_flagged": false
+   "increment_flagged": false,
+   "proposed_mm": null
   },
   {
    "name": "lateral L",
@@ -28,7 +29,8 @@
    "lower_bound": false,
    "in_papers_range": true,
    "increment_mm": null,
-   "increment_flagged": false
+   "increment_flagged": false,
+   "proposed_mm": null
   },
   {
    "name": "central L",
@@ -38,7 +40,8 @@
    "lower_bound": false,
    "in_papers_range": true,
    "increment_mm": -1.37,
-   "increment_flagged": false
+   "increment_flagged": false,
+   "proposed_mm": null
   },
   {
    "name": "central R",
@@ -48,7 +51,8 @@
    "lower_bound": false,
    "in_papers_range": true,
    "increment_mm": -0.3,
-   "increment_flagged": false
+   "increment_flagged": false,
+   "proposed_mm": null
   },
   {
    "name": "lateral R",
@@ -58,7 +62,8 @@
    "lower_bound": false,
    "in_papers_range": true,
    "increment_mm": -0.07,
-   "increment_flagged": false
+   "increment_flagged": false,
+   "proposed_mm": null
   },
   {
    "name": "canine R",
@@ -68,7 +73,8 @@
    "lower_bound": false,
    "in_papers_range": true,
    "increment_mm": 3.41,
-   "increment_flagged": true
+   "increment_flagged": true,
+   "proposed_mm": null
   }
  ],
  "photo_stored": false,
@@ -91,7 +97,10 @@
    7.0,
    8.0
   ],
-  "note": "The papers' profile placed on the measured midline. It changes width only, it is not a clinical plan, and it is not applied to any patient record."
+  "rule": "A tooth is proposed for change only when its measured width falls outside the published range for that tooth, or when a stated constraint requires it. Inside the range there is nothing to propose: the mean is a reference, not a target.",
+  "n_proposed": 0,
+  "note": "No measured tooth on this frame is outside its published range, so nothing is proposed and the measured contours stand. Canine L cannot be assessed because its width is a minimum."
  },
- "source": "script/design_page.py from the shape-selected boundary set; numbers identical to docs/output-spec.md"
+ "source": "script/design_page.py from the shape-selected boundary set; numbers identical to docs/output-spec.md",
+ "fixture_note": "This file is the fixture the tests run against, not the app's data source: the app computes the same output client side from a frame the user loads and the strokes they draw. It carries numbers only, no photograph and no patient identifier."
 }

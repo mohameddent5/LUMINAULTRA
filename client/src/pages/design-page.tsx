@@ -18,6 +18,7 @@ type Tooth = {
   in_papers_range: boolean;
   increment_mm: number | null;
   increment_flagged: boolean;
+  proposed_mm: number | null;
 };
 
 type Spec = {
@@ -27,8 +28,9 @@ type Spec = {
   teeth: Tooth[];
   photo_stored: boolean;
   limits: { title: string; body: string }[];
-  proposal: { profile_mm: number[]; note: string };
+  proposal: { profile_mm: number[]; rule: string; n_proposed: number; note: string };
   source: string;
+  fixture_note: string;
 };
 
 const spec = JSON.parse(specRaw) as Spec;
@@ -124,19 +126,26 @@ export default function DesignPage() {
       </section>
 
       <section className="mt-6">
-        <h2 className="text-sm font-semibold text-white/80">Proposal</h2>
+        <h2 className="text-sm font-semibold text-white/80">
+          {spec.proposal.n_proposed === 0 ? "Proposal: none" : `Proposal: ${spec.proposal.n_proposed} tooth`}
+        </h2>
         <p className="text-sm text-white/60">{spec.proposal.note}</p>
-        <p className="mt-1 text-sm">
-          {spec.proposal.profile_mm.map((v, i) => (
-            <span key={i} className="mr-3 inline-block">
-              {spec.teeth[i]?.name ?? i}: {v.toFixed(1)}
-              {spec.teeth[i]?.lower_bound ? <span className="ml-1 text-xs text-amber-300">ref only</span> : null}
-            </span>
-          ))}
-        </p>
+        <p className="mt-1 text-xs text-white/40">{spec.proposal.rule}</p>
+        {spec.proposal.n_proposed > 0 ? (
+          <p className="mt-2 text-sm">
+            {spec.teeth
+              .filter((t) => t.proposed_mm !== null)
+              .map((t) => (
+                <span key={t.name} className="mr-3 inline-block">
+                  {t.name}: {t.width_mm.toFixed(1)} to {(t.proposed_mm ?? 0).toFixed(1)}
+                </span>
+              ))}
+          </p>
+        ) : null}
       </section>
 
       <p className="mt-6 text-xs text-white/40">{spec.source}</p>
+      <p className="mt-1 text-xs text-white/40">{spec.fixture_note}</p>
     </div>
   );
 }

@@ -17,6 +17,7 @@ type Tooth = {
   in_papers_range: boolean;
   increment_mm: number | null;
   increment_flagged: boolean;
+  proposed_mm: number | null;
 };
 
 const spec = JSON.parse(readFileSync(resolve("shared/design-page-wide-frame.json"), "utf8")) as {
@@ -45,6 +46,13 @@ for (const t of spec.teeth) {
   if (t.increment_flagged && t.increment_mm === null) {
     fail.push(`${t.name} is flagged but prints no increment`);
   }
+  // the mean is a reference, not a target: nothing inside its range is proposed for change
+  if (t.in_papers_range && t.proposed_mm !== null) {
+    fail.push(`${t.name} is inside its published range but carries a proposal of ${t.proposed_mm}`);
+  }
+  if (t.lower_bound && t.proposed_mm !== null) {
+    fail.push(`${t.name} is a lower bound but carries a proposal: a minimum cannot be proposed against`);
+  }
 }
 
 // The numbers the doc and the render print for the wide frame.
@@ -64,6 +72,10 @@ if (inRange.length !== 5 || measurable.length !== 5) {
   fail.push(`expected 5 of 5 measurable widths in range, got ${inRange.length} of ${measurable.length}`);
 }
 if (!spec.teeth[0].lower_bound) fail.push("canine L must be the lower bound on this frame");
+const proposed = spec.teeth.filter((t) => t.proposed_mm !== null).length;
+if (proposed !== spec.proposal.n_proposed) {
+  fail.push(`proposal count ${spec.proposal.n_proposed} does not match ${proposed} proposed teeth`);
+}
 
 if (fail.length) {
   console.error("design page spec FAILED");
@@ -73,4 +85,4 @@ if (fail.length) {
 console.log(`design page spec ok: ${inRange.length} of ${measurable.length} measurable widths in range, ` +
   `${spec.teeth.filter((t) => t.lower_bound).length} lower bound, ` +
   `${spec.teeth.filter((t) => t.increment_mm !== null).length} increments printed, ` +
-  `${spec.teeth.filter((t) => t.increment_flagged).length} flagged`);
+  `${spec.teeth.filter((t) => t.increment_flagged).length} flagged, ${proposed} proposed`);

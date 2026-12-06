@@ -158,4 +158,32 @@ one, and it is why the canines read 7.0 to 7.3 mm on two frames while the papers
 
 What is testable photogrammetrically, and therefore what the page reports: width per tooth, the contact positions,
 the incisal curve, and the gingival increments where his own stroke supports them.
+### The proposal is conditional, and the mean is a reference not a target
+
+A tooth is proposed for change only when its measured width falls outside the published range for that tooth, or
+when a stated constraint requires it: incisal curve continuity, the midline, or the proportions where they are
+testable. Inside its range there is nothing to propose, and the page prints "no change" and draws the measured
+contour alone. On the wide frame that means the proposal is empty, which is the stronger result: five of five
+measurable widths are inside the published ranges, the measured contours stand, and the only thing the page cannot
+answer is canine L, whose width is a minimum. A proposal that moves every tooth is indistinguishable from one that
+moves none, because it carries no judgement.
+
+### What the fixture test proves, and what it does not
+
+The TypeScript port is tested against fixtures written by the Python, and that test proves EQUIVALENCE, not
+correctness. If the Python has a bug the fixture bakes the bug in, the TypeScript reproduces it faithfully and the
+test passes. That is what the test is for: it stops silent drift between two implementations, which is the failure
+mode that would otherwise go unnoticed. Correctness is established by two other things and never by a green suite:
+the papers' published ranges, and the frames agreeing with each other where they actually bound the tooth. Keep the
+two claims separate in anything written about this measurement.
+
+### When a frame has no seven-boundary set
+
+This is the normal case for a phone photograph, not an edge case, so it is answered rather than handled as an error.
+When no seven-candidate subset survives the k bounds and the floor, the selection falls back to the partial fit:
+the visible sub-sequence is matched against the matching part of the profile, the frame reports how many of the six
+it measured, and every tooth it cannot bound is left unprinted rather than estimated. Measured on his own frames:
+smile_annotated gives 4 of 6 at k 14.81 with rms 1.31, and smile2 gives 2 of 6 at k 20.33 with rms 0.05, which is
+the tightest fit in the whole set. So a frame that shows only two boundaries still returns a scale and those two
+widths, and says so; it does not fail, and it does not invent the teeth it cannot see.
 
