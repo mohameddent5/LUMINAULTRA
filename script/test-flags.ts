@@ -46,8 +46,14 @@ check("detection unchanged by the label: same flags as before", JSON.stringify(l
   check("every remaining decay flag surface (report, CHECK note) uses the label; live-screen prompt removed (report-only)", (src.match(/INVESTIGATIONAL\./g) || []).length >= 3 && !/data-testid="flag-caries"/.test(src));
 }
 {
+  // The refusal used to lead with the pass log and keep the sentence that helps the patient collapsed below it (Mohamed's
+  // dead end). The invariant is unchanged (a refused design is always explained on the result screen) but the shape is now:
+  // the photo advice first, from the same RETAKE_TIPS table the design step uses, and the pass log inside a details that is
+  // closed by default.
   const src2 = readFileSync("client/src/pages/studio.tsx", "utf8");
-  check("a refused design is always explained on the result screen (the option previews and their separate note were removed)", /No design drawn: \$\{designNote\.text\}/.test(src2));
+  const advice = /data-testid="no-design"/.test(src2) && (src2.match(/RETAKE_TIPS\[lang\]\[first\.id\]/g) || []).length >= 2;
+  const folded = (src2.match(/<details data-testid="read-details"/g) || []).length >= 2 && !/<details[^>]*data-testid="read-details"[^>]*\sopen\b/.test(src2);
+  check("a refused design is always explained on the result screen: photo advice first, pass log behind a closed Details", advice && folded);
 }
 console.log(failed ? `flags: ${failed} FAILED` : "flags: all checks passed");
 process.exit(failed ? 1 : 0);
