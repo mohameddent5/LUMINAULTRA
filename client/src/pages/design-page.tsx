@@ -325,7 +325,9 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
         </p>
       ) : null}
 
-      {search.reply && search.reply.subsets === 0 ? (
+      {/* a partial run and "no arrangement" are answers to different questions and read as a contradiction side by
+          side; when the frame gave a partial run, the partial table and its retake line carry the state on their own */}
+      {search.reply && search.reply.subsets === 0 && !search.reply.partial ? (
         <div className="mt-3 rounded border border-amber-400/40 bg-amber-400/5 p-3">
           <p className="text-sm font-semibold text-amber-300">No arrangement of these boundaries fits the table</p>
           <p className="mt-1 text-sm text-white/70">
