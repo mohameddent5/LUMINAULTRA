@@ -1162,6 +1162,13 @@ function checkMode(q: CaptureQuality | null, e: TeethEngine | null): boolean {
   return !!q && q.acceptable && checkTeeth(e).length > 0;
 }
 
+/** Which failing photo check costs the read most, so the one line names the thing worth changing. A full-smile frame
+ *  that fails is almost never failing on resolution, so id order is the wrong order: an unclear mouth, a soft frame or a
+ *  blown exposure each cost more than a small file. The weights are our own ordering, not a measured cost. */
+const CHECK_COST: Record<string, number> = { mouthVisibility: 4, sharpness: 3, exposure: 2, resolution: 1 };
+const costliestCheck = (q: { signals: { id: string; ok: boolean; note: string }[] } | null | undefined) =>
+  q ? [...q.signals.filter((x) => !x.ok)].sort((a, b) => (CHECK_COST[b.id] ?? 0) - (CHECK_COST[a.id] ?? 0))[0] ?? null : null;
+
 const RETAKE_TIPS: Record<Lang, Record<string, string>> = {
   en: {
     resolution: "The photo is too small to see the teeth. Use the phone's back camera and hold it about an arm's length away, so the whole smile fills the frame.",
@@ -2111,7 +2118,7 @@ export default function Studio() {
           if (!diag) return (
             <p role="alert" data-testid="notice" className="text-base text-amber-200 border border-amber-300/40 rounded-xl p-3 mb-3 whitespace-pre-wrap break-words">{msg}</p>
           );
-          const first = quality?.signals.find((x) => !x.ok);
+          const first = costliestCheck(quality);
           const tip = first ? RETAKE_TIPS[lang][first.id] ?? first.note : null;
           return (
             <div role="alert" data-testid="no-design" className="rounded-xl border border-amber-300/40 p-3 mb-3 space-y-2">
@@ -2278,7 +2285,7 @@ export default function Studio() {
               // of pass diagnostics with the two sentences that help him collapsed below it. Same text, moved: the photo
               // advice (the wording the design step already uses) comes first at full size with Retake beside it, and the
               // pass diagnostics fold away behind Details, closed.
-              const first = quality?.signals.find((x) => !x.ok);
+              const first = costliestCheck(quality);
               const tip = first ? RETAKE_TIPS[lang][first.id] ?? first.note : null;
               return (
                 <div role="status" data-testid="no-design" className="rounded-xl border border-amber-300/40 p-3 space-y-2">
