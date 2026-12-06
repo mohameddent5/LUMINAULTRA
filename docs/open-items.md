@@ -1384,3 +1384,15 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
   step, and the findings list that carries the capture-type row is built for the exported report document. So reading the
   clearance means generating the report, not scrolling the page. That is the next step, and it is why no clearance number
   exists yet.
+
+## Batch: why the report could not be reached yet (6 Dec)
+
+- **The gate.** studio.tsx `canNext` is `step === 0 ? consent : step === 2 ? !refining && samOk : false`, and the "Dentist
+  report" button (`data-testid="report-pdf"`) only exists on the Share step. So the report, and with it the capture-type row,
+  can only be produced when the engine's outlines are usable on that frame.
+- **What happened on his frame.** /downloads/image-d62e4737.jpg reads to completion ("The reading finished"), the engine
+  starts reliably now, but the outlines are not usable ("Shape tools are off: not enough clear, separate teeth"), so `samOk`
+  stays false, Next stays disabled after 70 seconds of waiting, and the Share step never renders. No clearance number.
+- **Next attempt, two routes.** Either drive the report builder directly with a frame whose outlines are usable (the CC BY
+  clinical frames in /downloads/real-frames/src are the candidates, and their dumps are still in /tmp/frames2), or wait on
+  the gate for a frame that passes it. Reading the row from the built report is the only way to see the printed value.
