@@ -1396,3 +1396,20 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
 - **Next attempt, two routes.** Either drive the report builder directly with a frame whose outlines are usable (the CC BY
   clinical frames in /downloads/real-frames/src are the candidates, and their dumps are still in /tmp/frames2), or wait on
   the gate for a frame that passes it. Reading the row from the built report is the only way to see the printed value.
+
+## Batch: the capture-type row is invisible whenever the outline read fails, and his frames give no face (6 Dec)
+
+- **A real gap in the product, found while trying to read the row.** DsdFlow, which builds and shows the capture-type row, is
+  mounted only inside `samOk && engine && region` (studio.tsx). So when the outline engine does not produce usable outlines,
+  the clinician sees no photo type at all, even though the type is computable from the face mesh alone and even though the
+  type is what withholds smile arc, gum display and lower third. The retraction warning is therefore missing exactly on the
+  frames the engine struggles with.
+- **Tried and not shipped.** A one-line photo-type note in the `!samOk && !refining` block (face mesh only, no teeth). It
+  typechecked but did not render on his frame, so it was reverted rather than shipped unverified: `analysis.face` is null
+  there, which means the image face landmarker finds no face in /downloads/image-d62e4737.jpg at that step.
+- **What that means for the clearance number.** His two frames yield no face, so the lip-to-edge clearance cannot be
+  measured on them and the type reads close-up. The CC BY clinical frames yield no usable outlines (`samOk` false), so the
+  row never mounts for them either. There is currently no frame in this sandbox that has both a face and a usable outline
+  read, which is why the clearance still has no real number.
+- **Next step that would settle it.** Verify the photo-type note on a frame that has a face and a failed outline read (a
+  cureus clinical photo with a face is the candidate), then ship it, so the type is always visible when a face exists.
