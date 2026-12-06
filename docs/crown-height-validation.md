@@ -34,16 +34,19 @@ Apparent millimetres, each plate's own central-based scale. Primary minus cross-
 
 | Plate | Span | Width | Class | Primary | Cross-check | Diff |
 |---|---|---|---|---|---|---|
-| c4278a6f | x260-594 | 8.66 mm | 1 | 9.33 | 9.76 +-1.78 | -0.43 |
+| c4278a6f | x260-594 | 8.66 mm | 1 | 8.96 | 9.76 +-1.78 | -0.80 FLAG |
 | c4278a6f | x594-922 | 8.50 mm | 1 | 9.75 | 9.58 +-1.77 | +0.17 |
-| ex5x | x267-593 | 8.52 mm | 1 | 9.04 | 9.60 +-1.59 | -0.56 |
-| ex5x | x593-924 | 8.65 mm | 1 | 9.51 | 9.74 +-1.60 | -0.23 |
-| ex6x | x260-594 | 8.66 mm | 1 | 9.28 | 9.76 +-1.78 | -0.48 |
+| ex5x | x267-593 | 8.52 mm | 1 | 9.01 | 9.60 +-1.59 | -0.59 |
+| ex5x | x593-924 | 8.65 mm | 1 | 9.52 | 9.74 +-1.60 | -0.22 |
+| ex6x | x260-594 | 8.66 mm | 1 | 8.97 | 9.76 +-1.78 | -0.79 FLAG |
 | ex6x | x594-922 | 8.50 mm | 1 | 9.72 | 9.58 +-1.77 | +0.14 |
 | 3ec67f9a | x146-319 | 7.34 mm | 4 | 3.44 | 7.68 +-2.18 | -4.24 FLAGGED |
 
-Six of seven inside the paper spread; median -0.23 mm; range -0.67 to +0.17 including the flagged
-tooth's neighbours. Per class: class 1 n=6, class 4 n=1. There is no lateral and no canine in the
+Six of seven inside the paper spread; median -0.41 mm; range -0.80 to +0.17. The two FLAG teeth are
+flagged on the carried-columns rule in the margin section below, not on the spread: their primary
+heights are inside the paper spread but more than a third of their margin columns are carried by
+the curve. With a free zenith the same six teeth gave a median of -0.23 mm and neither flag; the
+constrained zenith is the honest number and it costs 0.37 and 0.31 mm on those two teeth. Per class: class 1 n=6, class 4 n=1. There is no lateral and no canine in the
 measured set, because every plate whose contacts survive is a midline view, so six centrals agreeing
 is not six teeth across three classes.
 
@@ -141,12 +144,28 @@ against 100), which locates that failure in the plate rather than in the ratio.
 ## The margin edge in a picture
 
 The top edge of a drawn contour is the mask's contiguous end, which is the cervical margin and sits
-under the gum by the 0.8 to 1.2 mm above. It is drawn as a per-tooth scallop, y = yz + a|x-xz|^p
-with a>0 so both ends dip, the vertex inside the tooth, and p fitted over 1.0 to 3.0, fitted to
-confident columns only with the outer 8 percent of each tooth excluded. Residual against the
-measured top is 2 to 8 px median on the six good teeth. Columns carried by the curve rather than
-measured: 8 to 14 percent on five teeth, 25 percent on ex6x x260-594, 33 percent on c4278a6f
-x260-594 which sits on the flag threshold. Nothing is drawn as a measured gingival margin.
+under the gum by the amount above. It is drawn as a per-tooth scallop, y = yz + a|x-xz|^p with a>0
+so both ends dip, fitted to confident columns only with the outer 8 percent of each tooth excluded.
+The zenith is not free: it is fixed at 0.375 of the width from the distal contact (Chu 2009 puts the
+central zenith 1 mm distal of the axis, 0.384 of width from the distal contact) and only the
+exponent and the amplitude are fitted.
+
+The constraint identifies which way distal runs in these frames rather than us assuming it. With
+distal leftward all six good teeth accept the fit; with distal rightward the fit is impossible on
+all three teeth that would need it, because no positive amplitude exists when the measured minimum
+is on the other side. So the three teeth that looked like a zenith at 0.10 to 0.14 of width were
+the mirrored case.
+
+Residual on confident columns before then after the constraint: 3.7 then 2.4 px (c4278a6f
+x260-594), 8.6 then 8.5, 8.3 then 9.5 (the one tooth where it worsens), 10.3 then 9.3, 4.3 then
+1.9, 8.7 then 8.6; 72.6 px unchanged on 3ec67f9a where the constraint is rejected outright.
+
+Columns carried by the curve rather than measured: 8, 8, 9 and 12 percent on four teeth, 44 percent
+on ex6x x260-594 and 53 percent on c4278a6f x260-594. Those two cross the third-of-the-columns
+line and are flagged: on them the measured margin does not descend to the papilla as fast as the
+paper's zenith requires, so the curve is carrying the measurement and the photograph is decoration.
+They are flagged, not corrected, and the threshold was not tuned to hide them. Nothing in any
+render is drawn as a measured gingival margin.
 
 ## Resolution floor
 
