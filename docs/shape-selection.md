@@ -337,3 +337,36 @@ the strokes off the loaded image. This is not a temporary compromise to be undon
 
 `design_page.edge_test`, not a test applied to every boundary: only the two outermost boundaries can be a minimum, and
 each is tested on its outer side. On the wide frame that is canine L alone, which is what the Python path prints.
+
+
+## The proportions carry two published bands, and neither is averaged into the other
+
+The ratio comparison is the only result on the design page that needs no scale: a ratio of two intervals on the same
+frame cancels the fitted k, so it is stroke geometry rather than something the fit chose. It is printed as four rows in
+published terms (lateral/central and canine/lateral, each side) against two patient studies, kept apart:
+
+- Thai, n 140, natural dentition, front view at 30 cm: lateral/central 0.72 +- 0.06, canine/lateral 0.80 +- 0.13. Primary.
+- Korean, n 60, retracted frontal at 40 cm corrected 1:2: canine/lateral 0.833 +- 0.092, central/lateral 1.389 +- 0.113
+  (lateral/central 0.720). Printed as a second SD-distance column and named in one line under the table.
+
+Neither band is averaged with the other, and the one that makes the result look better is never selected. The claim on the
+page is the ordering (both canines above both laterals), which holds under either band, plus how many of the four sit
+above the mean and how many are inside two SD.
+
+A canine width that is a minimum makes its ratio a minimum too: the true ratio is higher than printed and its SD distance
+is an underestimate. The page says so next to the row rather than dropping the row.
+
+## The image test scores a boundary three ways
+
+`script/silhouette.py` asks the pixels, per boundary, on every annotated frame:
+
+- (a) distance from his stroke to the nearest local luminance minimum, search window +-25 px, local minima only, so a row
+  cannot win by landing on the window edge. A boundary with no minimum inside the window says so explicitly.
+- (b) band or line: the width of the minimum at half its own depth on the distal side. A silhouette or an embrasure is a
+  band; a developmental groove or a specular edge recovers to full brightness within a pixel or two. A minimum that never
+  returns to half depth inside 40 px also counts as a fall-off, because past it the frame stays dark.
+- (c) the next minimum past recovery, which is where a premolar contact would be, and its distance from the first edge.
+
+Laterals are scored the same way as a control. The distal direction is resolved from the midline. The crown band is a row
+mean, so a boundary straight over part of the crown and slanted over the rest is smeared, and the profile cannot tell an
+embrasure from a root shadow: the output is a measurement per boundary, not a verdict.
