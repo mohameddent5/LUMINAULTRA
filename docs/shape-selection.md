@@ -254,9 +254,24 @@ that costs, sweeping k over 400 values and scoring each winning chain with the f
 
 So the cheap version is not equivalent: on smile3 it picks a different last two boundaries and a worse score. That
 is exactly the failure a fast search must not be allowed to make quietly, and it is why the equality test against
-the brute force stays. The next measurement is the K-best variant: keep the best K chains per k, re-score those K
-with the symmetry term, and find the smallest K at which the winner stops changing on both frames. Until that
-agrees, the enumeration stays, with the frame size as the stated limit.
+the brute force stays.
+
+The K-best variant, measured (script/dp_kbest.py): keep the best K chains per state per k, re-score those K with the
+symmetry term, take the winner. Sweeping k over 200 values and K over 1, 2, 4, 8, 16, 32, 64, 128:
+
+    frame     K=1     K=2     K=4     K=8     K=16    K=32    K=64    K=128
+    smile3    diff    diff    same    same    same    same    same    same
+    wide      same    same    same    same    same    same    same    same
+
+The smallest K at which the winner stops changing on both frames is 4. K-best with K=4 therefore reproduces the
+brute-force answer on every fixture frame, at a cost that grows with n squared times K rather than as C(n,7).
+
+An exact alternative is available and is the better route if it holds: build the chain from the OUTSIDE IN. Choose
+boundary 0 and boundary 6 first, then 1 and 5, then 2 and 4, and the central boundary last, with the state being
+(left index, right index, pair level). Each mirrored pair's contribution to both the residual and the symmetry term
+is then local to its transition, so the symmetry term goes into the state cost instead of being bolted on after the
+search. That is exact for a fixed k and polynomial in n. It is not built yet, and the equality assertion against
+brute force is what will decide whether it is right.
 
 ## Which property of a fit separates the frames that reproduce
 
