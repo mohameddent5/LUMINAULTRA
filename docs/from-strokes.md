@@ -73,10 +73,39 @@ Produced by `script/silhouette.py`; the pooled summary the page reads is `shared
 | smile2 | lateral L/central L | 3 | 0.15 |
 | smile2 | central R/lateral R | 11 | 0.54 |
 
-Group medians, converted at each frame's own k and then pooled: canine boundaries 0.69 mm (n 9, range 0.26 to 1.28), lateral
-boundaries 0.44 mm (n 6, range 0.15 to 1.22). The published marking tolerance on calibrated photographs is about 0.5 mm.
+## The labels in this table are under investigation on three of the four frames
 
-Per frame, the canine median exceeds the lateral median on three of the four frames - smile3 0.75 against 0.54,
-smile_annotated 0.91 against 0.20, smile2 0.69 against 0.15 - and the wide frame is the exception at 0.61 against 0.84. The
-per-frame medians rest on one to three boundaries each, so the pooled split is the stronger statement and the frame-level one
-is thin.
+The six names above are assigned by position in each frame's boundary set: index 0 is called the canine L distal edge, index 1
+the canine L/lateral L contact, and so on to index 6, the canine R distal edge. That mapping assumes every set starts at a
+canine's distal edge and covers exactly six teeth. The widths say it does not hold on three of the four frames.
+
+Measured widths per interval, in millimetres at each frame's own k:
+
+| frame | w0 | w1 | w2 | w3 | w4 | w5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| wide | 7.13 (canine L) | 6.93 (lateral L) | 9.48 (central L) | 9.12 (central R) | 7.34 (lateral R) | 8.00 (canine R) |
+| smile3 | 6.85 | 9.48 | 9.19 | 8.02 | 7.69 | 7.27 |
+| smile_annotated | 6.75 | 10.53 | 7.02 | 7.77 | - | - |
+| smile2 | 9.05 | 8.95 | - | - | - | - |
+
+The two widest intervals are the centrals in every published band and in the wide frame. On smile3 the two widest are w1 and
+w2, not w2 and w3, so the whole width pattern sits one interval to the left of where the names put it. On smile_annotated
+w1 is 10.53 mm, wider than any central should be next to a 6.75 mm neighbour. On smile2 only two intervals exist and both are
+about 9 mm, so the pair cannot be a lateral next to a central.
+
+The reading consistent with the widths, stated as a hypothesis and not as a settled fact: on smile3 the set begins at the
+canine L/lateral L contact rather than at the canine L distal edge, so its intervals are lateral L 6.85, central L 9.48,
+central R 9.19, lateral R 8.02, canine R 7.69, and one more interval past the canine. On the wide frame the mapping does hold:
+7.13, 6.93, 9.48, 9.12, 7.34, 8.00 is canine, lateral, central, central, lateral, canine, and 7.13 mm for the canine L is
+printed as a minimum because it carries the width table's lower bound.
+
+What this costs, stated plainly. The per-boundary pixel distances above are measurements of the pixels and stand whatever the
+names are. The canine/lateral split is not: the pooled medians of 0.69 mm for canines (n 9) and 0.44 mm for laterals (n 6)
+divide boundaries by those names, so three quarters of the canines in that pool are boundaries of some other tooth. Those
+pooled medians are withdrawn. What is left is the wide frame, where the names hold: canine-related boundaries 0.26, 0.61 and
+0.82 mm (median 0.61, n 3) and lateral-related boundaries 0.46 and 1.22 mm (median 0.84, n 2). On that frame the distance does
+not separate the two classes at all, so it is not used as evidence about the teeth anywhere on the design page.
+
+The frame-level comparison in the previous paragraph ("the canine median exceeds the lateral median on three of the four
+frames") is withdrawn for the same reason. Fixing it needs a per-frame assignment that reads each boundary's own geometry -
+the two widest intervals are the centrals, and the neighbours are lateral, canine, then premolar - instead of a fixed index.

@@ -2,18 +2,18 @@
  "source": "script/silhouette.py on the four annotated frames; mm = px / k, k being px per mm",
  "marking_tolerance_mm": 0.5,
  "canine": {
-  "n": 9,
-  "median_mm": 0.689,
+  "n": 3,
+  "median_mm": 0.611,
   "min_mm": 0.255,
-  "max_mm": 1.283,
+  "max_mm": 0.815,
   "within_5px": 1
  },
  "lateral": {
-  "n": 6,
-  "median_mm": 0.438,
-  "min_mm": 0.148,
+  "n": 2,
+  "median_mm": 0.841,
+  "min_mm": 0.458,
   "max_mm": 1.223,
-  "within_5px": 2
+  "within_5px": 0
  },
  "rows": {
   "lateral L / central L": {
@@ -83,6 +83,6 @@
    }
   }
  },
- "frames_canine_further": 3,
- "frames_counted": 4
+ "scope": "wide frame only: the fixed six-tooth labels hold only where the boundary set starts at a canine's distal edge, which is true of the wide frame and not of the other three (see docs/from-strokes.md)",
+ "pooled_withdrawn": "the earlier pooled medians (canine 0.69, lateral 0.44, n 9 and 6) mixed in three frames whose labels are shifted by one tooth and are withdrawn"
 }
