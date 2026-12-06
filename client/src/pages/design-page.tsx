@@ -104,6 +104,8 @@ declare const __CURATED_ONLY__: boolean | undefined;
 const CURATED_ONLY = typeof __CURATED_ONLY__ !== "undefined" && __CURATED_ONLY__ === true;
 
 const SIX = ["canine", "lateral", "central", "central", "lateral", "canine"] as const;
+/** the live path must name the side: two rows reading "canine" cannot be told apart */
+const toothLabel = (i: number) => `${SIX[i]} ${i < 3 ? "L" : "R"}`;
 
 /** What the browser read off a frame the user loaded: numbers only, the pixels are discarded with the canvas. */
 type LoadedFrame = {
@@ -199,6 +201,9 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
   }
 
   const best = search.reply?.best ?? null;
+  // the same scored arrangements, read across instead of picked: no second search and no re-scoring
+  const spread = search.reply?.spread ?? null;
+  const unpinned = best && spread && spread.n ? spread.span.map((v, i) => (v > AGREEMENT_MAX_MM ? i : -1)).filter((i) => i >= 0) : [];
   // only the two outermost boundaries can be a lower bound, and each is tested on its outer side: the arch ends there
   const lower = useMemo(() => lowerBoundsOf(frame, best), [best, frame]);
 
@@ -267,7 +272,7 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
           </p>
           <p className="text-xs text-white/50">
             k {search.reply.partial.k.toFixed(2)} px/mm, fit residual {search.reply.partial.rms.toFixed(2)} mm on the{" "}
-            {search.reply.partial.measured} tooth{search.reply.partial.measured === 1 ? "" : "s"} this frame bounds.
+            {search.reply.partial.measured} {search.reply.partial.measured === 1 ? "tooth" : "teeth"} this frame bounds.
           </p>
           <table className="mt-2 w-full border-collapse text-sm">
             <thead>
@@ -284,7 +289,7 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
                 const margin = marginMm(SIX[i], mm);
                 return (
                   <tr key={`p-${i}`} className="align-top">
-                    <td className="border-b border-white/10 py-1 pr-2">{SIX[i]}</td>
+                    <td className="border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{mm.toFixed(2)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
                     <td className="border-b border-white/10 py-1 tabular-nums">
@@ -304,7 +309,7 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
                 if (idx === undefined) return null;
                 return (
                   <tr key={`nv-${idx}`} className="align-top text-white/30">
-                    <td className="border-b border-white/10 py-1 pr-2">{SIX[idx]}</td>
+                    <td className="border-b border-white/10 py-1 pr-2">{toothLabel(idx)}</td>
                     <td className="border-b border-white/10 py-1 pr-2">not visible</td>
                     <td className="border-b border-white/10 py-1 pr-2">{PROFILE[idx].toFixed(1)}</td>
                     <td className="border-b border-white/10 py-1">nothing estimated</td>
@@ -321,6 +326,10 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
           <p className="mt-1 text-sm text-white/70">
             Nothing is estimated for the teeth that are not visible. Coverage and precision are separate failures with
             separate fixes: a fit can be tight on the two teeth a frame shows and still be blind to the other four.
+          </p>
+          <p className="mt-1 text-sm text-amber-200">
+            No range across arrangements is printed on this frame. A range says how far the search could move a tooth
+            between complete assignments, and this frame does not carry all six, so there is no such set to read.
           </p>
         </div>
       ) : null}
@@ -339,7 +348,8 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
           <p className="mt-1 text-sm text-white/70">
             {search.reply.stats.branches.toLocaleString()} branches walked in {search.reply.ms.toFixed(0)} ms and no
             seven boundaries gave six widths inside the papers&apos; ranges at a scale this frame allows. Nothing is
-            measured.
+            measured.{" "}
+            There is no range across arrangements either: nothing was scored to read one from.
           </p>
         </div>
       ) : null}
@@ -350,7 +360,7 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
             {inRange} of {measurableIdx.length} measurable widths inside the published ranges
             {lower.some(Boolean)
               ? `, ${lower.filter(Boolean).length} printed as a minimum (${lower
-                  .map((lb, i) => (lb ? SIX[i] : null))
+                  .map((lb, i) => (lb ? toothLabel(i) : null))
                   .filter(Boolean)
                   .join(", ")})`
               : ""}
@@ -392,10 +402,16 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
                 const margin = marginMm(SIX[i], mm);
                 return (
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
-                    <td className="border-b border-white/10 py-1 pr-2">{SIX[i]}</td>
+                    <td className="border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {mm.toFixed(2)}
                       {lb ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+                      {spread && spread.n && spread.min[i] !== undefined ? (
+                        <span className="block text-xs text-white/45">
+                          {spread.min[i].toFixed(2)} to {spread.max[i].toFixed(2)}
+                          {spread.span[i] > AGREEMENT_MAX_MM ? <span className="text-amber-300"> cannot pin</span> : null}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
                     <td className="border-b border-white/10 py-1 tabular-nums">
@@ -410,6 +426,20 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
               })}
             </tbody>
           </table>
+          {spread && spread.n ? (
+            <p className="mt-2 text-xs text-white/60">
+              The second line in each measured cell is the low and high width for that tooth across the{" "}
+              {spread.n.toLocaleString()} arrangements this search scored, next to the one arrangement above. Nothing here
+              was searched again or re-scored: it is the same scored set, read across instead of picked.{" "}
+              {unpinned.length
+                ? `${unpinned.length} of 6 cannot be pinned by this frame: ${unpinned
+                    .map((i) => `${toothLabel(i)} moves ${spread.span[i].toFixed(2)} mm`)
+                    .join(", ")}, each above the ${AGREEMENT_MAX_MM} mm our own frames agree to.`
+                : `All six move by less than the ${AGREEMENT_MAX_MM} mm our own frames agree to, so this frame pins them.`}{" "}
+              A spread across arrangements is the frame's inability to choose between assignments. It is not a
+              confidence interval and it is not a published tolerance.
+            </p>
+          ) : null}
           <p className="mt-3 border-t border-white/10 pt-2 text-xs text-white/50">
             The example below is a curated seven-column assignment for one specific frame. What you loaded here is a
             search over this frame&apos;s own candidates, and the two can disagree on the same photograph. That is not a

@@ -130,6 +130,28 @@ export const RANGES: Record<string, readonly [number, number]> = {
   central: [8.5, 9.5],
 };
 
+export type Spread = { n: number; min: number[]; max: number[]; span: number[] };
+
+/**
+ * Per tooth, the lowest and highest width among the arrangements the search has ALREADY scored. No second search, no
+ * re-scoring, no tuning: the same numbers that produced the single arrangement, read across all of them. It is the
+ * frame's own inability to choose, not a confidence interval and not a published tolerance.
+ */
+export function spreadOf(subsets: readonly Subset[]): Spread {
+  const n = subsets.length;
+  if (!n) return { n: 0, min: [], max: [], span: [] };
+  const min = new Array<number>(6).fill(Number.POSITIVE_INFINITY);
+  const max = new Array<number>(6).fill(Number.NEGATIVE_INFINITY);
+  for (const s of subsets) {
+    for (let i = 0; i < 6; i++) {
+      const v = s.mm[i];
+      if (v < min[i]) min[i] = v;
+      if (v > max[i]) max[i] = v;
+    }
+  }
+  return { n, min, max, span: min.map((lo, i) => max[i] - lo) };
+}
+
 /** How far our own frames disagree on the same mouth (0.25 to 1.07 mm): a difference below this the method cannot call. */
 export const AGREEMENT_MAX_MM = 1.07;
 

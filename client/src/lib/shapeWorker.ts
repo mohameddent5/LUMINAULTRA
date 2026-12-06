@@ -6,7 +6,17 @@
  * A frame the user loads gets its candidates from `frameStrokes.ts` and they arrive here. The pruned walk on a wide
  * frame is millions of branches, which is why this does not run on the main thread.
  */
-import { bestPartial, bestSubset, enumerateSubsetsPruned, type Criterion, type Partial, type Subset, type WalkStats } from "./shapeSelect";
+import {
+  bestPartial,
+  bestSubset,
+  enumerateSubsetsPruned,
+  spreadOf,
+  type Criterion,
+  type Partial,
+  type Spread,
+  type Subset,
+  type WalkStats,
+} from "./shapeSelect";
 
 export type ShapeRequest = { id: number; candidates: number[]; frameWidthPx: number };
 
@@ -17,6 +27,8 @@ export type ShapeReply = {
   byCriterion: { plain: Subset | null; trim1: Subset | null; loo: Subset | null };
   /** the visible part of the arch, when seven boundaries are not usable */
   partial: Partial | null;
+  /** per tooth, the low and high width across every arrangement this search scored - read, not re-searched */
+  spread: Spread;
   stats: WalkStats;
   ms: number;
 };
@@ -36,6 +48,7 @@ self.onmessage = (e: MessageEvent) => {
         best: null,
         byCriterion: { plain: null, trim1: null, loo: null },
         partial,
+        spread: spreadOf([]),
         stats,
         ms: performance.now() - t0,
       };
@@ -45,7 +58,16 @@ self.onmessage = (e: MessageEvent) => {
     const subs = enumerateSubsetsPruned(m.candidates, m.frameWidthPx, stats);
     const pick = (c: Criterion) => bestSubset(subs, c);
     const byCriterion = { plain: pick("plain"), trim1: pick("trim1"), loo: pick("loo") };
-    reply = { id: m.id, subsets: subs.length, best: byCriterion.plain, byCriterion, partial: null, stats, ms: performance.now() - t0 };
+    reply = {
+      id: m.id,
+      subsets: subs.length,
+      best: byCriterion.plain,
+      byCriterion,
+      partial: null,
+      spread: spreadOf(subs),
+      stats,
+      ms: performance.now() - t0,
+    };
   } catch (err) {
     reply = {
       id: m.id,
@@ -53,6 +75,7 @@ self.onmessage = (e: MessageEvent) => {
       best: null,
       byCriterion: { plain: null, trim1: null, loo: null },
       partial: null,
+      spread: spreadOf([]),
       stats,
       ms: performance.now() - t0,
     };

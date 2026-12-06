@@ -6,7 +6,7 @@
  * It reads shared/design-page-wide-frame.json, the same file the app view imports.
  */
 import { readFileSync } from "node:fs";
-import { AGREEMENT_MAX_MM, proposalText, proportionsToCentral } from "../client/src/lib/shapeSelect";
+import { AGREEMENT_MAX_MM, proposalText, proportionsToCentral, spreadOf } from "../client/src/lib/shapeSelect";
 import { resolve } from "node:path";
 
 type Tooth = {
@@ -159,6 +159,17 @@ for (const c of cases) {
   if (c.lower && /\d\.\d\d mm/.test(got)) fail.push(`proposal ${c.w} mm as a minimum: prints a millimetre ("${got}")`);
 }
 if (AGREEMENT_MAX_MM !== 1.07) fail.push("the agreement band is not the 1.07 mm the frames support");
+
+
+// the spread across scored arrangements: read across the same set, never a second search
+const mk = (mm: number[]) => ({ boundaries: [0, 1, 2, 3, 4, 5, 6], k: 20, mm, plain: 0, trim1: 0, loo: 0, rms: 0, looRms: 0, sym: 0 });
+const sp = spreadOf([mk([7.1, 6.9, 9.5, 9.1, 7.3, 8.0]), mk([7.4, 7.0, 9.3, 9.4, 7.5, 8.2])]);
+if (sp.n !== 2) fail.push(`spread: n ${sp.n} is not the 2 arrangements given`);
+if (sp.min.join() !== "7.1,6.9,9.3,9.1,7.3,8") fail.push(`spread: min ${sp.min.join()} is wrong`);
+if (sp.max.join() !== "7.4,7,9.5,9.4,7.5,8.2") fail.push(`spread: max ${sp.max.join()} is wrong`);
+if (Math.abs(sp.span[2] - 0.2) > 1e-9) fail.push(`spread: central L span ${sp.span[2]} is not 0.2`);
+if (spreadOf([]).n !== 0) fail.push("spread of no arrangements must be n 0, not a fabricated range");
+if (spreadOf([mk([7, 7, 7, 7, 7, 7])]).span.some((v) => v !== 0)) fail.push("one arrangement must give a zero span");
 
 // this file pushed failures and then printed ok without ever reading them: a green run proved nothing
 if (fail.length) {
