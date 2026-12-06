@@ -13,7 +13,8 @@ drowned in gum and lip or located the wrong boundary. So height is measured twic
 share no input. The first is the contiguous enamel run: from our own incisal row, walk up the column
 while enamel is contiguous, and stop where it stops. The second is the width between two embrasure
 contacts multiplied by a published height-to-width ratio for the tooth's class. The two agree to a
-median of 0.23 mm on 6 of 7 teeth. A tooth where they disagree by more than the paper's own spread
+median of 0.41 mm on 6 of 7 teeth, with two of those six flagged because more than a third of
+their margin columns are carried by the anatomy curve rather than measured. A tooth where they disagree by more than the paper's own spread
 is flagged, never corrected.
 
 ## Inputs, and why they are independent
