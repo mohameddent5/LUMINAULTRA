@@ -145,3 +145,33 @@ and a blurred copy of the same frame passes ten gates and is refused on sharpnes
 Not tested: a real phone camera (front camera, real room light, sensor noise). The gate has not been run against real captures, so the limits are
 unverified in practice, and no repeat spread from real guided captures exists yet. That needs Mohamed (or a colleague)
 to shoot one session on a phone; the panel produces the report from that session directly.
+
+## What a photograph must carry, stated as a requirement (2026-12-06)
+
+Measurement needs a mouth region. The mouth region needs either a face or a closed ring of lips.
+Colour alone cannot supply it: enamel on a plate is neutral white at lightness 220 and chroma 3.6, and
+lit skin on his photographs is equally neutral and brighter, so a colour test taken from the plate
+takes his forehead on four frames of five. What separates enamel from lit skin is not colour, it is
+being inside a mouth.
+
+Measured on his eight photographs and one plate:
+
+    face landmarks (Face Mesh)   3 of 8: image-de2975e7, image-5a6a0b05, image-d3384b8b
+    lips as the aperture         1 of 8: image-de2975e7
+    either route                 3 of 8
+    neither                      image-0affac0a, image-b78b9292, image-e8bf96e4,
+                                 image-c8ec4373, image-9afee1fd
+
+So the frames he has been sending carry neither a full face nor a closed lip ring, and the refusals are
+a capture requirement rather than an algorithm defect. A usable frame carries the whole face and the
+lips, and the tooth row inside an open mouth: the wide frame is shot from far enough that the jaw and
+both commissures are in the frame, the close frame is shot with the lips retracted and the crowns and
+cervical margins visible. A mouth-only crop with the lips out of frame cannot be measured, because
+there is nothing in it that says where the mouth is.
+
+The lips route's own numbers, for judging it against the landmark route where both are available:
+image-de2975e7 aperture 224-540 x 724-841, aspect 2.70, 1.2 percent of the frame, against the landmark
+inner-lip box 207-742 x 707-871, so the two agree on the aperture's left edge and the landmark box runs
+120 px wider at the right commissure. The other seven frames are refused with named reasons: the ring
+is not closed and the enclosed hole is 0.02 to 0.06 percent of the frame (five frames), the hole is
+taller than wide (two frames), or the hole runs to the frame edge and is a shadow under the jaw (one).

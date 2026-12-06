@@ -123,3 +123,16 @@ Consequence for the capture spec, not for the code: localisation on a phone phot
 solved by either route at this quality. If registration needs a wide frame with the lips apart and
 no teeth filling the aperture, that belongs in the spec as a requirement, since the spec is where
 being demanding costs nothing.
+
+## What his hand can and cannot supply (2026-12-06)
+
+His annotations supply contacts and widths, and never heights. Measured on the same tooth in two frames:
+78.5 px wide with a 73.5 px height in image-5a6a0b05, and 78.0 px wide with a 51.0 px height in
+image-de2975e7. Widths agree to 0.6 percent; heights disagree by 44 percent, because his incisal line
+is drawn at the incisal edge in one frame and above it in another. Within a single frame his two
+centrals agree to 0.003 in height over width, so the disagreement is between frames and not his
+steadiness of hand.
+
+The consequence, and it should be said plainly before anyone quotes a height to a patient: every crown
+height this system reports rests on the papers plus our own estimator, and on nothing of his hand. His
+hand gives the contacts, which place the ladder, and the widths, which repeat to about one percent.
