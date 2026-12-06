@@ -119,7 +119,7 @@
       7.0,
       8.0
     ],
-    "rule": "A tooth is proposed for change only when its measured width falls outside the published range for that tooth, or when a stated constraint requires it. Inside the range there is nothing to propose: the mean is a reference, not a target.",
+    "rule": "A tooth is proposed for change only when its measured width falls outside its published band, or when a stated constraint requires it. Inside the band there is nothing to propose.",
     "n_proposed": 0,
     "note": "No change is proposed. Central L sits 0.02 mm over its upper published bound, which is far inside the 0.25 to 1.07 mm our own frames agree to on the same mouth, so the difference is not something this method can call a deviation."
   },

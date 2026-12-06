@@ -262,3 +262,51 @@ export function bestPartial(candidates: readonly number[], frameWidthPx: number,
   }
   return best ? best.part : null;
 }
+
+/**
+ * Proportions, which need no scale.
+ *
+ * A ratio of two widths measured on the same frame cancels the scale entirely: it does not depend on the fitted k, on
+ * camera distance, or on the reference profile the fit was pulled towards. That makes it the one number in this pipeline
+ * the fit did not choose.
+ *
+ * PHOTO_RATIO is from Perez et al., measured on frontal photographs of casts: lateral 0.616 of the central and canine
+ * 0.832 of the lateral, so a canine is about 0.51 of a central. TRUE_RATIO is the mesiodistal relation those same teeth
+ * have in the mouth: lateral 0.78 and canine 0.90 of the central. The two disagree because a canine is rotated on a
+ * frontal view and only its mesial half faces the camera, so it appears narrower than it is.
+ *
+ * The paper's point values are recorded here. No published spread is recorded in this repository, so no band is drawn
+ * around them: printing a band would mean inventing its width.
+ */
+export const PHOTO_RATIO: Record<string, number> = { lateral: 0.616, canine: 0.616 * 0.832 };
+export const TRUE_RATIO: Record<string, number> = { lateral: 0.78, canine: 0.9 };
+
+export type Proportion = {
+  name: string;
+  ratio: number;
+  photo: number;
+  mesiodistal: number;
+  against: string;
+};
+
+/** Each tooth's width against the central on its own side. The scale cancels, so nothing here is fitted. */
+export function proportionsToCentral(teeth: readonly { name: string; width_mm: number; lower_bound: boolean }[]): Proportion[] {
+  const find = (n: string) => teeth.find((t) => t.name === n);
+  const out: Proportion[] = [];
+  for (const side of ["L", "R"] as const) {
+    const central = find(`central ${side}`);
+    if (!central) continue;
+    for (const cls of ["lateral", "canine"] as const) {
+      const t = find(`${cls} ${side}`);
+      if (!t) continue;
+      out.push({
+        name: t.name,
+        ratio: t.width_mm / central.width_mm,
+        photo: PHOTO_RATIO[cls],
+        mesiodistal: TRUE_RATIO[cls],
+        against: `central ${side}`,
+      });
+    }
+  }
+  return out;
+}

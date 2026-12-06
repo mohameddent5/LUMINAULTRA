@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
-import { inPublishedRange, marginMm, PROFILE, type Subset } from "../lib/shapeSelect";
+import { inPublishedRange, marginMm, proportionsToCentral, PROFILE, type Subset } from "../lib/shapeSelect";
 import type { ShapeReply } from "../lib/shapeWorker";
 
 /**
@@ -341,6 +341,24 @@ export default function DesignPage() {
   const withMargin = measurable.filter((t) => (t.margin_mm ?? 0) >= 0);
   const over = measurable.filter((t) => (t.margin_mm ?? 0) < 0);
   const lowerBounds = spec.teeth.filter((t) => t.lower_bound);
+  const proportions = useMemo(() => proportionsToCentral(spec.teeth), []);
+  // two views of the same strokes can disagree; when they do, say so rather than picking one
+  const proportionNote = useMemo(() => {
+    if (!proportions.length) return "";
+    const near = (p: { ratio: number; photo: number; mesiodistal: number }) =>
+      Math.abs(p.ratio - p.photo) <= Math.abs(p.ratio - p.mesiodistal) ? "photo" : "mesiodistal";
+    const list = proportions
+      .map((p) => `${p.name} ${p.ratio.toFixed(2)} (photo ${p.photo.toFixed(2)}, mesiodistal ${p.mesiodistal.toFixed(2)})`)
+      .join(", ");
+    const photoSide = proportions.filter((p) => near(p) === "photo").length;
+    const verdict =
+      photoSide === proportions.length
+        ? "Every ratio sits nearer the photo-based relation than the mesiodistal one."
+        : photoSide === 0
+          ? "Every ratio sits nearer the mesiodistal relation than the photo-based one, which is the opposite of what a frontal photograph is expected to show."
+          : `${photoSide} of ${proportions.length} ratios sit nearer the photo-based relation, the rest nearer the mesiodistal one.`;
+    return `${verdict} ${list}. The proportions and the millimetres are two views of the same strokes and this page prints both; where they disagree it says so instead of choosing.`;
+  }, [proportions]);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 text-white/90">
@@ -348,21 +366,15 @@ export default function DesignPage() {
       <header className="mb-4">
         {/* the result first, in the largest type: the measurement is the finding, the caveats follow it */}
         <p className="text-2xl font-semibold leading-tight">
-          {measurable.length} widths measured, {withMargin.length} consistent with the reference profile (margin of zero or
-          better)
-          {lowerBounds.length
-            ? `, ${lowerBounds.length} printed as a minimum (${lowerBounds.map((t) => t.name).join(", ")})`
-            : ""}
+          {measurable.length} widths measured, {withMargin.length} consistent with the profile
         </p>
-        {over.length ? (
-          <p className="mt-1 text-sm text-white/70">
-            {over
-              .map((t) => `${t.name} is ${Math.abs(t.margin_mm ?? 0).toFixed(2)} mm over its upper published bound`)
-              .join("; ")}
-            . A margin, not a verdict: our own frames agree to 0.25 to 1.07 mm on the same mouth, so a difference this
-            size is not a deviation this method can call.
-          </p>
-        ) : null}
+        <p className="mt-1 text-sm text-white/70">
+          {[
+            ...over.map((t) => `${t.name} is ${Math.abs(t.margin_mm ?? 0).toFixed(2)} mm over its upper published bound`),
+            ...lowerBounds.map((t) => `${t.name} is a minimum`),
+          ].join("; ")}
+          . A margin, not a verdict: our own frames agree to 0.25 to 1.07 mm on the same mouth.
+        </p>
         <p className="mt-1 text-sm text-white/60">{spec.frame_label}</p>
         {/* the millimetres have to be labelled where the numbers are, not only in the limits: the scale is fitted to the
             profile, so these are model estimates and not an independent measurement */}
@@ -396,6 +408,42 @@ export default function DesignPage() {
           </ul>
         ) : null}
       </header>
+
+      {/* Proportions first: a ratio of two widths on the same frame cancels the scale, so this is the only number on the
+          page the fit did not choose. The millimetres stay below it, labelled. */}
+      <section className="mb-6">
+        <h2 className="text-sm font-semibold text-white/80">Proportions, which need no scale</h2>
+        <p className="mt-1 text-sm text-white/70">
+          Each width against the central on its own side, so the scale cancels: these do not depend on camera distance or
+          on the assumed profile, and they are the only numbers here the fit did not choose.
+        </p>
+        <table className="mt-2 w-full border-collapse text-sm">
+          <thead>
+            <tr className="text-left text-white/50">
+              <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
+              <th className="border-b border-white/15 py-1 pr-2 font-medium">Ratio</th>
+              <th className="border-b border-white/15 py-1 pr-2 font-medium">Photo</th>
+              <th className="border-b border-white/15 py-1 font-medium">Mesiodistal</th>
+            </tr>
+          </thead>
+          <tbody>
+            {proportions.map((p) => (
+              <tr key={p.name} className="align-top">
+                <td className="border-b border-white/10 py-1 pr-2">{p.name}</td>
+                <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{p.ratio.toFixed(2)}</td>
+                <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">{p.photo.toFixed(2)}</td>
+                <td className="border-b border-white/10 py-1 tabular-nums text-white/60">{p.mesiodistal.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-white/60">
+          Photo: the relation on a frontal photograph of casts (Perez), where a canine is rotated and appears narrower
+          than it is. Mesiodistal: the relation in the mouth. The two disagree, so a ratio can be read against either and
+          the page prints both. No published spread for the photo ratios is recorded here, so no band is drawn.
+        </p>
+        {proportionNote ? <p className="mt-1 text-sm text-white/80">{proportionNote}</p> : null}
+      </section>
 
       {/* one row per tooth, two lines each: the name and the measured width, then the reference values under it. Six rows
           have to read at a glance on a phone, and five columns of prose at 390 px do not. */}

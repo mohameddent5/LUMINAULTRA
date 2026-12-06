@@ -6,6 +6,7 @@
  * It reads shared/design-page-wide-frame.json, the same file the app view imports.
  */
 import { readFileSync } from "node:fs";
+import { proportionsToCentral } from "../client/src/lib/shapeSelect";
 import { resolve } from "node:path";
 
 type Tooth = {
@@ -94,6 +95,7 @@ if (proposed !== spec.proposal.n_proposed) {
 
 // the frame-loading path, guarded so it cannot be dropped or quietly replaced by a second selection path
 import { readFileSync } from "node:fs";
+import { proportionsToCentral } from "../client/src/lib/shapeSelect";
 const page = readFileSync("client/src/pages/design-page.tsx", "utf8");
 if (!page.includes("function FramePanel")) fail.push("the design page has no frame-loading panel");
 if (!page.includes("candidateBoundaries(masks)")) fail.push("the frame panel does not read candidates from the loaded frame");
@@ -108,6 +110,25 @@ if (!page.includes("Coverage and precision are separate failures")) fail.push("t
 const workerSrc = readFileSync("client/src/lib/shapeWorker.ts", "utf8");
 if (!workerSrc.includes("enumerateSubsetsPruned")) fail.push("the worker must call the same pruned walk the test asserts against");
 if (workerSrc.includes("enumerateSubsets(") && !workerSrc.includes("enumerateSubsetsPruned")) fail.push("the worker grew a second enumeration");
+
+
+// The proportions are the primary result and they carry no scale: a ratio of two intervals on the same frame cancels k,
+// so these numbers are stroke geometry and not something the fit chose. Asserted from the fixture widths.
+const props = proportionsToCentral(spec.teeth);
+if (props.length !== 4) fail.push(`expected 4 proportions (lateral and canine, both sides), got ${props.length}`);
+const wantRatio = [0.72, 0.75, 0.81, 0.88];
+props.forEach((p, i) => {
+  if (Math.abs(p.ratio - wantRatio[i]) > 0.006) fail.push(`${p.name}: ratio ${p.ratio.toFixed(3)} does not match ${wantRatio[i]}`);
+  if (Math.abs(p.photo - (p.name.startsWith("canine") ? 0.616 * 0.832 : 0.616)) > 1e-6) fail.push(`${p.name}: photo ratio ${p.photo} is not the published one`);
+  if (Math.abs(p.mesiodistal - (p.name.startsWith("canine") ? 0.9 : 0.78)) > 1e-9) fail.push(`${p.name}: mesiodistal ratio ${p.mesiodistal} is not the published one`);
+});
+// and the finding this frame produces, recorded so a later change to it is deliberate: every ratio sits nearer the
+// mesiodistal relation than the photo-based one, which is the opposite of what a frontal photograph is expected to show
+const nearerMesio = props.filter((p) => Math.abs(p.ratio - p.mesiodistal) < Math.abs(p.ratio - p.photo)).length;
+if (nearerMesio !== 4) fail.push(`expected all four ratios nearer the mesiodistal relation, got ${nearerMesio}`);
+if (!page.includes("Proportions, which need no scale")) fail.push("the page does not lead with the proportions");
+if (!page.includes("the only numbers here the fit did not choose")) fail.push("the page does not say what a ratio buys");
+if (page.includes("The mean is a reference, not a target")) fail.push("the page still describes the mean, which the code no longer uses");
 
 if (fail.length) {
   console.error("design page spec FAILED");
