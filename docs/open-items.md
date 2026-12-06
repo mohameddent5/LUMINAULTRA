@@ -1709,3 +1709,21 @@ A read on a frame we drew on is not evidence about the finder.
 That is a gap in its own right: the real-camera evidence for this product currently rests on annotated derivatives of
 his own frames plus the published panels above, and there is no clean original from his phone in hand. A clean frame
 from him - single mouth, both canines inside, teeth slightly parted, back camera, original file - is the missing input.
+
+## The existing dental net does not segment crowns on real photographs, measured
+
+The Mask R-CNN weights (`client/public/models/lumina_dental_net.onnx`) were trained on the CC BY polygon export and the
+synthetic generator and never scored on real photographs. Scored now, over the 20 full-resolution clinical panels, at
+the graph's own 192x128 input (`script/score-dental-net.mjs`):
+
+- the seg head does not separate crowns. On the one frame that reads, its enamel classes each come back as a single
+  region covering the whole anterior sextant: 5164, 6192 and 3947 px, centred at x 88-94 of 192. The other two classes
+  fragment into patches of 39-198 px. There is no per-crown instance anywhere in the output.
+- across the set the seg head returns a median of 28 regions per frame (range 11-44), which is texture, not teeth.
+- the 40-channel landmark head is near silent on real pixels: a median of 3 channels peak above 0.5, and the highest
+  count on any frame, 21, is on a software screenshot rather than a mouth.
+
+So the existing weights are not a crown segmenter and cannot be made into one by thresholding: at 192x128 the whole
+sextant is about 6,000 px, roughly a quarter of the frame, and the network puts one label over all of it. The route to
+segmented crowns is a model trained or adapted on real photographs, not this graph. That is the decision this
+measurement was for.
