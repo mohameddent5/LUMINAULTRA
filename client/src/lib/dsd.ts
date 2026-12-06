@@ -77,8 +77,25 @@ export const INSUFFICIENT_VISUAL_EVIDENCE = "INSUFFICIENT_VISUAL_EVIDENCE";
 /** A calibration label that names a *known* size rather than a population mean. */
 const KNOWN_SCALE = /marker|manual|known-size|caliper|ruler/i;
 
+/**
+ * What a metric row is for. The panel prints this beside every number so a
+ * reader knows whether they are looking at something the design aims at, a
+ * measurement with a limit, or a number shown for comparison only.
+ *
+ *   target      the design aims at this band; it carries an effect weight and
+ *               contributes to the harmony score
+ *   readout     measured against a published limit, but not a design target and
+ *               not scored
+ *   comparison  printed for comparison only, never pass or fail: the literature
+ *               gives no band, or explicitly warns against scoring it (golden
+ *               proportion)
+ */
+export type MetricRole = "target" | "readout" | "comparison";
+
 export interface MetricResult {
   id: string;
+  /** What this row is for; see MetricRole. */
+  role: MetricRole;
   label: string;
   unit: MetricEvidence["unit"];
   /** null when the metric cannot be measured on this frame. */
@@ -292,6 +309,18 @@ function fmt(value: number, unit: MetricEvidence["unit"], digits: number): strin
   return `${value.toFixed(digits)}${suffix}`;
 }
 
+/**
+ * The role of a metric row, derived from the evidence rather than from a hand
+ * table: a metric the literature says to report without a band is comparison
+ * only, a metric with an effect weight is a design target, and anything else is a
+ * readout against its limit.
+ */
+export function metricRole(evidence: MetricEvidence): MetricRole {
+  if (evidence.reportOnly) return "comparison";
+  if (evidence.weight.lay !== 0 || evidence.weight.dental !== 0) return "target";
+  return "readout";
+}
+
 export function analyze(input: AnalyzeInput): DsdReport {
   const { face, teeth, calibration, profile, sex } = input;
   const notes: string[] = [];
@@ -449,6 +478,7 @@ export function analyze(input: AnalyzeInput): DsdReport {
         : "inferred";
     results.push({
       id,
+      role: metricRole(evidence),
       label: evidence.label,
       unit: evidence.unit,
       value: plausible ? value : null,
