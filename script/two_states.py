@@ -9,14 +9,14 @@ FB = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FR = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 def f(n, bold=True): return ImageFont.truetype(FB if bold else FR, n)
 
-W, H = 430, 380
-CANVAS = (1280, 460)
+W, H = 430, 430
+CANVAS = (1280, 520)
 def card(state):
     im = Image.new("RGB", (W, H), (18, 18, 20)); d = ImageDraw.Draw(im)
     if state == "good":
         head = ["5 of 5 measurable widths", "inside the published ranges"]
         sub = "1 printed as a minimum (canine L)"
-        rows = [("canine L", "at least 7.1", "minimum"), ("lateral L", "6.9", ""), ("central L", "9.5", ""),
+        rows = [("canine L", "at least 7.1", ""), ("lateral L", "6.9", ""), ("central L", "9.5", ""),
                 ("central R", "9.1", ""), ("lateral R", "7.3", ""), ("canine R", "8.0", "")]
         foot = ["Fit residual 0.45 mm.", "Provisional: the refusal threshold", "is not set."]
         colour = (255, 255, 255)
@@ -34,19 +34,19 @@ def card(state):
         cur = ""
         for word in line.split():
             t = (cur + " " + word).strip()
-            if _t.textlength(t, font=f(30)) <= W - 40: cur = t
+            if _t.textlength(t, font=f(26)) <= W - 40: cur = t
             else: lines.append(cur); cur = word
         if cur: lines.append(cur)
     for line in lines:
-        d.text((20, y), line, font=f(30), fill=colour); y += 34
+        d.text((20, y), line, font=f(26), fill=colour); y += 31
     d.text((20, y + 2), sub, font=f(17, False), fill=(150, 150, 155)); y += 34
     y += 8
     for name, val, note in rows:
         d.text((20, y), name, font=f(17, False), fill=(190, 190, 195))
         vcol = (120, 120, 125) if val == "not visible" else (0, 235, 255)
         d.text((190, y), val, font=f(17), fill=vcol)
-        if note and _t.textlength(val, font=f(17)) + 190 < 260:
-            d.text((20 + _t.textlength(val, font=f(17)) + 196, y + 3), note, font=f(13, False), fill=(255, 200, 120))
+        if note and name == "canine R":
+            d.text((20, y + 22), note, font=f(12, False), fill=(255, 200, 120))
         y += 26
     y += 14
     for line in foot:
