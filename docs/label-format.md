@@ -152,3 +152,41 @@ design shot can do its own contact localisation and the two frames need register
 not for the contact set. And his own working practice is to annotate the full face and design on the
 smile photograph, which is what DSD does, so the two-shot design follows his hands rather than our
 tooling limits.
+
+## His own precision, measured (2026-12-06)
+
+His instruction, which governs how these labels are used: do not trust his handwriting much, the
+papers are better ground truth, his marks are a reference. So his annotations carry an error bar,
+and the error bar is measured rather than assumed. Three routes, cheapest first.
+
+1. The width of his own drawn stroke. His cervical and incisal lines are 3.0 px thick on both close
+   frames. His contact strokes are much wider: median 19.0 px on image-0affac0a and 21.5 px on
+   image-b78b9292, with several merged (116, 61, 59 px) and excluded from the median by inspection.
+   So a contact he draws carries about +-10 px of its own width before any question of his accuracy
+   arises, while a cervical or incisal line carries about +-1.5 px.
+2. Repeatability across his two frames of the same mouth, on quantities that are scale free because
+   the frames are at different distances. Central crown height over width reads 1.047 on
+   image-0affac0a and 0.996 on image-b78b9292, a difference of 0.051, which is 8.2 px at the first
+   frame's 161 px central and 6.8 px at the second's 133.5 px central. Lateral over central width
+   reads 0.590 and 0.678, a difference of 0.088, or 14.2 px and 11.7 px, which is noisier because
+   which tooth is the lateral is ambiguous where his strokes cluster.
+3. The same photograph annotated twice. Not available yet; this is his floor directly and it is worth
+   asking for when he next annotates.
+
+The number to carry: his own repeatability is about 7 to 8 px on a crown height, and about 10 px on
+a contact position, bounded by the 19 to 21 px width of the stroke he draws with. The scorer's 12 px
+match window sits inside his own error bar.
+
+Consequences, and they are rules rather than remarks.
+
+* A score is reported as inside or outside his tolerance, not as a match or a miss. A contact found
+  13 px from his stroke is not a failure of the locator.
+* Nothing is tuned to reduce the error against his strokes. His strokes contain his hand; fitting
+  them is fitting handwriting, not teeth.
+* The papers are the arbiter. Where his marks and a paper disagree, the paper wins and the
+  disagreement is recorded as his hand, as the 8 to 12 percent height difference resolved once the
+  gingival landmark was corrected. Where two papers disagree, both are reported and we say which we
+  followed.
+* The plate control is the regression guard. If a change moves the found contacts away from where he
+  drew them by more than his tolerance, that is a real fault; if it lands inside the width of his own
+  stroke, it is not a difference worth reporting.
