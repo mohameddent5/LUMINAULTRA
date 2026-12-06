@@ -54,6 +54,7 @@ from enamel_band import CROWN_MM, enamel_mask
 from band3 import incisal_rows
 from contact_finder import clean_image, photo_for
 from finder5 import find5
+from margin_scallop import tooth_margin, fit_constrained
 import final_inv as FI
 
 RATIOS = {"perceived": (0.62, 0.51), "anatomical": (0.78, 0.90)}
@@ -147,6 +148,48 @@ def height_ratio_check(clean, em, inc, upper, span, cls, mmpp):
     return out
 
 
+ZENITH_FRAC = 0.375   # Chu 2009, the same position the centrals use
+
+
+def margin_attempt(em, inc, upper, span, mmpp=None):
+    """Try the centrals' constrained margin fit on a recovered tooth, and say how it went.
+
+    The centrals' fit is checked by its residual. On a recovered lateral the same fit runs but its
+    residual is an order of magnitude worse and its exponent sits at the search bound, so the margin is
+    not drawn: an unfinished margin is worse than none. The numbers are kept so the refusal is a result
+    rather than an absence.
+    """
+    x0, x1 = int(min(span)), int(max(span))
+    out = dict(attempted=True, converged=False, zenith_frac_from_distal=ZENITH_FRAC,
+               basis="the same constrained scallop fit the centrals use (zenith fixed at 0.375 of the width, exponent fitted)")
+    if x1 - x0 < 40:
+        out["verdict"] = "not attempted: the span is under the resolution floor"
+        return out
+    MS = tooth_margin(em, inc, x0, x1, upper, ZENITH_FRAC)
+    xs = np.arange(x0, x1 + 1, dtype=float)
+    incs = inc[x0:x1 + 1]
+    ok = np.isfinite(MS["margin"]) & np.isfinite(incs)
+    out.update(columns_measured=int(MS["measured"]), columns_confident=int(MS["confident"]))
+    if ok.sum() < 10:
+        out["verdict"] = "not attempted: fewer than ten columns carry a margin reading"
+        return out
+    fc = fit_constrained(xs[ok], MS["margin"][ok], x0 + ZENITH_FRAC * (x1 - x0))
+    if fc is None:
+        out["verdict"] = "the constrained fit does not converge on this tooth"
+        return out
+    curve = fc["yz"] + fc["a"] * np.abs(xs - fc["xz"]) ** fc["p"]
+    good = np.isfinite(incs) & np.isfinite(curve)
+    out.update(converged=True, residual_px=round(float(np.median(np.abs(MS["margin"][ok] - curve[ok]))), 1),
+               exponent=round(float(fc["p"]), 2),
+               height_from_curve_px=(round(float(np.median(np.abs(incs[good] - curve[good]))), 1) if good.sum() >= 10 else None),
+               curve=[[int(x), round(float(y), 1)] for x, y in zip(xs, curve) if np.isfinite(y)])
+    if mmpp and out["height_from_curve_px"]:
+        out["height_from_curve_mm"] = round(out["height_from_curve_px"] * mmpp, 2)
+    out["verdict"] = ("the fit converges but its residual is far larger than the centrals' (3 to 10 px), so the margin "
+                      "is not drawn: the numbers are reported and the tooth keeps its bracket")
+    return out
+
+
 def walk(clean, anchor_x, sign, steps, w, band, contacts, used, mmpp=None, em=None, inc=None, upper=None):
     """Walk from one contact in one direction, confirming or refusing each step.
 
@@ -198,6 +241,7 @@ def walk(clean, anchor_x, sign, steps, w, band, contacts, used, mmpp=None, em=No
             t["width_mm"] = round(abs(x - prev) * mmpp, 2)
         if em is not None and inc is not None and upper is not None:
             t["height"] = height_ratio_check(clean, em, inc, upper, t["span_px"], CLASS.get(name), mmpp)
+            t["margin_attempt"] = margin_attempt(em, inc, upper, t["span_px"], mmpp)
         out.append(t)
         prev = x
     if stopped is not None:

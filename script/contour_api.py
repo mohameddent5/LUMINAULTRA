@@ -12,7 +12,7 @@ from PIL import Image
 import final_inv as FI
 import ladder as LD
 
-API_VERSION = "1.2.0"
+API_VERSION = "1.2.1"
 TOL_MM = 0.5
 TOL_BASIS = ("half a millimetre between the two central incisors' incisal edges, the difference "
              "usually taken as imperceptible; a stated assumption, not a measurement")
@@ -76,6 +76,12 @@ def _role(r, teeth):
                 "This photograph is usable for design. It is not usable for measurement: I cannot tell whether this is the upper or the lower arch, and a margin drawn the wrong way round is worse than no margin.",
                 [{"missing": "the arch, and with it the direction of the margin",
                   "what_to_do": "Shoot the smile square on with the upper teeth and the lip line both in frame, or send a retracted view where the incisal edge is clearly the near edge."}])
+    refused = [t for t in teeth if (t.get("height") or {}).get("available") is False]
+    if teeth and len(refused) == len(teeth) and all((t["height"].get("refusal") or {}).get("evidence", {}).get("reason") == "material_at_margin" for t in refused):
+        return ("design",
+                "This photograph is usable for design. It is not usable for measurement: the cervical third of the tooth in it is not enamel, so the crown height cannot be read there, and a height taken from the enamel that is left would be short.",
+                [{"missing": "enamel at the cervical third: caries, old restorative material or heavy calculus covers it",
+                  "what_to_do": "clean the tooth and shoot again, or send a view with a different tooth measurable; a filled or heavily stained tooth is a design reference, not a height measurement"}])
     if all(t["height"]["height_px"] is None and t["height"]["primary_mm"] is None for t in teeth):
         return ("design",
                 "This photograph is usable for design. It is not usable for measurement: the cervical margin is not in the frame, so what is photographed is a smile and not a crown.",
@@ -88,6 +94,18 @@ LOCATE_RULE = ("perceived ratios (golden proportion): a photographic rule, how w
                "two-dimensional projection. It is what places a contact in a photograph.")
 SIZE_RULE = ("anatomical ratios (crown table): real mesiodistal width. It is what the millimetre "
              "cross-check and the height ratio are read against.")
+
+
+def _height_words(ref):
+    """Why a crown height is not reported, in the words you would use across a chair."""
+    if ref.get("reason") == "material_at_margin":
+        return ("non-enamel material across the cervical third of this tooth: caries, old restorative material or "
+                "heavy calculus. The enamel run stops there, so the top edge of the crown is not in the picture as "
+                "enamel, and a height read from the enamel that is left would be short",
+                "clean the tooth and shoot again, or measure a different tooth in the same view; on a filled or "
+                "heavily stained tooth the crown height cannot be read from a photograph like this one")
+    return ("no column of this tooth carries a margin reading",
+            "lift the lip clear of the gum so the gum line and the incisal edge of the same tooth are both in frame")
 
 
 def _side_sentence(side, ts):
@@ -132,9 +150,9 @@ def _ladder_block(lad, mmpp):
                           "offset_px": t["offset_px"], "offset_frac_of_central": t["offset_frac"],
                           "measured_frac_of_central": t["measured_frac"],
                           "provenance": t["provenance"], "margin_drawn": False,
-                          "margin_note": ("no margin is drawn on a recovered tooth yet: the constrained fit the "
-                                          "centrals use has not been run outside them, and an unfinished margin is "
-                                          "worse than none")})
+                          "margin_note": ("no margin is drawn on a recovered tooth: an unfinished margin is worse "
+                                          "than none"),
+                          "margin_attempt": t.get("margin_attempt")})
                 if "h_over_w" in h:
                     e["height"] = {"primary_px": h["h_px"], "primary_mm": h.get("h_mm") if mmpp else None,
                                    "measured_h_over_w": h["h_over_w"], "paper_h_over_w": h["paper_h_over_w"],
@@ -199,7 +217,8 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
         if "w_px" not in t: continue
         x0, x1 = t["x0"], t["x1"]
         curve, inc = t.get("margin_curve"), t.get("incisal")
-        ms = t.get("margin_src") or {}
+        ms = t.get("margin_src") or {"measured": t.get("margin_measured_cols", 0), "mirrored": 0,
+                                     "none": t.get("margin_paper_cols", 0)}
         top = _height_at(x0, curve, inc)
         flags = list(t.get("flags") or []); flags_all += flags
         has_mm = mmpp is not None
@@ -237,6 +256,21 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
             },
             "flags": flags,
         }
+        if t.get("height_refused"):
+            ref = t["height_refused"]
+            missing, todo = _height_words(ref)
+            tooth["height"] = {"available": False, "primary_mm": None, "primary_basis": "not reported",
+                               "cross_check_mm": None, "cross_check_basis": None, "spread_mm": None,
+                               "diff_mm": None, "primary_px": None, "cross_check_px": None,
+                               "spread_px": None, "diff_px": None, "flagged": False,
+                               "height_px": None, "at_px": None,
+                               "refusal": {"missing": missing, "what_to_do": todo,
+                                           "evidence": {"reason": ref.get("reason"),
+                                                        "enamel_cervical_third": ref.get("enamel_cerv_cov"),
+                                                        "measured_margin_columns": ref.get("measured_cols"),
+                                                        "enamel_run_fraction_of_paper_height": ref.get("run_frac")}}}
+        else:
+            tooth["height"]["available"] = True
         teeth.append(tooth)
     pairs = []
     for a, b in zip(teeth, teeth[1:]):
@@ -254,10 +288,19 @@ def analyze(im, mmpp=None, plate=None, calib_source=None, calib_basis=None):
                       "proposal": ({"tooth": short["id"], "delta_mm": round(gap / 2.0, 2), "direction": "increase",
                                     "basis": "split the gap evenly: the shorter tooth is the one the photograph reads short, so half of the gap on each side brings the pair together"} if verdict == "disagrees" else None)})
     role, role_reason, refusals = _role(r, teeth)
+    if role != "measure":
+        for t in teeth:
+            t["contour"] = None
+            t["margin"]["curve"] = []
     if role != "measure": pairs = []
     unmeasured = []
     if teeth and all(any("specular unmeasured" in f for f in (t["flags"] or [])) for t in teeth):
         unmeasured.append({"name": "specular height", "reason": "gloss covers too few columns to measure a per-tooth height"})
+    for t in r["teeth"]:
+        if t.get("height_refused"):
+            unmeasured.append({"name": "crown height on the tooth at x%s to %s" % (t["x0"], t["x1"]),
+                               "reason": ("non-enamel material across the cervical third" if t["height_refused"].get("reason") == "material_at_margin"
+                                          else "no measured margin columns")})
     if any("texture" in f for f in flags_all):
         unmeasured.append({"name": "texture height", "reason": "texture runs short of the paper cross-check on this photograph, recorded as a negative and not used"})
     lad = LD.from_run(im, r, mmpp) if (arch_known and len(r.get("contacts") or []) >= 3) else None

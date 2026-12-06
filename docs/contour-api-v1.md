@@ -1,4 +1,4 @@
-# Contour API, version 1.2.0
+# Contour API, version 1.2.1
 
 This is the seam between the app and whatever produces the contour. It is written down and versioned
 because the thing behind it is temporary and the interface is not: today the Python chain answers it,
@@ -97,6 +97,25 @@ pair is compared, and the app says so plainly.
 
 Unknown arch refuses. If the arch cannot be read, no margin is drawn, because a margin walked the wrong
 way round on a view from below is a confident line in the gum.
+
+## A crown height is refused, not flagged (1.2.1)
+
+A crown height requires two things: measured margin columns, and enamel at the cervical third of the
+tooth. When either is missing, `height.available` is false, every millimetre and pixel field is `null`,
+and `height.refusal` carries what is missing and what to do. No number is printed with a flag beside it,
+because a flagged number is still a number and it is read first.
+
+Two reasons, kept distinct:
+
+| reason | when | what it means |
+|---|---|---|
+| `material_at_margin` | the enamel mask calls less than 60% of the cervical third enamel | caries, old restorative material or heavy calculus covers the cervical third: the enamel run stops there, so what is left measures enamel and not a crown, and a height taken from it would be short |
+| `no_margin_columns` | fewer than ten measured margin columns | the cervical margin is not in the picture as a reading |
+
+The paper's shape is never used to fill the gap: when a height is refused, the width x ratio
+cross-check is withheld with it, and the numbers are kept under the refusal's evidence rather than
+printed. The threshold is the enamel mask's own verdict, reported as the fraction of the cervical third
+it calls enamel, not a separate cut of ours.
 
 ## The ladder beyond the pair (1.2.0)
 

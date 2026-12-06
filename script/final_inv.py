@@ -30,6 +30,8 @@ from margin_scallop import tooth_margin, fit_constrained
 from margin_mirror import profile, combine
 
 COV_MIN=0.30
+MIN_MARGIN_COLS=10   # the chain's own minimum support for a margin fit (stat() uses the same number)
+CERV_ENAMEL_MIN=0.60 # the enamel mask's own verdict on the cervical third, not a threshold of ours: below this the mask is saying that most of the cervical third is not enamel
 def paper(k):
     h,sd,w=CROWN_MM[k]; return h,sd,w,h/w,sd/w
 def stat(cand,x0,x1,inc):
@@ -157,7 +159,7 @@ def run_image(im, plate=None, mmpp=None, errpx=None, arch_hint=None, allow_scale
             if v is None: flags.append(nm+' unmeasured')
             elif abs(v-derived)>spread: flags.append('%s %+.0f px from derived, beyond spread'%(nm,v-derived))
         if wmm is not None and res is not None and abs(res)>1.5: flags.append('width %.2f mm sits %.2f mm off the paper width for class %d'%(wmm,res,k))
-        out['teeth'].append(dict(x0=x0,x1=x1,w_px=wpx,w_mm=None if wmm is None else round(wmm,2),cls=k,cls_by_rank=min(5,rank+1),
+        td=dict(x0=x0,x1=x1,w_px=wpx,w_mm=None if wmm is None else round(wmm,2),cls=k,cls_by_rank=min(5,rank+1),
             paper_w=w,paper_resid=None if res is None else round(res,2),ratio=round(r,3),
             derived_px=round(derived,1),spread_px=round(spread,1),derived_mm=conv(derived),spread_mm=conv(spread),
             contig_px=None if ch is None else round(ch,1),contig_mm=conv(ch),contig_cov=round(ccov,2),
@@ -172,7 +174,41 @@ def run_image(im, plate=None, mmpp=None, errpx=None, arch_hint=None, allow_scale
             margin_curve=([None if not np.isfinite(v) else round(float(v),1) for v in (mf['y'] if mf else (MS['curve'] if MS['curve'] is not None else MS['margin']))] if (mf or MS['curve'] is not None) else None),
             incisal=[None if not np.isfinite(v) else round(float(v),1) for v in inc[x0:x1+1]],
             tex_px=None if th is None else round(th,1),tex_mm=conv(th),tex_cov=round(tcov,2),
-            spec_px=None if sh is None else round(sh,1),spec_mm=conv(sh),spec_cov=round(scov,2),flags=flags))
+            spec_px=None if sh is None else round(sh,1),spec_mm=conv(sh),spec_cov=round(scov,2),flags=flags)
+        # provenance that holds whether or not this tooth has a mirror partner, and the material test at the
+        # cervical end. A crown height needs measured margin columns, and it needs the cervical third of the
+        # crown to be enamel: where the mask refuses the material there, the top edge of the crown is not in
+        # the picture, the enamel run that is left measures enamel and not a crown, and no height is reported.
+        # The paper's shape is never used to fill the gap: the derived number is withheld with the rest.
+        mcols = (src_counts['measured'] + src_counts['mirrored']) if src_counts else int(MS['confident'])
+        pcols = src_counts['none'] if src_counts else int(MS['carried'] or 0)
+        td['margin_measured_cols']=int(mcols); td['margin_paper_cols']=int(pcols)
+        ph=int(round(derived))
+        def band_cov(lo,hi):
+            vals=[]
+            for x in range(x0,x1+1):
+                if np.isnan(inc[x]): continue
+                y0c=int(inc[x]); step=-1 if upper else 1
+                ya=y0c+step*int(lo*ph); yb=y0c+step*int(hi*ph)
+                for y in range(min(ya,yb),max(ya,yb)+1):
+                    if 0<=y<em.shape[0]: vals.append(bool(em[y,x]))
+            return round(float(np.mean(vals)),2) if len(vals)>=50 else None
+        td['enamel_cerv_cov']=band_cov(0.65,1.0)      # the cervical third, counted up from the incisal edge
+        td['enamel_incisal_cov']=band_cov(0.0,0.35)
+        td['run_frac']=None if (ch is None or not derived) else round(ch/derived,2)
+        reason=None
+        if mcols<MIN_MARGIN_COLS: reason='no_margin_columns'
+        elif td['enamel_cerv_cov'] is not None and td['enamel_cerv_cov']<CERV_ENAMEL_MIN: reason='material_at_margin'
+        if reason:
+            td['height_refused']=dict(reason=reason,measured_cols=int(mcols),paper_cols=int(pcols),
+                enamel_cerv_cov=td['enamel_cerv_cov'],enamel_incisal_cov=td['enamel_incisal_cov'],run_frac=td['run_frac'],
+                withheld={k:td[k] for k in ('contig_px','contig_mm','derived_px','derived_mm','spread_px','spread_mm','tex_px','tex_mm','spec_px','spec_mm')})
+            for k in ('contig_px','contig_mm','derived_px','derived_mm','spread_px','spread_mm','tex_px','tex_mm','spec_px','spec_mm'):
+                td[k]=None
+            td['flags']=list(td['flags'])+[('crown height not reported: non-enamel material across the cervical third'
+                                           if reason=='material_at_margin' else
+                                           'crown height not reported: no measured margin columns')]
+        out['teeth'].append(td)
     return out
 
 def run(p):
