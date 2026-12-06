@@ -16,6 +16,7 @@
  */
 import * as ort from "onnxruntime-web/wasm";
 import gateRaw from "../../../shared/visibility_gate.json?raw";
+import { fetchModelBytes, type HashCheck } from "./modelHash";
 
 export const NET_W = 192;
 export const NET_H = 128;
@@ -67,6 +68,8 @@ export function configureOrt(): void {
 
 export interface LoadedNet {
   session: ort.InferenceSession;
+  /** S3.5: the pinned-hash verdict for the weights this session runs */
+  hash: HashCheck;
   loadMs: number;
   inputName: string;
   outputNames: string[];
@@ -75,12 +78,15 @@ export interface LoadedNet {
 export async function loadDentalNet(url: string = MODEL_URL): Promise<LoadedNet> {
   configureOrt();
   const t0 = performance.now();
-  const session = await ort.InferenceSession.create(url, {
+  const name = url.split("/").pop() || "lumina_dental_net.onnx";
+  const { bytes, check } = await fetchModelBytes(url, name);
+  const session = await ort.InferenceSession.create(bytes, {
     executionProviders: ["wasm"],
     graphOptimizationLevel: "all",
   });
   return {
     session,
+    hash: check,
     loadMs: performance.now() - t0,
     inputName: session.inputNames[0] ?? MODEL_CARD.input,
     outputNames: [...session.outputNames],

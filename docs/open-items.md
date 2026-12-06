@@ -1573,3 +1573,23 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
   job would add about 15 minutes to every push for a number that cannot stand as evidence. The before/after image job stays
   the CI half of gap 9. The agreement numbers belong where the real frames live, run with the same command and with n
   recorded.
+
+## Batch: every model file is now verified before the engine runs it (6 Dec, S3.5)
+
+- **The gap.** The audit row said the SAM encoder and decoder were hash-checked in the browser and the other models were
+  not. That was accurate: `loadDentalNet` and `loadDepthModel` handed their URL straight to `ort.InferenceSession.create`,
+  so those two files were pinned in `modelHash.ts` but never verified. The wasm engine had already been brought into the
+  SAM download path, so the engine was in fact checked; the row was stale on that point too.
+- **The change.** One helper, `fetchModelBytes(url, name)` in `modelHash.ts`: fetch, check against the pinned value, and
+  throw on a mismatch so the bytes never reach the engine. `loadDentalNet` uses it and reports the verdict as `hash` on the
+  loaded net. `loadDepthModel` uses it inside its existing never-throws guard, so a tampered file leaves the depth probe
+  off and prints the reason rather than disabling it silently.
+- **Verified.** `npm run test:modelhash` is now 7 checks: the real encoder matches, one flipped bit is a mismatch, the
+  encoder's bytes do not pass as the decoder, an unlisted name is unchecked rather than ok, and, against a local server
+  serving the real depth model, a served copy of it (`ok`, bytes returned), a copy with one flipped byte (refused, "SHA-256
+  does not match") and a 404 (error naming the status). `npx tsc --noEmit` is clean. What could not be checked here: the
+  two models actually loading in a browser through the new path, because that needs the app running; the SAM path already
+  creates sessions from bytes the same way, so the call shape is not new.
+- **Not done, and why.** S3.1's Float64Array is a memory formality over geometry that is already plain JS doubles on CPU
+  and therefore deterministic; S3.3's session release stays a deliberate tradeoff (releasing the SAM session makes every
+  later photo pay the model load again), and a release-on-idle option is still not built.

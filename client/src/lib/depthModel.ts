@@ -21,6 +21,7 @@
  * which is why `estimate` returns null rather than a default.
  */
 import * as ort from "onnxruntime-web/wasm";
+import { fetchModelBytes } from "./modelHash";
 
 export const DEPTH_MODEL_URL = `${import.meta.env.BASE_URL}models/lumina_depth.onnx`;
 
@@ -103,12 +104,18 @@ export async function loadDepthModel(url: string = DEPTH_MODEL_URL): Promise<Dep
   try {
     ort.env.wasm.wasmPaths = `${import.meta.env.BASE_URL}ort/`;
     ort.env.wasm.numThreads = 1;
-    const session = await ort.InferenceSession.create(url, {
+    // S3.5: the weights are hash-checked before ort sees them. A mismatch throws, and this function keeps its
+    // promise never to break the camera pipeline: it returns null and says why, so a tampered file is visible in
+    // the console instead of silently disabling the depth probe.
+    const name = url.split("/").pop() || "lumina_depth.onnx";
+    const { bytes } = await fetchModelBytes(url, name);
+    const session = await ort.InferenceSession.create(bytes, {
       executionProviders: ["wasm"],
       graphOptimizationLevel: "all",
     });
     return { probe, session, estimate: estimateMeanDepth };
   } catch (error) {
+    console.warn("depth model not loaded:", (error as Error)?.message ?? error);
     return null;
   }
 }

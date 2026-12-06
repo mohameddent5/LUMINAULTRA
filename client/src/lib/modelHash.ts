@@ -24,3 +24,19 @@ export async function checkModelBytes(name: string, bytes: Uint8Array): Promise<
   const got = Array.from(new Uint8Array(await subtle.digest("SHA-256", buf))).map((b) => b.toString(16).padStart(2, "0")).join("");
   return got === want ? "ok" : "mismatch";
 }
+
+/**
+ * S3.5, the rest of it: fetch a model file and check it against its pinned hash before the bytes reach the engine.
+ * The SAM files go through modelStore, which does the same check while it streams and caches them; the dental net
+ * and the depth model used to hand their URL straight to ort, so they were pinned in this table but never verified.
+ * A mismatch is fatal: the bytes are not returned and the model does not load. Where SubtleCrypto is missing the
+ * file loads and the check is reported as "unchecked", never as ok.
+ */
+export async function fetchModelBytes(url: string, name: string): Promise<{ bytes: Uint8Array; check: HashCheck }> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${name}: HTTP ${res.status} fetching ${url}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const check = await checkModelBytes(name, bytes);
+  if (check === "mismatch") throw new Error(`${name}: SHA-256 does not match the pinned value, so it was not loaded (the file on the server changed, or something rewrote it in transit)`);
+  return { bytes, check };
+}
