@@ -127,13 +127,48 @@ if __name__ == "__main__":
     print("== plate c4278a6f kept", [c["x"] for c in kept], "truth 260, 594, 922")
 
 
-# ---- one locator that scores both signals, geometry voting ------------------------------
+# ---- one locator that scores both signals, with geometry voting ------------------------
+
+def _dp_chain(cands, min_gap=40, max_gap=420):
+    """The best chain of candidates whose spacings stay inside a tooth's plausible range.
+
+    A plain "longest run" rule accepts fourteen contacts on a plate where there are three, because
+    every extra candidate makes the run longer. This maximises the chain's own mean score under a
+    hard spacing gate instead, so an extra weak candidate has to earn its place.
+    """
+    if not cands:
+        return []
+    n = len(cands)
+    best = [None] * n
+    prev = [-1] * n
+    for i in range(n):
+        best[i] = (cands[i]["score"], 1)
+        for j in range(i):
+            gap = cands[i]["x"] - cands[j]["x"]
+            if not (min_gap <= gap <= max_gap):
+                continue
+            if best[j] is None:
+                continue
+            tot, cnt = best[j]
+            cand = (tot + cands[i]["score"], cnt + 1)
+            if cand[0] > best[i][0]:        # total score, not mean: a mean prefers one strong contact
+                best[i] = cand
+                prev[i] = j
+    end = max(range(n), key=lambda i: best[i][0])
+    chain = []
+    while end != -1:
+        chain.append(cands[end])
+        end = prev[end]
+    return sorted(chain, key=lambda c: c["x"])
+
 
 def locate(clean, top, bot, min_spacing=40):
     """Contacts from the shadow and the enamel-thickness minimum together, with geometry voting.
 
-    Each signal is normalised by its own 95th percentile in this frame, so a frame's own photometry
-    sets the scale and no absolute threshold travels between a plate and a phone photograph.
+    Each signal is normalised by its own 95th percentile in this frame, so the frame's own photometry
+    sets the scale and no absolute threshold travels between a plate and a phone photograph. The
+    accepted set is a chain under a hard spacing gate, and the midline is placed as the symmetry axis
+    between the outermost accepted contacts.
     """
     from enamel_band import enamel_mask
     prof = profile(clean, top, bot)
@@ -151,8 +186,8 @@ def locate(clean, top, bot, min_spacing=40):
         prom[x] = min(lm, rm) - thick[x]
     sh = prof["score"]
     s95 = np.percentile(sh[sh > 0], 95) if (sh > 0).any() else 1.0
-    p95 = np.percentile(prom[prom > 0], 95) if (prom > 0).any() else 1.0
-    combined = 0.5 * (sh / (s95 + 1e-9)) + 0.5 * (np.clip(prom, 0, None) / h) / (p95 / h + 1e-9)
+    p95 = np.percentile(np.clip(prom, 0, None)[prom > 0], 95) if (prom > 0).any() else 1.0
+    combined = 0.5 * (sh / (s95 + 1e-9)) + 0.5 * (np.clip(prom, 0, None) / (p95 + 1e-9))
     cands = []
     for x in range(60, W - 60):
         if combined[x] <= 0:
@@ -163,10 +198,48 @@ def locate(clean, top, bot, min_spacing=40):
             if combined[x] > cands[-1]["score"]:
                 cands[-1] = {"x": x, "score": float(combined[x])}
             continue
-        cands.append({"x": x, "score": float(combined[x])})
-    kept, dropped = consistent(cands, n=3)
-    return {"contacts": [c["x"] for c in kept], "dropped": [c["x"] for c in dropped],
+        cands.append({"x": x, "score": float(combined[x]),
+                      "shadow": float(sh[x] / (s95 + 1e-9)),
+                      "mask": float(np.clip(prom[x], 0, None) / (p95 + 1e-9))})
+    if cands:
+        top = max(c["score"] for c in cands)
+        cands = [c for c in cands if c["score"] >= 0.15 * top]
+    chain = _dp_chain(cands)
+    if len(chain) < 3:
+        return {"contacts": [], "candidates": [c["x"] for c in cands], "chain": [c["x"] for c in chain],
+                "reason": ("only %d contacts survive the spacing gate, and three are needed to anchor a "
+                           "ladder" % len(chain))}
+    mid = midline_between(clean, top, bot, chain[0]["x"], chain[-1]["x"])
+    return {"contacts": [c["x"] for c in chain],
+            "confidence": [round(c["score"], 3) for c in chain],
+            "shadow_only": [c["x"] for c in chain if c["shadow"] > 2 * c["mask"]],
+            "mask_only": [c["x"] for c in chain if c["mask"] > 2 * c["shadow"]],
+            "midline": (None if mid is None else {"x": mid[1], "correlation": round(mid[0], 3)}),
             "n_candidates": len(cands),
-            "basis": ("shadow depth times vertical extent, and the enamel-thickness minimum, each "
-                      "normalised by its own 95th percentile in this frame, thinned by spacing and "
-                      "kept only as a regularly spaced run")}
+            "basis": ("shadow depth times vertical extent and the enamel-thickness minimum, each "
+                      "normalised by its own 95th percentile in this frame, thinned by spacing, then a "
+                      "chain under a hard spacing gate; the midline is the symmetry axis between the "
+                      "outermost accepted contacts")}
+
+
+def midline_between(clean, top, bot, x0, x1):
+    """The axis that minimises the difference between the crown region and its own reflection."""
+    x0, x1, top, bot = int(x0), int(x1), int(top), int(bot)
+    g = np.asarray(clean.convert("L")).astype(float)
+    col = medf(np.median(g[top:bot + 1, :], axis=0), 5)
+    span = x1 - x0
+    half = int(0.25 * span)
+    if half < 10:
+        return None
+    best = None
+    for m in range(int(x0 + 0.25 * span), int(x1 - 0.25 * span)):
+        L = col[m - half:m][::-1]
+        R = col[m:m + half]
+        if len(L) != len(R) or len(L) < 10:
+            continue
+        L = L - L.mean()
+        R = R - R.mean()
+        c = float((L * R).sum() / ((np.linalg.norm(L) * np.linalg.norm(R)) + 1e-9))
+        if best is None or c > best[0]:
+            best = (c, m)
+    return best

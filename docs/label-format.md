@@ -190,3 +190,23 @@ Consequences, and they are rules rather than remarks.
 * The plate control is the regression guard. If a change moves the found contacts away from where he
   drew them by more than his tolerance, that is a real fault; if it lands inside the width of his own
   stroke, it is not a difference worth reporting.
+
+## One locator, both signals, geometry voting (2026-12-06)
+
+`script/shadow.py::locate` scores the shadow and the enamel-thickness minimum together, each
+normalised by its own 95th percentile in that frame, then accepts only a chain of contacts whose
+spacings stay inside a tooth's plausible range. The midline is placed as the symmetry axis between
+the outermost accepted contacts.
+
+    plate c4278a6f     contacts 261, 594, 923, 1136 against truth 260, 594, 922   (3 of 3, one spurious)
+                       midline 595 against truth 594                              (1 px)
+    image-0affac0a     5 of 8 of his strokes inside 12 px    midline 375, wrong
+    image-b78b9292     6 of 10                               midline 235, wrong
+    image-de2975e7     4 of 6                                midline 388, wrong against his 467
+
+So the combined locator keeps the plate at 3 of 3 with one extra contact at 1136 that the gate did
+not reject, and holds the phone frames at five, six and four. The symmetry midline is exact on the
+plate, 1 px from the truth, and wrong on all three phone frames, because there the band carries lip,
+cheek and beard and his smile is canted, so the axis of symmetry of the band is not the dental
+midline. It is usable where the crowns are the dominant content of the band and not otherwise, and
+that is the same regime boundary the whole chain has: close-up yes, portrait no.
