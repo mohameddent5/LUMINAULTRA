@@ -1,22 +1,24 @@
 """
-The second measurement mode: width at the height of contour.
+The second measurement mode: width at the height of contour, from each tooth's own visible silhouette.
 
-The contact-based mode asks for the distal contact of each tooth, which on a canine is often not visible in a frontal
-photograph. The Korean study measured at the mesiodistal height of contour instead - the widest visible point of the
-crown - which is a feature the image does have, because it is the maximum of the tooth's own silhouette and needs no
-knowledge of where the neighbouring tooth's contact is.
+The contact mode asks for the distal contact, which on a canine is often not visible in a frontal photograph. The Korean
+study measured at the mesiodistal height of contour instead, the widest visible point of the crown, which is the maximum
+of the tooth's own silhouette and needs no knowledge of where the neighbouring contact is.
 
-Method, per tooth interval between two selected boundary strokes, over the rows spanned by his blue strokes:
-  - for each row, the left and right walls of the interval are the darkest column within +-15 px of each stroke, since an
-    embrasure is a shadow at every height while a contact is a point;
-  - the interval's width at that row is the distance between those two walls;
-  - the height of contour is the row where that width is largest, and because a frontal outline has a broad plateau
-    rather than a sharp maximum, the plateau is every row within 0.25 px of the maximum and its extent is reported.
+Per tooth interval between two boundary strokes, over the rows spanned by his blue strokes:
+  - the interval is split from its neighbours by thresholding the luminance at Otsu's value for that interval's own pixels,
+    so the threshold is derived from the image and not chosen: the tooth is the bright region, the embrasures and the
+    shadowed margins are dark;
+  - the tooth's run is the bright run containing the interval's centre column, so a bright patch on the neighbouring tooth
+    cannot join it;
+  - the width at a row is that run's extent; the height of contour is where the extent is largest;
+  - the top of a frontal outline is a broad plateau, not a sharp maximum, so the printed width is the median extent over the
+    rows within 0.5 px of the maximum, and two flatness measures are reported: how many rows are inside that band, and how
+    many rows reach 95 percent of the maximum. A wide top means the number is stable; a single row means it is noise.
 
-A narrow plateau means the argmax is noise; a wide one means the tooth really is widest there. The width printed is the
-median over the plateau rows, not the single argmax row.
-
-Luminance is Rec.601 over RGB, the same as script/silhouette.py, so the two modes read the same pixels.
+The first attempt at this used the darkest column within +-15 px of each stroke as a wall and produced exactly 30 px of
+extra width on every tooth, which is two window edges: the argmin sat on the window boundary and the "width" was the window.
+That is why the walls now come from the tooth's own thresholded run instead.
 """
 import sys, os, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,7 +26,6 @@ import numpy as np
 from PIL import Image
 
 import annotation_reader as AR
-import shape_select as SS
 
 FRAMES = [("wide", "/downloads/20261206_045504-33e2ed72.jpg"),
           ("smile3", "/downloads/smile3_annotated-067fb4df.jpg"),
@@ -38,6 +39,23 @@ def lum(im):
     return 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
 
 
+def otsu(v):
+    """Otsu's threshold over the values given: the split that minimises within-class variance. No absolute level enters."""
+    hist, edges = np.histogram(v, bins=64)
+    centres = (edges[:-1] + edges[1:]) / 2.0
+    total = hist.sum()
+    if total == 0:
+        return float(np.median(v))
+    w0 = np.cumsum(hist)
+    w1 = total - w0
+    m0 = np.cumsum(hist * centres)
+    mt = m0[-1]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        between = (mt * w0 / total - m0) ** 2 / (w0 * w1 / total)
+    between[~np.isfinite(between)] = -1
+    return float(centres[int(np.argmax(between))])
+
+
 def band_rows(blue, im):
     ys = np.where(blue.any(axis=1))[0]
     if ys.size < 10:
@@ -47,21 +65,30 @@ def band_rows(blue, im):
     return y0 + int(0.2 * span), y1 - int(0.2 * span)
 
 
-def walls(L, y0, y1, x, half=15):
-    """For every row, the darkest column within +-half of x: the embrasure at that height."""
-    lo, hi = max(0, int(x) - half), min(L.shape[1] - 1, int(x) + half)
-    seg = L[y0:y1, lo:hi + 1]
-    idx = np.argmin(seg, axis=1) + lo
-    return idx
+def run_extent(row_mask, centre):
+    """Extent of the bright run containing centre, as (left, right), or None."""
+    n = len(row_mask)
+    if not row_mask[centre]:
+        # nearest bright pixel to the centre, so a tooth with a dark specular line at its centre still measures
+        idx = np.where(row_mask)[0]
+        if idx.size == 0:
+            return None
+        centre = int(idx[np.argmin(np.abs(idx - centre))])
+    l = centre
+    while l > 0 and row_mask[l - 1]:
+        l -= 1
+    r = centre
+    while r < n - 1 and row_mask[r + 1]:
+        r += 1
+    return l, r
 
 
-def fit_k(path):
-    full = SS.select(path)
-    if full.get("k"):
-        return float(full["k"]), full.get("boundaries"), "full"
-    part = SS.select_partial(path)
-    return float(part["k"]), part.get("boundaries", []), "partial"
-
+strokes = {}
+for r in json.load(open("/tmp/silhouette_mm.json")):
+    strokes.setdefault(r["frame"], {})[r["label"]] = r["stroke_x"]
+ks = {f: None for f, _ in FRAMES}
+for r in json.load(open("/tmp/silhouette_mm.json")):
+    ks[r["frame"]] = r["k"]
 
 out = []
 for name, path in FRAMES:
@@ -70,36 +97,55 @@ for name, path in FRAMES:
     _cyan, blue, _red, _pen = AR.masks(a)
     L = lum(im)
     y0, y1 = band_rows(blue, im)
-    k, bounds, mode = fit_k(path)
-    if len(bounds) < 2:
-        continue
-    names = SIX if len(bounds) == 7 else [f"interval {i}" for i in range(len(bounds) - 1)]
-    rows = []
-    for i in range(len(bounds) - 1):
-        wl = walls(L, y0, y1, bounds[i])
-        wr = walls(L, y0, y1, bounds[i + 1])
-        width = (wr - wl).astype(float)
-        wmax = float(width.max())
-        plateau = width >= wmax - 0.25
-        n_plateau = int(plateau.sum())
-        # the median width over the plateau rows, so one noisy row does not set the number
-        w_hoc = float(np.median(width[plateau]))
-        contact_w = float(bounds[i + 1] - bounds[i])
-        rows.append({"tooth": names[i] if i < len(names) else f"interval {i}",
-                     "contact_px": round(contact_w, 1), "hoc_px": round(w_hoc, 1),
-                     "plateau_rows": n_plateau, "band_rows": int(y1 - y0),
-                     "hoc_contact_ratio": round(w_hoc / contact_w, 3) if contact_w else None,
-                     "plateau_y": [int(np.where(plateau)[0].min() + y0), int(np.where(plateau)[0].max() + y0)]})
-    out.append({"frame": name, "mode": mode, "k_px_per_mm": k, "band_y": [y0, y1], "teeth": rows})
-    print(json.dumps({"frame": name, "mode": mode, "k": k, "teeth": len(rows)}))
+    lab = strokes.get(name, {})
+    ordered = sorted(lab.items(), key=lambda kv: kv[1])
+    xs = [x for _l, x in ordered]
+    labels = [l for l, _x in ordered]
+    k = ks[name]
+    teeth = []
+    for i in range(len(xs) - 1):
+        xl, xr = xs[i], xs[i + 1]
+        centre = (xl + xr) // 2
+        seg = L[y0:y1, max(0, xl - 2):min(L.shape[1], xr + 3)]
+        thr = otsu(seg.ravel())
+        widths = []
+        for row in range(y0, y1):
+            line = L[row, max(0, xl - 2):min(L.shape[1], xr + 3)]
+            ext = run_extent(line > thr, centre - max(0, xl - 2))
+            widths.append(ext[1] - ext[0] if ext else np.nan)
+        w = np.array(widths, dtype=float)
+        if np.all(np.isnan(w)):
+            continue
+        wmax = float(np.nanmax(w))
+        plateau = np.abs(w - wmax) <= 0.5
+        near95 = w >= 0.95 * wmax
+        w_hoc = float(np.nanmedian(w[plateau]))
+        contact = float(xr - xl)
+        teeth.append({"tooth": SIX[i] if len(xs) == 7 and i < 6 else labels[i] + " / " + labels[i + 1],
+                      "contact_px": contact, "hoc_px": round(w_hoc, 1),
+                      "hoc_mm": round(w_hoc / k, 2), "contact_mm": round(contact / k, 2),
+                      "plateau_rows": int(plateau.sum()), "rows_95pct": int(near95.sum()),
+                      "band_rows": int(y1 - y0), "otsu": round(thr, 1)})
+    out.append({"frame": name, "k_px_per_mm": k, "band_y": [y0, y1], "teeth": teeth})
 
 with open("/tmp/contour.json", "w") as f:
     json.dump(out, f, indent=1)
 
-print("\nper tooth: width between the row-wise embrasure walls at the height of contour, against the contact-based width")
-print(f"{'frame':16} {'tooth':12} {'contact px':>10} {'hoc px':>7} {'hoc mm':>7} {'contact mm':>10} {'plateau':>8} {'of rows':>7}")
+print(f"{'frame':16} {'tooth':12} {'contact mm':>10} {'hoc mm':>7} {'diff mm':>8} {'plateau':>8} {'95% rows':>9} {'of':>5}")
 for f in out:
     for t in f["teeth"]:
-        print(f"{f['frame']:16} {t['tooth']:12} {t['contact_px']:10.1f} {t['hoc_px']:7.1f} "
-              f"{t['hoc_px'] / f['k_px_per_mm']:7.2f} {t['contact_px'] / f['k_px_per_mm']:10.2f} "
-              f"{t['plateau_rows']:8d} {t['band_rows']:7d}")
+        print(f"{f['frame']:16} {t['tooth']:12} {t['contact_mm']:10.2f} {t['hoc_mm']:7.2f} "
+              f"{t['hoc_mm'] - t['contact_mm']:8.2f} {t['plateau_rows']:8d} {t['rows_95pct']:9d} {t['band_rows']:5d}")
+
+def ratios(teeth):
+    by = {t["tooth"]: t for t in teeth}
+    out = {}
+    for a_, b_ in (("canine L", "lateral L"), ("lateral L", "central L"),
+                   ("central R", "lateral R"), ("lateral R", "canine R")):
+        if a_ in by and b_ in by:
+            out[f"{a_} / {b_}"] = round(by[a_]["hoc_px"] / by[b_]["hoc_px"], 3)
+    return out
+
+print("\nratios at the height of contour, against the contact-based ones where both teeth are in the same frame")
+for f in out:
+    print(f["frame"], json.dumps(ratios(f["teeth"])))

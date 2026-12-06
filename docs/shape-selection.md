@@ -370,3 +370,21 @@ is an underestimate. The page says so next to the row rather than dropping the r
 Laterals are scored the same way as a control. The distal direction is resolved from the midline. The crown band is a row
 mean, so a boundary straight over part of the crown and slanted over the rest is smeared, and the profile cannot tell an
 embrasure from a root shadow: the output is a measurement per boundary, not a verdict.
+
+
+## Height of contour: what computes today and what it needs
+
+`script/contour_width.py` measures the second mode the Korean study used: for each interval between two boundary strokes,
+threshold the luminance at Otsu's value for that interval's own pixels, take the bright run containing the interval's
+centre on each row, and read the width at the row where that run is widest. The top of a frontal outline is a plateau, so
+the printed width is the median over the rows within 0.5 px of the maximum and two flatness numbers come with it (rows
+inside that band, rows reaching 95 percent of the maximum).
+
+Result on the four annotated frames: the plateau is broad and stable (175 to 375 rows of 894 on the wide frame), but the
+width at the top is the contact width plus 0.20 mm on every tooth on every frame, which is the stroke's own thickness
+(median 3 px) split across its two sides. The run is bounded by his strokes by construction, so this can only ever differ
+from the contact width by the half-thickness of the stroke. It is not yet an independent measurement of the crown.
+
+The next build, not done: segment the crown independently of his strokes (the bright region across the arch, split at the
+embrasure minima), take each tooth's extent per row from that outline, and measure the height of contour there. Only then
+does the second mode carry a number the strokes did not choose, and only then is it worth printing beside the first.
