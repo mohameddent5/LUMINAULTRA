@@ -38,11 +38,18 @@ ok("a supplied midline is used", supplied.teeth[2].slot === 1 && supplied.teeth[
 ok("the supplied midline is named in the notes", supplied.notes.some((n) => /midline supplied/.test(n)));
 
 // one side's lateral is 34% narrower than the other's, relative to their own centrals
-const asym = identifyRow(row([70, 95, 160, 158, 60, 80]));
+const asym = identifyRow(row([70, 144, 160, 158, 87, 80]));
 ok("a disagreeing pair of laterals is not labelled", asym.teeth[1].toothClass === "unknown" && asym.teeth[4].toothClass === "unknown",
   asym.classSequence.join(","));
 ok("the disagreement is reported with both shares", asym.teeth[1].reason != null && /disagree/.test(asym.teeth[1].reason!), String(asym.teeth[1].reason));
 ok("the canines are unaffected by a lateral disagreement", asym.teeth[0].toothClass === "canine" && asym.teeth[5].toothClass === "canine");
+
+// a tooth far outside the apparent band for its slot is unknown, not reclassified
+const wideCanine = identifyRow(row([70, 95, 160, 158, 90, 140]));
+ok("a canine as wide as a lateral is not called a canine", wideCanine.teeth[5].toothClass === "unknown", wideCanine.classSequence.join(","));
+ok("the band reason names the slot", /apparent band for slot 3/.test(wideCanine.teeth[5].reason ?? ""), String(wideCanine.teeth[5].reason));
+const narrowLateral = identifyRow(row([70, 60, 160, 158, 95, 80]));
+ok("a lateral far too narrow for its slot is unknown", narrowLateral.teeth[1].toothClass === "unknown", narrowLateral.classSequence.join(","));
 
 // a span cut by the frame edge
 const cut = identifyRow([{ x0: 0, x1: 40, truncated: true }, ...row([95, 160, 158, 90, 80], 40)]);

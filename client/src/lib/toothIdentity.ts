@@ -31,6 +31,8 @@
  * millimetre limit cannot be applied to pixels.
  */
 
+import { SLOT_RELWIDTH_BANDS } from "./fdiInventory";
+
 export interface RowSpan {
   /** Left edge of the tooth in image pixels. */
   x0: number;
@@ -242,31 +244,55 @@ export function identifyRow(spans: readonly RowSpan[], opts: IdentifyOptions = {
     if (c && c.widthPx > 0) t.relWidth = t.widthPx / c.widthPx;
   }
 
-  // 5. Contralateral agreement, in millimetres where the frame is calibrated.
-  if (opts.mmPerPx && opts.mmPerPx > 0 && urCentral && ulCentral) {
-    const centralMm = ((urCentral.widthPx + ulCentral.widthPx) / 2) * opts.mmPerPx;
+  // 5. Two checks, both from the papers rather than from a flat share.
+  //
+  //    a) the tooth's width must sit inside the apparent band for the slot it
+  //       occupies (lateral about 0.70 and canine about 0.525 of the central in
+  //       apparent frontal width, so lateral 0.5-0.95 and canine 0.35-0.75). A
+  //       tooth far outside its band is not the tooth the position claims, so it
+  //       is unknown rather than reclassified.
+  //    b) the two sides must agree: the same slot on opposite sides should sit at
+  //       a similar share of its own central. The limit is the published 0.5 mm
+  //       (Kokich 1999/2006) where the frame is calibrated, and half the apparent
+  //       band width where it is not, because a millimetre limit cannot be
+  //       applied to pixels.
+  const centralMm = opts.mmPerPx && opts.mmPerPx > 0 && urCentral && ulCentral
+    ? ((urCentral.widthPx + ulCentral.widthPx) / 2) * opts.mmPerPx
+    : null;
+  if (centralMm) {
     tolerance.kind = "mm";
     tolerance.value = SYMMETRY_LIMIT_MM;
     tolerance.basis = `Kokich 1999/2006, ${SYMMETRY_LIMIT_MM} mm on a ${centralMm.toFixed(1)} mm central`;
+  } else {
+    tolerance.value = (SLOT_RELWIDTH_BANDS[2][1] - SLOT_RELWIDTH_BANDS[2][0]) / 2;
+    tolerance.basis = "half the apparent band for the slot (lateral 0.50-0.95, canine 0.35-0.75); the frame has no scale";
   }
-  const toleranceShare = tolerance.kind === "mm" && opts.mmPerPx && urCentral && ulCentral
-    ? (SYMMETRY_LIMIT_MM / (((urCentral.widthPx + ulCentral.widthPx) / 2) * opts.mmPerPx))
-    : tolerance.value;
 
   for (const slot of [2, 3]) {
+    const band = SLOT_RELWIDTH_BANDS[slot];
+    const halfBand = (band[1] - band[0]) / 2;
+    const limit = centralMm ? SYMMETRY_LIMIT_MM / centralMm : halfBand;
     const l = teeth.find((t) => t.side === "UR" && t.slot === slot) ?? null;
     const r = teeth.find((t) => t.side === "UL" && t.slot === slot) ?? null;
+
+    for (const t of [l, r]) {
+      if (!t || t.status !== "identified" || t.relWidth == null) continue;
+      if (t.relWidth < band[0] || t.relWidth > band[1]) {
+        t.toothClass = "unknown";
+        t.status = "unknown";
+        t.reason = `measured ${(t.relWidth * 100).toFixed(0)}% of its own central, outside the ${(band[0] * 100).toFixed(0)}-${(band[1] * 100).toFixed(0)}% apparent band for slot ${slot}`;
+      }
+    }
+
     if (!l || !r) {
       notes.push(`slot ${slot} is present on one side only, so its class is not confirmed`);
       continue;
     }
+    if (l.status !== "identified" || r.status !== "identified") continue;
     if (l.relWidth == null || r.relWidth == null) continue;
-    // A tooth already labelled unknown, for instance because the frame cut it,
-    // cannot take part in an agreement test: its width is a lower bound.
-    if (l.reason || r.reason) continue;
     const gap = Math.abs(l.relWidth - r.relWidth);
-    if (gap > toleranceShare) {
-      const why = `the two sides disagree: ${(l.relWidth * 100).toFixed(0)}% against ${(r.relWidth * 100).toFixed(0)}% of their own central, ${(gap * 100).toFixed(0)}% apart against a ${(toleranceShare * 100).toFixed(0)}% limit`;
+    if (gap > limit) {
+      const why = `the two sides disagree: ${(l.relWidth * 100).toFixed(0)}% against ${(r.relWidth * 100).toFixed(0)}% of their own central, ${(gap * 100).toFixed(0)}% apart against a ${(limit * 100).toFixed(0)}% limit`;
       for (const t of [l, r]) {
         t.toothClass = "unknown";
         t.status = "unknown";
