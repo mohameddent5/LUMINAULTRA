@@ -40,11 +40,15 @@ def sd(value, ref):
     return (value - ref[0]) / ref[1]
 
 
+import os
+SCALE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     "shared", "fixtures", "frame-scale.json")
+K = {n: float(v["k_px_per_mm"]) for n, v in json.load(open(SCALE))["frames"].items()}
 rows = json.load(open("/tmp/silhouette_mm.json"))
 out = {}
 for frame in ("wide", "smile3", "smile_annotated", "smile2"):
     fr = [r for r in rows if r["frame"] == frame]
-    k = fr[0]["k"]
+    k = K[frame]
     xs = [r["stroke_x"] for r in fr]
     widths = [round((xs[i + 1] - xs[i]) / k, 2) for i in range(len(xs) - 1)]
     names, note = assign(widths)

@@ -1,0 +1,57 @@
+{
+ "units": "pixels per millimetre",
+ "source": "script/shape_select.py fit per frame; written by script/frame_scale.py",
+ "frames": {
+  "wide": {
+   "k_px_per_mm": 19.63,
+   "fit": "full",
+   "boundaries_px": [
+    750,
+    890,
+    1026,
+    1212,
+    1391,
+    1535,
+    1692
+   ],
+   "page_fixture": "shared/design-page-wide-frame.json"
+  },
+  "smile3": {
+   "k_px_per_mm": 23.94,
+   "fit": "full",
+   "boundaries_px": [
+    119,
+    283,
+    510,
+    730,
+    922,
+    1106,
+    1280
+   ],
+   "page_fixture": null
+  },
+  "smile_annotated": {
+   "k_px_per_mm": 14.81,
+   "fit": "partial",
+   "boundaries_px": [
+    434,
+    534,
+    690,
+    794,
+    909
+   ],
+   "page_fixture": null
+  },
+  "smile2": {
+   "k_px_per_mm": 20.33,
+   "fit": "partial",
+   "boundaries_px": [
+    612,
+    796,
+    978
+   ],
+   "page_fixture": null
+  }
+ },
+ "note": "The page's width table prints the fit's float widths at this k (wide frame 19.63). The interval derivation multiplies the integer boundary columns by the same k, so the two can differ by up to 0.04 mm - the fit's residual, not a second scale. No number on the page changes."
+}

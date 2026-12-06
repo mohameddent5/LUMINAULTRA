@@ -17,14 +17,10 @@ FRAMES = [("wide", "/downloads/20261206_045504-33e2ed72.jpg"),
           ("smile_annotated", "/downloads/smile_annotated-e08a287e.jpg"),
           ("smile2", "/downloads/smile2_annotated-faa05d5a.jpg")]
 
-k_by_frame = {}
-for name, path in FRAMES:
-    full = SS.select(path)
-    if full.get("k"):
-        k_by_frame[name] = float(full["k"])
-    else:
-        part = SS.select_partial(path)
-        k_by_frame[name] = float(part["k"])
+# one k per frame, read from the single file that owns it (script/frame_scale.py writes it)
+scale_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "shared", "fixtures", "frame-scale.json")
+k_by_frame = {n: float(v["k_px_per_mm"]) for n, v in json.load(open(scale_path))["frames"].items()}
 print(json.dumps(k_by_frame, indent=1))
 
 rows = json.load(open("/tmp/silhouette.json"))

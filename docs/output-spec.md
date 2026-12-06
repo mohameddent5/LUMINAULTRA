@@ -262,3 +262,27 @@ construction and a shifted assignment fits as well as a correct one.
 
 So the page leads with the four ratios, prints the millimetres below them as a model estimate, and carries one line saying
 exactly this. The empirical reason is the failure above, not a preference for one number over another.
+
+## One scale per frame, and which value the width table uses
+
+`shared/fixtures/frame-scale.json` owns the scale: one k per annotated frame, in pixels per millimetre, written by
+`script/frame_scale.py` from the shape-selected fit and read by the page fixture check, the silhouette support script and the
+assignment script. Nothing quotes a second value for the same photograph.
+
+| frame | k px/mm | fit |
+| --- | --- | --- |
+| wide | 19.63 | full |
+| smile3 | 23.94 | full |
+| smile_annotated | 14.81 | partial |
+| smile2 | 20.33 | partial |
+
+The page's width table prints the fit's own float widths at 19.63 px/mm: 7.11, 6.90, 9.52, 9.09, 7.33, 8.00 mm. Multiplying
+those by the same k gives 139.6, 135.4, 186.9, 178.4, 143.9, 157.0 pixels, and the boundary columns the silhouette work uses
+are 140, 136, 186, 179, 144, 157 - a gap of up to 0.88 px, which is 0.045 mm. That gap is the fit's residual spread across the
+six teeth, not a second scale: the widths are optimised jointly with k, so each one sits a few tenths of a pixel off the exact
+k times its columns. `script/test_frame_scale.py` asserts the two agree within 1 px (0.05 mm) and fails if anyone introduces a
+third k.
+
+What this means for a reader: dividing a width on the page by an interval derived from the columns can differ in the second
+decimal from dividing two widths on the page. Both are the same scale; the difference is smaller than the marking tolerance by
+a factor of ten, and the ratios, which is what the page leads with, are unaffected because k cancels in them.
