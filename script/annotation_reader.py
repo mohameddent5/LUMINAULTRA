@@ -93,3 +93,88 @@ def read(path):
 if __name__ == "__main__":
     import json
     print(json.dumps(read(sys.argv[1] if len(sys.argv) > 1 else "/downloads/image-0affac0a.jpg"), indent=1))
+
+
+# ---- reader 2: a red segment pairs only with the cyan segment between the same two contacts ------
+
+CLUSTER_PX = 25        # his blue and black bracket one embrasure about this far apart
+MIN_COVER = 0.35       # a line is truncated unless it covers this fraction of the tooth's columns
+
+
+def contact_clusters(strokes, gap=CLUSTER_PX):
+    """His blue and black strokes bracket one embrasure, so strokes within `gap` are one contact."""
+    if not strokes:
+        return []
+    out = []
+    cur = [strokes[0]]
+    for s in strokes[1:]:
+        if (s["x0"] + s["x1"]) / 2.0 - (cur[-1]["x0"] + cur[-1]["x1"]) / 2.0 <= gap:
+            cur.append(s)
+        else:
+            out.append(cur)
+            cur = [s]
+    out.append(cur)
+    return [{"x": round(float(np.mean([(s["x0"] + s["x1"]) / 2.0 for s in c])), 1),
+             "n": len(c), "spread": round(float(max((s["x0"] + s["x1"]) / 2.0 for s in c)
+                                               - min((s["x0"] + s["x1"]) / 2.0 for s in c)), 1)}
+            for c in out]
+
+
+def line_in(mask, x0, x1, inset=3):
+    """The line's y for a tooth, plus the fraction of the tooth's own columns that carry it.
+
+    A median over columns that happen to have ink reads a truncated line as a short tooth, which is
+    how a 119 px wide tooth came out with a 47 px height. So the coverage is measured too, and a line
+    that covers too few of the tooth's columns is refused rather than reported short.
+    """
+    a, b = int(round(x0)) + inset, int(round(x1)) - inset
+    if b - a < 6:
+        return None, 0.0
+    sub = mask[:, a:b]
+    have = sub.any(axis=0)
+    cov = float(have.mean())
+    if not have.any():
+        return None, 0.0
+    rows = np.where(sub[:, have])[0]
+    return round(float(np.median(rows)), 1), round(cov, 2)
+
+
+def read2(path, min_width=40):
+    """Teeth are the intervals between contact clusters, and each tooth's lines must lie inside it."""
+    im = Image.open(path).convert("RGB")
+    a = np.asarray(im).astype(float)
+    cyan, blue, red, pen = masks(a)
+    strokes = segments(blue | pen, min_area=100, gap=3)
+    clusters = contact_clusters(strokes)
+    teeth, unreadable = [], []
+    for c0, c1 in zip(clusters[:-1], clusters[1:]):
+        w = c1["x"] - c0["x"]
+        if w < min_width:
+            unreadable.append({"span_px": [c0["x"], c1["x"]], "why": "narrower than the resolution floor"})
+            continue
+        cy, cyc = line_in(cyan, c0["x"], c1["x"])
+        ry, ryc = line_in(red, c0["x"], c1["x"])
+        why = []
+        if cy is None:
+            why.append("no cervical line inside the tooth")
+        elif cyc < MIN_COVER:
+            why.append("cervical line covers only %d percent of the tooth's columns" % round(100 * cyc))
+        if ry is None:
+            why.append("no incisal line inside the tooth")
+        elif ryc < MIN_COVER:
+            why.append("incisal line covers only %d percent of the tooth's columns" % round(100 * ryc))
+        if why:
+            unreadable.append({"span_px": [c0["x"], c1["x"]], "why": "; ".join(why)})
+            continue
+        teeth.append({"span_px": [c0["x"], c1["x"]], "width_px": round(w, 1),
+                      "cervical_y": cy, "incisal_y": ry, "height_px": round(ry - cy, 1),
+                      "cervical_coverage": cyc, "incisal_coverage": ryc})
+    # a missing contact stroke merges two teeth into one interval, which inflates the width and
+    # deflates height over width. Flag any interval much wider than the frame's own median tooth.
+    if teeth:
+        med = float(np.median([t["width_px"] for t in teeth]))
+        for t in teeth:
+            t["width_over_median"] = round(t["width_px"] / med, 2)
+            t["merged"] = bool(t["width_px"] > 1.45 * med)
+    return {"size": list(im.size), "contacts": clusters, "teeth": teeth, "unreadable": unreadable,
+            "median_width_px": (round(float(np.median([t["width_px"] for t in teeth])), 1) if teeth else None)}

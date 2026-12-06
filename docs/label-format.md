@@ -255,3 +255,43 @@ Midline 320 at correlation 0.658, wrong against his 460.5.
 Bug fixed the same run: the thinning step rebuilt a candidate without its two per-signal scores, which
 raised as soon as two candidates fell inside the minimum spacing. It fires only on a crowded frame, and
 the fourth frame is one; the four earlier frames are unchanged by the fix.
+
+## Reader 2: pairing, truncation and merged intervals (2026-12-06)
+
+A red segment pairs only with the cyan segment between the same two contact strokes, and his blue and
+black strokes are first clustered into one contact because they bracket one embrasure. A line must
+cover 35 percent of the tooth's own columns or the tooth is unreadable and dropped with its reason. An
+interval wider than 1.45 times the frame's own median tooth width is flagged as two teeth with a
+missing contact stroke.
+
+    image-0affac0a  6 teeth, 1 merged, 2 intervals under the floor
+    image-5a6a0b05  4 teeth, 1 interval refused (cervical line covers 1 percent of its columns, no incisal line)
+    image-b78b9292  6 teeth, 2 merged, 2 intervals refused, 1 under the floor
+    image-de2975e7  4 teeth, 1 merged, 2 intervals refused, 1 under the floor
+
+His precision after the fix, nothing pooled. One tooth seen in two frames: 78.5 px wide with a 73.5 px
+height in 5a6a0b05, and 78.0 px wide with a 51.0 px height in de2975e7. Widths agree to 0.6 percent,
+heights differ by 44 percent. So his widths repeat to about one percent and his heights do not repeat:
+his incisal line is drawn at the incisal edge in one frame and above it in another. The contact
+tolerance stays at about 10 px; there is no height tolerance to report, and for height the papers are
+the arbiter.
+
+## Absolute cuts from the plate, and why they do not transfer (2026-12-06)
+
+Enamel measured on the plate inside its three known contacts, Lab, L on 0 to 255: lightness 138 or
+above, chroma 13.4 or below, hue 11 to 90 degrees. Plate with those cuts: coverage 27.7 percent, purity
+0.65, border 0.00, bbox 240-923 x 108-505, bracketing his contacts at 260, 594 and 922.
+
+    image-0affac0a  coverage 2.3 percent   purity 0.62  bbox 548-888 x 379-546   on the teeth
+    image-5a6a0b05  coverage 3.7 percent   purity 0.56  bbox 236-567 x 0-335     the top of the frame
+    image-b78b9292  coverage 0.7 percent   purity 0.19  bbox 150-311 x 0-145     the top of the frame
+    image-de2975e7  coverage 11.8 percent  purity 0.75  bbox 0-447 x 0-681       a bright corner
+    image-d3384b8b  coverage 3.8 percent   purity 0.54  bbox 240-567 x 0-335     the top of the frame
+    image-e8bf96e4  coverage 0.8 percent   purity 0.19  bbox 156-312 x 0-152     the top of the frame
+
+So they transfer to one frame of five. On the plate enamel is essentially neutral white, lightness 220
+with chroma 3.6; on his frames his lit forehead is equally neutral and brighter. Colour alone cannot
+separate enamel from lit skin, because what separates them is not colour but that enamel is inside a
+mouth and bounded by lips. The next route is the inner-lip contour from Face Mesh as the mouth region
+with the colour test run inside it, or per-frame white balance from a neutral reference, and neither is
+built yet.

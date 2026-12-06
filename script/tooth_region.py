@@ -142,3 +142,42 @@ def find(clean):
         return out
     out.update({"ok": True, "reason": "tooth-coloured region found", "mask": comp})
     return out
+
+
+# ---- absolute cuts, measured on a plate and applied unchanged elsewhere -------------------------
+
+def _lab(rgb):
+    import cv2
+    return cv2.cvtColor(np.asarray(rgb).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(float)
+
+
+def cuts_from_plate(clean, rows, cols):
+    """Enamel's own lightness, chroma and hue inside a plate's known teeth, as absolute numbers."""
+    L = _lab(clean)
+    band = L[rows[0]:rows[1], cols[0]:cols[1]]
+    Lv, av, bv = band[:, :, 0].ravel(), band[:, :, 1].ravel() - 128, band[:, :, 2].ravel() - 128
+    chroma = np.sqrt(av ** 2 + bv ** 2)
+    hue = (np.degrees(np.arctan2(bv, av)) + 360.0) % 360.0
+    return {"L_min": float(np.percentile(Lv, 5)), "chroma_max": float(np.percentile(chroma, 95)),
+            "hue_lo": float(np.percentile(hue, 2)), "hue_hi": float(np.percentile(hue, 98)),
+            "L_med": float(np.median(Lv)), "chroma_med": float(np.median(chroma))}
+
+
+def find_absolute(clean, cuts):
+    """The tooth-coloured region under absolute cuts, with the same four reported numbers."""
+    L = _lab(clean)
+    Lv, av, bv = L[:, :, 0], L[:, :, 1] - 128, L[:, :, 2] - 128
+    chroma = np.sqrt(av ** 2 + bv ** 2)
+    hue = (np.degrees(np.arctan2(bv, av)) + 360.0) % 360.0
+    m = ((Lv >= cuts["L_min"]) & (chroma <= cuts["chroma_max"]) &
+         (hue >= cuts["hue_lo"]) & (hue <= cuts["hue_hi"]))
+    comp, area, total = largest_region(m)
+    H, W = m.shape
+    out = {"coverage": round(area / float(H * W), 4),
+           "purity": round(area / float(total), 3) if total else 0.0, "cuts": cuts}
+    if area:
+        ys, xs = np.where(comp)
+        out["bbox"] = [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+        out["border_fraction"] = round(_border_fraction(comp), 3)
+        out["mask"] = comp
+    return out
