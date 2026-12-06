@@ -178,3 +178,35 @@ boundary is missing near central L, not that the loss function is dragging teeth
 
 Cross-frame information was not used anywhere in this: the choice on each frame is made from that frame's own
 candidates. The four-frame agreement stays what it is, a validation, never an input.
+### Leave-one-out scoring: the same subset again
+
+A fourth criterion scores each boundary by how well the other five predict it: for tooth i the scale is refitted
+from the other five alone, k minus i, and the residual is |w_i - k_minus_i P_i| / k_minus_i in millimetres. A
+boundary that only fits by dragging its neighbours pays for it here. script/loo_select.py runs it on the same
+enumeration with the same symmetry term.
+
+    frame            loss     score   rms    loo rms   k       central R   widths
+    smile3           plain    1.82    1.26   1.52      23.94   8.02        6.86 9.50 9.15 8.02 7.71 7.27
+    smile3           trim1    1.37    1.26   1.52      23.94   8.02        same subset
+    smile3           huber    0.96    1.26   1.52      23.94   8.02        same subset
+    smile3           loo      2.07    1.26   1.52      23.94   8.02        same subset
+    wide frame       plain    0.74    0.45   0.54      19.63   9.09        7.11 6.90 9.52 9.09 7.33 8.00
+    wide frame       trim1    0.58    0.45   0.54      19.63   9.09        same subset
+    wide frame       loo      0.83    0.45   0.54      19.63   9.09        same subset
+    wide frame       huber    0.35    0.72   0.86      26.52   7.90        8.14 8.04 8.50 7.90 7.71 8.13
+
+Leave-one-out selects the identical subset on both frames, so it changes no number. On smile3 the two subsets
+that do put central R near 9.2 mm score 2.60 and 2.61 under leave-one-out against 2.07 for the chosen one, and
+they force central L to 6.88 and 6.74 mm. Central R does not land on 9.17 mm by itself on that frame under any
+of the four criteria: the frame has no boundary where central L would need to be for that set to hold. That is a
+missing candidate on smile3, not a weighting problem, and it is not repairable by any loss.
+
+The restricted spreads before and after: unchanged. Trimmed and leave-one-out return the same subset on every
+frame that has one, so every per-tooth value and every spread is identical to the unsnapped table. Huber moves
+only the wide frame's central R, from 9.09 to 7.90, which takes that spread from 1.09 to 1.05 mm while the
+frame's own residual goes from 0.45 to 0.72. The per-frame shape residual does not move under the two criteria
+that were kept.
+
+Two of the four frames cannot take this test at all: smile_annotated has 4 of 6 boundaries and smile2 has 2 of
+6, and neither admits a seven-boundary subset inside the k bounds. So the robust-fit question exists on two
+frames, and on both of them it is answered the same way: the fit is not dragging a tooth.
