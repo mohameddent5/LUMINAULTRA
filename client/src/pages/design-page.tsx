@@ -168,6 +168,53 @@ function lowerBoundsOf(frame: LoadedFrame | null, best: { boundaries: number[] }
   return out;
 }
 
+/**
+ * The capture guide: four lines in his words and one drawn frame, sized to be read at 390 px without scrolling
+ * sideways. It appears above the loader, and again beside a partial answer so that a blank tooth's reason is in the
+ * same view. Both copies carry the same four lines and the same diagram, with nothing added to either.
+ */
+function CaptureGuide() {
+  return (
+    <div className="rounded border border-white/20 bg-black/30 p-3">
+    <div className="flex flex-wrap items-center gap-4">
+      <svg viewBox="0 0 260 118" className="h-[104px] w-[204px] shrink-0" role="img" aria-label="A frame with the two canines inside it">
+        <rect x="10" y="4" width="240" height="110" rx="4" fill="none" stroke="rgba(255,255,255,0.45)" strokeDasharray="6 5" />
+        <text x="130" y="17" textAnchor="middle" fontSize="9" fill="rgba(255,255,255,0.55)">the frame</text>
+        {[
+          { x: 32, w: 32, canine: true },
+          { x: 64, w: 28 },
+          { x: 92, w: 38 },
+          { x: 130, w: 38 },
+          { x: 168, w: 28 },
+          { x: 196, w: 32, canine: true },
+        ].map((t, i) => (
+          <rect
+            key={i}
+            x={t.x}
+            y={42}
+            width={t.w}
+            height={46}
+            rx={2}
+            fill={t.canine ? "rgba(251,191,36,0.22)" : "rgba(255,255,255,0.14)"}
+            stroke={t.canine ? "rgba(251,191,36,0.95)" : "rgba(255,255,255,0.5)"}
+            strokeWidth={t.canine ? 1.6 : 1}
+          />
+        ))}
+        <path d="M30 88 Q130 108 230 88" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
+        <path d="M34 38 Q130 24 226 38" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
+      </svg>
+      <ol className="min-w-[180px] flex-1 space-y-1 text-sm font-medium leading-snug text-white/90">
+        <li>One frame, at mouth height.</li>
+        <li>Both canines inside the frame.</li>
+        <li>Teeth slightly parted.</li>
+        <li>Fill the frame with the teeth.</li>
+      </ol>
+    </div>
+    <p className="mt-2 text-xs text-white/60">Amber is the two canines: both must be inside the frame.</p>
+  </div>
+  );
+}
+
 function FramePanel({
   onState,
 }: {
@@ -338,44 +385,8 @@ function FramePanel({
       <p className="mt-1 text-xs text-white/50">
         The photograph is read in this tab and dropped. Nothing is uploaded and nothing is stored.
       </p>
-      {/* The capture guide: four lines in his words and one drawn diagram, sized to be read at 390 px without scrolling
-          sideways. It says what to do before the photograph exists, which is the only place the refusal can be avoided. */}
-      <div className="mt-3 rounded border border-white/20 bg-black/30 p-3">
-        <div className="flex flex-wrap items-center gap-4">
-          <svg viewBox="0 0 260 118" className="h-[104px] w-[204px] shrink-0" role="img" aria-label="A frame with the two canines inside it">
-            <rect x="10" y="4" width="240" height="110" rx="4" fill="none" stroke="rgba(255,255,255,0.45)" strokeDasharray="6 5" />
-            <text x="130" y="17" textAnchor="middle" fontSize="9" fill="rgba(255,255,255,0.55)">the frame</text>
-            {[
-              { x: 32, w: 32, canine: true },
-              { x: 64, w: 28 },
-              { x: 92, w: 38 },
-              { x: 130, w: 38 },
-              { x: 168, w: 28 },
-              { x: 196, w: 32, canine: true },
-            ].map((t, i) => (
-              <rect
-                key={i}
-                x={t.x}
-                y={42}
-                width={t.w}
-                height={46}
-                rx={2}
-                fill={t.canine ? "rgba(251,191,36,0.22)" : "rgba(255,255,255,0.14)"}
-                stroke={t.canine ? "rgba(251,191,36,0.95)" : "rgba(255,255,255,0.5)"}
-                strokeWidth={t.canine ? 1.6 : 1}
-              />
-            ))}
-            <path d="M30 88 Q130 108 230 88" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
-            <path d="M34 38 Q130 24 226 38" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
-          </svg>
-          <ol className="min-w-[180px] flex-1 space-y-1 text-sm font-medium leading-snug text-white/90">
-            <li>One frame, at mouth height.</li>
-            <li>Both canines inside the frame.</li>
-            <li>Teeth slightly parted.</li>
-            <li>Fill the frame with the teeth.</li>
-          </ol>
-        </div>
-        <p className="mt-2 text-xs text-white/60">Amber is the two canines: both must be inside the frame.</p>
+      <div className="mt-3">
+        <CaptureGuide />
       </div>
 
       <label className="mt-2 inline-block cursor-pointer rounded border border-white/25 px-2 py-1 text-xs text-white/80">
@@ -671,6 +682,11 @@ function FramePanel({
               : ""}
             .
           </p>
+          {unknownIdx.length ? (
+            <div className="mt-3">
+              <CaptureGuide />
+            </div>
+          ) : null}
           {/* The arrangement is the headline, not a footnote: with the scale free, several assignments fit the
               published profile on one frame, so the ratios below are one candidate and not a finding. */}
           <p className="mt-2 text-sm text-white/80">
