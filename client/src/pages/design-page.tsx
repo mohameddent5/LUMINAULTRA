@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import { candidateBoundaries, incisalPresence, strokeMasks } from "../lib/frameStrokes";
-import { inPublishedRange, proposesChange, PROFILE, type Subset } from "../lib/shapeSelect";
+import { inPublishedRange, isLowerBound, proposesChange, PROFILE, type Subset } from "../lib/shapeSelect";
 import type { ShapeReply } from "../lib/shapeWorker";
 
 /**
@@ -126,15 +126,11 @@ function FramePanel() {
   }
 
   const best = search.reply?.best ?? null;
+  // a lower bound is a boundary the incisal stroke does not pass through: the tooth continues past the frame there,
+  // so the width it bounds is a minimum and carries no change
   const lower = useMemo(() => {
     if (!best || !frame) return [] as boolean[];
-    const marked = (v: number) => {
-      const lo = Math.max(0, Math.round(v) - 15);
-      const hi = Math.min(frame.incisal.length - 1, Math.round(v) + 15);
-      for (let k = lo; k <= hi; k++) if (!frame.incisal[k]) return false;
-      return true;
-    };
-    return best.boundaries.slice(0, 6).map((x, i) => marked(x) || marked(best.boundaries[i + 1]));
+    return best.boundaries.slice(0, 6).map((x, i) => isLowerBound(frame.incisal, x) || isLowerBound(frame.incisal, best.boundaries[i + 1]));
   }, [best, frame]);
 
   const measurableIdx = best ? best.mm.map((_, i) => i).filter((i) => !lower[i]) : [];

@@ -181,8 +181,13 @@ export function candidateBoundaries(masks: Masks): CandidateResult {
   };
 }
 
-/** Per-column presence of the incisal (red) stroke, for the lower-bound test. */
-export function incisalPresence(masks: Masks, reach = 3): boolean[] {
+/**
+ *
+ * Per-column presence of the incisal (red) stroke, for the lower-bound test. No dilation by default: the Python path
+ * tests the mask columns themselves, and widening the stroke by a few pixels is exactly what hides a boundary whose
+ * stroke stops short of it - the case a lower bound exists to catch.
+ */
+export function incisalPresence(masks: Masks, reach = 0): boolean[] {
   const { width, height } = masks;
   const present = new Array<boolean>(width).fill(false);
   const cols = columns(masks.red, width, height);
