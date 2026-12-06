@@ -311,6 +311,8 @@ function FramePanel({
   }
 
   const best = search.reply?.best ?? null;
+  // the seven the width fit chose, so the panel can show the rejected candidates as rejected
+  const chosen = best?.boundaries ?? [];
   // the same scored arrangements, read across instead of picked: no second search and no re-scoring
   const spread = search.reply?.spread ?? null;
   const unpinned = best && spread && spread.n ? spread.span.map((v, i) => (v > AGREEMENT_MAX_MM ? i : -1)).filter((i) => i >= 0) : [];
@@ -418,7 +420,7 @@ function FramePanel({
       ) : null}
 
       {frame && preview && frame.detect.teeth.length ? (
-        <div className="mt-3 rounded border border-white/15 p-2">
+        <div className="mt-3 rounded border border-white/15 p-2" data-chosen={(search.reply?.best?.boundaries ?? []).join(",")}>
           <p className="text-sm font-medium text-white/85">What I found without your strokes</p>
           <p className="mt-1 text-xs text-white/70">{frame.detect.note}</p>
           <div className="relative mt-2 overflow-hidden rounded border border-white/15">
@@ -433,9 +435,9 @@ function FramePanel({
                   className={`absolute w-[2px] ${
                     frame.detect.weak.includes(x)
                       ? "bg-rose-400"
-                      : frame.detect.six.includes(x)
+                      : chosen.includes(x)
                         ? "bg-emerald-400"
-                        : "bg-amber-400/70"
+                        : "bg-white/25"
                   }`}
                   style={{
                     left: `${(x / frame.width) * 100}%`,
@@ -447,9 +449,9 @@ function FramePanel({
             })}
           </div>
           <p className="mt-1 text-xs text-white/50">
-            Blue lines are the contacts it found; a red line is a contact the page put in itself, by splitting one block
-            of enamel that held two teeth. Which seven of them are the front six is decided below, by the width search
-            on the papers' ranges. The photograph is read in this tab and dropped.
+            {frame.detect.boundaries.length} candidate contacts, all of them drawn. Green are the seven the width fit
+            chose for the front six; grey are the ones it rejected; red is a contact the page put in itself, by
+            splitting one block of enamel that held two teeth. The photograph is read in this tab and dropped.
           </p>
         </div>
       ) : null}
@@ -457,7 +459,7 @@ function FramePanel({
       {frame ? (
         <p className="mt-2 text-xs text-white/50">
           {frame.fromDetect
-            ? `${frame.label}, ${frame.width} by ${frame.height} px: ${frame.detect.teeth.length} crowns and ${frame.candidates.length} contacts read from the frame's own pixels, with no strokes needed. Tap a line to leave it out.`
+            ? `${frame.label}, ${frame.width} by ${frame.height} px: ${frame.candidates.length} candidate contacts read from the frame's own pixels, with no strokes needed. Tap a line to leave it out.`
             : `${frame.label}, ${frame.width} by ${frame.height} px: ${frame.candidates.length} boundary candidates from ${frame.contactClusters} contact clusters, ${frame.fillsAdded} filled from the incisal or gum stroke. Detection could not place seven contacts on this frame, so these are his strokes.`}
         </p>
       ) : null}
@@ -929,6 +931,8 @@ const NO_BASIS: readonly { rule: string; why: string }[] = [
 function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: Search }) {
   const cov = coverageOf(frame, search.reply);
   const best = search.reply?.best ?? null;
+  // the seven the width fit chose, so the panel can show the rejected candidates as rejected
+  const chosen = best?.boundaries ?? [];
   const lower = useMemo(() => lowerBoundsOf(frame, best), [frame, best]);
 
   // the ratios on the same frame, so a width proposal can be checked against the scale-free number beside it

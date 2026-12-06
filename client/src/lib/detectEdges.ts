@@ -371,7 +371,21 @@ export function detectBoundaries(
     const y1 = Math.min(a.y1, b.y1);
     contacts.push(darkestIn(a.x1 - pad, b.x0 + pad, y0, y1 > y0 ? y1 : Math.max(a.y1, b.y1)).x);
   }
-  const bounds: number[] = [row2[0].x0, ...contacts, row2[row2.length - 1].x1];
+  // Every plausible contact becomes a candidate, not one per gap: the dark column in each gap, the darkest column
+  // inside every crown (a contact the mask did not separate), and the two outer edges of the row. Which seven carry
+  // the front six is the width fit's decision, and the page shows the rejected ones as rejected.
+  const inner: number[] = [];
+  for (const t of row2) {
+    const w = t.x1 - t.x0;
+    if (w < 12) continue;
+    inner.push(darkestIn(t.x0 + Math.round(w * 0.28), t.x1 - Math.round(w * 0.28), t.y0, t.y1).x);
+  }
+  const all = [row2[0].x0, ...contacts, ...inner, row2[row2.length - 1].x1].sort((a, b) => a - b);
+  const bounds: number[] = [];
+  for (const x of all) {
+    if (bounds.length && x - bounds[bounds.length - 1] < 3) continue; // the same edge twice
+    bounds.push(x);
+  }
   // the split contacts are reported where the page draws them, after the dark-column snap
   const weakOnPage = weak.map((x) => bounds.reduce((best, b) => (Math.abs(b - x) < Math.abs(best - x) ? b : best), bounds[0]));
   const y0Row = Math.min(...row2.map((t) => t.y0));
@@ -399,8 +413,8 @@ export function detectBoundaries(
   // The seven that make a front six are NOT chosen here. Which seven of these contacts carry six teeth is decided by
   // the width search against the papers' published ranges; this module only says where the contacts are.
   const note = bounds.length < 7
-    ? `I found ${bounds.length - 1} crowns on this frame and ${bounds.length} boundaries where a front six needs seven.${splitNote}`
-    : `I found ${bounds.length - 1} crowns on this frame and ${bounds.length} contacts. Which seven of them carry the front six is decided by the width search on the papers' ranges, not by me.${splitNote}`;
+    ? `I found ${bounds.length} candidate contacts on this frame, and a front six needs seven.${splitNote}`
+    : `I found ${bounds.length} candidate contacts on this frame. Which seven of them carry the front six is decided by the width search on the papers' ranges, not by me.${splitNote}`;
   return {
     teeth: teethOf(bounds),
     boundaries: bounds,
