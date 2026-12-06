@@ -21,6 +21,7 @@ const Settings = lazy(() => import("@/pages/settings"));
 const ClinicalGuidelines = lazy(() => import("@/pages/clinical-guidelines"));
 const Validation = lazy(() => import("@/pages/validation"));
 const Annotate = lazy(() => import("@/pages/annotate"));
+const Esthetic = lazy(() => import("@/pages/esthetic"));
 
 function RouteFallback() {
   return (
@@ -42,6 +43,7 @@ function Router() {
         <Route path="/clinical-guidelines" component={ClinicalGuidelines} />
         <Route path="/validation" component={Validation} />
         <Route path="/annotate" component={Annotate} />
+        <Route path="/esthetic" component={Esthetic} />
         <Route component={NotFound} />
       </Switch>
     </Suspense>
