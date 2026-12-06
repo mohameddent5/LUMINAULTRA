@@ -1526,3 +1526,15 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
 - **Runner-only unknowns, stated rather than assumed:** that the ubuntu-latest image has Chrome at `/usr/bin/google-chrome`
   (the job passes `CHROME` explicitly and there are now PATH fallbacks), and that the job is green on the runner. Only a run
   can answer those.
+
+## Batch: the artifact step kept nothing, because the images were dotfiles (6 Dec)
+
+- **What was wrong.** The first green run of the `visual` job was genuinely green (the render step succeeded), but its
+  artifact list came back empty. `actions/upload-artifact@v4` skips hidden files by default, and the fresh images were
+  written as `docs/regress/.fresh-<plate>.png`, so the step reported "no files were found" and uploaded nothing while the
+  job still looked like it kept them. The same rule explains the empty upload in the failing run before it.
+- **Fix.** Fresh images are now `docs/regress/fresh-<plate>.png` (no leading dot), the upload path in the workflow matches,
+  and both names are ignored by git. Verified locally: the four fresh files appear, the comparison still gives 0.00 on all
+  four plates, and `git status` stays clean.
+- **Why it matters for the gate's purpose.** The images are the evidence a reviewer looks at when the gate goes red; a gate
+  that fails without keeping the picture makes a regression harder to diagnose than no gate at all.

@@ -24,4 +24,4 @@ jobs:
       - name: Keep the fresh images either way
         if: always()
         uses: actions/upload-artifact@v4
-        with: { name: design-page-images, path: docs/regress/.fresh-*.png, if-no-files-found: warn }
+        with: { name: design-page-images, path: docs/regress/fresh-*.png, if-no-files-found: warn }

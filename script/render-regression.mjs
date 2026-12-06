@@ -7,6 +7,8 @@
  *   node script/render-regression.mjs --compare  render again and compare with the reference set, fail above TOL
  * The diff is a mean absolute difference over RGB in the browser's own canvas, so nothing here needs an image library.
  * A missing browser is reported as "skipped", never as a pass, so CI on a runner with no Chrome cannot look green.
+ * The fresh images are written without a leading dot on purpose: actions/upload-artifact@v4 skips hidden files by default,
+ * so a dotfile artifact step uploads nothing and the job looks like it kept the images when it did not.
  */
 import { chromium } from "playwright-core";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -56,7 +58,7 @@ for (const plate of PLATES) {
   await p.evaluate(() => (document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true)).catch(() => {});
   await p.waitForTimeout(9000);
   const shot = `${OUT}/${plate}`;
-  const fresh = `${OUT}/.fresh-${plate}`;
+  const fresh = `${OUT}/fresh-${plate}`;
   await p.screenshot({ path: compare ? fresh : shot, fullPage: true });
   if (!compare) { made++; console.log("wrote", shot); continue; }
   if (!existsSync(shot)) { bad++; console.log("NO REFERENCE for", plate); continue; }
