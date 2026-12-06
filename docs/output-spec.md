@@ -112,3 +112,45 @@ edge and none marks the gap between contour and tooth. What the page does not pr
 no reference line or second tick showing what each increment is measured from, so the increment's origin is
 unstated on the page and cannot be read off it. That is the one thing needed before an increment of this kind
 could be reproduced, and it is a reason to print the datum on our own page even if this one does not.
+
+## The design page on the wide frame
+
+script/design_page.py renders it from /tmp/design.json, which is the shape-selected boundary set for
+20261206_045504 at k 19.64 px/mm. Two panels: what his strokes measured, and the papers' profile drawn on his own
+teeth. The numbers it prints:
+
+    tooth        measured mm    papers mm    change      increment    status
+    canine L        7.13          8.0        +0.9        not read     lower bound (outer boundary is the arch edge)
+    lateral L       6.92          7.0        +0.1        not read     -
+    central L       9.47          9.0        -0.5        -1.4 mm      -
+    central R       9.11          9.0        -0.1        -0.3 mm      -
+    lateral R       7.33          7.0        -0.3        -0.1 mm      -
+    canine R        7.99          8.0        +0.0        +3.4 mm*     flagged, not a design target
+
+Widths: 5 of the 5 measurable teeth are inside the papers' ranges and nothing is out of range. canine L prints as
+">= 7.1" because its outer boundary is where his incisal stroke begins, not a contact, so the tooth continues past
+the frame's visible arch and its width is a lower bound. The same test applied to canine R passes: his incisal
+stroke continues past its boundary, so that boundary is a contact.
+
+Increments: four print. Two do not. canine L and lateral L print "n/r" because the peak of his cyan stroke sits at
+31 percent and 23 percent of the tooth interval, which is the end of the tooth, not over the crown. canine R's
++3.4 mm prints with an asterisk: his stroke does give that reading, but it is 9.6 mm above the incisal edge and
+sits at 61 percent of the interval, so it is printed as his stroke has it and is not used as a design target.
+
+### The two limits this page states to a clinician
+
+**Height is not measurable from a photograph of a smile.** His cyan stroke is the free gingival margin. The
+papers measure anatomical crown height from the cervical margin, and the free margin sits 0.8 to 1.2 mm coronal to
+it, so a height read from his line is short by about a millimetre. The papers' height-over-width ratio of 1.08 to
+1.13 therefore cannot be tested from a smile photograph at all: not by us, not by a better detector, and not by a
+different frame. It is a property of the method, and the app says so rather than reporting a number it cannot
+support.
+
+**A tooth whose distal is under the lip has a lower bound, not a width.** When the boundary at the edge of the
+visible arch is where the tooth disappears rather than a contact, the measured width is a minimum and prints as
+"at least". This is the difference between an app that reports a narrow canine and an app that knows it cannot see
+one, and it is why the canines read 7.0 to 7.3 mm on two frames while the papers put them near 8.0.
+
+What is testable photogrammetrically, and therefore what the page reports: width per tooth, the contact positions,
+the incisal curve, and the gingival increments where his own stroke supports them.
+

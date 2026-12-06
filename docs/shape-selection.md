@@ -178,6 +178,11 @@ boundary is missing near central L, not that the loss function is dragging teeth
 
 Cross-frame information was not used anywhere in this: the choice on each frame is made from that frame's own
 candidates. The four-frame agreement stays what it is, a validation, never an input.
+**This question is closed.** The spread on central R is a missing candidate boundary on one frame, not a
+weighting defect, and no loss function reopens it. Four criteria were tried on the same enumeration and three of
+them return the identical subset on every frame that has one, while the fourth is degenerate and refused. What
+remains is a candidate supply question on smile3, to be answered from that frame's own strokes.
+
 ### Leave-one-out scoring: the same subset again
 
 A fourth criterion scores each boundary by how well the other five predict it: for tooth i the scale is refitted
