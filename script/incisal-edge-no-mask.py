@@ -49,14 +49,15 @@ yb1=yband
 while yb1<H-1 and rowmean[yb1+1]<90: yb1+=1
 print(f'inter-arch dark band y{yb0}-{yb1} (mean V {rowmean[yband]:.0f})')
 def edge(x, y_start, up=False):
-    """the enamel-to-dark transition against the mouth opening, per column"""
-    if up:
-        for y in range(int(yb1), int(yb0)-1, -1):
-            if V[y,x]>90: return y
-    else:
-        for y in range(int(yb0), int(yb1)+1):
-            if V[y,x]>90: return y
-    return None
+    """the incisal edge is where the column changes fastest, not where it stops being
+    bright: argmax of the vertical gradient inside a narrow window around the dark band"""
+    span=16 if not up else 45
+    win=range(max(2,int(yb0)-span), min(H-3,int(yb1)+span+1))
+    best=None; bestg=0.0
+    for y in win:
+        g=abs(float(V[y+2,x])-float(V[y-2,x]))
+        if g>bestg: bestg=g; best=y
+    return best if bestg>25 else None
 res=[]
 for (x0,x1,cerv) in runs:
     arch='upper' if np.median(cerv)<480 else 'lower'
