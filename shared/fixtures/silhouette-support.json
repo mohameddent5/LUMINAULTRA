@@ -1,0 +1,18 @@
+{
+ "source": "script/silhouette.py on the four annotated frames; mm = px / k, k being px per mm",
+ "marking_tolerance_mm": 0.5,
+ "canine": {
+  "n": 9,
+  "median_mm": 0.689,
+  "min_mm": 0.255,
+  "max_mm": 1.283,
+  "within_5px": 1
+ },
+ "lateral": {
+  "n": 6,
+  "median_mm": 0.438,
+  "min_mm": 0.148,
+  "max_mm": 1.223,
+  "within_5px": 2
+ }
+}

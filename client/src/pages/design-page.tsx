@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
+import supportRaw from "../../../shared/fixtures/silhouette-support.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
-import { inPublishedRange, marginMm, proportionsToCentral, PROFILE, type Subset } from "../lib/shapeSelect";
+import {
+  inPublishedRange,
+  marginMm,
+  proportionsToCentral,
+  PROFILE,
+  type Proportion,
+  type Subset,
+} from "../lib/shapeSelect";
 import type { ShapeReply } from "../lib/shapeWorker";
 
 /**
@@ -11,6 +19,45 @@ import type { ShapeReply } from "../lib/shapeWorker";
  *
  * The legend is one line with the detail behind a tap, because this is read on a phone.
  */
+
+/** how far a stroke of each class sits from the nearest luminance minimum, pooled over the four annotated frames */
+const support = JSON.parse(supportRaw) as {
+  canine: { n: number; median_mm: number };
+  lateral: { n: number; median_mm: number };
+};
+
+/**
+ * One ratio per row, two lines each: the pair and the ratio, then the published band and both SD distances under it.
+ * Four columns of numbers do not fit at 390 px, and a reader needs to know which band each distance is against.
+ */
+function ProportionList({ items }: { items: Proportion[] }) {
+  return (
+    <div className="mt-2">
+      {items.map((p) => {
+        const canine = p.name.startsWith("canine");
+        const sup = canine ? support.canine : support.lateral;
+        const sd = (v: number) => `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(1)}`;
+        return (
+          <div key={p.name} className="border-b border-white/10 py-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-sm">
+              <span>{p.name}</span>
+              <span className="tabular-nums">
+                {p.ratio.toFixed(2)}
+                {p.lowerBound ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+              </span>
+            </div>
+            <div className="text-xs text-white/50">
+              published {p.mean.toFixed(2)} &plusmn; {p.sd.toFixed(2)} &middot; {sd(p.sdDistance)} SD Thai &middot;{" "}
+              {sd(p.koreanSdDistance)} SD Korean &middot; stroke {sup.median_mm.toFixed(2)} mm from the nearest edge (n{" "}
+              {sup.n})
+              {canine ? " \u00b7 drawing-dependent" : ""}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 type Tooth = {
   name: string;
@@ -288,34 +335,11 @@ function FramePanel() {
               : ""}
           </p>
           {/* the same scale-free check the fixture view leads with, computed from this frame's own selection */}
-          <table className="mt-2 w-full border-collapse text-sm">
-            <thead>
-              <tr className="text-left text-white/50">
-                <th className="border-b border-white/15 py-1 pr-2 font-medium">Proportion</th>
-                <th className="border-b border-white/15 py-1 pr-2 font-medium">Ratio</th>
-                <th className="border-b border-white/15 py-1 pr-2 font-medium">Published</th>
-                <th className="border-b border-white/15 py-1 font-medium">SD</th>
-              </tr>
-            </thead>
-            <tbody>
-              {proportionsToCentral(best.mm.map((mm, i) => ({ name: `${SIX[i]} ${i < 3 ? "L" : "R"}`, width_mm: mm, lower_bound: lower[i] }))).map((p) => (
-                <tr key={p.name} className="align-top">
-                  <td className="border-b border-white/10 py-1 pr-2">{p.name}</td>
-                  <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
-                  {p.ratio.toFixed(2)}
-                  {p.lowerBound ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
-                </td>
-                  <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">
-                    {p.mean.toFixed(2)} &plusmn; {p.sd.toFixed(2)}
-                  </td>
-                  <td className="border-b border-white/10 py-1 tabular-nums">
-                    {p.sdDistance > 0 ? "+" : p.sdDistance < 0 ? "-" : ""}
-                    {Math.abs(p.sdDistance).toFixed(1)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ProportionList
+            items={proportionsToCentral(
+              best.mm.map((mm, i) => ({ name: `${SIX[i]} ${i < 3 ? "L" : "R"}`, width_mm: mm, lower_bound: lower[i] })),
+            )}
+          />
           <p className="mt-1 text-xs text-white/60">
             Ratios to the central on the same side, so the scale cancels and nothing here is fitted.
           </p>
@@ -449,48 +473,23 @@ export default function DesignPage() {
           Each width against the central on its own side, so the scale cancels: these do not depend on camera distance or
           on the assumed profile, and they are the only numbers here the fit did not choose.
         </p>
-        <table className="mt-2 w-full border-collapse text-sm">
-          <thead>
-            <tr className="text-left text-white/50">
-              <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
-              <th className="border-b border-white/15 py-1 pr-2 font-medium">Ratio</th>
-              <th className="border-b border-white/15 py-1 pr-2 font-medium">Photo</th>
-              <th className="border-b border-white/15 py-1 font-medium">Mesiodistal</th>
-            </tr>
-          </thead>
-          <tbody>
-            {proportions.map((p) => (
-              <tr key={p.name} className="align-top">
-                <td className="border-b border-white/10 py-1 pr-2">{p.name}</td>
-                <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
-                  {p.ratio.toFixed(2)}
-                  {p.lowerBound ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
-                </td>
-                <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">
-                  {p.mean.toFixed(2)} &plusmn; {p.sd.toFixed(2)}
-                </td>
-                <td className="border-b border-white/10 py-1 tabular-nums">
-                  {p.sdDistance > 0 ? "+" : p.sdDistance < 0 ? "-" : ""}
-                  {Math.abs(p.sdDistance).toFixed(1)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-2 text-xs text-white/60">
-          Published: natural dentition photographed frontally at 30 cm, n 140, both sides. SD: the signed distance from
-          that mean in standard deviations. A ratio is the only number on this page that needs no scale, so nothing here
-          depends on the fitted k or on camera distance. Canine L carries the minimum from the width table: a lower bound
-          on a width is a lower bound on its ratio too, so its true value is higher than printed and its SD distance is
-          an underestimate.
+        <ProportionList items={proportions} />
+        <p className="mt-2 text-sm text-white/80">
+          The canine ratio is a drawing-dependent number, not a measurement, because the canine's distal boundary is not
+          reliably on a visible edge in a frontal photograph. The laterals are on the pixels: their strokes sit within the
+          published marking tolerance of 0.5 mm, the canines do not.
+        </p>
+        <p className="mt-1 text-xs text-white/60">
+          Published band: natural dentition photographed frontally at 30 cm, n 140, both sides. Second band, printed so the
+          claim can be checked against another population: Korean, n 60, retracted frontal at 40 cm, lateral/central 0.72
+          &plusmn; 0.058 and canine/lateral 0.83 &plusmn; 0.092. Neither band is averaged with the other. Stroke distance:
+          median distance from the boundary strokes to the nearest luminance minimum, pooled over the four annotated
+          frames, each converted at its own fitted scale.
         </p>
         {proportionNote ? <p className="mt-1 text-sm text-white/80">{proportionNote}</p> : null}
         <p className="mt-1 text-xs text-white/50">
-          Second patient study, printed so the claim can be checked against a different population: Korean, n 60,
-          retracted frontal at 40 cm, lateral/central 0.72 &plusmn; 0.058 and canine/lateral 0.83 &plusmn; 0.092. The same
-          four ratios sit at{" "}
-          {proportions.map((p) => `${p.koreanSdDistance > 0 ? "+" : ""}${p.koreanSdDistance.toFixed(1)}`).join(", ")} SD
-          against it, so the ordering is unchanged and the canines sit further out under the tighter band.
+          Canine L carries the minimum from the width table: a lower bound on a width is a lower bound on its ratio too, so
+          its true value is higher than printed and its SD distance is an underestimate.
         </p>
       </section>
 
