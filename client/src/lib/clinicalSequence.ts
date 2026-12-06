@@ -66,6 +66,34 @@ export const APP_STEP_TO_STAGE: Record<number, StageId> = {
   3: "preview",
 };
 
+/**
+ * The dentist's reasoning order, which is the order a report reads in.
+ *
+ * The other side first, then the smile line, then the lip, then what the patient complains
+ * about. Numbers back up the clinical eye; they do not lead. The population envelope exists
+ * only to stop the app believing something impossible.
+ */
+export const DENTIST_REASONING_ORDER = [
+  { key: "contralateral", label: "The other side", why: "the patient's own reference for size, shape and level" },
+  { key: "smile_line", label: "The smile line", why: "how the incisal edges follow the lower lip" },
+  { key: "lip", label: "The lip", why: "how much tooth and gum shows at rest and at smile" },
+  { key: "complaint", label: "What the patient complains about", why: "the reason they came" },
+] as const;
+
+export type ReasoningKey = (typeof DENTIST_REASONING_ORDER)[number]["key"];
+
+/** Sort findings into the dentist's order; unknown keys go last, in their original order. */
+export function orderFindings<T>(items: T[], keyOf: (item: T) => string): T[] {
+  const rank = (k: string) => {
+    const i = DENTIST_REASONING_ORDER.findIndex((r) => r.key === k);
+    return i < 0 ? DENTIST_REASONING_ORDER.length : i;
+  };
+  return items
+    .map((item, i) => ({ item, i, r: rank(keyOf(item)) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.item);
+}
+
 export function stageById(id: StageId): ClinicalStage | null {
   return CLINICAL_SEQUENCE.find((s) => s.id === id) ?? null;
 }
