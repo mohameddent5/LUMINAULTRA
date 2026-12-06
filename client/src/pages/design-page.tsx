@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { detectBoundaries, type Detect } from "../lib/detectEdges";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import supportRaw from "../../../shared/fixtures/silhouette-support.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
@@ -118,6 +119,10 @@ type LoadedFrame = {
   fillsAdded: number;
   gapPx: number;
   incisal: Float64Array;
+  /** what the page found on the frame's own pixels, with no strokes from the clinician */
+  detect: Detect;
+  /** which set the search is running on: the detected contacts, or his strokes when detection could not place seven */
+  fromDetect: boolean;
 };
 
 type Search = { busy: boolean; reply: ShapeReply | null; error: string | null };
@@ -274,11 +279,17 @@ function FramePanel({
       bmp.close?.();
       const masks = strokeMasks(data, width, height);
       const res = candidateBoundaries(masks);
+      // Detection runs first and is the default: his strokes are read where they exist, but the page no longer needs
+      // them to find the teeth. Seven detected contacts go straight into the width search.
+      const det = detectBoundaries(data, width, height);
+      const fromDetect = det.six.length === 7;
       const loaded: LoadedFrame = {
         label: file.name,
         width,
         height,
-        candidates: res.candidates,
+        detect: det,
+        fromDetect,
+        candidates: fromDetect ? det.six : res.candidates,
         contactClusters: res.contactClusters,
         fillsAdded: res.fillsAdded,
         gapPx: res.gapPx,
@@ -293,7 +304,7 @@ function FramePanel({
       });
       canvas.width = 0;
       canvas.height = 0; // the pixels are gone once the numbers exist
-      startSearch(res.candidates, width);
+      startSearch(fromDetect ? det.six : res.candidates, width);
     } catch (err) {
       setSearch({ busy: false, reply: null, error: `Could not read that image: ${String((err as Error)?.message ?? err)}` });
     }
@@ -332,7 +343,9 @@ function FramePanel({
 
       {frame && preview ? (
         <div className="mt-3">
-          <p className="text-sm font-medium text-white/85">Which strokes are contacts?</p>
+          <p className="text-sm font-medium text-white/85">
+            {frame.fromDetect ? "Which lines are contacts?" : "Which strokes are contacts?"}
+          </p>
           <p className="mt-1 text-xs text-white/60">
             Tap a column to leave it out of the search, and tap it again to put it back. Your photograph stays in this
             tab: it is drawn here, never uploaded and never stored.
@@ -404,11 +417,41 @@ function FramePanel({
         </div>
       ) : null}
 
+      {frame && preview && frame.detect.teeth.length ? (
+        <div className="mt-3 rounded border border-white/15 p-2">
+          <p className="text-sm font-medium text-white/85">What I found without your strokes</p>
+          <p className="mt-1 text-xs text-white/70">{frame.detect.note}</p>
+          <div className="relative mt-2 overflow-hidden rounded border border-white/15">
+            <img src={preview} alt="" className="block w-full" />
+            {frame.detect.boundaries.map((x, i) => {
+              // drawn over the crowns only, not across the whole photograph
+              const top = Math.max(0, Math.min(...frame.detect.teeth.map((t) => t.y0)) * 0.9);
+              const bot = Math.min(frame.height, Math.max(...frame.detect.teeth.map((t) => t.y1)) * 1.06);
+              return (
+                <span
+                  key={`d-${x}-${i}`}
+                  className={`absolute w-[2px] ${frame.detect.six.includes(x) ? "bg-emerald-400" : "bg-amber-400/70"}`}
+                  style={{
+                    left: `${(x / frame.width) * 100}%`,
+                    top: `${(top / frame.height) * 100}%`,
+                    height: `${((bot - top) / frame.height) * 100}%`,
+                  }}
+                />
+              );
+            })}
+          </div>
+          <p className="mt-1 text-xs text-white/50">
+            Green lines are the seven it took for a front six; amber are other contacts it found. The photograph is
+            read in this tab and dropped.
+          </p>
+        </div>
+      ) : null}
+
       {frame ? (
         <p className="mt-2 text-xs text-white/50">
-          {frame.label}, {frame.width} by {frame.height} px: {frame.candidates.length} boundary candidates from{" "}
-          {frame.contactClusters} contact clusters, {frame.fillsAdded} filled from the incisal or gum stroke. Blue
-          strokes and his black pen are both read, so a boundary marked only in black still counts.
+          {frame.fromDetect
+            ? `${frame.label}, ${frame.width} by ${frame.height} px: ${frame.detect.teeth.length} crowns and ${frame.candidates.length} contacts read from the frame's own pixels, with no strokes needed. Tap a line to leave it out.`
+            : `${frame.label}, ${frame.width} by ${frame.height} px: ${frame.candidates.length} boundary candidates from ${frame.contactClusters} contact clusters, ${frame.fillsAdded} filled from the incisal or gum stroke. Detection could not place seven contacts on this frame, so these are his strokes.`}
         </p>
       ) : null}
 
@@ -531,6 +574,13 @@ function FramePanel({
               {removed.length} of {frame.candidates.length} columns are left out by you, so the search ran on{" "}
               {frame.candidates.length - removed.length}. Put one back with Undo to see what it changes; if the frame fits
               only with a column you believe is not a contact, that is the disagreement worth looking at.
+            </p>
+          ) : frame && frame.fromDetect ? (
+            <p className="mt-2 text-sm text-amber-200">
+              The seven contacts I found on the frame&apos;s own pixels do not form the published profile at any scale
+              this frame allows: the widths they leave are not the six anteriors&apos; proportions. That is a statement
+              about the shape, not a measurement. If one of my lines is on the wrong edge, tap it to leave it out; if a
+              contact is missing between two teeth I merged, say which pair and I will split it.
             </p>
           ) : frame && frame.candidates.length >= 7 ? (
             <p className="mt-2 text-sm text-amber-200">
