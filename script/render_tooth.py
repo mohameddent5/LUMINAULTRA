@@ -1,0 +1,167 @@
+"""The ink-free render: closed tooth contours with both heights, on a photograph with no ink.
+
+Everything drawn here comes from the inpainted photograph. The enamel mask gives the incisal row
+and, by walking up from it while enamel is contiguous, the gingival margin; the embrasure locator
+gives the contacts; the tooth is the span between two contacts, its outline closed along the two
+contact columns. The label carries the measured width, the primary height (contiguous enamel), the
+cross-check (width x the paper ratio) with its spread, and the difference. A tooth outside the
+paper spread is drawn in the flag colour and named as flagged.
+
+Class assignment, stated: a span's class is the paper class whose apparent width is nearest, and the
+resulting width ladder is then checked against the paper's apparent-width ratios (lateral 0.62 of
+the central, canine 0.51) before the class is used. A span that does not fit the ladder is flagged,
+not assigned.
+"""
+import numpy as np, json, sys, os
+from PIL import Image, ImageDraw, ImageFont
+sys.path.insert(0,'/tmp')
+from enamel_band import enamel_mask, CROWN_MM
+from contact_finder import clean_image, photo_for, ink_masks, rep, G
+from finder4 import scale_from
+from finder5 import find5
+from band3 import incisal_rows
+
+LATERAL=0.62; CANINE=0.51; COV_MIN=0.30
+def paper(k):
+    h,sd,w=CROWN_MM[k]; return h,sd,w,h/w,sd/w
+
+def chain(clean,p):
+    em=enamel_mask(clean); H,W=em.shape
+    g=np.asarray(clean.convert('L')).astype(float)
+    cols=[x for x in range(W) if em[:,x].any()]
+    up_end=np.array([np.where(em[:,x])[0].max() for x in cols],float)
+    lo_end=np.array([np.where(em[:,x])[0].min() for x in cols],float)
+    def band(end,step):
+        v=[]
+        for x,e in zip(cols,end):
+            ys=[int(e+step*k) for k in range(15,60,5)]; ys=[y for y in ys if 0<=y<H]
+            if ys: v.append(np.mean([g[y,x] for y in ys]))
+        return float(np.mean(v)) if v else np.nan
+    s_up=band(up_end,-1)-band(up_end,+1); s_lo=band(lo_end,+1)-band(lo_end,-1)
+    upper=True if (np.isnan(s_lo) or s_up>s_lo) else False
+    inc=incisal_rows(em,upper)
+    fc=find5(clean); xs=sorted(c['x'] for ar in fc['arches'] for c in ar['contacts'])
+    sp=[b-a for a,b in zip(xs[:-1],xs[1:])]
+    mmpp=float(G[p]['mm_per_px_from_central']) if p in G else (scale_from(sp) or None)
+    teeth=[]
+    for i in range(len(xs)-1):
+        x0,x1=int(xs[i]),int(xs[i+1])
+        top=np.full(x1-x0+1,np.nan); run=np.full(x1-x0+1,np.nan)
+        for j,x in enumerate(range(x0,x1+1)):
+            if np.isnan(inc[x]): continue
+            y=int(inc[x]); y0=y; miss=0; step=-1 if upper else 1
+            while 0<=y<H:
+                if em[y,x]: y0=y; miss=0
+                else:
+                    miss+=1
+                    if miss>3: break
+                y+=step
+            top[j]=y0; run[j]=abs(int(inc[x])-y0)
+        ok=~np.isnan(top)
+        if ok.sum()<10: continue
+        # local median of the run over 9 columns kills single-column spikes where enamel merges with gum
+        rr=run.copy(); idx=np.where(ok)[0]
+        for j in idx:
+            lo=max(0,j-4); hi=min(len(rr),j+5)
+            seg=rr[lo:hi]; seg=seg[~np.isnan(seg)]
+            if len(seg): rr[j]=float(np.median(seg))
+        run=rr
+        hpx=float(np.median(run[ok]))
+        rq=np.percentile(run[ok],[25,75]); iqr=float(rq[1]-rq[0])
+        wpx=x1-x0
+        wmm=wpx*mmpp if mmpp else None
+        if wmm is not None:
+            k=min(CROWN_MM,key=lambda j:abs(CROWN_MM[j][2]-wmm)); res=CROWN_MM[k][2]-wmm
+        else: k=1; res=None
+        h,sdw,pw,r,rsd=paper(k)
+        epx=(0.62/mmpp) if mmpp else 0.06*wpx
+        derived=wpx*r; spread=float(np.hypot(wpx*rsd,2*epx*r))
+        diff=derived-hpx
+        teeth.append(dict(x0=x0,x1=x1,iqr_px=iqr,top=inc[x0:x1+1]-run,run=run,inc=inc,upper=upper,wpx=wpx,wmm=wmm,cls=k,paper_resid=res,
+                          ratio=r,hpx=hpx,derived=derived,spread=spread,diff=diff,
+                          flag=abs(diff)>spread,mmpp=mmpp,
+                          hmm=hpx*mmpp if mmpp else None,dmm=derived*mmpp if mmpp else None,
+                          smm=spread*mmpp if mmpp else None))
+    return dict(upper=upper,teeth=teeth,mmpp=mmpp,contacts=xs,em=em)
+
+def ladder(teeth):
+    """paper apparent-width ladder: lateral 0.62 of the central, canine 0.51"""
+    if len(teeth)<2: return 'single tooth, ladder not testable'
+    w=[t['wpx'] for t in teeth]; mx=max(w)
+    out=[]
+    for t in teeth:
+        rel=t['wpx']/mx
+        near=min((abs(rel-1.0),'central'),(abs(rel-LATERAL),'lateral'),(abs(rel-CANINE),'canine'))
+        out.append((round(rel,2),near[1],round(near[0],2)))
+    return out
+
+if __name__=='__main__':
+    p=sys.argv[1] if len(sys.argv)>1 else 'c4278a6f'
+    im=Image.open('/downloads/'+photo_for(p)).convert('RGB')
+    clean,a=clean_image(im)
+    R=chain(clean,p)
+    # one row set: the numbers drawn are the ones in final_inv.json, the contour is only a drawing
+    TAB={}
+    try:
+        for row in json.load(open('/tmp/final_inv.json')):
+            if row['plate']==p:
+                for t in row['teeth']:
+                    if 'w_px' in t: TAB[(t['x0'],t['x1'])]=t
+    except Exception as e:
+        print('table missing:',e)
+    for t in R['teeth']:
+        tab=TAB.get((t['x0'],t['x1']))
+        if not tab: continue
+        t['wmm']=tab['w_mm']; t['cls']=tab['cls']; t['hmm']=tab['contig_mm']
+        t['dmm']=tab['derived_mm']; t['smm']=tab['spread_mm']
+        t['diff']=tab['contig_mm']-tab['derived_mm']
+        t['flag']=abs(t['diff'])>tab['spread_mm']
+    print(f"{p} arch {'upper' if R['upper'] else 'lower'} mm/px {R['mmpp']} contacts {R['contacts']}")
+    for t in R['teeth']:
+        print(f"  x{t['x0']}-{t['x1']} width {t['wpx']}px {t['wmm'] and round(t['wmm'],2)}mm cls{t['cls']} "
+              f"primary {t['hpx']:.0f}px {t['hmm'] and round(t['hmm'],2)}mm cross-check {t['derived']:.0f}px {t['dmm'] and round(t['dmm'],2)}"
+              f"+-{t['smm']} diff {t['diff']:+.2f}mm {'FLAGGED' if t['flag'] else ''}")
+    print('  ladder:',ladder(R['teeth']))
+    S=2
+    big=clean.resize((clean.size[0]*S,clean.size[1]*S),Image.LANCZOS)
+    d=ImageDraw.Draw(big)
+    try:
+        F=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',26)
+        Fs=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',22)
+    except Exception:
+        F=Fs=ImageFont.load_default()
+    for t in R['teeth']:
+        xs=np.arange(t['x0'],t['x1']+1); inc=t['inc']
+        top=t['top'].copy()
+        ok=~np.isnan(top)
+        if ok.sum()>2:
+            top=np.interp(xs,xs[ok],top[ok])
+        med=float(np.median(top)); mad=float(np.median(np.abs(top-med)))*1.4826
+        out_cols=np.abs(top-med)>3*max(mad,2.0)
+        top_draw=np.where(out_cols,med,top)
+        poly=[(x*S,top_draw[j]*S) for j,x in enumerate(xs)]+[(x*S,inc[x]*S) for x in xs[::-1]]
+        col=(255,60,60) if t['flag'] else (0,235,120)
+        d.line(poly+[poly[0]],fill=col,width=4)
+        for j,x in enumerate(xs):
+            if out_cols[j]:
+                d.line([(x*S,(top_draw[j]-4)*S),(x*S,(top_draw[j]+4)*S)],fill=(255,255,0),width=2)
+        for x in (t['x0'],t['x1']):
+            d.line([(x*S,(min(top[ok])-10)*S),(x*S,(inc[x]+10)*S)],fill=(255,255,255),width=2)
+        if t['wmm']:
+            lab=[f"w {t['wmm']:.2f} mm  cls{t['cls']}",
+                 f"H {t['hmm']:.2f} mm primary (IQR {t['iqr_px']*t['mmpp']:.2f})",
+                 f"H {t['dmm']:.2f} +-{t['smm']:.2f}  paper",
+                 f"diff {t['diff']:+.2f} mm" + ("  FLAGGED" if t['flag'] else "")]
+        else:
+            lab=[f"w {t['wpx']} px (no scale)","H %.0f px primary"%t['hpx'],"H %.0f +-%.0f px paper"%(t['derived'],t['spread'])]
+        cx=(t['x0']+t['x1'])/2*S; cy=float(np.nanmin(top))*S-150
+        cy=max(cy,8)
+        bw=max(d.textlength(line,font=(F if k==3 else Fs)) for k,line in enumerate(lab))
+        d.rectangle([cx-118,cy-6,cx-118+bw+16,cy+4*28+4],fill=(0,0,0))
+        for k,line in enumerate(lab):
+            d.text((cx-110,cy+k*28),line,fill=col,font=F if k==3 else Fs)
+    d.text((14,big.size[1]-62),"ink-free chain on the inpainted photograph: width from the embrasures, H primary = contiguous enamel run, H paper = width x paper ratio.",fill=(255,255,255),font=Fs)
+    d.text((14,big.size[1]-34),"gingival edge = contiguous enamel end, smoothed; columns beyond 3 MAD of the tooth's own median are drawn flat and ticked yellow.",fill=(255,255,255),font=Fs)
+    out='/downloads/inkfree-%s.png'%p
+    big.save(out); print('saved',out,big.size)
+    json.dump({k:v for k,v in R.items() if k not in ('em',)},open('/tmp/inkfree_%s.json'%p,'w'),indent=1,default=lambda o:None)

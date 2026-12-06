@@ -50,7 +50,11 @@ def contiguous_height(em,inc,x0,x1,upper,gap=3):
             y+=step
         out.append(run)
     if len(out)<10: return None,0.0
-    return float(np.median(out)),len(out)/float(max(1,x1-x0+1))
+    # one implementation: local median over 9 columns, the same rule the render draws with
+    a=np.array(out,float); sm=a.copy()
+    for j in range(len(a)):
+        seg=a[max(0,j-4):j+5]; sm[j]=float(np.median(seg))
+    return float(np.median(sm)),len(out)/float(max(1,x1-x0+1))
 
 FJ={r['plate']:r for r in json.load(open('/tmp/finder5.json'))}
 def run(p):
