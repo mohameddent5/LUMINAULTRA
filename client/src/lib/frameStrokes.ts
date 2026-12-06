@@ -181,22 +181,21 @@ export function candidateBoundaries(masks: Masks): CandidateResult {
   };
 }
 
+/** Per-column median y of the incisal (red) stroke; NaN where the stroke is absent from that column. */
+export function incisalProfile(masks: Masks): Float64Array {
+  return columnMedian(masks.red, masks.width, masks.height);
+}
+
 /**
- *
- * Per-column presence of the incisal (red) stroke, for the lower-bound test. No dilation by default: the Python path
- * tests the mask columns themselves, and widening the stroke by a few pixels is exactly what hides a boundary whose
- * stroke stops short of it - the case a lower bound exists to catch.
+ * True when the incisal stroke does not exist just outside this boundary, which is where the arch ends. Port of
+ * `design_page.edge_test`: only the two outermost boundaries can be lower bounds, and each is tested on its outer side
+ * alone. A minimum has no measurable change, so no delta and no proposal may be printed against one.
  */
-export function incisalPresence(masks: Masks, reach = 0): boolean[] {
-  const { width, height } = masks;
-  const present = new Array<boolean>(width).fill(false);
-  const cols = columns(masks.red, width, height);
-  for (const x of cols) present[x] = true;
-  if (reach <= 0) return present;
-  const out = present.slice();
-  for (const x of cols) for (let d = 1; d <= reach; d++) {
-    if (x - d >= 0) out[x - d] = true;
-    if (x + d < width) out[x + d] = true;
+export function edgeLowerBound(profile: ArrayLike<number>, x: number, side: "left" | "right", reach = 15): boolean {
+  const lo = side === "left" ? Math.round(x) - reach : Math.round(x) + 1;
+  const hi = side === "left" ? Math.round(x) - 1 : Math.round(x) + reach;
+  for (let i = Math.max(0, lo); i <= Math.min(profile.length - 1, hi); i++) {
+    if (!Number.isNaN(profile[i])) return false;
   }
-  return out;
+  return true;
 }

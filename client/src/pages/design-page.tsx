@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
-import { candidateBoundaries, incisalPresence, strokeMasks } from "../lib/frameStrokes";
-import { inPublishedRange, isLowerBound, proposesChange, PROFILE, type Subset } from "../lib/shapeSelect";
+import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
+import { inPublishedRange, proposesChange, PROFILE, type Subset } from "../lib/shapeSelect";
 import type { ShapeReply } from "../lib/shapeWorker";
 
 /**
@@ -54,7 +54,7 @@ type LoadedFrame = {
   contactClusters: number;
   fillsAdded: number;
   gapPx: number;
-  incisal: boolean[];
+  incisal: Float64Array;
 };
 
 type Search = { busy: boolean; reply: ShapeReply | null; error: string | null };
@@ -103,7 +103,7 @@ function FramePanel() {
         contactClusters: res.contactClusters,
         fillsAdded: res.fillsAdded,
         gapPx: res.gapPx,
-        incisal: incisalPresence(masks),
+        incisal: incisalProfile(masks),
       };
       setFrame(loaded);
       canvas.width = 0;
@@ -126,11 +126,13 @@ function FramePanel() {
   }
 
   const best = search.reply?.best ?? null;
-  // a lower bound is a boundary the incisal stroke does not pass through: the tooth continues past the frame there,
-  // so the width it bounds is a minimum and carries no change
+  // only the two outermost boundaries can be a lower bound, and each is tested on its outer side: the arch ends there
   const lower = useMemo(() => {
     if (!best || !frame) return [] as boolean[];
-    return best.boundaries.slice(0, 6).map((x, i) => isLowerBound(frame.incisal, x) || isLowerBound(frame.incisal, best.boundaries[i + 1]));
+    const out = new Array<boolean>(6).fill(false);
+    out[0] = edgeLowerBound(frame.incisal, best.boundaries[0], "left");
+    out[5] = edgeLowerBound(frame.incisal, best.boundaries[6], "right");
+    return out;
   }, [best, frame]);
 
   const measurableIdx = best ? best.mm.map((_, i) => i).filter((i) => !lower[i]) : [];

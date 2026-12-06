@@ -294,3 +294,34 @@ negative example would be a guess wearing a number. The rule therefore has the r
 constant: when the fit residual exceeds a threshold that more frames must set, the app prints no widths for the
 affected teeth, says why in one line, and says what to do about it.
 
+
+## The browser path: what it reads, and what it does not
+
+The design page measures a frame the user loads, in the tab, with the same search the tests assert against. Its
+candidate reader is `client/src/lib/frameStrokes.ts`, a port of `shape_select.candidates`, `from_strokes.stroke_masks`
+and `measure_teeth.marks`. What it reads is cyan, red and blue.
+
+Checked against the Python path on two of the plates, comparing candidate columns only:
+
+| plate | Python, blue only | browser port | Python, blue and black |
+| --- | --- | --- | --- |
+| smile3 | 11 columns | 11, identical to 1 px | 17 |
+| wide | 24 columns | 24, identical to 1 px | 33 |
+
+So the port is faithful to what it reads. What it reads is not the whole input: his black strokes are not ported. The
+Python path isolates them with a distance transform over dark connected components, and that is a per-frame morphology
+step this port does not carry. The consequence is measured, not hypothetical:
+
+- **smile3**: with blue alone the eleven candidates admit **no arrangement** at all (470 branches, zero subsets). The
+  Python path finds 19 subsets on that frame. The browser path refuses where the full path measures.
+- **wide**: with blue alone the walk finds 105 arrangements and picks k 23.84, residual 0.38 mm, five measurable widths
+  with one out of range (lateral R 7.56). The full path picks k 19.64, residual 0.45 mm, five of five in range.
+
+A different subset with a smaller residual is not a better fit; it is the same score over a smaller candidate set. Until
+the black-pen mask is ported, the browser path under-reads his marks on any frame he marked in black, and the honest
+label on its numbers is "from the blue contacts only". The frame check runner prints the candidate counts so the
+under-read is visible rather than implied: `script/frame-check.ts`.
+
+The lower-bound test is `design_page.edge_test`, not a test applied to every boundary: only the two outermost boundaries
+can be a minimum, and each is tested on its outer side. On the wide frame that is canine L alone, which is what the
+Python path prints.

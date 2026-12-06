@@ -10,7 +10,7 @@
  * needs a frame, and frames are patient data and stay out of the repository. It is the next check to run by hand on a
  * labelled plate.
  */
-import { candidateBoundaries, columnMedian, incisalPresence, marks, strokeMasks } from "../client/src/lib/frameStrokes";
+import { candidateBoundaries, columnMedian, edgeLowerBound, incisalProfile, marks, strokeMasks } from "../client/src/lib/frameStrokes";
 
 const W = 460;
 const H = 320;
@@ -79,10 +79,16 @@ check("clustering gap is a few pixels", res.gapPx > 3 && res.gapPx < 20, `got ${
 const redMarks = marks(columnMedian(masks.red, W, H));
 check("the gap in the incisal stroke is a mark", redMarks.some((x) => Math.abs(x - 160) <= 2), `marks ${redMarks.map((x) => x.toFixed(1)).join(", ")}`);
 
-const incisal = incisalPresence(masks, 0);
-check("incisal stroke present where drawn", incisal[110] && incisal[200]);
-check("incisal stroke absent across the gap", !incisal[160]);
-check("incisal stroke absent off the stroke", !incisal[60] && !incisal[400]);
+const incisal = incisalProfile(masks);
+const has = (x: number) => !Number.isNaN(incisal[x]);
+check("incisal stroke present where drawn", has(110) && has(200));
+check("incisal stroke absent across the gap", !has(160));
+check("incisal stroke absent off the stroke", !has(60) && !has(400));
+// the edge test looks one way only: the stroke starting at x 100 makes a boundary there the edge of the arch on its
+// left, and does not make a boundary inside the stroke an edge, because the stroke continues on both sides of it
+check("the side with no stroke outside it is the edge", edgeLowerBound(incisal, 100, "left") === true);
+check("the inner side of the same boundary is not an edge", edgeLowerBound(incisal, 100, "right") === false);
+check("a boundary the stroke passes through is not an edge", edgeLowerBound(incisal, 200, "left") === false && edgeLowerBound(incisal, 200, "right") === false);
 
 // a frame with no strokes must produce no candidates rather than a guess
 const blank = new Uint8ClampedArray(W * H * 4).fill(255);

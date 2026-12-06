@@ -8,8 +8,8 @@
  * Usage: tsx script/frame-check.ts <file.rgba> <width> <height> [label]
  */
 import { readFileSync } from "node:fs";
-import { candidateBoundaries, incisalPresence, strokeMasks } from "../client/src/lib/frameStrokes";
-import { bestSubset, enumerateSubsetsPruned, inPublishedRange, isLowerBound, PROFILE, proposesChange, type WalkStats } from "../client/src/lib/shapeSelect";
+import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../client/src/lib/frameStrokes";
+import { bestSubset, enumerateSubsetsPruned, inPublishedRange, PROFILE, proposesChange, type WalkStats } from "../client/src/lib/shapeSelect";
 
 const [path, wArg, hArg, label] = process.argv.slice(2);
 if (!path || !wArg || !hArg) {
@@ -27,7 +27,7 @@ if (raw.length !== width * height * 4) {
 const SIX = ["canine", "lateral", "central", "central", "lateral", "canine"];
 const masks = strokeMasks(new Uint8ClampedArray(raw), width, height);
 const cand = candidateBoundaries(masks);
-const incisal = incisalPresence(masks);
+const incisal = incisalProfile(masks);
 
 console.log(`${label ?? path}: ${width} x ${height} px`);
 console.log(
@@ -53,8 +53,10 @@ if (!best) {
   process.exit(0);
 }
 
-// a lower bound is a boundary the incisal stroke does not pass through: the tooth continues past the frame there
-const lower = best.boundaries.slice(0, 6).map((x, i) => isLowerBound(incisal, x) || isLowerBound(incisal, best.boundaries[i + 1]));
+// only the outermost boundaries can be a lower bound, each tested on its outer side
+const lower = new Array<boolean>(6).fill(false);
+lower[0] = edgeLowerBound(incisal, best.boundaries[0], "left");
+lower[5] = edgeLowerBound(incisal, best.boundaries[6], "right");
 const measurable = best.mm.map((_, i) => i).filter((i) => !lower[i]);
 const inRange = measurable.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length;
 
