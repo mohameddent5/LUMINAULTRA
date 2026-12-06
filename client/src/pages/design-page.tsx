@@ -282,14 +282,14 @@ function FramePanel({
       // Detection runs first and is the default: his strokes are read where they exist, but the page no longer needs
       // them to find the teeth. Seven detected contacts go straight into the width search.
       const det = detectBoundaries(data, width, height);
-      const fromDetect = det.six.length === 7;
+      const fromDetect = det.boundaries.length >= 7;
       const loaded: LoadedFrame = {
         label: file.name,
         width,
         height,
         detect: det,
         fromDetect,
-        candidates: fromDetect ? det.six : res.candidates,
+        candidates: fromDetect ? det.boundaries : res.candidates,
         contactClusters: res.contactClusters,
         fillsAdded: res.fillsAdded,
         gapPx: res.gapPx,
@@ -304,7 +304,7 @@ function FramePanel({
       });
       canvas.width = 0;
       canvas.height = 0; // the pixels are gone once the numbers exist
-      startSearch(fromDetect ? det.six : res.candidates, width);
+      startSearch(fromDetect ? det.boundaries : res.candidates, width);
     } catch (err) {
       setSearch({ busy: false, reply: null, error: `Could not read that image: ${String((err as Error)?.message ?? err)}` });
     }
@@ -430,7 +430,13 @@ function FramePanel({
               return (
                 <span
                   key={`d-${x}-${i}`}
-                  className={`absolute w-[2px] ${frame.detect.six.includes(x) ? "bg-emerald-400" : "bg-amber-400/70"}`}
+                  className={`absolute w-[2px] ${
+                    frame.detect.weak.includes(x)
+                      ? "bg-rose-400"
+                      : frame.detect.six.includes(x)
+                        ? "bg-emerald-400"
+                        : "bg-amber-400/70"
+                  }`}
                   style={{
                     left: `${(x / frame.width) * 100}%`,
                     top: `${(top / frame.height) * 100}%`,
@@ -441,8 +447,9 @@ function FramePanel({
             })}
           </div>
           <p className="mt-1 text-xs text-white/50">
-            Green lines are the seven it took for a front six; amber are other contacts it found. The photograph is
-            read in this tab and dropped.
+            Blue lines are the contacts it found; a red line is a contact the page put in itself, by splitting one block
+            of enamel that held two teeth. Which seven of them are the front six is decided below, by the width search
+            on the papers' ranges. The photograph is read in this tab and dropped.
           </p>
         </div>
       ) : null}

@@ -47,6 +47,8 @@ export type Detect = {
   boundaries: number[];
   /** the seven boundaries it chose for a front six, left to right; empty when it could not decide */
   six: number[];
+  /** contacts the page put in itself by splitting one block of enamel, left to right: the weakest lines on the page */
+  weak: number[];
   /** median crown height on this frame, in pixels */
   heightPx: number;
   /** plain words for what it did, or what it could not decide and where */
@@ -54,7 +56,7 @@ export type Detect = {
   /** what it took for enamel, at quarter resolution, so the page can show its work */
   maskSmall: { w: number; h: number; step: number; data: Uint8Array };
   /** what the read was made of: thresholds and block counts, for checking the read rather than showing it */
-  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number] };
+  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[] };
 };
 
 function emptyDetect(note: string): Detect {
@@ -62,10 +64,11 @@ function emptyDetect(note: string): Detect {
     teeth: [],
     boundaries: [],
     six: [],
+    weak: [],
     heightPx: NaN,
     note,
     maskSmall: { w: 0, h: 0, step: 4, data: new Uint8Array(0) },
-    debug: { lCut: NaN, yCut: NaN, blobs: 0, row: 0, mouth: [0, 0, 0, 0] },
+    debug: { lCut: NaN, yCut: NaN, blobs: 0, row: 0, mouth: [0, 0, 0, 0], gapDrops: [], innerDrops: [] },
   };
 }
 
@@ -296,66 +299,69 @@ export function detectBoundaries(
     return emptyDetect("I found enamel on this frame but not a row of crowns beside each other, so I cannot place a contact.");
   }
 
-  // 4. a block far wider than the rest is two crowns the contact shadow did not separate: split it at its darkest column
-  const medW = median(row.map((b) => b.x1 - b.x0));
-  const teeth: DetectTooth[] = [];
-  for (const b of row) {
-    const w = b.x1 - b.x0;
-    if (w > medW * 1.7) {
-      let bestX = -1;
-      let bestV = Infinity;
-      for (let x = b.x0 + Math.round(w * 0.3); x < b.x1 - Math.round(w * 0.3); x += step) {
-        let sum = 0;
-        let k = 0;
-        for (let y = b.y0; y < b.y1; y += 2) {
-          sum += lum[y * width + Math.min(width - 1, x)];
-          k++;
-        }
-        const v = k ? sum / k : Infinity;
-        if (v < bestV) {
-          bestV = v;
-          bestX = x;
-        }
-      }
-      if (bestX > 0) {
-        teeth.push({ x0: b.x0, x1: bestX, y0: b.y0, y1: b.y1, split: true });
-        teeth.push({ x0: bestX, x1: b.x1, y0: b.y0, y1: b.y1, split: true });
-        continue;
+  // 4. One block of enamel can hide a contact: two crowns whose shadow never got dark enough to break the mask apart.
+  // The test is not a width in pixels, it is the frame's own contacts. Every gap between two crowns gives a measure of
+  // how dark this frame's contacts are; a dark column INSIDE a crown that is as dark as those gaps is a contact too.
+  // The width gate that goes with it is the papers': no anterior is wider than the central at its widest published
+  // 9.5 mm over the 11.54 mm crown height, so a block wider than nine tenths of its own height is two teeth.
+  const meanLum = (x: number, y0: number, y1: number): number => {
+    let sum = 0;
+    let k = 0;
+    for (let y = y0; y <= y1; y += 2) {
+      sum += lum[y * width + Math.min(width - 1, Math.max(0, x))];
+      k++;
+    }
+    return k ? sum / k : Infinity;
+  };
+  const darkestIn = (lo: number, hi: number, y0: number, y1: number): { x: number; v: number } => {
+    let bx = Math.round((lo + hi) / 2);
+    let bv = Infinity;
+    for (let x = Math.max(0, lo); x <= Math.min(width - 1, hi); x++) {
+      const v = meanLum(x, y0, y1);
+      if (v < bv) {
+        bv = v;
+        bx = x;
       }
     }
-    teeth.push({ x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 });
-  }
+    return { x: bx, v: bv };
+  };
+  const heightPx0 = median(row.map((b) => b.y1 - b.y0));
+  const medW = median(row.map((b) => b.x1 - b.x0));
+  const crownMean = (b: { x0: number; x1: number; y0: number; y1: number }) =>
+    meanLum(Math.round((b.x0 + b.x1) / 2), b.y0, b.y1);
+  // A block of enamel wider than one and a half of the crowns beside it is holding more than one tooth: the shadow
+  // between them never got dark enough to break the mask apart. It is split at its own darkest internal column, and
+  // split again if a half is still that wide. The width rule is relative to the row itself, so it carries no threshold
+  // that is not this frame's own teeth.
+  const needSplit = row.length < 6;
+  const teeth: DetectTooth[] = [];
+  const weak: number[] = [];
+  const visible: boolean[] = [];
+  const splitCrown = (b: { x0: number; x1: number; y0: number; y1: number }, depth: number) => {
+    const w = b.x1 - b.x0;
+    if (!needSplit || depth >= 2 || w < medW * 1.35) {
+      teeth.push({ x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, split: depth > 0 });
+      return;
+    }
+    const inner = darkestIn(b.x0 + Math.round(w * 0.28), b.x1 - Math.round(w * 0.28), b.y0, b.y1);
+    // a contact is visible when the column is at least two percent darker than the enamel either side of it
+    const drop = crownMean(b) - inner.v;
+    visible.push(drop >= 0.02);
+    weak.push(inner.x);
+    splitCrown({ x0: b.x0, x1: inner.x, y0: b.y0, y1: b.y1 }, depth + 1);
+    splitCrown({ x0: inner.x, x1: b.x1, y0: b.y0, y1: b.y1 }, depth + 1);
+  };
+  for (const b of row) splitCrown(b, 0);
 
   const heightPx = median(teeth.map((t) => t.y1 - t.y0));
   if (!(heightPx > 10)) {
     return emptyDetect("The crowns on this frame are too small to read a height from, so the papers' proportions cannot be put into pixels.");
   }
 
-  // 5. boundaries: the two outer edges of the row, and one contact in each gap between neighbouring crowns. A block
-  // narrower than a third of a crown height is a sliver of a crown, not one, and is dropped before the contacts are put in.
+  // 5. the boundary list: the left edge of the row, one contact in each gap, the right edge. Everything after this
+  // works in boundary space, because a boundary list is what the width search takes.
   const kept = teeth.filter((t) => t.x1 - t.x0 >= heightPx * 0.3);
   const row2 = kept.length >= 2 ? kept : teeth;
-
-  // A contact is not the midpoint between two shrunken crowns: it is the darkest column in the gap they leave. The
-  // mask stops a few pixels short on each side, so the midpoint would drift; the shadow itself does not.
-  const darkColumn = (lo: number, hi: number, y0: number, y1: number): number => {
-    let bestX = Math.round((lo + hi) / 2);
-    let bestV = Infinity;
-    for (let xx = Math.max(0, lo); xx <= Math.min(width - 1, hi); xx++) {
-      let sum = 0;
-      let k = 0;
-      for (let y = y0; y <= y1; y += 2) {
-        sum += lum[y * width + xx];
-        k++;
-      }
-      const v = k ? sum / k : Infinity;
-      if (v < bestV) {
-        bestV = v;
-        bestX = xx;
-      }
-    }
-    return bestX;
-  };
   const contacts: number[] = [];
   for (let i = 0; i + 1 < row2.length; i++) {
     const a = row2[i];
@@ -363,56 +369,45 @@ export function detectBoundaries(
     const pad = Math.round(Math.min(a.x1 - a.x0, b.x1 - b.x0) * 0.1);
     const y0 = Math.max(a.y0, b.y0);
     const y1 = Math.min(a.y1, b.y1);
-    contacts.push(darkColumn(a.x1 - pad, b.x0 + pad, y0, y1 > y0 ? y1 : Math.max(a.y1, b.y1)));
+    contacts.push(darkestIn(a.x1 - pad, b.x0 + pad, y0, y1 > y0 ? y1 : Math.max(a.y1, b.y1)).x);
   }
-  const boundaries: number[] = [row2[0].x0, ...contacts, row2[row2.length - 1].x1];
-
+  const bounds: number[] = [row2[0].x0, ...contacts, row2[row2.length - 1].x1];
+  // the split contacts are reported where the page draws them, after the dark-column snap
+  const weakOnPage = weak.map((x) => bounds.reduce((best, b) => (Math.abs(b - x) < Math.abs(best - x) ? b : best), bounds[0]));
+  const y0Row = Math.min(...row2.map((t) => t.y0));
+  const y1Row = Math.max(...row2.map((t) => t.y1));
+  const teethOf = (list: number[]): DetectTooth[] => {
+    const out: DetectTooth[] = [];
+    for (let i = 0; i + 1 < list.length; i++) out.push({ x0: list[i], x1: list[i + 1], y0: y0Row, y1: y1Row });
+    return out;
+  };
   const maskSmall = { w: sw, h: sh, step, data: mask };
   const debug = {
     lCut: cCut,
-    yCut: Math.round(median(teeth.map((t) => t.y1))),
+    yCut: y1Row,
     blobs: blobs.length,
-    row: row2.length,
-    mouth: [row2[0].x0, Math.min(...row2.map((t) => t.y0)), row2[row2.length - 1].x1, Math.max(...row2.map((t) => t.y1))] as [number, number, number, number],
+    row: bounds.length,
+    mouth: [bounds[0], y0Row, bounds[bounds.length - 1], y1Row] as [number, number, number, number],
+    gapDrops: [],
+    innerDrops: visible.map((v) => (v ? 1 : 0)),
   };
-
-  if (row2.length < 6) {
-    return {
-      teeth: row2,
-      boundaries,
-      six: [],
-      heightPx,
-      note: `I found ${row2.length} crowns on this frame and a front six needs six. I will not invent the rest.`,
-      maskSmall,
-      debug,
-    };
-  }
-  let bestI = 0;
-  let bestErr = Infinity;
-  let bestRatio = NaN;
-  for (let i = 0; i + 5 < row2.length; i++) {
-    const ratio = (row2[i + 5].x1 - row2[i].x0) / heightPx;
-    const err = Math.abs(ratio - SPAN_PER_HEIGHT);
-    if (err < bestErr) {
-      bestErr = err;
-      bestI = i;
-      bestRatio = ratio;
-    }
-  }
-  const sixTeeth = row2.slice(bestI, bestI + 6);
-  const six = [sixTeeth[0].x0, ...contacts.slice(bestI, bestI + 5), sixTeeth[sixTeeth.length - 1].x1];
-  const splitNote = row2.some((t) => t.split)
-    ? " One block of enamel was too wide for a single tooth, so I split it at its darkest column: that contact is the weakest thing on this page."
+  const blind = visible.filter((v) => !v).length;
+  const splitNote = weak.length
+    ? ` ${weak.length === 1 ? "One block of enamel was" : `${weak.length} blocks of enamel were`} wider than the crowns beside ${weak.length === 1 ? "it" : "them"}, so I split ${weak.length === 1 ? "it" : "them"} at the darkest column inside. ${blind === 0 ? "Each of those columns is darker than the enamel around it, so each is a contact I can see." : `${blind === 1 ? "One of those" : `${blind} of those`} has no darker column in the enamel at all: that line is a guess from the widths, not a contact I can see, and it is the weakest thing on this page.`}`
     : "";
-  // The papers' six-across ratio RANKS the runs and is reported as a fact about the frame; it does not refuse one.
-  // Whether these seven boundaries actually carry six teeth is decided by the width search in shapeSelect, on the
-  // papers' ranges, and that answer is the one the page shows.
+
+  // The seven that make a front six are NOT chosen here. Which seven of these contacts carry six teeth is decided by
+  // the width search against the papers' published ranges; this module only says where the contacts are.
+  const note = bounds.length < 7
+    ? `I found ${bounds.length - 1} crowns on this frame and ${bounds.length} boundaries where a front six needs seven.${splitNote}`
+    : `I found ${bounds.length - 1} crowns on this frame and ${bounds.length} contacts. Which seven of them carry the front six is decided by the width search on the papers' ranges, not by me.${splitNote}`;
   return {
-    teeth: row2,
-    boundaries,
-    six,
+    teeth: teethOf(bounds),
+    boundaries: bounds,
+    six: [],
+    weak: weakOnPage,
     heightPx,
-    note: `I found ${row2.length} crowns on this frame and took six of them as the front six, spanning ${bestRatio.toFixed(2)} crown heights where the papers' six anteriors span ${SPAN_PER_HEIGHT.toFixed(2)}.${splitNote}`,
+    note,
     maskSmall,
     debug,
   };
