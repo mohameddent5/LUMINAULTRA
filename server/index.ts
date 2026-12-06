@@ -2,6 +2,8 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import fs from "node:fs";
+import path from "node:path";
 
 const app = express();
 const httpServer = createServer(app);
@@ -83,6 +85,19 @@ app.use((req, res, next) => {
   if (process.env.NODE_ENV === "production") {
     serveStatic(app);
   } else {
+    // ort loads its wasm loader with a dynamic import. In dev that request goes through Vite, which refuses to serve a
+    // file from /public as a module ("This file is in /public ... should not be imported from source code"), so the tooth
+    // engine cannot start in the dev server and every local end-to-end check stops at "no available backend found".
+    // Serving /ort/ raw here, ahead of Vite, keeps the local loop working. Production is untouched: serveStatic serves the
+    // same files.
+    app.use("/ort", (req: Request, res: Response, next: NextFunction) => {
+      const name = path.basename(String(req.path || ""));
+      const file = path.join(process.cwd(), "client", "public", "ort", name);
+      if (!name || !fs.existsSync(file)) return next();
+      res.type(name.endsWith(".wasm") ? "application/wasm" : "text/javascript");
+      res.setHeader("Cache-Control", "no-store");
+      return res.sendFile(file);
+    });
     const { setupVite } = await import("./vite");
     await setupVite(httpServer, app);
   }

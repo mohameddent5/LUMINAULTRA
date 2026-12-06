@@ -1368,3 +1368,19 @@ and it fails on `solid` and on brightness, not on position. The left probe fails
 - **Unestablished from the record:** the Neon project's display name, and whether the live site listed in the repo's
   homepage field (luminaultra-sandy.vercel.app) is configured with this connection string. If it is, resetting the password
   breaks it until it is given the new one.
+
+## Batch: the dev server can start the tooth engine, deterministically (6 Dec)
+
+- **Cause, finally pinned.** It was not the dependency optimiser. Vite refuses to serve a file that lives in `client/public`
+  as a module: the request for `/ort/ort-wasm-simd-threaded.mjs` (ort appends `?import` to its own dynamic import) is
+  answered with "This file is in /public ... should not be imported from source code", so the worker's fetch fails and all
+  three engine fallbacks report "no available backend found". `optimizeDeps.exclude` (0092645) was neither the cause nor the
+  cure; the one run that worked on it was luck.
+- **Fix.** server/index.ts now serves `/ort/*` itself in development, ahead of Vite, from `client/public/ort`, with
+  `application/wasm` for the wasm and `text/javascript` for the loader. Production is untouched: `serveStatic` serves the
+  same files. Verified twice in a row after the change: the engine starts and the design step comes up with real readings on
+  /downloads/image-d62e4737.jpg.
+- **Where the capture-type row actually lives.** Not on the design screen: DsdFlow has no tab strip at the wizard's design
+  step, and the findings list that carries the capture-type row is built for the exported report document. So reading the
+  clearance means generating the report, not scrolling the page. That is the next step, and it is why no clearance number
+  exists yet.
