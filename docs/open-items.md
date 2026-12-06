@@ -1502,3 +1502,27 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
   and the only repeated reads in this repo come from the real frames, which are published photographs kept outside the repo
   and pointed at with LUMINA_REAL_FRAMES. Next step is either a node path that reads widths off the synthetic plates so
   variants can be generated in CI, or running the agreement script wherever the frames live and recording n with the result.
+
+## Batch: why the visual CI job was red, and the fix (6 Dec)
+
+- **Reproduced locally on 3f2023e from a clean checkout** (`rm -rf dist`), running the exact command the job runs. It died
+  before a single screenshot: `script/build-design-single.mjs` writes its output with `fs.writeFile` and never created the
+  output directory, so `dist/design.html` came back `ENOENT`. It passed locally the first time only because an earlier
+  `npm run build` had already created `dist/`, which is why the failure never showed here.
+- **Fix 1, the cause.** The build script now creates the output directory (`fs.mkdir(dirname(out), { recursive: true })`)
+  before writing, so any caller with a fresh checkout works, not just the one that had a `dist/` lying around.
+- **Fix 2, so it cannot fail silently again.** The render script now catches a failed build, says in one line that the build
+  failed and there is nothing to render, and exits 1; if the build claims success but the file is missing it says that too.
+- **Fix 3, the second suspect.** Browser discovery was two hardcoded paths plus `$CHROME`. It now also scans `PATH` for
+  `google-chrome`, `google-chrome-stable`, `chromium` and `chromium-browser`, so a runner image that ships a browser
+  somewhere else is found instead of being reported as "no Chrome".
+- **Fix 4, runner timing.** The shot now waits for `load` and for `document.fonts.ready` before the fixed settle, so a
+  slower runner cannot photograph a half-drawn page. The page has no network dependency (the build inlines its CSS and
+  scripts), so fonts are the only readiness signal it needs.
+- **Verified locally, both directions.** Clean checkout: the build writes `dist/design.html` (433,654 bytes) and all four
+  plates compare at 0.00 mean absolute difference, exit 0. Negative check: swapping `img1.png` over the `img0.png` reference
+  gives 6.44 of 255, "CHANGED", exit 1; the reference was restored and the tree is clean. `docs/regress/.fresh-*.png` stays
+  ignored.
+- **Runner-only unknowns, stated rather than assumed:** that the ubuntu-latest image has Chrome at `/usr/bin/google-chrome`
+  (the job passes `CHROME` explicitly and there are now PATH fallbacks), and that the job is green on the runner. Only a run
+  can answer those.

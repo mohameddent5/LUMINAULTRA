@@ -99,6 +99,7 @@ for (const f of files) {
 }
 page = page.replace(/<link[^>]*rel="modulepreload"[^>]*>/g, "");
 page = page.replace(/ crossorigin/g, "");
+await fs.mkdir(path.dirname(path.resolve(out)), { recursive: true });
 await fs.writeFile(out, page);
 
 const bytes = Buffer.byteLength(page);

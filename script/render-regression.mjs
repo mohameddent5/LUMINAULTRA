@@ -16,10 +16,15 @@ const PLATES = ["img0.png", "img1.png", "img2.png", "img3.png"];
 const OUT = "docs/regress";
 const TOL = 2.0; // mean absolute RGB difference out of 255 that still counts as the same picture
 const compare = process.argv.includes("--compare");
-const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/opt/google/chrome/chrome"].find((p) => p && existsSync(p));
+const onPath = (name) => (process.env.PATH || "").split(":").filter(Boolean).map((d) => d + "/" + name).find((p) => existsSync(p)) || null;
+const chrome = [process.env.CHROME, "/usr/bin/google-chrome", "/opt/google/chrome/chrome", onPath("google-chrome"), onPath("google-chrome-stable"), onPath("chromium"), onPath("chromium-browser")].find((p) => p && existsSync(p));
 if (!chrome) { console.log("render-regression: no Chrome found (set CHROME=...); skipped, NOT passed"); process.exit(process.env.CI ? 1 : 0); }
 
-if (!existsSync("dist/design.html")) execFileSync("node", ["script/build-design-single.mjs", "dist/design.html"], { stdio: "inherit" });
+if (!existsSync("dist/design.html")) {
+  try { execFileSync("node", ["script/build-design-single.mjs", "dist/design.html"], { stdio: "inherit" }); }
+  catch (e) { console.log("render-regression: the single-file design build failed, so there is nothing to render (its output is above)"); process.exit(1); }
+  if (!existsSync("dist/design.html")) { console.log("render-regression: the build reported success but dist/design.html is not there"); process.exit(1); }
+}
 mkdirSync(OUT, { recursive: true });
 const b = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox"] });
 const p = await b.newPage({ viewport: { width: 900, height: 1400 } });
@@ -44,8 +49,11 @@ async function diff(a, bb) {
 }
 
 for (const plate of PLATES) {
-  await p.goto("file://" + process.cwd() + "/dist/design.html", { waitUntil: "domcontentloaded" });
+  await p.goto("file://" + process.cwd() + "/dist/design.html", { waitUntil: "load" });
   await p.locator("input[type=file]").first().setInputFiles(process.cwd() + "/" + plate);
+  // wait for the page's own fonts before the shot, so a slower runner cannot photograph a half-drawn page; the page has no
+  // network dependency (the build inlines its CSS and scripts), so this is the only readiness signal it needs
+  await p.evaluate(() => (document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true)).catch(() => {});
   await p.waitForTimeout(9000);
   const shot = `${OUT}/${plate}`;
   const fresh = `${OUT}/.fresh-${plate}`;
