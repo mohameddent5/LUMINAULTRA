@@ -127,6 +127,24 @@ function incrementLabel(t: Tooth): string {
   return `${t.increment_mm > 0 ? "+" : ""}${t.increment_mm.toFixed(1)} mm${t.increment_flagged ? "*" : ""}`;
 }
 
+/** The exclusion set as he would say it: "1, 6, 7, 9", in column order. */
+function setSpoken(removed: number[]): string {
+  return removed
+    .slice()
+    .sort((a, b) => a - b)
+    .map((i) => i + 1)
+    .join(", ");
+}
+
+/** The same set as one short token he can paste into a message: "1,6,7,9". */
+function setCompact(removed: number[]): string {
+  return removed
+    .slice()
+    .sort((a, b) => a - b)
+    .map((i) => i + 1)
+    .join(",");
+}
+
 /**
  * Measure a frame the user loads, in the browser. The photograph is decoded into a canvas in this tab, read for the
  * clinician's strokes, and dropped: no upload, no server, no stored image. The search runs in a worker because the
@@ -156,6 +174,9 @@ function FramePanel({
   // the columns he has excluded, by index into frame.candidates. He decides which strokes are contacts; nothing here scores
   const [removed, setRemoved] = useState<number[]>([]);
   const [history, setHistory] = useState<number[][]>([]);
+  // the copy button says "Copied" only until the set changes, so it never claims a stale copy
+  const [copied, setCopied] = useState(false);
+  const setField = useRef<HTMLInputElement | null>(null);
   // one source for the two panels: the protocol panel reads the same frame and the same worker reply
   useEffect(() => {
     onState?.(frame, search, removed);
@@ -210,6 +231,33 @@ function FramePanel({
       frame.width,
     );
   }, [frame, history, startSearch]);
+
+  useEffect(() => setCopied(false), [removed]);
+
+  /**
+   * The exclusion set as one short token, so he can paste it into a message instead of typing numbers.
+   * A local file is not always a secure context, so the field is selected when the clipboard refuses.
+   */
+  const copySet = useCallback(async () => {
+    if (!frame) return;
+    const text = removed.length ? setCompact(removed) : "none";
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      return;
+    } catch {
+      // fall through to the field
+    }
+    const field = setField.current;
+    if (!field) return;
+    field.focus();
+    field.select();
+    try {
+      if (document.execCommand("copy")) setCopied(true);
+    } catch {
+      // the field is on screen and selected either way
+    }
+  }, [frame, removed]);
 
   async function onFile(file: File) {
     setSearch({ busy: false, reply: null, error: null });
@@ -321,24 +369,37 @@ function FramePanel({
               );
             })}
           </div>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <p className="text-xs text-white/60">
+          {/* His exclusion set, in the largest type on this panel: it has to survive a screenshot at half size. */}
+          <div className="mt-2 rounded border border-white/20 bg-black/40 px-3 py-2">
+            <p className="text-lg font-bold leading-tight text-white">
               {removed.length
-                ? `Left out: ${removed
-                    .slice()
-                    .sort((a, b) => a - b)
-                    .map((i) => i + 1)
-                    .join(", ")} of ${frame.candidates.length} columns.`
-                : `All ${frame.candidates.length} columns are in the search.`}
+                ? `Left out: ${setSpoken(removed)} of ${frame.candidates.length} columns.`
+                : `Left out: none of ${frame.candidates.length} columns.`}
             </p>
-            <button
-              type="button"
-              onClick={undoRemoval}
-              disabled={!history.length}
-              className="rounded border border-white/25 px-2 py-1 text-xs text-white/70 disabled:opacity-40"
-            >
-              Undo
-            </button>
+            <div className="mt-2 flex items-center gap-2">
+              <input
+                ref={setField}
+                readOnly
+                value={removed.length ? setCompact(removed) : "none"}
+                aria-label="exclusion set"
+                className="w-32 rounded border border-white/25 bg-black/40 px-2 py-1 font-mono text-sm text-white"
+              />
+              <button
+                type="button"
+                onClick={() => void copySet()}
+                className="rounded border border-white/30 px-2 py-1 text-xs text-white/80"
+              >
+                {copied ? "Copied" : "Copy set"}
+              </button>
+              <button
+                type="button"
+                onClick={undoRemoval}
+                disabled={!history.length}
+                className="rounded border border-white/25 px-2 py-1 text-xs text-white/70 disabled:opacity-40"
+              >
+                Undo
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
