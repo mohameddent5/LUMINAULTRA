@@ -2102,9 +2102,46 @@ export default function Studio() {
         </div>
 
         {/* STEP 1 */}
-        {!busy && msg && (step === 1 || step === 2) && (
-          <p role="alert" data-testid="notice" className="text-base text-amber-200 border border-amber-300/40 rounded-xl p-3 mb-3 whitespace-pre-wrap break-words">{msg}</p>
-        )}
+        {!busy && msg && (step === 1 || step === 2) && (() => {
+          // Mohamed's dead end: on a frame whose outlines are unusable, the first thing on screen was the pass log
+          // ("pass 1024x302: refused, only 1 tooth/teeth in the row (3 needed)" a dozen times) with the two sentences that
+          // help him below it. Same text, moved: the photo advice comes first at full size with Retake beside it, and the
+          // pass diagnostics fold behind Details, closed. Nothing is softened and nothing new is written.
+          const diag = /reading ended with no usable tooth row|pass \d+x\d+: refused/.test(msg);
+          if (!diag) return (
+            <p role="alert" data-testid="notice" className="text-base text-amber-200 border border-amber-300/40 rounded-xl p-3 mb-3 whitespace-pre-wrap break-words">{msg}</p>
+          );
+          const first = quality?.signals.find((x) => !x.ok);
+          const tip = first ? RETAKE_TIPS[lang][first.id] ?? first.note : null;
+          return (
+            <div role="alert" data-testid="no-design" className="rounded-xl border border-amber-300/40 p-3 mb-3 space-y-2">
+              <p className="text-base text-amber-200">
+                <span className="font-medium">No tooth outline could be read from this photo, so nothing here is measured.</span>{" "}
+                {tip ?? "Fill the frame with the upper front teeth: teeth slightly parted, both canines inside the picture, light from the front."}
+              </p>
+              <button
+                className={ghost}
+                data-testid="retake-from-refusal"
+                onClick={() => {
+                  runRef.current++;
+                  setBusy(false);
+                  setRefining(null);
+                  liveRef.current?.stop();
+                  stopCamera();
+                  setStep(1);
+                  setHasPhoto(false);
+                }}
+              >
+                <Prev className="w-5 h-5" aria-hidden />
+                {t.retake}
+              </button>
+              <details data-testid="read-details" className="text-xs opacity-70">
+                <summary className="cursor-pointer underline min-h-[44px] flex items-center">Details</summary>
+                <p className="whitespace-pre-wrap break-words">{msg}</p>
+              </details>
+            </div>
+          );
+        })()}
         {step === 0 && (
           <section className="space-y-5">
             <Hero lang={lang === "ar" ? "ar" : "en"} />
@@ -2236,9 +2273,42 @@ export default function Studio() {
             {designNote && !designNote.ok && engine && samOk && !refining && !quality && (
               <p role="status" className="text-base text-amber-200">Rough idea only: the photo checks did not all pass. Check the design by eye.</p>
             )}
-            {designNote && !designNote.ok && !engine && (
-              <p role="status" className="text-base text-amber-200">{`No design drawn: ${designNote.text}`}</p>
-            )}
+            {designNote && !designNote.ok && !engine && (() => {
+              // Mohamed's dead end: the read finishes, the outlines are unusable, and the first thing on screen was a wall
+              // of pass diagnostics with the two sentences that help him collapsed below it. Same text, moved: the photo
+              // advice (the wording the design step already uses) comes first at full size with Retake beside it, and the
+              // pass diagnostics fold away behind Details, closed.
+              const first = quality?.signals.find((x) => !x.ok);
+              const tip = first ? RETAKE_TIPS[lang][first.id] ?? first.note : null;
+              return (
+                <div role="status" data-testid="no-design" className="rounded-xl border border-amber-300/40 p-3 space-y-2">
+                  <p className="text-base text-amber-200">
+                    <span className="font-medium">No tooth outline could be read from this photo, so nothing here is measured.</span>{" "}
+                    {tip ?? "Fill the frame with the upper front teeth: teeth slightly parted, both canines inside the picture, light from the front."}
+                  </p>
+                  <button
+                    className={ghost}
+                    data-testid="retake-from-refusal"
+                    onClick={() => {
+                      runRef.current++;
+                      setBusy(false);
+                      setRefining(null);
+                      liveRef.current?.stop();
+                      stopCamera();
+                      setStep(1);
+                      setHasPhoto(false);
+                    }}
+                  >
+                    <Prev className="w-5 h-5" aria-hidden />
+                    {t.retake}
+                  </button>
+                  <details data-testid="read-details" className="text-xs opacity-70">
+                    <summary className="cursor-pointer underline min-h-[44px] flex items-center">Details</summary>
+                    <p className="whitespace-pre-wrap break-words">{designNote.text}</p>
+                  </details>
+                </div>
+              );
+            })()}
             {step === 2 && refining && (
               <section className={`${card} p-3`} data-testid="quick-look" role="status">
                 <canvas ref={quickCv} className="w-full h-auto rounded-xl" />
