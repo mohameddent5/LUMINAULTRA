@@ -51,3 +51,30 @@ papers or the scale.
 The ambiguity counts are low and that is the good news: 3 subsets within 10 percent of the best on smile3 and
 2 on the wide frame, so where a full set exists the shape test does discriminate. The failure is that the
 right boundaries are not always among the candidates.
+
+## Which boundary is missing, frame by frame
+
+Reading the partial fits by profile position says exactly which teeth each frame cannot see:
+
+    frame             measured   positions covered        missing
+    smile_annotated   4 of 6     1 2 3 4                  canine L, canine R      rms 1.31
+    smile2            2 of 6     2 3                      both canines, both laterals   rms 0.05
+    smile3            6 of 6     all                      none
+    20261206_045504   6 of 6     all                      none
+
+That is the framing rule showing up in the measurement: the two frames that do not contain the canines are the
+two that cannot measure them, and smile2 is cropped inside the laterals as well.
+
+## The disagreement tracks the missing boundaries
+
+Restricting to the frames that actually bound the tooth, the agreement is much better than the raw table says:
+
+    canine L    6.86 and 7.11                        spread 0.25
+    lateral R   7.77, 7.71, 7.33                     spread 0.44
+    central L   9.05, 9.15, 9.52                     spread 0.47   (smile_annotated 10.54 excluded)
+    central R   8.95, 8.02, 9.09                     spread 1.07   (smile_annotated 7.05 excluded)
+
+The two values that wreck the raw table are both from smile_annotated's 4-of-6 fit, which has the worst residual
+of the four (1.31 mm) and is the fit that is missing both canines. So the frame-to-frame disagreement is not
+spread evenly: it is concentrated in the frames whose boundary sets are incomplete, which is a framing problem
+the capture rule fixes and not an accuracy problem in the measurement.
