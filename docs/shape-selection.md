@@ -144,3 +144,31 @@ frames put it. The global shape fit chose the 8.02 boundary instead, because mov
 neighbouring intervals and costs more elsewhere in the score. So this is not his stroke placement on that
 boundary: it is the fit trading one tooth against the others. The fix is a local rule after the global fit, not
 a change to his hand.
+
+## The robust fit, and why it is not the fix on these frames
+
+A tooth that fits badly should not move the choice of another tooth, so three losses were tried on the same
+enumeration: plain least squares, trimmed (drop the worst single tooth residual), and Huber with delta 0.5 mm.
+Symmetry term unchanged, so only the residual treatment differs.
+
+    frame            loss     score   rms    k       central R   widths
+    smile3           plain    1.82    1.26   23.94   8.02        6.86 9.50 9.15 8.02 7.71 7.27
+    smile3           trim1    1.37    1.26   23.94   8.02        same subset
+    smile3           huber    0.96    1.26   23.94   8.02        same subset
+    wide frame       plain    0.74    0.45   19.63   9.09        7.11 6.90 9.52 9.09 7.33 8.00
+    wide frame       trim1    0.58    0.45   19.63   9.09        same subset
+    wide frame       huber    0.35    0.72   26.52   7.90        8.14 8.04 8.50 7.90 7.71 8.13
+
+Trimmed least squares changes nothing: the same subset wins on both frames. Huber changes the winner on the wide
+frame, but to a flat set (8.14 8.04 8.50 7.90 7.71 8.13) whose rms is worse, 0.72 against 0.45. With delta at
+0.5 mm the Huber loss rewards mediocrity: a flat profile has all residuals near the delta, so it beats a profile
+that is right on four teeth and wrong on one. Huber as configured is refused, not tuned.
+
+So the drag hypothesis is wrong on this frame, and the reason is in the candidate set rather than the weighting.
+On smile3 the best subset that puts a boundary near 9.2 mm from the central contact scores 2.27 against the
+chosen 1.82, and its widths are 7.07 9.79 6.88 9.25 8.78 7.04: taking the better central R forces central L to
+6.88 mm and lateral R to 8.78. No subset on that frame satisfies both centrals at once, which means a candidate
+boundary is missing near central L, not that the loss function is dragging teeth.
+
+Cross-frame information was not used anywhere in this: the choice on each frame is made from that frame's own
+candidates. The four-frame agreement stays what it is, a validation, never an input.
