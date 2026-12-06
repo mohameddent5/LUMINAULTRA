@@ -219,3 +219,11 @@ not evidence.
 
 Every candidate region on every frame that has one is refused, which is the honest state: no frame he has
 sent yet carries a mouth region this system can validate, and the refusal names the region and the reason.
+
+## Framing requirement: all six anteriors, both canine boundaries
+
+The measurement path reads the tooth boundaries from his strokes. It can only measure the teeth whose
+boundaries are in the frame, so a frame has to contain all six upper anteriors with both canine boundaries
+inside it, not cropped at the canines. On smile_annotated the seventh boundary sits past the last tooth, which
+is exactly the case this rule prevents. Check it the way the transport check is checked: if the outer edge of
+either canine is not visible with its contact, the frame is a display crop and not a measurement frame.
