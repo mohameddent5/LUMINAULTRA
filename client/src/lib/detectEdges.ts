@@ -247,7 +247,18 @@ export function detectBoundaries(
     .map((b) => ({ x0: b.x0 * step, x1: (b.x1 + 1) * step, y0: b.y0 * step, y1: (b.y1 + 1) * step, area: b.area * step * step }));
 
   if (blobs.length < 2) {
-    return emptyDetect("I could not find a row of crowns on this frame: nothing solid and bright sits where teeth would be.");
+    const maskCount = mask.reduce((a, v) => a + v, 0);
+    return {
+      teeth: [],
+      boundaries: [],
+      six: [],
+      weak: [],
+      unplaceable: [],
+      heightPx: NaN,
+      note: "I could not find a row of crowns on this frame: nothing solid and bright sits where teeth would be.",
+      maskSmall: { w: sw, h: sh, step, data: mask },
+      debug: { lCut: cCut, yCut: maskCount, blobs: 0, row: 0, mouth: [0, 0, 0, 0], gapDrops: [], innerDrops: [] },
+    };
   }
 
   // 3. the row: the largest group of crowns that share their height, then the largest run of them that are adjacent
@@ -434,14 +445,36 @@ export function detectBoundaries(
     return top < 0 ? 0 : (bot - top) * step;
   };
   const unplaceable: number[] = [];
+  // A crown that passes under the lip loses visible height at its outer end: the lip cuts across it and what is left of
+  // the enamel is a sliver. The test is inside one crown and against that crown's own middle, so it carries no constant
+  // and no camera scale: the outer quarter has to be shorter than BOTH of the two middle quarters. The strips stop at 2
+  // percent and 98 percent of the crown's own width, so a boundary column cannot decide it.
+  const quarterHeights = (t: { x0: number; x1: number; y0: number; y1: number }): number[] => {
+    const w = t.x1 - t.x0;
+    const band = (a: number, b: number): number => {
+      const vals: number[] = [];
+      for (let x = Math.ceil(a); x <= b; x += 1) {
+        const h = colHeight(x, t.y0, t.y1);
+        if (Number.isFinite(h)) vals.push(h);
+      }
+      return median(vals);
+    };
+    return [
+      band(t.x0 + 0.02 * w, t.x0 + 0.25 * w),
+      band(t.x0 + 0.25 * w, t.x0 + 0.5 * w),
+      band(t.x0 + 0.5 * w, t.x0 + 0.75 * w),
+      band(t.x0 + 0.75 * w, t.x0 + 0.98 * w),
+    ];
+  };
+  // outer end, then the two middle quarters: the outer one has to be shorter than both of them
+  const underLip = (outer: number, a: number, b: number): boolean =>
+    Number.isFinite(outer) && Number.isFinite(a) && Number.isFinite(b) && outer < Math.min(a, b);
   const firstCrown = row2[0];
   const lastCrown = row2[row2.length - 1];
-  if (colHeight(firstCrown.x0 + 2, firstCrown.y0, firstCrown.y1) < colHeight(firstCrown.x1 - 2, firstCrown.y0, firstCrown.y1)) {
-    unplaceable.push(bounds[0]);
-  }
-  if (colHeight(lastCrown.x1 - 2, lastCrown.y0, lastCrown.y1) < colHeight(lastCrown.x0 + 2, lastCrown.y0, lastCrown.y1)) {
-    unplaceable.push(bounds[bounds.length - 1]);
-  }
+  const hFirst = quarterHeights(firstCrown);
+  const hLast = quarterHeights(lastCrown);
+  if (underLip(hFirst[0], hFirst[1], hFirst[2])) unplaceable.push(bounds[0]);
+  if (underLip(hLast[3], hLast[2], hLast[1])) unplaceable.push(bounds[bounds.length - 1]);
   return {
     teeth: teethOf(bounds),
     boundaries: bounds,

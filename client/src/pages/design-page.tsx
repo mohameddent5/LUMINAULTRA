@@ -108,6 +108,7 @@ const CURATED_ONLY = typeof __CURATED_ONLY__ !== "undefined" && __CURATED_ONLY__
 const SIX = ["canine", "lateral", "central", "central", "lateral", "canine"] as const;
 /** the live path must name the side: two rows reading "canine" cannot be told apart */
 const toothLabel = (i: number) => `${SIX[i]} ${i < 3 ? "L" : "R"}`;
+const sentenceCase = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** What the browser read off a frame the user loaded: numbers only, the pixels are discarded with the canvas. */
 type LoadedFrame = {
@@ -316,13 +317,19 @@ function FramePanel({
   // the ends of the enamel row are where the teeth pass under the lip: a fit that rests on one is not placeable
   const unplaceable = frame?.fromDetect ? frame.detect.unplaceable : [];
   const blocked = best ? best.boundaries.filter((b) => unplaceable.includes(b)) : [];
+  // a tooth is unknown when either of the two contacts that bound it is unplaceable: no width, no range, no proposal
+  const unknownIdx = best
+    ? best.mm.map((_, i) => i).filter((i) => unplaceable.includes(best.boundaries[i]) || unplaceable.includes(best.boundaries[i + 1]))
+    : [];
   // the same scored arrangements, read across instead of picked: no second search and no re-scoring
   const spread = search.reply?.spread ?? null;
   const unpinned = best && spread && spread.n ? spread.span.map((v, i) => (v > AGREEMENT_MAX_MM ? i : -1)).filter((i) => i >= 0) : [];
   // only the two outermost boundaries can be a lower bound, and each is tested on its outer side: the arch ends there
   const lower = useMemo(() => lowerBoundsOf(frame, best), [best, frame]);
 
-  const measurableIdx = best ? best.mm.map((_, i) => i).filter((i) => !lower[i]) : [];
+  // a tooth whose bounding contact is under the lip has no width at all, so it is not measurable and not a minimum
+  const lowerIdx = best ? best.mm.map((_, i) => i).filter((i) => lower[i] && !unknownIdx.includes(i)) : [];
+  const measurableIdx = best ? best.mm.map((_, i) => i).filter((i) => !lower[i] && !unknownIdx.includes(i)) : [];
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
 
   return (
@@ -331,6 +338,46 @@ function FramePanel({
       <p className="mt-1 text-xs text-white/50">
         The photograph is read in this tab and dropped. Nothing is uploaded and nothing is stored.
       </p>
+      {/* The capture guide: four lines in his words and one drawn diagram, sized to be read at 390 px without scrolling
+          sideways. It says what to do before the photograph exists, which is the only place the refusal can be avoided. */}
+      <div className="mt-3 rounded border border-white/20 bg-black/30 p-3">
+        <div className="flex flex-wrap items-center gap-4">
+          <svg viewBox="0 0 260 118" className="h-[104px] w-[204px] shrink-0" role="img" aria-label="A frame with the two canines inside it">
+            <rect x="10" y="4" width="240" height="110" rx="4" fill="none" stroke="rgba(255,255,255,0.45)" strokeDasharray="6 5" />
+            <text x="130" y="17" textAnchor="middle" fontSize="9" fill="rgba(255,255,255,0.55)">the frame</text>
+            {[
+              { x: 32, w: 32, canine: true },
+              { x: 64, w: 28 },
+              { x: 92, w: 38 },
+              { x: 130, w: 38 },
+              { x: 168, w: 28 },
+              { x: 196, w: 32, canine: true },
+            ].map((t, i) => (
+              <rect
+                key={i}
+                x={t.x}
+                y={42}
+                width={t.w}
+                height={46}
+                rx={2}
+                fill={t.canine ? "rgba(251,191,36,0.22)" : "rgba(255,255,255,0.14)"}
+                stroke={t.canine ? "rgba(251,191,36,0.95)" : "rgba(255,255,255,0.5)"}
+                strokeWidth={t.canine ? 1.6 : 1}
+              />
+            ))}
+            <path d="M30 88 Q130 108 230 88" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
+            <path d="M34 38 Q130 24 226 38" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
+          </svg>
+          <ol className="min-w-[180px] flex-1 space-y-1 text-sm font-medium leading-snug text-white/90">
+            <li>One frame, at mouth height.</li>
+            <li>Both canines inside the frame.</li>
+            <li>Teeth slightly parted.</li>
+            <li>Fill the frame with the teeth.</li>
+          </ol>
+        </div>
+        <p className="mt-2 text-xs text-white/60">Amber is the two canines: both must be inside the frame.</p>
+      </div>
+
       <label className="mt-2 inline-block cursor-pointer rounded border border-white/25 px-2 py-1 text-xs text-white/80">
         Load a frame
         <input
@@ -456,7 +503,8 @@ function FramePanel({
             {frame.detect.unplaceable.length
               ? `${frame.detect.unplaceable.length === 1 ? "The dashed yellow line is" : "The two dashed yellow lines are"} where the enamel tapers away under the lip: ${frame.detect.unplaceable.length === 1 ? "that is not a contact" : "those are not contacts"} I can place.`
               : "No line here is under the lip."}{" "}
-            The photograph is read in this tab and dropped.
+            The check reads the visible height of the outermost crown on each side, so where bright lip runs into the
+            enamel an end that is under the lip can read as placeable. The photograph is read in this tab and dropped.
           </p>
         </div>
       ) : null}
@@ -608,29 +656,20 @@ function FramePanel({
         </div>
       ) : null}
 
-      {best && blocked.length ? (
-        <div className="mt-3">
-          <p className="text-lg font-semibold text-amber-300">No arrangement can be placed on this frame</p>
-          <p className="mt-1 text-sm text-amber-200">
-            The arrangement that fits rests on the outer edge of the smile
-            {blocked.length === 2 ? " on both sides" : ""}, where the enamel tapers away under the lip. That edge is not
-            a contact I can place, so the canine width it would give is not measured, no range is printed and nothing is
-            proposed for that tooth. Everything else on the frame still holds; this one boundary is the reason the
-            answer stops here.
-          </p>
-        </div>
-      ) : null}
-
-      {best && !blocked.length ? (
+      {best ? (
         <>
+          {/* What it measured, then what it could not, in that order: a partial answer, never a failure heading. */}
           <p className="mt-3 text-lg font-semibold">
-            {inRange} of {measurableIdx.length} measurable widths inside the published ranges
-            {lower.some(Boolean)
-              ? `, ${lower.filter(Boolean).length} printed as a minimum (${lower
-                  .map((lb, i) => (lb ? toothLabel(i) : null))
-                  .filter(Boolean)
-                  .join(", ")})`
+            {unknownIdx.length
+              ? `Measured ${6 - unknownIdx.length} of 6 teeth on this frame. ${unknownIdx
+                  .map((i) => sentenceCase(toothLabel(i)))
+                  .join(" and ")} cannot be placed: the contact that bounds ${unknownIdx.length === 1 ? "it sits" : "them sits"} under the lip. `
               : ""}
+            {`${inRange} of ${measurableIdx.length} ${unknownIdx.length ? "measured" : "measurable"} widths sit inside the published ranges`}
+            {lowerIdx.length
+              ? `, ${lowerIdx.length} printed as a minimum (${lowerIdx.map((i) => toothLabel(i)).join(", ")})`
+              : ""}
+            .
           </p>
           {/* The arrangement is the headline, not a footnote: with the scale free, several assignments fit the
               published profile on one frame, so the ratios below are one candidate and not a finding. */}
@@ -647,12 +686,20 @@ function FramePanel({
           <ProportionList
             curated={false}
             items={proportionsToCentral(
-              best.mm.map((mm, i) => ({ name: `${SIX[i]} ${i < 3 ? "L" : "R"}`, width_mm: mm, lower_bound: lower[i] })),
+              best.mm
+                .map((mm, i) => ({ name: toothLabel(i), width_mm: mm, lower_bound: lower[i] ?? false, unknown: unknownIdx.includes(i) }))
+                .filter((t) => !t.unknown),
             )}
           />
           <p className="mt-1 text-xs text-white/60">
             Ratios to the central on the same side, so the scale cancels and nothing here is fitted.
           </p>
+          {unknownIdx.length ? (
+            <p className="mt-1 text-xs text-amber-200">
+              The ratio for {unknownIdx.map((i) => toothLabel(i)).join(" and ")} is not printed: it rests on
+              a contact under the lip, so there is no width to divide.
+            </p>
+          ) : null}
           <p className="mt-2 text-xs text-white/50">
             k {best.k.toFixed(2)} px/mm, fit residual {best.rms.toFixed(2)} mm, {search.reply?.subsets.toLocaleString()}{" "}
             arrangements scored, {search.reply?.stats.branches.toLocaleString()} branches in{" "}
@@ -675,9 +722,9 @@ function FramePanel({
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
                     <td className="border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
-                      {mm.toFixed(2)}
-                      {lb ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
-                      {spread && spread.n && spread.min[i] !== undefined ? (
+                      {unknownIdx.includes(i) ? <span className="text-white/40">unknown</span> : mm.toFixed(2)}
+                      {lb && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+                      {spread && spread.n && spread.min[i] !== undefined && !unknownIdx.includes(i) ? (
                         <span className="block text-xs text-white/45">
                           {spread.min[i].toFixed(2)} to {spread.max[i].toFixed(2)}
                           {spread.span[i] > AGREEMENT_MAX_MM ? <span className="text-amber-300"> cannot pin</span> : null}
@@ -686,7 +733,9 @@ function FramePanel({
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
                     <td className="border-b border-white/10 py-1 tabular-nums">
-                      {lb || margin === null ? (
+                      {unknownIdx.includes(i) ? (
+                        <span className="text-white/40">under the lip</span>
+                      ) : lb || margin === null ? (
                         <span className="text-white/40">none</span>
                       ) : (
                         `${margin > 0 ? "+" : margin < 0 ? "-" : ""}${Math.abs(margin).toFixed(2)}`
@@ -954,6 +1003,10 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
   // the ends of the enamel row are where the teeth pass under the lip: a fit that rests on one is not placeable
   const unplaceable = frame?.fromDetect ? frame.detect.unplaceable : [];
   const blocked = best ? best.boundaries.filter((b) => unplaceable.includes(b)) : [];
+  // a tooth is unknown when either of the two contacts that bound it is unplaceable: no width, no range, no proposal
+  const unknownIdx = best
+    ? best.mm.map((_, i) => i).filter((i) => unplaceable.includes(best.boundaries[i]) || unplaceable.includes(best.boundaries[i + 1]))
+    : [];
   const lower = useMemo(() => lowerBoundsOf(frame, best), [frame, best]);
 
   // the ratios on the same frame, so a width proposal can be checked against the scale-free number beside it
@@ -968,15 +1021,18 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
 
   const rows = best
     ? SIX.map((cls, i) => {
-        const gate = withholdReason(i, props, nArr);
+        const isUnknown = unknownIdx.includes(i);
+        const gate = isUnknown ? "unknown" : withholdReason(i, props, nArr);
         const band = RANGES[cls];
-        const width = proposalText(best.mm[i], band, lower[i] ?? false);
+        const width = isUnknown ? "unknown" : proposalText(best.mm[i], band, lower[i] ?? false);
         // the gates withhold a PROPOSAL: a tooth with nothing to propose keeps its own sentence, and the ratio above
         // already flags the disagreement
         const wouldPropose = width.startsWith("narrow") || width.startsWith("widen");
         const held = wouldPropose ? gate : null;
         const text =
-          held === "ratio"
+          isUnknown
+            ? "unknown: the contact that bounds this tooth is under the lip, so no width and no proposal"
+            : held === "ratio"
             ? "no proposal: the width and the ratio on this side disagree, a boundary may be misassigned"
             : held === "single"
               ? "no proposal: a single arrangement gives nothing to compare against"
@@ -984,8 +1040,8 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
         return {
           name: `${cls} ${i < 3 ? "L" : "R"}`,
           cls,
-          measured: best.mm[i],
-          lower: lower[i] ?? false,
+          measured: isUnknown ? null : best.mm[i],
+          lower: isUnknown ? false : lower[i] ?? false,
           band,
           text,
           gate: held,
@@ -1033,8 +1089,11 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
             {nProposed === 0
               ? "No tooth is proposed for change."
               : `${nProposed} ${nProposed === 1 ? "tooth is" : "teeth are"} proposed for change.`}{" "}
-            {nInside} of {rows.length} measured widths sit inside their published band
+            {nInside} of {rows.filter((r) => r.measured !== null).length} measured widths sit inside their published band
             {nMinimum ? `, and ${nMinimum} is a minimum` : ""}.
+            {unknownIdx.length
+              ? ` ${unknownIdx.length} of 6 cannot be placed: the contact that bounds ${unknownIdx.length === 1 ? "it sits" : "them sits"} under the lip, so ${unknownIdx.length === 1 ? "that tooth gets" : "those teeth get"} no width and no proposal.`
+              : ""}
             {nArr <= 1
               ? " No proposal is made anywhere on this frame: one arrangement was scored, so there is nothing to compare the widths against."
               : ""}
@@ -1054,7 +1113,7 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
                 <tr key={r.name}>
                   <td className="border-b border-white/10 py-1 pr-2">{r.name}</td>
                   <td className="border-b border-white/10 py-1 pr-2">
-                    {r.measured.toFixed(2)}
+                    {r.measured === null ? <span className="text-white/40">unknown</span> : r.measured.toFixed(2)}
                     {r.lower ? <span className="ml-1 text-amber-300">or more</span> : null}
                   </td>
                   <td className="border-b border-white/10 py-1 pr-2 text-white/60">
@@ -1062,7 +1121,13 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
                   </td>
                   <td
                     className={`border-b border-white/10 py-1 ${
-                      r.text.startsWith("no proposal") ? "text-amber-300" : r.text === "no change proposed" ? "text-white/55" : "text-emerald-200"
+                      r.text.startsWith("unknown")
+                        ? "text-amber-200"
+                        : r.text.startsWith("no proposal")
+                          ? "text-amber-300"
+                          : r.text === "no change proposed"
+                            ? "text-white/55"
+                            : "text-emerald-200"
                     }`}
                   >
                     {r.text}

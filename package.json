@@ -57,7 +57,8 @@
     "test:panel": "tsx script/test-panel.ts",
     "test:designpage": "tsx script/test-design-page.ts",
     "test:shapeselect": "tsx script/test-shape-select.ts",
-    "test:framestrokes": "tsx script/test-frame-strokes.ts"
+    "test:framestrokes": "tsx script/test-frame-strokes.ts",
+    "test:detect": "tsx script/test-detect.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
