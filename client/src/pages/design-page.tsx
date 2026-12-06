@@ -9,6 +9,7 @@ import {
   proportionsToCentral,
   proposalText,
   PROFILE,
+  withholdReason,
   RANGES,
   type Proportion,
   type Subset,
@@ -368,8 +369,12 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
           {/* The arrangement is the headline, not a footnote: with the scale free, several assignments fit the
               published profile on one frame, so the ratios below are one candidate and not a finding. */}
           <p className="mt-2 text-sm text-white/80">
-            {search.reply?.subsets.toLocaleString()} arrangements of these candidates fit the published profile for this
-            frame at its own scale, so the assignment is not unique: the ratios below are one of them, not a finding.
+            {(search.reply?.subsets ?? 0).toLocaleString()}{" "}
+            {(search.reply?.subsets ?? 0) === 1 ? "arrangement" : "arrangements"} of these candidates fit the published
+            profile for this frame at its own scale
+            {(search.reply?.subsets ?? 0) === 1
+              ? ". One arrangement fitting is not the same as that arrangement being right: the ratios below rest on it alone."
+              : ", so the assignment is not unique: the ratios below are one of them, not a finding."}
           </p>
           {/* the same scale-free check the fixture view leads with, computed from this frame's own selection. The stroke
               distances and the clinical tag stay off these rows: both are curated evidence about one specific frame. */}
@@ -429,13 +434,16 @@ function FramePanel({ onState }: { onState?: (frame: LoadedFrame | null, search:
           {spread && spread.n ? (
             <p className="mt-2 text-xs text-white/60">
               The second line in each measured cell is the low and high width for that tooth across the{" "}
-              {spread.n.toLocaleString()} arrangements this search scored, next to the one arrangement above. Nothing here
-              was searched again or re-scored: it is the same scored set, read across instead of picked.{" "}
-              {unpinned.length
-                ? `${unpinned.length} of 6 cannot be pinned by this frame: ${unpinned
-                    .map((i) => `${toothLabel(i)} moves ${spread.span[i].toFixed(2)} mm`)
-                    .join(", ")}, each above the ${AGREEMENT_MAX_MM} mm our own frames agree to.`
-                : `All six move by less than the ${AGREEMENT_MAX_MM} mm our own frames agree to, so this frame pins them.`}{" "}
+              {spread.n.toLocaleString()} {spread.n === 1 ? "arrangement" : "arrangements"} this search scored, next to
+              the one arrangement above. Nothing here was searched again or re-scored: it is the same scored set, read
+              across instead of picked.{" "}
+              {spread.n === 1
+                ? "Only one arrangement was scored, so every span is zero by construction: that says nothing about whether this frame pins a tooth, and the page does not claim it does."
+                : unpinned.length
+                  ? `${unpinned.length} of 6 cannot be pinned by this frame: ${unpinned
+                      .map((i) => `${toothLabel(i)} moves ${spread.span[i].toFixed(2)} mm`)
+                      .join(", ")}, each above the ${AGREEMENT_MAX_MM} mm our own frames agree to.`
+                  : `All six move by less than the ${AGREEMENT_MAX_MM} mm our own frames agree to, so this frame pins them.`}{" "}
               A spread across arrangements is the frame's inability to choose between assignments. It is not a
               confidence interval and it is not a published tolerance.
             </p>
@@ -532,8 +540,10 @@ function CaptureProtocol({ frame, search }: { frame: LoadedFrame | null; search:
           </p>
           <p className="mt-1 text-xs text-white/50">
             {cov.candidates} candidate columns were read from the strokes; the assignment used seven of them. Coverage
-            says the teeth are in the frame. It does not say the assignment is unique - the search above found several
-            that fit.
+            says the teeth are in the frame. It does not say the assignment is unique: the search above scored{" "}
+            {(search.reply?.subsets ?? 0).toLocaleString()}{" "}
+            {(search.reply?.subsets ?? 0) === 1 ? "arrangement" : "arrangements"} on this frame
+            {(search.reply?.subsets ?? 0) === 1 ? ", and one is not a choice." : "."}
           </p>
         </div>
       ) : null}
@@ -661,20 +671,49 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
   const best = search.reply?.best ?? null;
   const lower = useMemo(() => lowerBoundsOf(frame, best), [frame, best]);
 
+  // the ratios on the same frame, so a width proposal can be checked against the scale-free number beside it
+  const props = useMemo(
+    () =>
+      best
+        ? proportionsToCentral(best.mm.map((mm, i) => ({ name: `${SIX[i]} ${i < 3 ? "L" : "R"}`, width_mm: mm, lower_bound: lower[i] ?? false })))
+        : [],
+    [best, lower],
+  );
+  const nArr = search.reply?.subsets ?? 0;
+
   const rows = best
-    ? SIX.map((cls, i) => ({
-        name: `${cls} ${i < 3 ? "L" : "R"}`,
-        cls,
-        measured: best.mm[i],
-        lower: lower[i] ?? false,
-        band: RANGES[cls],
-        text: proposalText(best.mm[i], RANGES[cls], lower[i] ?? false),
-      }))
+    ? SIX.map((cls, i) => {
+        const gate = withholdReason(i, props, nArr);
+        const band = RANGES[cls];
+        const width = proposalText(best.mm[i], band, lower[i] ?? false);
+        // the gates withhold a PROPOSAL: a tooth with nothing to propose keeps its own sentence, and the ratio above
+        // already flags the disagreement
+        const wouldPropose = width.startsWith("narrow") || width.startsWith("widen");
+        const held = wouldPropose ? gate : null;
+        const text =
+          held === "ratio"
+            ? "no proposal: the width and the ratio on this side disagree, a boundary may be misassigned"
+            : held === "single"
+              ? "no proposal: a single arrangement gives nothing to compare against"
+              : width;
+        return {
+          name: `${cls} ${i < 3 ? "L" : "R"}`,
+          cls,
+          measured: best.mm[i],
+          lower: lower[i] ?? false,
+          band,
+          text,
+          gate: held,
+          widthWouldHaveBeen: width,
+        };
+      })
     : [];
+  const withheldRatio = rows.filter((r) => r.gate === "ratio");
+  const withheldSingle = rows.filter((r) => r.gate === "single");
 
   const nProposed = rows.filter((r) => r.text.startsWith("narrow") || r.text.startsWith("widen")).length;
   const nMinimum = rows.filter((r) => r.lower).length;
-  const nInside = rows.filter((r) => !r.lower && r.text === "no change proposed").length;
+  const nInside = rows.filter((r) => !r.lower && r.widthWouldHaveBeen === "no change proposed").length;
 
   return (
     <section className="mb-6 rounded border border-white/15 p-3">
@@ -711,6 +750,9 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
               : `${nProposed} ${nProposed === 1 ? "tooth is" : "teeth are"} proposed for change.`}{" "}
             {nInside} of {rows.length} measured widths sit inside their published band
             {nMinimum ? `, and ${nMinimum} is a minimum` : ""}.
+            {nArr <= 1
+              ? " No proposal is made anywhere on this frame: one arrangement was scored, so there is nothing to compare the widths against."
+              : ""}
           </p>
 
           <table className="mt-2 w-full text-xs">
@@ -749,7 +791,15 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
             A change is proposed only where the measured width falls outside the published band by more than the{" "}
             {AGREEMENT_MAX_MM} mm our own frames agree to on the same mouth. Inside the band there is nothing to propose:
             the published mean is a reference, not a target. A proposal that moves every tooth carries no judgement.
+
           </p>
+          {withheldRatio.length ? (
+            <p className="mt-1 text-sm text-amber-200">
+              Withheld here: {withheldRatio.map((r) => r.name).join(", ")}. The width on {withheldRatio.length === 1 ? "that tooth" : "those teeth"} says
+              one thing and the ratio on the same side another, so a width proposal would contradict the ratio printed
+              above it. A boundary may be misassigned, and the ratio is the number the fit did not choose.
+            </p>
+          ) : null}
 
           <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-white/50">
             Where each printed number comes from

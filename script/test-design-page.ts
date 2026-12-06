@@ -6,7 +6,14 @@
  * It reads shared/design-page-wide-frame.json, the same file the app view imports.
  */
 import { readFileSync } from "node:fs";
-import { AGREEMENT_MAX_MM, proposalText, proportionsToCentral, spreadOf } from "../client/src/lib/shapeSelect";
+import {
+  AGREEMENT_MAX_MM,
+  proposalText,
+  proportionsToCentral,
+  SD_CLINICAL_CUT,
+  spreadOf,
+  withholdReason,
+} from "../client/src/lib/shapeSelect";
 import { resolve } from "node:path";
 
 type Tooth = {
@@ -170,6 +177,32 @@ if (sp.max.join() !== "7.4,7,9.5,9.4,7.5,8.2") fail.push(`spread: max ${sp.max.j
 if (Math.abs(sp.span[2] - 0.2) > 1e-9) fail.push(`spread: central L span ${sp.span[2]} is not 0.2`);
 if (spreadOf([]).n !== 0) fail.push("spread of no arrangements must be n 0, not a fabricated range");
 if (spreadOf([mk([7, 7, 7, 7, 7, 7])]).span.some((v) => v !== 0)) fail.push("one arrangement must give a zero span");
+
+
+// the two withholding gates: a width proposal may not sit on a tooth whose own ratio says the boundary is suspect
+const prop = (name: string, sdThai: number, sdKorean: number) => ({
+  name,
+  ratio: 1,
+  mean: 1,
+  sd: 0.06,
+  sdDistance: sdThai,
+  koreanMean: 1,
+  koreanSd: 0.06,
+  koreanSdDistance: sdKorean,
+  lowerBound: false,
+});
+const propsQuiet = [prop("lateral L / central L", 0.5, -0.4), prop("canine L / lateral L", 1.0, 1.0)];
+if (withholdReason(1, propsQuiet, 5) !== null) fail.push("a quiet ratio on both bands must not withhold a proposal");
+if (withholdReason(0, propsQuiet, 5) !== null) fail.push("the canine row must read the canine to lateral ratio, not the lateral one");
+const propsLoud = [prop("lateral L / central L", 7.9, 8.2), prop("canine L / lateral L", 2.4, 3.0)];
+if (withholdReason(1, propsLoud, 5) !== "ratio") fail.push("a ratio outside both bands by the clinical cut must withhold");
+if (withholdReason(2, propsLoud, 5) !== "ratio") fail.push("the central must inherit the ratio on its own side");
+if (withholdReason(4, propsLoud, 5) !== null) fail.push("the loud ratio on the left must not withhold a right-side tooth");
+const propsHalf = [prop("lateral L / central L", 2.4, 0.5), prop("canine L / lateral L", 0.5, 2.4)];
+if (withholdReason(1, propsHalf, 5) !== null) fail.push("outside ONE band is not outside both: that must not withhold");
+if (withholdReason(1, propsQuiet, 1) !== "single") fail.push("a single arrangement must withhold every proposal");
+if (SD_CLINICAL_CUT !== 1.8) fail.push(`the clinical cut ${SD_CLINICAL_CUT} is not the 1.8 SD the curated rows carry`);
+if (!(1.79 < SD_CLINICAL_CUT && SD_CLINICAL_CUT <= 1.81)) fail.push("the clinical cut is not at the curated rows' distance");
 
 // this file pushed failures and then printed ok without ever reading them: a green run proved nothing
 if (fail.length) {

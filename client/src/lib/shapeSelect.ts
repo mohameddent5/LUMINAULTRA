@@ -152,6 +152,38 @@ export function spreadOf(subsets: readonly Subset[]): Spread {
   return { n, min, max, span: min.map((lo, i) => max[i] - lo) };
 }
 
+/**
+ * The SD distance at which the curated rows carry their "check clinically" tag. The curated tag itself is applied per
+ * class, so the only number the page's own rows supply is the smallest distance on a tagged row: canine L, 1.8 SD.
+ */
+export const SD_CLINICAL_CUT = 1.8;
+
+/** The ratio on a tooth's own side that involves that tooth: canine to lateral for a canine, lateral to central otherwise. */
+export function adjacentRatio(toothIndex: number, proportions: readonly Proportion[]): Proportion | null {
+  const side = toothIndex < 3 ? "L" : "R";
+  const cls = ["canine", "lateral", "central", "central", "lateral", "canine"][toothIndex];
+  const name = cls === "canine" ? `canine ${side} / lateral ${side}` : `lateral ${side} / central ${side}`;
+  return proportions.find((p) => p.name === name) ?? null;
+}
+
+export type WithholdReason = "ratio" | "single";
+
+/**
+ * Why a width proposal is withheld on one tooth, or null when it is not. Two gates, both from thresholds already on the
+ * page: the ratio on that side sits outside BOTH published bands by at least the clinical cut, or only one arrangement
+ * was scored, so there is nothing to compare a width against.
+ */
+export function withholdReason(
+  toothIndex: number,
+  proportions: readonly Proportion[],
+  nArrangements: number,
+): WithholdReason | null {
+  const p = adjacentRatio(toothIndex, proportions);
+  if (p && Math.abs(p.sdDistance) >= SD_CLINICAL_CUT && Math.abs(p.koreanSdDistance) >= SD_CLINICAL_CUT) return "ratio";
+  if (nArrangements <= 1) return "single";
+  return null;
+}
+
 /** How far our own frames disagree on the same mouth (0.25 to 1.07 mm): a difference below this the method cannot call. */
 export const AGREEMENT_MAX_MM = 1.07;
 
