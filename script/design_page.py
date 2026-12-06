@@ -233,10 +233,18 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
                 "height over width: not testable from a photograph. His cyan is the free gingival margin, 0.8-1.2 mm "
                 "coronal to the cervical margin the papers measure from, so a height read off it is short by about a "
                 "millimetre. What IS testable photogrammetrically is width and the incisal curve.")
-    H = bA.height + PH + 6 + bB.height + PH + 6 + bC.height + 46
+    # The result first, in the largest type on the page: the measurement is the finding and the caveats are how it
+    # is allowed to be trusted, so the caveats come second.
+    res = ("%d of %d measurable widths inside the published ranges, %d printed as a minimum (%s)"
+           % (n_in, 6 - n_lb, n_lb, ", ".join(NAMES[i] for i in range(6) if lower_bound[i])))
+    fr = font(31)
+    bR = Image.new("RGB", (W, 52), (0, 0, 0))
+    dr = ImageDraw.Draw(bR)
+    dr.text((10, 8), res, font=fr, fill=(255, 255, 255))
+    H = bR.height + bA.height + PH + 6 + bB.height + PH + 6 + bC.height + 46
     page = Image.new("RGB", (W, H), (12, 12, 12))
     y = 0
-    for part in (bA, A, None, bB, B, None, bC):
+    for part in (bR, bA, A, None, bB, B, None, bC):
         if part is None:
             y += 6; continue
         page.paste(part, (0, y)); y += part.height

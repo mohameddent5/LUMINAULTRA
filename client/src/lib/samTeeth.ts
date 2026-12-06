@@ -983,7 +983,7 @@ function splitWithBand(a: SamTeeth, b: SamTeeth, by: number): SamTeeth {
     if (!r) box.set(L, { x0: x, x1: x, y0: y, y1: y });
     else { if (x < r.x0) r.x0 = x; if (x > r.x1) r.x1 = x; if (y < r.y0) r.y0 = y; if (y > r.y1) r.y1 = y; }
   }
-  const order = [...box.entries()].filter(([, r]) => r.x1 - r.x0 >= 0.12 * medW).sort((p, q) => p[1].x0 - q[1].x0);
+  const order = Array.from(box.entries()).filter(([, r]) => r.x1 - r.x0 >= 0.12 * medW).sort((p, q) => p[1].x0 - q[1].x0);
   const remap = new Map<number, number>();
   order.forEach(([L], i) => remap.set(L, i + 1));
   for (let p = 0; p < labels.length; p++) { const L = labels[p]; if (!L) continue; labels[p] = remap.get(L) || 0; }

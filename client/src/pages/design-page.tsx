@@ -51,15 +51,14 @@ export default function DesignPage() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 text-white/90">
       <header className="mb-4">
-        <h1 className="text-lg font-semibold">Design page</h1>
-        <p className="text-sm text-white/60">{spec.frame_label}</p>
-        <p className="mt-1 text-sm">
-          {inRange} of {measurable.length} measurable widths inside the papers' ranges
+        {/* the result first, in the largest type: the measurement is the finding, the caveats follow it */}
+        <p className="text-2xl font-semibold leading-tight">
+          {inRange} of {measurable.length} measurable widths inside the published ranges
           {lowerBounds.length
-            ? `, ${lowerBounds.length} printed as a lower bound (${lowerBounds.map((t) => t.name).join(", ")})`
+            ? `, ${lowerBounds.length} printed as a minimum (${lowerBounds.map((t) => t.name).join(", ")})`
             : ""}
-          .
         </p>
+        <p className="mt-1 text-sm text-white/60">{spec.frame_label}</p>
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
