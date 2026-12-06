@@ -18,6 +18,7 @@ import fs from "node:fs/promises";
 
 const root = process.cwd();
 const out = process.argv[2] || "/downloads/design.html";
+const curatedOnly = process.argv.includes("--no-loader");
 const tmp = "/tmp/design-single";
 
 const workerSrc = await esbuild({
@@ -49,6 +50,7 @@ await viteBuild({
   base: "./",
   define: {
     __SHAPE_WORKER_SRC__: JSON.stringify(workerCode),
+    __CURATED_ONLY__: JSON.stringify(curatedOnly),
     __BUILD_ID__: JSON.stringify("design-single"),
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
@@ -96,6 +98,7 @@ page = page.replace(/ crossorigin/g, "");
 await fs.writeFile(out, page);
 
 const bytes = Buffer.byteLength(page);
+console.log(`mode: ${curatedOnly ? "curated only, no loader" : "with the frame loader"}`);
 console.log(`wrote ${out}  ${(bytes / 1024 / 1024).toFixed(2)} MB  (${bytes} bytes)`);
 console.log("worker bundle", (Buffer.byteLength(workerCode) / 1024).toFixed(1), "kB");
 const leftovers = [...page.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith("data:") && !u.startsWith("#"));

@@ -33,7 +33,7 @@ const support = JSON.parse(supportRaw) as {
  * One ratio per row, two lines each: the pair and the ratio, then the published band and both SD distances under it.
  * Four columns of numbers do not fit at 390 px, and a reader needs to know which band each distance is against.
  */
-function ProportionList({ items }: { items: Proportion[] }) {
+function ProportionList({ items, curated = true }: { items: Proportion[]; curated?: boolean }) {
   return (
     <div className="mt-2">
       {items.map((p) => {
@@ -54,8 +54,8 @@ function ProportionList({ items }: { items: Proportion[] }) {
             <div className="text-xs text-white/50">
               published {p.mean.toFixed(2)} &plusmn; {p.sd.toFixed(2)} &middot; {sd(p.sdDistance)} SD Thai &middot;{" "}
               {sd(p.koreanSdDistance)} SD Korean
-              {row ? ` \u00b7 distal stroke ${row.dist_mm.toFixed(2)} mm from the nearest edge` : ""}
-              {canine ? " \u00b7 check clinically" : ""}
+              {curated && row ? ` \u00b7 distal stroke ${row.dist_mm.toFixed(2)} mm from the nearest edge` : ""}
+              {curated && canine ? " \u00b7 check clinically" : ""}
             </div>
           </div>
         );
@@ -95,6 +95,10 @@ const spec = JSON.parse(specRaw) as Spec;
 function widthLabel(t: Tooth): string {
   return t.lower_bound ? `${t.width_mm.toFixed(2)} or more` : t.width_mm.toFixed(2);
 }
+
+/** true only in the loader-free build (script/build-design-single.mjs --no-loader) */
+declare const __CURATED_ONLY__: boolean | undefined;
+const CURATED_ONLY = typeof __CURATED_ONLY__ !== "undefined" && __CURATED_ONLY__ === true;
 
 const SIX = ["canine", "lateral", "central", "central", "lateral", "canine"] as const;
 
@@ -339,8 +343,16 @@ function FramePanel() {
                   .join(", ")})`
               : ""}
           </p>
-          {/* the same scale-free check the fixture view leads with, computed from this frame's own selection */}
+          {/* The arrangement is the headline, not a footnote: with the scale free, several assignments fit the
+              published profile on one frame, so the ratios below are one candidate and not a finding. */}
+          <p className="mt-2 text-sm text-white/80">
+            {search.reply?.subsets.toLocaleString()} arrangements of these candidates fit the published profile for this
+            frame at its own scale, so the assignment is not unique: the ratios below are one of them, not a finding.
+          </p>
+          {/* the same scale-free check the fixture view leads with, computed from this frame's own selection. The stroke
+              distances and the clinical tag stay off these rows: both are curated evidence about one specific frame. */}
           <ProportionList
+            curated={false}
             items={proportionsToCentral(
               best.mm.map((mm, i) => ({ name: `${SIX[i]} ${i < 3 ? "L" : "R"}`, width_mm: mm, lower_bound: lower[i] })),
             )}
@@ -386,6 +398,11 @@ function FramePanel() {
               })}
             </tbody>
           </table>
+          <p className="mt-3 border-t border-white/10 pt-2 text-xs text-white/50">
+            The example below is a curated seven-column assignment for one specific frame. What you loaded here is a
+            search over this frame&apos;s own candidates, and the two can disagree on the same photograph. That is not a
+            bug: it is why the ratio section leads the page.
+          </p>
         </>
       ) : null}
     </section>
@@ -425,7 +442,7 @@ export default function DesignPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 text-white/90">
-      <FramePanel />
+      {CURATED_ONLY ? null : <FramePanel />}
       <header className="mb-4">
         {/* the result first, in the largest type: the measurement is the finding, the caveats follow it */}
         <p className="text-2xl font-semibold leading-tight">
