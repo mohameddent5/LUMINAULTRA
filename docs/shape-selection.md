@@ -433,3 +433,23 @@ because the strongest outboard gradient sits at scattered offsets (27, 4, 21, 29
 a fixed distance. What is left is the projection: the band-mean profile shows deep minima, while a single-row profile is
 noisy enough that its nearest deep candidate moves about, so the walls should be read off a horizontally projected profile
 over a row window, with the height of contour taken as the row window that gives the widest projection.
+
+
+### The projected-profile finder, and the window-height test that fails it
+
+`script/projected_walls.py` reads the walls from the mean luminance across a band of rows, nearest local minimum within
+20 px at least 15 percent below the window's 90th percentile, and was run at row-window heights of 20, 40 and 80 to test
+whether it is measuring a wall at all: a real vertical structure sits in the same place at every height, while a curved
+boundary averaged into a slope reports a position that is a property of the window.
+
+It fails that test. Wide frame, signed offsets in mm (left, right): canine L -0.23/+0.36 at 20 rows, -0.15/+0.20 at 40,
+-0.15/+0.10 at 80; lateral L -0.25/+0.25, -0.13/+0.23, +0.05/+0.20; central L -0.25/+0.15, -0.33/+0.15, -0.36/+0.10.
+Smile3 lateral L moves 0.42 mm on its left wall across the three heights. Only the central and lateral walls on the wide
+frame stay inside 0.15 mm, and the canine walls move most, which is what a curved boundary would do.
+
+So the projection is averaging a curved outline into a slope. The width it reports is still 1.0 to 2.0 mm wider than his
+interval and the ratios it produces are unstable across heights (wide canine L / lateral L 1.054, 1.067, 0.962 at 20, 40
+and 80 rows), so nothing from this finder is printable either.
+
+The row profile and the projected profile are both out. The height-of-contour outline has to come from a two-dimensional
+crown mask, which is the next build.
