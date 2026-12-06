@@ -10,3 +10,18 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm test
+  visual:
+    # before/after images of the design page on the plates in the repo (audit M12.4). No private data, no secrets.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm ci
+      - name: Render the design page and compare with the reference set
+        env: { CHROME: /usr/bin/google-chrome }
+        run: npm run test:visual
+      - name: Keep the fresh images either way
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: design-page-images, path: docs/regress/.fresh-*.png, if-no-files-found: warn }

@@ -1482,3 +1482,23 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
 - **Still open in gap 8.** S3.2, the migration of existing modules to the canonical [0,1] space, is untouched: canonical.ts has
   the helpers and they are tested, but the measurement paths still pass pixels. That is a refactor across every measurement
   module and it needs its own before/after gate, so it stays deferred rather than half-done.
+
+## Batch: CI now renders the design page and refuses a changed picture (6 Dec, audit M12.4)
+
+- **What exists now.** `script/render-regression.mjs` renders the design page on the four plates that live in the repo
+  (img0..img3.png) and either writes the reference set (`npm run visual:ref`) or compares against it
+  (`npm run test:visual`). The comparison is a mean absolute RGB difference computed in the browser's own canvas, so no image
+  library is needed, and the tolerance is 2.0 of 255. A missing Chrome is reported as skipped, and in CI it fails rather than
+  passing, so a runner without a browser cannot look green.
+- **Reference set committed** in docs/regress (four full-page PNGs, about 1.5 MB together). Inspected by eye: each shows the
+  whole design page for its plate, with the measured widths and the limits stated on it, so a diff that matters is a diff in
+  something a person can see.
+- **CI job `visual`** builds the page, runs the comparison with CHROME=/usr/bin/google-chrome (the runner image already has
+  Chrome, so no browser download), and uploads the fresh images as an artifact whether it passes or fails.
+- **Verified locally:** writing the reference set, then a second run comparing against it, gives 0.00 difference on all four
+  plates. So the comparison is stable enough to be a gate rather than a source of noise.
+- **What is still missing in gap 9.** The ICC and Bland-Altman half is not fed yet. `script/agreement-stats.mjs` already
+  computes ICC(2,1), within-subject CV and Bland-Altman with a self-test, but it needs repeated reads of the same subjects,
+  and the only repeated reads in this repo come from the real frames, which are published photographs kept outside the repo
+  and pointed at with LUMINA_REAL_FRAMES. Next step is either a node path that reads widths off the synthetic plates so
+  variants can be generated in CI, or running the agreement script wherever the frames live and recording n with the result.

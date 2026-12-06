@@ -26,3 +26,4 @@ dist-eval2/
 
 __pycache__/
 *.pyc
+docs/regress/.fresh-*.png
