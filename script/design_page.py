@@ -238,9 +238,11 @@ def build(design_json="/tmp/design.json", frame="/downloads/20261206_045504-33e2
     res = ("%d of %d measurable widths inside the published ranges, %d printed as a minimum (%s)"
            % (n_in, 6 - n_lb, n_lb, ", ".join(NAMES[i] for i in range(6) if lower_bound[i])))
     fr = font(31)
-    bR = Image.new("RGB", (W, 52), (0, 0, 0))
+    rl = wrap(res, fr)
+    bR = Image.new("RGB", (W, 10 + len(rl) * 38), (0, 0, 0))
     dr = ImageDraw.Draw(bR)
-    dr.text((10, 8), res, font=fr, fill=(255, 255, 255))
+    for i2, t2 in enumerate(rl):
+        dr.text((10, 6 + i2 * 38), t2, font=fr, fill=(255, 255, 255))
     H = bR.height + bA.height + PH + 6 + bB.height + PH + 6 + bC.height + 46
     page = Image.new("RGB", (W, H), (12, 12, 12))
     y = 0
