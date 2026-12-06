@@ -95,7 +95,43 @@ mm number it cannot support.
 Open: which reference the user wants for the scale. Until he answers, plate scoring reports
 pixels and the crown-width ratio.
 
-## 7. Clinical order
+## 7. Two truth sets, and the zero-moves finding
+
+The user's marks are the annotation set and are never edited. `tools/eval/correct_truth.py`
+writes a second, literature-corrected set beside them and logs every move (landmark, paper,
+distance).
+
+Run on the 9 verified plates: **0 moves, 9 ungrounded rows**. That is the correct result,
+not an unfinished step. The plate truth is contact edges, and no paper bounds where a contact
+edge sits: a contact edge is set by the neighbouring teeth, not by a norm. There is nothing
+for the papers to disagree with.
+
+The paper-grounded checks that can move a mark are the dimensionless ones:
+
+- per-tooth width/height against 0.65-1.05 (central) and 0.60-1.00 (lateral, canine);
+- zenith position as a fraction of crown width, about 13% of crown width on a central and 6%
+  on a lateral (the papers report millimetres from the midline; the fraction is derived).
+
+Both need a per-tooth incisal y and a per-tooth zenith apex read from the marks.
+
+### Measured, 6 Dec: the cyan line cannot define a tooth border
+
+The extraction works (per-tooth cyan arcs with their apex), and the width/height check
+immediately rejected the plates whose borders had been taken from cyan arc endpoints. On
+b7a0720e, W/H from those spans is 0.25, 0.32, 0.63, 0.82, 0.87, 0.58, 0.28, 0.31 against a
+natural 0.86-0.92. Only the two centrals land inside, and they are the two widest spans.
+
+The cause is geometric, not a bad mark: the cyan arc traces the **cervical** width, which is
+narrower than the mesiodistal width at the contact. So a cyan arc endpoint is not a contact
+edge, and a truth set built from arc endpoints is systematically too narrow. Two plates
+(b7a0720e, dfde17fe) were built that way and are demoted to needs-re-read; they also turn out
+to be the same photograph (mean absolute pixel difference 1.9/255, 0.2% of pixels differ).
+23d3965c gives 12 upper arcs against 14 recorded teeth and is demoted for the same reason.
+
+Verified plate count: 6 (c4278a6f, 36e79a73, 3ec67f9a, e1618ec4, aff43226, ec39b78c), all
+built from the blue/black stroke pairs, which are contact edges.
+
+## 8. Clinical order
 
 `clinicalSequence.ts` holds the nine-step clinical workflow from the DSD Domain Guide for
 Developers, section 1, with the app's covered steps marked (1-5). The order inside step 3
