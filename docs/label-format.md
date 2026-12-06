@@ -318,3 +318,22 @@ frames where the old band was a forehead and the chain found nothing, not for th
 And the denominators changed with reader 2: his contacts are now clusters, so 0affac0a has 9, 5a6a0b05
 6, b78b9292 10 and de2975e7 8. The earlier 5 of 8, 6 of 10 and 4 of 6 were against raw strokes and are
 not comparable; the numbers to carry forward are the ones above.
+
+## The midline with the smile allowed to be canted (2026-12-06)
+
+A vertical mirror search cannot find the axis of a canted smile, and his are canted. `midline_tilted`
+shears the band over plus or minus 12 degrees and detrends the column profile so a lighting gradient
+cannot pass for symmetry.
+
+    frame             axis   tilt   correlation   truth   difference
+    plate c4278a6f     596    1.0      0.848        594      +2
+    image-0affac0a     747    3.0      0.574        687     +60
+    image-5a6a0b05     543   -3.0      0.803      460.5     +82
+    image-b78b9292     487    1.0      0.768      567.2     -80
+    image-de2975e7     454    2.0      0.765        467     -13
+
+Allowing the tilt moves his frames from 79 to 332 px wrong to 13 to 82 px wrong, and the plate stays at
+2 px. So the cant was part of it and is not the whole of it: the axis is still outside tolerance on three
+of his four frames. The remaining cause is that the band's dominant content is not the crowns. Gum, lip
+and beard are symmetric about the face, so the best correlation in the band is the face's axis and not
+the teeth's, which is the same statement as before with the tilt removed as an excuse.

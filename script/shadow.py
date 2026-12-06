@@ -325,3 +325,61 @@ def verdict(clean, top, bot, min_spacing=40, tol=14):
                 "midline": (None if mid is None else {"x": mid[1], "correlation": round(mid[0], 3)}),
                 "reason": "both signals place the same %d contacts" % len(agreed)})
     return out
+
+
+def midline_tilted(clean, top, bot, x0, x1, tilt_deg=12.0, step=1.0):
+    """The dental midline as the axis of near symmetry, allowing the smile to be canted.
+
+    A vertical mirror search cannot find the axis of a smile that is rolled or canted, and his are: the
+    plate's axis is vertical and the search finds it to 1 px, while on his frames the axis of symmetry
+    of the band is the face's, not the teeth's. So the band is sheared over a range of tilts and the
+    best (tilt, axis) is kept, and the profile is detrended first so a lighting gradient across the
+    mouth cannot pass for symmetry.
+    """
+    g = np.asarray(clean.convert("L")).astype(float)
+    x0, x1, top, bot = int(x0), int(x1), int(top), int(bot)
+    if x1 - x0 < 60 or bot - top < 20:
+        return None
+    band = g[top:bot + 1, :]
+    rows = np.arange(band.shape[0], dtype=float)
+    ymid = band.shape[0] / 2.0
+    best = None
+    for t in np.arange(-tilt_deg, tilt_deg + 0.5, step):
+        shift = np.tan(np.radians(t)) * (rows - ymid)
+        prof = np.zeros(band.shape[1])
+        cnt = np.zeros(band.shape[1])
+        for r in range(band.shape[0]):
+            s = shift[r]
+            lo = max(0, int(np.floor(s)))
+            frac = s - lo
+            xs = np.arange(band.shape[1])
+            src = np.clip(xs - lo, 0, band.shape[1] - 1)
+            vals = band[r, src]
+            if lo + 1 < band.shape[1]:
+                vals2 = band[r, np.clip(xs - lo - 1, 0, band.shape[1] - 1)]
+                vals = vals * (1 - frac) + vals2 * frac
+            prof += vals
+            cnt += 1
+        prof = prof / np.maximum(cnt, 1)
+        # detrend so a lighting gradient cannot look like symmetry
+        k = 41
+        if len(prof) > k:
+            trend = np.convolve(prof, np.ones(k) / k, mode="same")
+            prof = prof - trend
+        half = int(0.22 * (x1 - x0))
+        if half < 12:
+            continue
+        for m in range(x0 + int(0.3 * (x1 - x0)), x1 - int(0.3 * (x1 - x0))):
+            L = prof[m - half:m][::-1]
+            R = prof[m:m + half]
+            if len(L) != len(R) or len(L) < 12:
+                continue
+            L = L - L.mean()
+            R = R - R.mean()
+            d = (np.linalg.norm(L) * np.linalg.norm(R)) + 1e-9
+            c = float((L * R).sum() / d)
+            if best is None or c > best[0]:
+                best = (c, m, float(t))
+    if best is None:
+        return None
+    return {"x": int(best[1]), "tilt_deg": round(best[2], 1), "correlation": round(best[0], 3)}
