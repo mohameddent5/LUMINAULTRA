@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { detectBoundaries, type Detect } from "../lib/detectEdges";
+import { DETECT_STEP_PX, detectBoundaries, type Detect } from "../lib/detectEdges";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import supportRaw from "../../../shared/fixtures/silhouette-support.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
@@ -377,6 +377,10 @@ function FramePanel({
   // a tooth whose bounding contact is under the lip has no width at all, so it is not measurable and not a minimum
   const lowerIdx = best ? best.mm.map((_, i) => i).filter((i) => lower[i] && !unknownIdx.includes(i)) : [];
   const measurableIdx = best ? best.mm.map((_, i) => i).filter((i) => !lower[i] && !unknownIdx.includes(i)) : [];
+  // A contact cannot be placed more finely than the cell the mask is read on, and a width sits between two contacts, so
+  // a width carries twice that in millimetres at this frame's own scale. It is printed beside the table because a margin
+  // smaller than it is not a difference the photograph can resolve.
+  const contactUncMm = best ? (2 * DETECT_STEP_PX) / best.k : NaN;
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
 
   return (
@@ -754,7 +758,12 @@ function FramePanel({
                       ) : lb || margin === null ? (
                         <span className="text-white/40">none</span>
                       ) : (
-                        `${margin > 0 ? "+" : margin < 0 ? "-" : ""}${Math.abs(margin).toFixed(2)}`
+                        <>
+                          <span className={Math.abs(margin) < contactUncMm ? "text-white/30" : undefined}>
+                            {`${margin > 0 ? "+" : margin < 0 ? "-" : ""}${Math.abs(margin).toFixed(2)}`}
+                          </span>
+
+                        </>
                       )}
                     </td>
                   </tr>
@@ -762,6 +771,24 @@ function FramePanel({
               })}
             </tbody>
           </table>
+          {Number.isFinite(contactUncMm) ? (
+            <p className="mt-2 text-xs text-white/60">
+              A contact on this frame is placed to within about {DETECT_STEP_PX} px, which is{" "}
+              {(contactUncMm / 2).toFixed(2)} mm at this frame&apos;s own scale. A width sits between two contacts, so it
+              is uncertain by up to <span className="text-white/80">+/- {contactUncMm.toFixed(2)} mm</span>. A margin
+              smaller than that is not a difference this photograph can resolve: it is the picture that limits it, not
+              the fit, and the fix is a better photograph, not a better number.{" "}
+              {(() => {
+                const margins = best.mm
+                  .map((mm, i) => (lower[i] || unknownIdx.includes(i) ? null : marginMm(SIX[i], mm)))
+                  .filter((v): v is number => v !== null);
+                const n = margins.filter((v) => Math.abs(v) < contactUncMm).length;
+                return n === 0
+                  ? "Every margin above is larger than that, so each of them is a difference the picture can resolve."
+                  : `${n} of the ${margins.length} margins above are smaller than that, and those are shown in grey: on this frame they are not differences at all.`;
+              })()}
+            </p>
+          ) : null}
           {spread && spread.n ? (
             <p className="mt-2 text-xs text-white/60">
               The second line in each measured cell is the low and high width for that tooth across the{" "}

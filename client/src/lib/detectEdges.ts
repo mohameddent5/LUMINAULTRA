@@ -20,6 +20,10 @@
  */
 import { SIX_MM, SMALLEST_MM, anySubset } from "./shapeSelect";
 
+/** The grid the enamel mask is read on, in pixels. It is the resolution of every contact this module places: a contact
+ * cannot be located more finely than the cell it sits in, and the page says so beside the widths. */
+export const DETECT_STEP_PX = 4;
+
 export const CENTRAL_W_MM = 9.0;
 export const W_OVER_H = 0.78;
 /** the papers' central: 9.0 mm wide, width/height 0.78 */
@@ -200,7 +204,7 @@ export function detectBoundaries(
     yellow[i] = ((r + g) / 2 - b) / 255;
   }
 
-  const step = 4;
+  const step = DETECT_STEP_PX;
   const sw = Math.floor(width / step);
   const sh = Math.floor(height / step);
   const gL = new Float32Array(sw * sh);
