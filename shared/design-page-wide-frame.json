@@ -14,7 +14,7 @@
    "name": "canine L",
    "width_mm": 7.13,
    "papers_mm": 8.0,
-   "delta_mm": 0.87,
+   "delta_mm": null,
    "lower_bound": true,
    "in_papers_range": false,
    "increment_mm": null,

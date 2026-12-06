@@ -1,0 +1,76 @@
+/**
+ * Guards the design page spec. Three things are asserted, all of them rules rather than formatting:
+ *   1. no delta is printed against a lower bound (docs/output-spec.md)
+ *   2. a tooth outside the papers' ranges must be a lower bound, never a plain number
+ *   3. the spec's widths are the ones the page and the doc print, so the three cannot drift apart
+ * It reads shared/design-page-wide-frame.json, the same file the app view imports.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+type Tooth = {
+  name: string;
+  width_mm: number;
+  papers_mm: number;
+  delta_mm: number | null;
+  lower_bound: boolean;
+  in_papers_range: boolean;
+  increment_mm: number | null;
+  increment_flagged: boolean;
+};
+
+const spec = JSON.parse(readFileSync(resolve("shared/design-page-wide-frame.json"), "utf8")) as {
+  teeth: Tooth[];
+  profile_mm: number[];
+  photo_stored: boolean;
+  limits: { title: string; body: string }[];
+};
+
+const fail: string[] = [];
+
+if (spec.teeth.length !== 6) fail.push(`expected 6 teeth, got ${spec.teeth.length}`);
+if (spec.photo_stored) fail.push("the spec must not carry a photograph: patient frames never enter the repository");
+if (spec.limits.length < 2) fail.push("both method limits must be stated on the page");
+
+for (const t of spec.teeth) {
+  if (t.lower_bound && t.delta_mm !== null) {
+    fail.push(`${t.name} is a lower bound but carries a delta of ${t.delta_mm}: no delta against a minimum`);
+  }
+  if (!t.lower_bound && t.delta_mm === null) {
+    fail.push(`${t.name} is measurable but carries no delta`);
+  }
+  if (!t.in_papers_range && !t.lower_bound) {
+    fail.push(`${t.name} is outside the papers' ranges and is not marked as a lower bound`);
+  }
+  if (t.increment_flagged && t.increment_mm === null) {
+    fail.push(`${t.name} is flagged but prints no increment`);
+  }
+}
+
+// The numbers the doc and the render print for the wide frame.
+const expected = [7.13, 6.92, 9.47, 9.11, 7.33, 7.99];
+spec.teeth.forEach((t, i) => {
+  if (Math.abs(t.width_mm - expected[i]) > 0.005) {
+    fail.push(`${t.name}: spec width ${t.width_mm} does not match the measured ${expected[i]}`);
+  }
+  if (Math.abs(t.papers_mm - spec.profile_mm[i]) > 1e-9) {
+    fail.push(`${t.name}: papers value ${t.papers_mm} does not match the profile ${spec.profile_mm[i]}`);
+  }
+});
+
+const measurable = spec.teeth.filter((t) => !t.lower_bound);
+const inRange = measurable.filter((t) => t.in_papers_range);
+if (inRange.length !== 5 || measurable.length !== 5) {
+  fail.push(`expected 5 of 5 measurable widths in range, got ${inRange.length} of ${measurable.length}`);
+}
+if (!spec.teeth[0].lower_bound) fail.push("canine L must be the lower bound on this frame");
+
+if (fail.length) {
+  console.error("design page spec FAILED");
+  for (const f of fail) console.error("  - " + f);
+  process.exit(1);
+}
+console.log(`design page spec ok: ${inRange.length} of ${measurable.length} measurable widths in range, ` +
+  `${spec.teeth.filter((t) => t.lower_bound).length} lower bound, ` +
+  `${spec.teeth.filter((t) => t.increment_mm !== null).length} increments printed, ` +
+  `${spec.teeth.filter((t) => t.increment_flagged).length} flagged`);

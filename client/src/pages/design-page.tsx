@@ -13,7 +13,7 @@ type Tooth = {
   name: string;
   width_mm: number;
   papers_mm: number;
-  delta_mm: number;
+  delta_mm: number | null;
   lower_bound: boolean;
   in_papers_range: boolean;
   increment_mm: number | null;
@@ -102,7 +102,7 @@ export default function DesignPage() {
                 {t.lower_bound ? (
                   <span className="text-xs text-amber-300">no change measurable</span>
                 ) : (
-                  `${t.delta_mm > 0 ? "+" : ""}${t.delta_mm.toFixed(1)}`
+                  `${(t.delta_mm ?? 0) > 0 ? "+" : ""}${(t.delta_mm ?? 0).toFixed(1)}`
                 )}
               </td>
               <td className="border-b border-white/10 py-1">
