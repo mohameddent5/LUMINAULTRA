@@ -13,6 +13,7 @@
  *
  * Sources and licences of the frames these expectations were written on:
  *   Jg004_full  J Clin Med (MDPI) PMC6518017 figure g004, CC BY. Retracted intraoral frontal, 721x490.
+ *   Jg005_full  J Clin Med (MDPI) PMC6518017 figure g005, CC BY. Intraoral close-up of the upper anteriors, 721x492.
  *
  * The expectation is a snapshot of what the page prints, so a change in the detector that moves a boundary shows up
  * here as a number that moved, which is the point. A frame that stops producing a full six-tooth answer fails.
@@ -29,6 +30,7 @@ type Expect = { contacts: number; arrangements: number; rms: number; mm: number[
 // what the page prints on each frame, to the hundredth of a millimetre
 const KNOWN: Record<string, Expect> = {
   Jg004_full: { contacts: 7, arrangements: 1, rms: 0.55, mm: [8.44, 7.54, 7.9, 9.34, 6.83, 8.08] },
+  Jg005_full: { contacts: 7, arrangements: 1, rms: 1.62, mm: [7.74, 6.75, 8.72, 7.03, 10.41, 8.02] },
 };
 
 const dir = process.env.LUMINA_REAL_FRAMES ?? "/tmp/frames2";
