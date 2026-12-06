@@ -81,6 +81,19 @@ if (proposed !== spec.proposal.n_proposed) {
   fail.push(`proposal count ${spec.proposal.n_proposed} does not match ${proposed} proposed teeth`);
 }
 
+
+// the frame-loading path, guarded so it cannot be dropped or quietly replaced by a second selection path
+import { readFileSync } from "node:fs";
+const page = readFileSync("client/src/pages/design-page.tsx", "utf8");
+if (!page.includes("function FramePanel")) fail.push("the design page has no frame-loading panel");
+if (!page.includes("candidateBoundaries(masks)")) fail.push("the frame panel does not read candidates from the loaded frame");
+if (!page.includes("new Worker(new URL(\"../lib/shapeWorker.ts\"")) fail.push("the search is not run in a worker");
+if (!page.includes("`${t.width_mm.toFixed(1)} or more`")) fail.push("a lower bound must print as a value plus 'or more', not 'at least'");
+if (!page.includes("Coverage and precision are separate failures")) fail.push("the not-visible card must teach coverage against precision");
+const workerSrc = readFileSync("client/src/lib/shapeWorker.ts", "utf8");
+if (!workerSrc.includes("enumerateSubsetsPruned")) fail.push("the worker must call the same pruned walk the test asserts against");
+if (workerSrc.includes("enumerateSubsets(") && !workerSrc.includes("enumerateSubsetsPruned")) fail.push("the worker grew a second enumeration");
+
 if (fail.length) {
   console.error("design page spec FAILED");
   for (const f of fail) console.error("  - " + f);

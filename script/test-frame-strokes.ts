@@ -1,0 +1,108 @@
+/**
+ * frameStrokes.ts, asserted on a synthetic frame whose stroke columns are known by construction.
+ *
+ * The synthetic frame is built here, not photographed: no patient data, and the expected candidates are arithmetic
+ * rather than a measurement to agree with. It reproduces the two features the port depends on - his convention of two
+ * contact strokes bracketing one embrasure a few pixels apart, and an incisal stroke with a gap in it - so the
+ * clustering gap and the mark detector are exercised the way a real plate exercises them.
+ *
+ * What this does NOT establish: that the port agrees with `script/shape_select.py` on a real plate. That comparison
+ * needs a frame, and frames are patient data and stay out of the repository. It is the next check to run by hand on a
+ * labelled plate.
+ */
+import { candidateBoundaries, columnMedian, incisalPresence, marks, strokeMasks } from "../client/src/lib/frameStrokes";
+
+const W = 460;
+const H = 320;
+
+type Px = [number, number, number];
+
+function frame(): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(W * H * 4);
+  const skin: Px = [201, 152, 132];
+  for (let i = 0, p = 0; i < W * H; i++, p += 4) {
+    data[p] = skin[0];
+    data[p + 1] = skin[1];
+    data[p + 2] = skin[2];
+    data[p + 3] = 255;
+  }
+  const put = (x: number, y: number, c: Px) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    const p = (y * W + x) * 4;
+    data[p] = c[0];
+    data[p + 1] = c[1];
+    data[p + 2] = c[2];
+    data[p + 3] = 255;
+  };
+  const BLUE: Px = [40, 80, 235];
+  const RED: Px = [205, 30, 45];
+  // seven embrasure boundaries, each marked the way he marks one: two strokes a few pixels apart
+  const groups = [60, 115, 170, 228, 280, 330, 382];
+  for (const g of groups) {
+    for (const x0 of [g, g + 8]) {
+      for (let dx = -1; dx <= 1; dx++) for (let y = 120; y < 220; y++) put(x0 + dx, y, BLUE);
+    }
+  }
+  // the incisal stroke, with a gap at x 160: a mark the detector must find
+  for (let x = 100; x < 140; x++) for (let dy = -1; dy <= 1; dy++) put(x, 280 + dy, RED);
+  for (let x = 180; x < 220; x++) for (let dy = -1; dy <= 1; dy++) put(x, 280 + dy, RED);
+  return data;
+}
+
+let failures = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  if (ok) console.log(`ok   ${name}`);
+  else {
+    failures++;
+    console.log(`FAIL ${name}${detail ? ` - ${detail}` : ""}`);
+  }
+}
+
+const data = frame();
+const masks = strokeMasks(data, W, H);
+const res = candidateBoundaries(masks);
+
+// the two strokes of one bracket sit 8 px apart, so a gap of a few pixels keeps them together and nothing else
+const expected = [64, 119, 174, 232, 284, 334, 386];
+check("seven boundaries found", res.candidates.length === 7, `got ${res.candidates.length}: ${res.candidates.map((x) => x.toFixed(1)).join(", ")}`);
+check(
+  "each boundary is the centre of its bracket",
+  res.candidates.length === expected.length && res.candidates.every((x, i) => Math.abs(x - expected[i]) <= 2),
+  `got ${res.candidates.map((x) => x.toFixed(1)).join(", ")} want ${expected.join(", ")}`,
+);
+check("contact clusters counted from blue alone", res.contactClusters === 7, `got ${res.contactClusters}`);
+check("no fill invented on an even arch", res.fillsAdded === 0, `got ${res.fillsAdded}`);
+check("black strokes reported as not read", res.blackNotRead === true);
+check("clustering gap is a few pixels", res.gapPx > 3 && res.gapPx < 20, `got ${res.gapPx}`);
+
+// the incisal stroke's own marks: the gap at 160, and nothing invented inside a continuous run
+const redMarks = marks(columnMedian(masks.red, W, H));
+check("the gap in the incisal stroke is a mark", redMarks.some((x) => Math.abs(x - 160) <= 2), `marks ${redMarks.map((x) => x.toFixed(1)).join(", ")}`);
+
+const incisal = incisalPresence(masks, 0);
+check("incisal stroke present where drawn", incisal[110] && incisal[200]);
+check("incisal stroke absent across the gap", !incisal[160]);
+check("incisal stroke absent off the stroke", !incisal[60] && !incisal[400]);
+
+// a frame with no strokes must produce no candidates rather than a guess
+const blank = new Uint8ClampedArray(W * H * 4).fill(255);
+const none = candidateBoundaries(strokeMasks(blank, W, H));
+check("a frame with no strokes yields no candidates", none.candidates.length === 0, `got ${none.candidates.length}`);
+
+// one boundary is not an arch: the search needs seven
+const single = new Uint8ClampedArray(W * H * 4).fill(255);
+for (let y = 100; y < 200; y++) for (let x = 200; x < 206; x++) {
+  const p = (y * W + x) * 4;
+  single[p] = 40;
+  single[p + 1] = 80;
+  single[p + 2] = 235;
+  single[p + 3] = 255;
+}
+const one = candidateBoundaries(strokeMasks(single, W, H));
+check("a single stroke yields a single candidate", one.candidates.length === 1, `got ${one.candidates.length}`);
+
+if (failures) {
+  console.log(`\n${failures} check(s) failed`);
+  process.exit(1);
+}
+console.log("\nframeStrokes: all checks passed on the synthetic frame");
