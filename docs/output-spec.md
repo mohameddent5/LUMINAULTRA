@@ -1,9 +1,12 @@
 # What a finished page carries
 
+**The papers are the arbiter. These pages supply the form and the names of the quantities, and no number
+off any of them enters this system.** Every millimetre printed comes from a paper range held against the
+patient's own teeth, and anything outside that range is flagged rather than printed as fact.
+
 Written from the clinician's own analysis set he sent on 29 November, which he named as the level he will
 not go below. Another clinician's design is a target for **form** and an operator's tracing, not a
-measurement standard: no number is taken from these pages, and every millimetre this app prints comes from
-the papers' ranges held against the patient's own teeth.
+measurement standard.
 
 ## The layers, in the order they are drawn
 
@@ -45,7 +48,21 @@ So of the elements a finished page carries, this build can draw contours per too
 verticals, and the dental midline where it is right. The rest are named here so the page is built towards
 them rather than around what happens to work.
 
-## The rulers in these pages, and why they are not a scale source
+## Scale, the one route
+
+There is one scale route and it is not an option list. **Scale comes from the papers' per-tooth mesiodistal
+ranges held against the patient's own teeth**, with anything outside the range flagged. Central 8.5 to 9.5 mm,
+lateral 6.5 to 7.5 mm, canine 7.5 to 8.5 mm; height over width central 1.08 to 1.13, lateral 1.15 to 1.21,
+canine 1.11 to 1.19, the bound being the span between Nature 2018 (n = 2304 teeth, central 1.082) and Perez
+2019 (central 1.127), as recorded in `crown-height-validation.md`. The two papers disagree by about 4 percent
+on the central, which is worth knowing before anyone quotes a single number as the standard.
+
+No millimetre is taken from any page he sends, ever. The bars in the reference figure measure 64, 95, 98 and
+64 px for a 10 mm span, so that figure offers 6.4 to 9.8 px per mm, while its 774 px canine-to-canine row
+needs 14.8 to 17.5 px per mm to be 44 to 52 mm of teeth. Half scale: the bars are a graphic device, not a
+calibration, and the same holds for every ruler drawn on the other nine pages.
+
+## Why a drawn ruler is not a scale source
 
 Every millimetre figure in the set comes with a ruler drawn in frame: vertical rulers marked 5, 10, 15, 20,
 a horizontal ruler across the crowns, and a bar under each tooth in the reference figure. They are digital
@@ -71,3 +88,27 @@ spacing is uniform along the bar, giving pixels per millimetre directly with no 
 three things from the capture: the whole ruler in frame including both its ends, the ruler in the same
 plane as the teeth so it is not foreshortened relative to them, and enough pixels per millimetre that a
 tick spacing is measured to better than a tenth of a millimetre. None of that is in any frame he has sent.
+
+## What the increments page prints, read off the page
+
+IMG_20261129_214552_514, 1429x804. Upper panel: the maxillary anteriors with a closed black contour per
+tooth, a black vertical at the midline, a black smile curve, and the tan vertical ruler standing on the
+midline marked 5, 10, 15, 20. Lower panel: the mandibular arch with a black rectangle over each tooth, which
+is the width-measurement box.
+
+Six labels, each with a short vertical tick, read at their positions with the midline at x about 720 and the
+patient's right to the left of it:
+
+    1,5mm    zenith of the lateral on the patient's right
+    2mm      zenith of the patient's right central
+    1,25mm   zenith of the patient's left central
+    0,75mm   incisal edge of the patient's right central
+    1mm      incisal edge of the patient's left central
+    0,75mm   incisal edge of the lateral on the patient's left
+
+So three are gingival quantities and three are incisal quantities, and the tooth each sits on is as above.
+Every tick marks the drawn black contour at its zenith or its incisal edge; none marks the natural tooth
+edge and none marks the gap between contour and tooth. What the page does not print is the datum: there is
+no reference line or second tick showing what each increment is measured from, so the increment's origin is
+unstated on the page and cannot be read off it. That is the one thing needed before an increment of this kind
+could be reproduced, and it is a reason to print the datum on our own page even if this one does not.
