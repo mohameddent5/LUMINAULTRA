@@ -73,5 +73,35 @@ ok("dentist order starts with the other side", DENTIST_REASONING_ORDER[0].key ==
 const ordered = orderFindings([{ k: "complaint" }, { k: "lip" }, { k: "contralateral" }], (x) => x.k);
 ok("findings sort into the dentist's order", ordered.map((o) => o.k).join(",") === "contralateral,lip,complaint");
 
+// tiers
+import { selectTier, poseAllowsRatios, boltonAnteriorPercent, boltonDiscrepancy, readPair, tieredDeviation, TIER_LABEL, ASYMMETRY_FLOOR_MM } from "../client/src/lib/patientBaseline";
+ok("no reference is tier 1", selectTier({}).tier === 1);
+ok("a usable contralateral is tier 2", selectTier({ contralateralUsable: true }).tier === 2);
+ok("a comparable prior photo is tier 3", selectTier({ priorPhoto: { widthPx: 100, heightPx: 120 }, priorComparable: true, mmPerPx: 0.1 }).tier === 3);
+ok("a prior photo without a scale stays tier 2", selectTier({ priorPhoto: { widthPx: 100, heightPx: 120 }, priorComparable: true, contralateralUsable: true }).tier === 2);
+ok("every tier carries a label", [1, 2, 3].every((t) => !!TIER_LABEL[t as 1 | 2 | 3]));
+ok("pose past 7 degrees is rejected", poseAllowsRatios(8) === false && poseAllowsRatios(6) === true);
+const td = tieredDeviation(teeth, 22, "width", { contralateralUsable: true })!;
+ok("a tiered deviation carries its tier", td.tier === 2 && /tier 2/.test(td.tierLabel));
+const t3 = tieredDeviation(teeth, 22, "width", { priorPhoto: { widthPx: 60, heightPx: 120 }, priorComparable: true, mmPerPx: 0.1 })!;
+ok("tier 3 compares with the earlier photo", t3.tier === 3 && t3.reference === 60);
+const posed = tieredDeviation(teeth, 22, "width", { contralateralUsable: true, headRotationDeg: 12 })!;
+ok("a bad pose is flagged", !!posed.poseFlag && /12 deg/.test(posed.poseFlag));
+ok("bolton anterior ratio from own teeth", Math.abs(boltonAnteriorPercent([160, 90, 80], [140, 80, 70])! - (330 / 290) * 100) < 1e-9);
+const bd = boltonDiscrepancy([160, 90, 80], [140, 80, 70], 0.1)!;
+ok("bolton discrepancy reports z and mm", bd.zScore !== 0 && bd.mm !== null && typeof bd.significant === "boolean");
+
+// symmetry says the pair differ, not which one is wrong
+const floor = ASYMMETRY_FLOOR_MM[0];
+ok("a difference inside the floor is not a finding", readPair(100, 100 + floor * 0.5, { floor })!.verdict === "consistent");
+const differ = readPair(100, 120, { floor })!;
+ok("a difference past the floor reads as differ", differ.verdict === "differ");
+ok("and it refuses to say which tooth is wrong", /cannot be decided/.test(differ.text));
+const bilat = readPair(100, 100.2, { floor, absoluteWh: 0.62 })!;
+ok("symmetric but atypical is its own verdict", bilat.verdict === "symmetric_but_atypical");
+ok("and it never says normal", !/\bnormal\b(?!,)/.test(bilat.text.replace("not normal", "")));
+const unver = readPair(100, 100, { floor })!;
+ok("unmeasurable absolute form is not called normal", unver.absolute === "unverified" && /not a verdict of normal/.test(unver.text));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

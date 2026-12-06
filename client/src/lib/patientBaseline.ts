@@ -376,3 +376,206 @@ export function deviation(
     basis: ref.basis,
   };
 }
+
+/* ------------------------------------------------------------------ *
+ * 6. Tiers, and the tier printed next to every number
+ * ------------------------------------------------------------------ */
+
+export type Tier = 1 | 2 | 3;
+
+export interface TierContext {
+  /** A comparable earlier photo of this patient, when one exists. */
+  priorPhoto?: { widthPx: number | null; heightPx: number | null } | null;
+  /** Pose normalised and a scale reference present in both frames (required for tier 3). */
+  priorComparable?: boolean;
+  /** Head rotation in degrees from the frontal, when known. */
+  headRotationDeg?: number | null;
+  /** Millimetres per pixel, when a scale reference is in the frame. */
+  mmPerPx?: number | null;
+  /** True when both quadrants are visible and the contralateral tooth can be trusted. */
+  contralateralUsable?: boolean;
+}
+
+export const TIER_LABEL: Record<Tier, string> = {
+  1: "tier 1 (no internal reference: wide population clamps plus internal ratios; the weakest tier)",
+  2: "tier 2 (the patient's contralateral tooth is the reference)",
+  3: "tier 3 (the patient's own earlier photo is the reference)",
+};
+
+/** Beyond about 7 degrees of head rotation the ratio measures leave their acceptable band. */
+export const POSE_LIMIT_DEG = 7;
+
+/** Natural asymmetry is the norm: any symmetry test needs at least this floor or it flags normal mouths. */
+export const ASYMMETRY_FLOOR_MM = [0.3, 0.5] as const;
+
+/** Bolton anterior ratio: 77.2% with SD 1.65; a 2 mm discrepancy is the clinical threshold. */
+export const BOLTON_ANTERIOR = { meanPercent: 77.2, sd: 1.65, clinicalThresholdMm: 2 } as const;
+
+export function poseAllowsRatios(headRotationDeg: number | null | undefined): boolean {
+  if (headRotationDeg === null || headRotationDeg === undefined) return true;
+  return Math.abs(headRotationDeg) <= POSE_LIMIT_DEG;
+}
+
+export function selectTier(ctx: TierContext): { tier: Tier; reason: string } {
+  if (ctx.priorPhoto && ctx.priorComparable && (ctx.mmPerPx ?? 0) > 0) {
+    return { tier: 3, reason: "a comparable earlier photo of this patient exists, so change from their own baseline is the primary signal" };
+  }
+  if (ctx.contralateralUsable) {
+    return { tier: 2, reason: "the patient's contralateral tooth is visible and can serve as the reference" };
+  }
+  return { tier: 1, reason: "no internal reference is available, so only wide clamps and internal ratios apply; this is the weakest tier" };
+}
+
+/** Bolton anterior ratio in percent, from the patient's own summed widths. */
+export function boltonAnteriorPercent(upperAnteriorWidths: number[], lowerAnteriorWidths: number[]): number | null {
+  const sum = (v: number[]) => v.filter((x) => x > 0).reduce((a, b) => a + b, 0);
+  const u = sum(upperAnteriorWidths);
+  const l = sum(lowerAnteriorWidths);
+  if (!(u > 0) || !(l > 0)) return null;
+  return (u / l) * 100;
+}
+
+/** Deviation of the patient's anterior ratio from the Bolton mean, in percent and in millimetres when scaled. */
+export function boltonDiscrepancy(
+  upperAnteriorWidths: number[],
+  lowerAnteriorWidths: number[],
+  mmPerPx?: number | null,
+): { percent: number; zScore: number; mm: number | null; significant: boolean | null } | null {
+  const pct = boltonAnteriorPercent(upperAnteriorWidths, lowerAnteriorWidths);
+  if (pct === null) return null;
+  const z = (pct - BOLTON_ANTERIOR.meanPercent) / BOLTON_ANTERIOR.sd;
+  const lowerSum = lowerAnteriorWidths.filter((x) => x > 0).reduce((a, b) => a + b, 0);
+  const mm = mmPerPx && mmPerPx > 0 ? Math.abs((pct - BOLTON_ANTERIOR.meanPercent) / 100) * lowerSum * mmPerPx : null;
+  return {
+    percent: pct,
+    zScore: z,
+    mm,
+    significant: mm === null ? null : mm >= BOLTON_ANTERIOR.clinicalThresholdMm,
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * 7. Symmetry says the pair disagree, not which one is wrong
+ * ------------------------------------------------------------------ */
+
+export type PairVerdict = "consistent" | "symmetric_but_atypical" | "differ" | "unverified";
+
+export interface PairReading {
+  verdict: PairVerdict;
+  /** Absolute difference in the same units as the inputs. */
+  difference: number;
+  /** True when the difference is inside the asymmetry floor (so the pair is not flagged). */
+  withinFloor: boolean;
+  /** Whether the tooth is typical in absolute terms, which a pair test cannot tell you. */
+  absolute: "typical" | "atypical" | "unverified";
+  /** A sentence a clinician can read. Never says "normal" on symmetry alone. */
+  text: string;
+}
+
+/**
+ * Read a left-right pair.
+ *
+ * Two rules keep this honest. Natural asymmetry is the norm, so a difference under the floor
+ * is not a finding. And symmetry only says the pair disagree; without a third reference it
+ * cannot say which tooth is wrong, so the reading stops there. When the pair agrees but the
+ * tooth is atypical in absolute terms (bilateral wear, peg laterals, generalised microdontia),
+ * the verdict is "symmetric but atypical", never "normal".
+ */
+export function readPair(
+  a: number,
+  b: number,
+  opts: { floor?: number; absoluteWh?: number | null } = {},
+): PairReading | null {
+  if (!(a > 0) || !(b > 0)) return null;
+  const floor = opts.floor ?? 0;
+  const difference = Math.abs(a - b);
+  const withinFloor = difference <= floor;
+  const wh = opts.absoluteWh ?? null;
+  const absolute: PairReading["absolute"] =
+    wh === null ? "unverified" : wh >= WIDTH_HEIGHT.naturalCentral[0] && wh <= WIDTH_HEIGHT.naturalCentral[1] ? "typical" : "atypical";
+
+  if (!withinFloor) {
+    return {
+      verdict: "differ",
+      difference,
+      withinFloor,
+      absolute,
+      text: "The two sides differ. Which tooth is the wrong one cannot be decided without a third reference.",
+    };
+  }
+  if (absolute === "atypical") {
+    return {
+      verdict: "symmetric_but_atypical",
+      difference,
+      withinFloor,
+      absolute,
+      text: "The two sides agree, but the tooth is atypical in absolute terms (for example bilateral wear or small teeth). Symmetric but atypical, not normal.",
+    };
+  }
+  return {
+    verdict: "consistent",
+    difference,
+    withinFloor,
+    absolute,
+    text:
+      absolute === "typical"
+        ? "The two sides agree and the tooth is typical in absolute terms."
+        : "The two sides agree. Absolute form was not measurable, so this is agreement, not a verdict of normal.",
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * 8. Tiered deviation
+ * ------------------------------------------------------------------ */
+
+export interface TieredDeviation extends Deviation {
+  tier: Tier;
+  tierLabel: string;
+  /** Set when the pose is past the ratio limit: the number is withheld. */
+  poseFlag: string | null;
+}
+
+/**
+ * The deviation to report, with the tier that produced it.
+ *
+ * Tier 3 compares against the patient's own earlier photo, tier 2 against the contralateral
+ * tooth, tier 1 falls back to the population envelope and says so. Past the pose limit no
+ * ratio is reported at all: the case is flagged instead.
+ */
+export function tieredDeviation(
+  teeth: PatientTooth[],
+  fdi: number,
+  metric: "width" | "height",
+  ctx: TierContext = {},
+): TieredDeviation | null {
+  const { tier, reason } = selectTier(ctx);
+  const poseFlag = poseAllowsRatios(ctx.headRotationDeg)
+    ? null
+    : `head rotation ${ctx.headRotationDeg} deg is past the ${POSE_LIMIT_DEG} deg limit, so the ratio measures are withheld`;
+
+  const base = deviation(teeth, fdi, metric);
+  const t = findTooth(teeth, fdi);
+  const value = metric === "width" ? t?.widthPx ?? null : t?.heightPx ?? null;
+  if (value === null) return null;
+
+  if (tier === 3 && ctx.priorPhoto) {
+    const prior = metric === "width" ? ctx.priorPhoto.widthPx : ctx.priorPhoto.heightPx;
+    if (prior && prior > 0) {
+      const delta = value - prior;
+      const relative = delta / prior;
+      return {
+        fdi, metric, value, reference: prior, referenceKind: "patient", delta, relative,
+        verdict: Math.abs(relative) <= 0.1 ? "within" : Math.abs(relative) <= 0.2 ? "review" : "outside",
+        basis: "this patient's own earlier photo",
+        tier, tierLabel: TIER_LABEL[tier], poseFlag,
+      };
+    }
+  }
+  if (base) return { ...base, tier, tierLabel: TIER_LABEL[tier], poseFlag };
+  return {
+    fdi, metric, value, reference: Number.NaN, referenceKind: "population", delta: Number.NaN,
+    relative: null, verdict: "unavailable",
+    basis: `${reason}; no patient reference for this tooth`,
+    tier, tierLabel: TIER_LABEL[tier], poseFlag,
+  };
+}
