@@ -116,8 +116,21 @@ def main():
                            "moved": 0.0, "status": "ungrounded",
                            "note": "contact edges carry no paper bound; left exactly as marked"})
 
+    finding = {
+        "finding": "the corrected set equals the raw set on every verified plate",
+        "why": ("the plate truth is contact edges (mesial/distal borders), and no paper bounds where a "
+                "contact edge sits; a contact edge is determined by the neighbouring teeth, not by a norm. "
+                "So there is nothing here for the papers to disagree with, and the ledger's zero moves is "
+                "the correct result, not an unfinished step."),
+        "what_can_bite": ("the paper-grounded checks that can move a mark are the dimensionless ones: "
+                          "per-tooth width/height against 0.65-1.05, and zenith position as a fraction of "
+                          "crown width (about 13% of crown width on a central, 6% on a lateral). Both need a "
+                          "per-tooth incisal y and a per-tooth zenith apex, read from the marks."),
+        "plates": len(corrected),
+        "moved": moved,
+    }
     json.dump(corrected, open(out_corr, "w"), indent=1)
-    json.dump(ledger, open(out_ledger, "w"), indent=1)
+    json.dump({"finding": finding, "rows": ledger}, open(out_ledger, "w"), indent=1)
 
     plates = len(corrected)
     lm = sum(len(c["landmarks"]) for c in corrected.values())

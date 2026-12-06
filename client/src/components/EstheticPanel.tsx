@@ -199,8 +199,10 @@ export function buildPanel(spans: { x0: number; x1: number }[], top: number[], b
     role: "target",
   });
 
-  const gl = relOf(lateralL);
-  const gc = relOf(identity.teeth[middle - 3]);
+  const gl = relOf(lateralL) ?? relOf(lateralR);
+  // A canine on either side supports the comparison; requiring the left one made
+  // an available metric read n/a on rows whose class sequence plainly had a canine.
+  const gc = relOf(identity.teeth[middle - 3]) ?? relOf(identity.teeth[middle + 2]);
   rows.push({
     id: "golden_percentage",
     label: "Golden proportion",
