@@ -93,3 +93,33 @@ The wide frame carries localisation: the face mesh gives the inner lip contour, 
 is searched only inside it, which also means skin and lip cannot be read as enamel. The close
 frame is positioned relative to that lip contour rather than found from scratch, and the two are
 registered on the inner lip. A photograph that can only design is half the input, not an error.
+
+### Saliva: not tested
+
+No claim is made about saliva. The only fraction measurable in a tooth box is a pink fraction, and
+on his photographs that fraction is lip inside the box, not saliva. An untested guess written
+down becomes a fact by next week, so it stays out.
+
+### Mouth localisation on his frames: both routes measured and neither works (2026-12-06)
+
+Hand-built band finding. The photometric band is a whole-row statistic: it takes the median over
+the full width of each row and keeps the rows that are bright and not red. On a close-up plate the
+teeth fill the row and the band is the teeth. On a portrait the teeth are a minority of every row
+they occupy, so no tooth row qualifies, and the bands that do qualify are the forehead, the chin
+and the beard. Measured candidate bands on image-d3384b8b: rows 0-358 (forehead), 604-726 (lower
+lip), 738-877 (chin and beard), 468-570 (upper lip and nose). The teeth, at rows 550-760, are in
+no candidate at all. Replacing the whole-row median with the median over each row's brightest
+quarter keeps the plates where they were (c4278a6f 111-492 against 192-490, ex5x 64-438 against
+76-416) and still does not find the mouth on any of the four photographs.
+
+Landmark model. MediaPipe Face Detection (model_selection 1, confidence 0.3) returns no face box
+on any of the four photographs, including the one Face Mesh sees. Face Mesh returns 478 landmarks
+on image-d3384b8b, and on that frame the inner lip contour is 378 by 32 px at rows 703-749: about
+100 px below the teeth, and shaped like a closed mouth rather than an open aperture. Masking the
+frame to that contour removes the teeth entirely and the finder returns no contact. So the contour
+can exclude skin and lip, and it cannot register or bound an open mouth.
+
+Consequence for the capture spec, not for the code: localisation on a phone photograph is not
+solved by either route at this quality. If registration needs a wide frame with the lips apart and
+no teeth filling the aperture, that belongs in the spec as a requirement, since the spec is where
+being demanding costs nothing.
