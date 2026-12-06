@@ -261,3 +261,63 @@ Two further capture facts, stated as fact rather than inference because both are
 
 A photograph with a reference object in it is therefore the single change that would move this system from a fitted scale to
 a measured one. That is a statement about the capture, not about the code.
+
+## Which view defines a canine width, and what the literature does and does not say (2026-12-06)
+
+This section exists because four routes failed to put a stable upper canine distal boundary on four frontal smile
+photographs. It records what the papers establish, and separately what they do not, so neither statement is made stronger
+than the source.
+
+### What the papers do not say
+
+- No paper we found states in words that the upper canine's distal boundary is not reliably visible in a frontal smile
+  photograph.
+- No paper we found measures a canine's apparent width on a smile photograph against a retracted view of the same patient.
+  There is therefore no published error band for that difference, and this guide does not invent one.
+- The absence of a stated reason is not evidence of absence. It is an absence.
+
+### What the literature does say: a standard and a convention
+
+The standard is a documentation requirement, not a measurement claim.
+
+- The AACD 2013 Accreditation Photography Guide requires 24 views per clinical case, 12 non-retracted and 12 retracted. The
+  retracted set includes "Maxillary anterior in view only - frontal view - 1:1 (1:1.5) magnification". The non-retracted set
+  includes the full natural smile, frontal and both laterals. Both sets are required; neither replaces the other.
+- The ACE baseline guide calls the retracted frontal view "Useful for smile design".
+- The DSD literature requires a three-view set: full face with a wide smile, full face at rest, and a retracted view of the
+  full maxillary arch with the teeth apart.
+
+The convention is where widths are measured.
+
+- Coachman and Calamita, QDT 2012, on calibration, verbatim: "The digital ruler can be calibrated over the intraoral
+  photograph by measuring the length of one of the central incisors on the cast." The known dimension is taken from outside
+  the photograph, from a cast, and the measurement is then made on the retracted intraoral image.
+- In the same paper the smile photograph's job is facial reference lines and simulation: teeth images are cropped and placed
+  over the smile photograph to correct gingival levels, length and canting. The smile photograph is not where widths are
+  measured.
+
+One quantitative fact about display, and it is about display rather than width: Kapagiannidis 2005 (n 203) found premolars
+partially visible in more than 80 percent of smiles, displaying more than 65 percent of their clinical crown length. That
+supports the point that the canine-to-premolar region is often not fully exposed. It says nothing about mesiodistal width and
+must not be read as a width result.
+
+### The sentence this guide will use
+
+Canine mesiodistal width is defined on a retracted view; on a frontal smile photograph it is an estimate, and no published
+error band exists for that estimate.
+
+### How this relates to our four failed routes
+
+The standard puts this measurement on a different view. Our attempts on the smile photograph failed for reasons about the
+photograph: no stable extremum in a single row, a curved boundary smeared into a slope by horizontal projection, and a colour
+region that merges adjacent crowns before the widest row is reached. The two statements agree with each other. Neither proves
+the other: the papers do not say the canine is invisible in a smile photograph, and our failures do not establish that no
+method could measure it there. What can be said is that we are asking a smile photograph to carry a measurement that the
+standard carries on a retracted view.
+
+### The same principle twice
+
+Coachman calibrates from a cast measurement. The Thai study (n 140) placed a metal sphere of known diameter in the frame. Both
+are the same move: a known dimension is brought in from outside the photograph. That is why the reference-object section above
+describes standard practice rather than a workaround of ours, and why a frame with a reference object in it is the change that
+would move this system from a fitted scale to a measured one.
