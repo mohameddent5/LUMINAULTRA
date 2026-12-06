@@ -76,12 +76,16 @@ for name, path in FRAMES:
         w = np.array(widths, float)
         wmax = float(w.max())
         plateau = w >= wmax - 0.5
+        # the offsets at the widest row, not only the median: the median hides where the 1.7 to 2.4 mm excess comes from
+        jmax = int(np.argmax(w))
         teeth.append({"tooth": SIX[i] if len(xs) == 7 and i < 6 else labels[i] + " / " + labels[i + 1],
                       "contact_px": float(xs[i + 1] - xs[i]), "hoc_px": round(float(np.median(w[plateau])), 1),
                       "plateau_rows": int(plateau.sum()), "rows_95pct": int((w >= 0.95 * wmax).sum()),
                       "rows_found": len(widths), "band_rows": int(by1 - by0),
                       "left_off_mm": round(float(np.median(ol)) / k, 2),
-                      "right_off_mm": round(float(np.median(orr)) / k, 2)})
+                      "right_off_mm": round(float(np.median(orr)) / k, 2),
+                      "left_off_widest_mm": round(float(ol[jmax]) / k, 2),
+                      "right_off_widest_mm": round(float(orr[jmax]) / k, 2)})
     for t in teeth:
         t["hoc_mm"] = round(t["hoc_px"] / k, 2)
         t["contact_mm"] = round(t["contact_px"] / k, 2)
@@ -93,11 +97,12 @@ for name, path in FRAMES:
 with open("/tmp/crown_mask_walls.json", "w") as f:
     json.dump(out, f, indent=1)
 
-print(f"\n{'frame':16} {'tooth':12} {'contact':>7} {'hoc':>6} {'diff':>6} {'plateau':>8} {'95%':>5} {'left mm':>8} {'right mm':>9}")
+print(f"\n{'frame':16} {'tooth':12} {'contact':>7} {'hoc':>6} {'diff':>6} {'plateau':>8} {'95%':>5} {'med L':>7} {'med R':>7} {'wide L':>7} {'wide R':>7}")
 for f in out:
     for t in f["teeth"]:
         print(f"{f['frame']:16} {t['tooth']:12} {t['contact_mm']:7.2f} {t['hoc_mm']:6.2f} {t['diff_mm']:6.2f} "
-              f"{t['plateau_rows']:8d} {t['rows_95pct']:5d} {t['left_off_mm']:8.2f} {t['right_off_mm']:9.2f}")
+              f"{t['left_off_mm']:7.2f} {t['right_off_mm']:7.2f} "
+              f"{t['left_off_widest_mm']:7.2f} {t['right_off_widest_mm']:7.2f}")
 
 print("\nratios at the height of contour, from the mask")
 for f in out:
