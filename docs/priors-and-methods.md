@@ -136,3 +136,38 @@ steadiness of hand.
 The consequence, and it should be said plainly before anyone quotes a height to a patient: every crown
 height this system reports rests on the papers plus our own estimator, and on nothing of his hand. His
 hand gives the contacts, which place the ladder, and the widths, which repeat to about one percent.
+
+## The midline is not a symmetry search (2026-12-06)
+
+The dental midline is the contact between the two central incisors carried along the arch axis, as the
+papers define it. It is not the axis of symmetry of anything. Measured, the symmetry axis with the smile's
+cant allowed is 2 px from the truth on the plate and 244, 307, 81 and 578 px from the implied axis on his
+four native frames, so it is retired on his frames rather than tuned: the band carries lip, cheek and beard,
+and the axis of symmetry of the band is the face's, not the teeth'. `shadow.midline_tilted` stays for the
+plate and for any frame where the crowns dominate the band, and it is not used to find the midline anywhere
+else.
+
+That makes the central contact the keystone: it carries the midline, and with it the width, the proportion
+and the smile curve.
+
+## Why his contacts are missed, and the two different fixes (2026-12-06)
+
+`script/contact_diagnosis.py` asks two questions per contact and keeps them apart. If the shadow score has no
+peak at his contact, the signal is absent and no selection rule recovers it; if a peak exists and the chain
+drops it, the fix is in the selection. Measured on the four native frames:
+
+    smile2_annotated    5 of 9 in chain, and the separation is clean: every contact in the chain scored 0.41
+                        or more, every contact missed scored 0.07 or less
+    20261206_045504     12 of 21 in chain, but the split is not clean: contacts at strength 1.15, 1.00, 0.45,
+                        0.35, 0.16 and 0.18 have a candidate the chain refuses, while nine have no peak at all
+    smile3_annotated    8 of 18 in chain, most of his marks being edge strokes rather than contacts
+
+So there are two populations and they need different work: a signal population, where the shadow is absent at
+his contact, and a selection population, where the candidate is there and the spacing gate or the total-score
+rule drops it. The second is cheaper and is the one to fix first.
+
+And the segmentation-free test does not work yet: "enamel on both sides of the candidate", which is the local
+version of a gap between two crowns, gives a median of 0.52, 0.46, 0.68 and 0.00 on his four frames, and the
+chain's own contacts score the same as his. On the full-face frame the median is 0.00, because the enamel
+mask itself fails there. So a contact cannot be judged two-sided until the enamel mask holds on a phone frame,
+and that is the dependency rather than a rule about contacts.
