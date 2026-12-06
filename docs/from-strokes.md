@@ -109,3 +109,32 @@ not separate the two classes at all, so it is not used as evidence about the tee
 The frame-level comparison in the previous paragraph ("the canine median exceeds the lateral median on three of the four
 frames") is withdrawn for the same reason. Fixing it needs a per-frame assignment that reads each boundary's own geometry -
 the two widest intervals are the centrals, and the neighbours are lateral, canine, then premolar - instead of a fixed index.
+
+## The re-assignment the widths support, run on all four frames
+
+`script/assign_teeth.py` assigns names from interval widths alone: the two widest adjacent intervals are the centrals, their
+neighbours the laterals, the next outward the canines, and anything past a canine is printed as unknown. Nothing in the
+assignment looks at a ratio; the ratios are printed after it, as the check.
+
+| frame | intervals as assigned | ratios |
+| --- | --- | --- |
+| wide | canine L 7.13, lateral L 6.93, central L 9.48, central R 9.12, lateral R 7.34, canine R 8.00 | lateral L/central L 0.731 (+0.2 SD), lateral R/central R 0.805 (+1.4), canine L/lateral L 1.029 (+1.8), canine R/lateral R 1.090 (+2.2) |
+| smile3 | lateral L 6.85, central L 9.48, central R 9.19, lateral R 8.02, canine R 7.69, unknown interval 7.27 | lateral L/central L 0.723 (+0.0), lateral R/central R 0.873 (+2.5), canine R/lateral R 0.959 (+1.2) |
+| smile_annotated | lateral L 6.75, central L 10.53, central R 7.02, lateral R 7.77 | lateral L/central L 0.641 (-1.3), lateral R/central R 1.107 (+6.4) |
+| smile2 | central L 9.05, central R 8.95 | none: no lateral in the set |
+
+The rule reproduces the wide frame's names exactly, which is the check that it is not inventing an assignment. It gives
+smile3 a reading whose first ratio lands on the published band to a tenth of a standard deviation, which is the same evidence
+that identified the shift in the first place, so smile3's reading is corroborated and not independent.
+
+smile_annotated is not resolved by re-assignment. Four intervals cannot hold two laterals and two centrals plus their
+neighbours, and the rule's best central pair leaves a lateral wider than a central by 6.4 SD. The likeliest reading is that
+the 10.53 mm interval is two teeth whose contact was not marked, but that is a guess and it is named as one. The frame is
+excluded from any ratio statement until someone reads its plate again.
+
+smile2 holds two intervals of about 9 mm each: the two centrals with no laterals in the set. It supports no ratio and is
+excluded from the same statements.
+
+So of four frames, one is sound as originally labelled (wide), one is sound after a one-tooth shift (smile3, with its right
+canine ratio at +1.2 SD and its right lateral ratio at +2.5 SD), and two support no ratio at all. Any statement of the form
+"N of M frames" is a statement about two frames, and the design page carries no such line.
