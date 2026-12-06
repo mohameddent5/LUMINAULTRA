@@ -1463,3 +1463,22 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
   anterior teeth.
 - **Not a defect, a data gap.** The frames are the limit, not the code: a photograph with a face and a readable anterior row is
   an ordinary smile photo, and none of the four frames available is one.
+
+## Batch: every shipped model and the wasm engine are hash-pinned and checked before use (6 Dec, S3.5)
+
+- **What was missing.** The SAM encoder and decoder were SHA-256 checked in the browser; the wasm engine that executes them,
+  and both dental nets and the depth model, were not. So the code that runs the models was the one file nobody verified.
+- **What changed.** `downloadKept` now takes an optional `sha256` and checks it before the bytes are cached or handed to the
+  engine: a mismatch throws with the file named and nothing is cached, and a page with no SubtleCrypto reports "hash
+  unchecked" instead of silently passing. `SAM_FILES` carries a hash for all three files including
+  `ort-wasm-simd-threaded.wasm`, and `modelHash.ts` pins six assets (two SAM, the engine, two dental nets, the depth model).
+  SHA256SUMS gained the engine line and the test now resolves entries in `models/` and `ort/` alike.
+- **Tests.** `npm run test:models` (6 pinned files match on disk, and a scan of `client/src/lib` proves every `models/` or
+  `ort/` asset the app names is pinned, so a new model cannot ship unpinned) and a new `npm run test:hashcheck`: the encoder
+  and the engine match, a tampered encoder is refused, wrong bytes for the engine are refused, and an unpinned name reports
+  "unchecked" rather than "ok". Both wired into `npm test`.
+- **Checked in the running app, not only in tests.** The dev probe on a real clinical frame still reaches the design step with
+  the engine running and no hash error, so the pinned values are the real ones and the check does not block a good load.
+- **Still open in gap 8.** S3.2, the migration of existing modules to the canonical [0,1] space, is untouched: canonical.ts has
+  the helpers and they are tested, but the measurement paths still pass pixels. That is a refactor across every measurement
+  module and it needs its own before/after gate, so it stays deferred rather than half-done.

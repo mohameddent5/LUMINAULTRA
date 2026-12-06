@@ -1,3 +1,4 @@
+import { MODEL_SHA256, checkModelBytes } from "./modelHash";
 /**
  * Model downloads that cannot spin silently: stream with byte progress, give up on a stalled connection (no data for
  * STALL_MS), resume with a Range request when the host allows it (else restart), retry a few times, keep the finished
@@ -8,7 +9,7 @@ const STALL_MS = 15000;
 const TRIES = 4;
 
 export async function downloadKept(opts: {
-  url: string; cacheName: string; type: string; knownSize?: number;
+  url: string; cacheName: string; type: string; knownSize?: number; sha256?: string;
   onBytes?: (delta: number) => void; onState?: (s: DlState) => void;
 }): Promise<Uint8Array> {
   const { url, cacheName, type } = opts;
@@ -47,6 +48,12 @@ export async function downloadKept(opts: {
       if (total && got !== total) throw new Error(`incomplete (${got} of ${total} bytes)`);
       if (opts.knownSize && got !== opts.knownSize) throw new Error(`unexpected size ${got}, expected ${opts.knownSize}`);
       const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+      // S3.5: a pinned hash is checked before the bytes are cached or handed to the engine. A mismatch is fatal, never a warning.
+      if (opts.sha256) {
+        const chk = await checkModelBytes(name, buf);
+        if (chk === "mismatch") throw new Error(`${name}: SHA-256 does not match the pinned value, so it was not loaded (the file on the server changed, or something rewrote it in transit)`);
+        if (chk === "unchecked") opts.onState?.({ file: name, loaded: got, total: got, note: "hash unchecked (no SubtleCrypto on this page)", attempt });
+      }
       try { await store?.put(url, new Response(buf.slice(), { headers: { "content-type": type } })); } catch { /* quota: fine */ }
       opts.onState?.({ file: name, loaded: got, total: got, note: "done", attempt });
       return buf;
@@ -64,9 +71,9 @@ export async function downloadKept(opts: {
 /* ---- tooth models: one shared download with progress ---- */
 const BASE = import.meta.env.BASE_URL;
 export const SAM_FILES = [
-  { url: `${BASE}models/mobilesam_encoder.onnx`, size: 28157093, label: "tooth model 1" },
-  { url: `${BASE}models/mobilesam_decoder.onnx`, size: 16500688, label: "tooth model 2" },
-  { url: `${BASE}ort/ort-wasm-simd-threaded.wasm`, size: 14848852, label: "engine" },
+  { url: `${BASE}models/mobilesam_encoder.onnx`, size: 28157093, label: "tooth model 1", sha256: MODEL_SHA256["mobilesam_encoder.onnx"] },
+  { url: `${BASE}models/mobilesam_decoder.onnx`, size: 16500688, label: "tooth model 2", sha256: MODEL_SHA256["mobilesam_decoder.onnx"] },
+  { url: `${BASE}ort/ort-wasm-simd-threaded.wasm`, size: 14848852, label: "engine", sha256: MODEL_SHA256["ort-wasm-simd-threaded.wasm"] },
 ] as const;
 export const SAM_CACHE = "lu-sam-v1";
 const SAM_TOTAL = SAM_FILES.reduce((n, f) => n + f.size, 0);
@@ -86,7 +93,7 @@ export function ensureSamFiles(): Promise<void> {
     samErr = ""; samLoaded = 0;
     samP = (async () => {
       for (const f of SAM_FILES) {
-        await downloadKept({ url: f.url, cacheName: SAM_CACHE, type: "application/octet-stream", knownSize: f.size, onBytes: (d) => { samLoaded += d; tellSam(); }, onState: (s) => { samState = `${f.label}: ${s.note}`; tellSam(); } });
+        await downloadKept({ url: f.url, cacheName: SAM_CACHE, type: "application/octet-stream", knownSize: f.size, sha256: f.sha256, onBytes: (d) => { samLoaded += d; tellSam(); }, onState: (s) => { samState = `${f.label}: ${s.note}`; tellSam(); } });
       }
       samState = "ready"; tellSam();
     })().catch((e) => { samErr = String(e?.message ?? e); samP = null; tellSam(); throw e; });
