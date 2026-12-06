@@ -242,3 +242,40 @@ Three sources are to be merged and deduplicated, each reported separately so the
     incisal curvature    a cusp between two fossae or a step in the red stroke; works on a continuous sweep
     shadow and peaks     candidate generation only, never a mover
 
+## The chain dynamic programme, measured: it does not reproduce the winner
+
+The score is a sum of per-interval terms plus a symmetry term that couples teeth 0-5, 1-4 and 2-3, so a plain
+chain dynamic programme over (candidate position, tooth index) cannot express it. script/dp_select.py measures what
+that costs, sweeping k over 400 values and scoring each winning chain with the full score:
+
+    frame      brute force                        dp without the symmetry term            same
+    smile3     1.820  [119 283 510 730 922 1106 1280]   1.922  [119 283 510 730 922 1090 1253]   no
+    wide       0.741  [750 890 1026 1212 1391 1535 1692] 0.741  same                        yes
+
+So the cheap version is not equivalent: on smile3 it picks a different last two boundaries and a worse score. That
+is exactly the failure a fast search must not be allowed to make quietly, and it is why the equality test against
+the brute force stays. The next measurement is the K-best variant: keep the best K chains per k, re-score those K
+with the symmetry term, and find the smallest K at which the winner stops changing on both frames. Until that
+agrees, the enumeration stays, with the frame size as the stated limit.
+
+## Which property of a fit separates the frames that reproduce
+
+The refusal condition has to come from our own data. Three candidates were measured on the two frames that have a
+full boundary set, against the one thing we know is true, that smile3 is the frame whose central R does not
+reproduce (8.02 against 8.95 and 9.11):
+
+    frame      residual   best score   2nd score   margin     within 10 percent   subsets
+    smile3       1.26       1.820       1.922      0.103 (6%)        3              19
+    wide         0.45       0.741       0.797      0.055 (7%)        2             800
+
+The fit residual separates them by a factor of 2.8. The margin between the best subset and the runner-up does not:
+smile3's margin is the larger of the two, 6 percent against 7 percent. The count within ten percent does not
+either: smile3 has three, the wide frame two. So of the three candidates, only the residual tracks the thing we
+know is wrong, and the ambiguity measures point the wrong way, which is worth knowing because they are the
+intuitive ones.
+
+That is a measurement on two frames, one that reproduces and one that does not, and a threshold fitted to one
+negative example would be a guess wearing a number. The rule therefore has the right shape and not yet a defensible
+constant: when the fit residual exceeds a threshold that more frames must set, the app prints no widths for the
+affected teeth, says why in one line, and says what to do about it.
+
