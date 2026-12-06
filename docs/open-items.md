@@ -1614,3 +1614,26 @@ Job logs still come back BlobNotFound, so every number below comes from the uplo
   keeping the worker between readings, which is the opposite decision and is not made here.
 - **Not done:** intermediate tensors and bitmaps are not explicitly released (only the sessions), and nothing was measured
   on a phone where the memory pressure is the reason for the feature. Both are written here rather than assumed.
+
+## Batch: the app was right to refuse the published clinical figures (7 Dec)
+
+- **What was claimed and what the pixels say.** On the six figures of PMC10757758 the app reads for about 45 s and draws
+  nothing, "pass 1024x302: refused, only 1 tooth/teeth in the row (3 needed)". The figures are **750x221 pixels in total,
+  two panels each**, so each smile is about 375x221. The mouth crop the finder ran on was 1024x302, upscaled from that.
+- **What the segmenter proposed on it:** a single tooth-shaped mask, 25x25 px at the image corner, area 674, mean luminance
+  243, redness 0.01. That is near-white background, not a tooth, and it was the same on all four passes and the sharpened
+  retry. Cropping to one panel and upscaling 3x to 1125x663 still refuses. A real 1280 px photograph of smiling people
+  refuses with a different, content-based line ("Smile too narrow to read. Only a thin strip of teeth shows.").
+- **So this is not the finder failing on a real full-resolution photograph.** It is the app correctly refusing a 221 px
+  tall, two-panel composite that does not carry a readable upper row. Anyone reading later that "the finder fails on clinical
+  photos" should read this first: the clinical photos in question are figures from a paper, at figure resolution.
+- **Presentation, fixed in the same stretch** (50f978e, b3947c1). The refusal used to lead with the pass log and keep the two
+  sentences that help the patient collapsed below it. It now leads with the photo advice at full size with Retake beside it,
+  the pass diagnostics fold behind a closed "Details", and the advice names the failing check that costs the read most
+  (mouth visibility, then sharpness, then exposure, then resolution) rather than whichever failed first by id. Verified by
+  driving the real failure path on that frame; the wording is the RETAKE_TIPS text the design step already used.
+- **Still open, and it is the real question:** no full-resolution clinical frame with one mouth and a complete upper row is
+  available in this sandbox to test the finder against. A bounded search tonight (Wikimedia Commons: intraoral, retracted
+  smile, maxillary anterior, teeth macro; Europe PMC open-access search for intraoral maxillary case reports) produced no
+  usable frame: Commons gave either portraits or a 1520x755 mandibular close-up, and the PMC article pages returned no
+  direct figure URLs from this environment. The next real test needs one such frame; it is not a code question until then.
