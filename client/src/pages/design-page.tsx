@@ -812,7 +812,11 @@ function FramePanel({
                 return n === 0
                   ? "Every margin above is larger than that, so each of them is a difference the picture can resolve."
                   : `${n} of the ${margins.length} margins above are smaller than that, and those are shown in grey: on this frame they are not differences at all.`;
-              })()}
+              })()}{" "}
+              Exposure and white balance are not corrected: the same mouth photographed a stop apart, or under a different
+              colour cast, does not give the same contacts. On the two published frames this was measured on, simple
+              changes to the same photograph moved a width by up to about 4 mm, so read one frame on its own terms and do
+              not compare widths across frames.
             </p>
           ) : null}
           {spread && spread.n ? (
