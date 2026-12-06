@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import { candidateBoundaries, edgeLowerBound, incisalProfile, strokeMasks } from "../lib/frameStrokes";
-import { inPublishedRange, proposesChange, PROFILE, type Subset } from "../lib/shapeSelect";
+import { inPublishedRange, marginMm, PROFILE, type Subset } from "../lib/shapeSelect";
 import type { ShapeReply } from "../lib/shapeWorker";
 
 /**
@@ -41,7 +41,7 @@ type Spec = {
 const spec = JSON.parse(specRaw) as Spec;
 
 function widthLabel(t: Tooth): string {
-  return t.lower_bound ? `${t.width_mm.toFixed(1)} or more` : t.width_mm.toFixed(1);
+  return t.lower_bound ? `${t.width_mm.toFixed(2)} or more` : t.width_mm.toFixed(2);
 }
 
 const SIX = ["canine", "lateral", "central", "central", "lateral", "canine"] as const;
@@ -209,20 +209,24 @@ function FramePanel() {
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Measured</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Papers</th>
-                <th className="border-b border-white/15 py-1 font-medium">Change</th>
+                <th className="border-b border-white/15 py-1 font-medium">Margin</th>
               </tr>
             </thead>
             <tbody>
               {search.reply.partial.mm.map((mm, j) => {
                 const i = search.reply!.partial!.profileFrom + j;
-                const inRange = inPublishedRange(SIX[i], mm);
+                const margin = marginMm(SIX[i], mm);
                 return (
                   <tr key={`p-${i}`} className="align-top">
                     <td className="border-b border-white/10 py-1 pr-2">{SIX[i]}</td>
-                    <td className="border-b border-white/10 py-1 pr-2">{mm.toFixed(1)}</td>
-                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(1)}</td>
-                    <td className="border-b border-white/10 py-1">
-                      {inRange ? <span className="text-white/40">none</span> : `${mm - PROFILE[i] > 0 ? "+" : ""}${(mm - PROFILE[i]).toFixed(1)}`}
+                    <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{mm.toFixed(2)}</td>
+                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
+                    <td className="border-b border-white/10 py-1 tabular-nums">
+                      {margin === null ? (
+                        <span className="text-white/40">none</span>
+                      ) : (
+                        `${margin > 0 ? "+" : margin < 0 ? "-" : ""}${Math.abs(margin).toFixed(2)}`
+                      )}
                     </td>
                   </tr>
                 );
@@ -294,29 +298,26 @@ function FramePanel() {
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Measured</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Papers</th>
-                <th className="border-b border-white/15 py-1 font-medium">Change</th>
+                <th className="border-b border-white/15 py-1 font-medium">Margin</th>
               </tr>
             </thead>
             <tbody>
               {best.mm.map((mm, i) => {
                 const lb = lower[i];
-                const delta = mm - PROFILE[i];
-                const change = proposesChange(SIX[i], mm, lb);
+                const margin = marginMm(SIX[i], mm);
                 return (
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
                     <td className="border-b border-white/10 py-1 pr-2">{SIX[i]}</td>
-                    <td className="border-b border-white/10 py-1 pr-2">
-                      {mm.toFixed(1)}
+                    <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
+                      {mm.toFixed(2)}
                       {lb ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
                     </td>
-                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(1)}</td>
-                    <td className="border-b border-white/10 py-1">
-                      {lb ? (
-                        <span className="text-xs text-amber-300">no change measurable</span>
-                      ) : change ? (
-                        `${delta > 0 ? "+" : ""}${delta.toFixed(1)}`
-                      ) : (
+                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
+                    <td className="border-b border-white/10 py-1 tabular-nums">
+                      {lb || margin === null ? (
                         <span className="text-white/40">none</span>
+                      ) : (
+                        `${margin > 0 ? "+" : margin < 0 ? "-" : ""}${Math.abs(margin).toFixed(2)}`
                       )}
                     </td>
                   </tr>
@@ -347,7 +348,8 @@ export default function DesignPage() {
       <header className="mb-4">
         {/* the result first, in the largest type: the measurement is the finding, the caveats follow it */}
         <p className="text-2xl font-semibold leading-tight">
-          {measurable.length} widths measured, {withMargin.length} with a margin of zero or better
+          {measurable.length} widths measured, {withMargin.length} consistent with the reference profile (margin of zero or
+          better)
           {lowerBounds.length
             ? `, ${lowerBounds.length} printed as a minimum (${lowerBounds.map((t) => t.name).join(", ")})`
             : ""}
@@ -362,6 +364,12 @@ export default function DesignPage() {
           </p>
         ) : null}
         <p className="mt-1 text-sm text-white/60">{spec.frame_label}</p>
+        {/* the millimetres have to be labelled where the numbers are, not only in the limits: the scale is fitted to the
+            profile, so these are model estimates and not an independent measurement */}
+        <p className="mt-2 text-sm text-white/80">
+          The scale is fitted to the reference profile, so these millimetres are model estimates from a fitted scale, not
+          independently calibrated measurements. Nothing in the photograph carries a known dimension.
+        </p>
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}

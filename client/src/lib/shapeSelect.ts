@@ -140,6 +140,17 @@ export function inPublishedRange(toothName: string, widthMm: number): boolean {
  * A tooth is proposed for change only when its measured width falls outside its published range. Inside the range
  * there is nothing to propose: the papers' mean is a reference, not a target.
  */
+/**
+ * Signed distance in millimetres to the nearest published bound: positive inside, negative outside. This is the number
+ * the page prints instead of an inside/outside verdict, because a yes/no at a published boundary is a verdict our own
+ * cross-frame agreement (0.25 to 1.07 mm) cannot support.
+ */
+export function marginMm(toothName: string, widthMm: number): number | null {
+  const r = RANGES[toothName];
+  if (!r) return null;
+  return Math.min(widthMm - r[0], r[1] - widthMm);
+}
+
 export function proposesChange(toothName: string, widthMm: number, lowerBound: boolean): boolean {
   if (lowerBound) return false;
   return !inPublishedRange(toothName, widthMm);

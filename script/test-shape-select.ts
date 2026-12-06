@@ -35,6 +35,7 @@ for (const [name, f] of Object.entries(fx.frames)) {
   if (!close(kb[0], f.k_bounds[0], 1e-6) || !close(kb[1], f.k_bounds[1], 1e-6)) {
     fail.push(`${name}: k bounds ${kb} differ from the fixture ${f.k_bounds}`);
   }
+  if (!f.expected) continue; // frames with no surviving subset are asserted separately below
   const sBrute = { branches: 0, leaves: 0 };
   const sPruned = { branches: 0, leaves: 0 };
   const t0 = performance.now();
@@ -110,6 +111,35 @@ if (!part) {
     fail.push(`smile2 partial covers profile ${part.profileFrom} for ${part.measured} teeth, expected 2 for 2`);
   }
   if (part.measured >= 6) fail.push("smile2 partial claims six teeth from a frame that bounds two");
+}
+
+
+// smile_annotated: the frame that does not reproduce. No seven-boundary subset survives, and the partial fit measures
+// four teeth at a residual of 1.31 mm. Both halves are asserted, because "refuses" and "measures four badly" are
+// different states and the page must not confuse them.
+const ann = (fx.frames as unknown as Record<string, { width_px: number; candidates: number[]; expected: unknown; expected_partial?: { boundaries: number[]; k: number; mm: number[]; rms: number; profile_from: number; measured: number } }>).smile_annotated;
+if (!ann) {
+  fail.push("smile_annotated missing from the fixture");
+} else {
+  const full = enumerateSubsetsPruned(ann.candidates, ann.width_px);
+  if (full.length !== 0) fail.push(`smile_annotated: expected no surviving subset, got ${full.length}`);
+  const part = bestPartial(ann.candidates, ann.width_px);
+  const want = ann.expected_partial;
+  if (!part) {
+    fail.push("smile_annotated: partial fit found nothing");
+  } else if (want) {
+    if (part.boundaries.length !== want.boundaries.length || part.boundaries.some((x, i) => Math.abs(x - want.boundaries[i]) > 0.5)) {
+      fail.push(`smile_annotated partial boundaries ${part.boundaries.join(", ")} do not match ${want.boundaries.join(", ")}`);
+    }
+    if (Math.abs(part.k - want.k) > 0.02) fail.push(`smile_annotated partial k ${part.k} does not match ${want.k}`);
+    if (part.mm.some((v, i) => Math.abs(v - want.mm[i]) > 0.02)) {
+      fail.push(`smile_annotated partial widths ${part.mm.map((v) => v.toFixed(2)).join(", ")} do not match ${want.mm.join(", ")}`);
+    }
+    if (Math.abs(part.rms - want.rms) > 0.02) fail.push(`smile_annotated partial residual ${part.rms} does not match ${want.rms}`);
+    if (part.profileFrom !== want.profile_from || part.measured !== want.measured) {
+      fail.push(`smile_annotated partial covers ${part.measured} teeth from profile ${part.profileFrom}, expected ${want.measured} from ${want.profile_from}`);
+    }
+  }
 }
 
 if (fail.length) {

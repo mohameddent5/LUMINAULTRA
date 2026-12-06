@@ -98,12 +98,16 @@
   "photo_stored": false,
   "limits": [
     {
+      "title": "The millimetres are a fitted scale, not a measurement",
+      "body": "Nothing in the photograph carries a known dimension. The scale is fitted so the six widths best match the reference profile, so each millimetre is what that profile implies given one free scalar - a model estimate, not caliper data. A width consistent with the profile is a consistency result on one photograph: not a claim of millimetre accuracy, not evidence the mouth is healthy, and not a reason to recommend no treatment."
+    },
+    {
       "title": "Height is not measurable from a smile photograph",
       "body": "The clinician's cyan stroke is the free gingival margin. The papers measure anatomical crown height from the cervical margin, and the free margin sits 0.8 to 1.2 mm coronal to it, so a height read from that line is short by about a millimetre. The height-over-width ratio of 1.08 to 1.13 cannot be tested from a photograph, so this page does not report it."
     },
     {
       "title": "A tooth whose distal is under the lip has a lower bound, not a width",
-      "body": "When the boundary at the edge of the visible arch is where the tooth disappears rather than a contact, the measured width is a minimum and prints as 'at least'. That is why the canines read 7.0 to 7.3 mm on two frames while the papers put them near 8.0."
+      "body": "When the boundary at the edge of the visible arch is where the tooth disappears rather than a contact, the measured width is a minimum and prints as a minimum. That is why a canine can print as a minimum on one frame and as a width on another while the papers put it near 8.0 mm: on the first frame its distal is under the lip, and a minimum is not a width."
     }
   ],
   "proposal": {

@@ -98,7 +98,12 @@ const page = readFileSync("client/src/pages/design-page.tsx", "utf8");
 if (!page.includes("function FramePanel")) fail.push("the design page has no frame-loading panel");
 if (!page.includes("candidateBoundaries(masks)")) fail.push("the frame panel does not read candidates from the loaded frame");
 if (!page.includes("new Worker(new URL(\"../lib/shapeWorker.ts\"")) fail.push("the search is not run in a worker");
-if (!page.includes("`${t.width_mm.toFixed(1)} or more`")) fail.push("a lower bound must print as a value plus 'or more', not 'at least'");
+if (!page.includes("`${t.width_mm.toFixed(2)} or more`")) fail.push("a lower bound must print as a value plus 'or more', not 'at least'");
+// the three numbers on a row have to reconcile at the printed precision, so the width prints to the same two decimals
+// as the margin it is compared against
+if (!page.includes("marginMm")) fail.push("the page does not print a margin to the nearest published bound");
+if (page.includes("proposesChange")) fail.push("the page still computes a change against the papers' mean");
+if (!page.includes("tabular-nums")) fail.push("the numeric columns are not set in tabular figures");
 if (!page.includes("Coverage and precision are separate failures")) fail.push("the not-visible card must teach coverage against precision");
 const workerSrc = readFileSync("client/src/lib/shapeWorker.ts", "utf8");
 if (!workerSrc.includes("enumerateSubsetsPruned")) fail.push("the worker must call the same pruned walk the test asserts against");
