@@ -15,6 +15,7 @@ import { lesionFlags } from "./lib/lesionFlags";
 import { bracesSuspected, bracketProxy, bracesDiag, tooth_hardware } from "./lib/bracesCheck";
 import { engineConfidence } from "./lib/toothConfidence";
 import { autoDesign } from "./lib/autoDesign";
+import { resolveFromDesign } from "./lib/resolvedValues";
 import { drawDesignOverlay, setCleanIdeal } from "./lib/designDraw";
 import { fitCrown, crownPoly } from "./lib/crownShape";
 import { rowContacts } from "./lib/contacts";
@@ -446,4 +447,34 @@ let lastCanvas: HTMLCanvasElement | null = null;
   const React = await import("react"); const { createRoot } = await import("react-dom/client"); const { ContourEditor } = await import("./components/ContourEditor");
   let el = document.getElementById("mnt"); if (!el) { el = document.createElement("div"); el.id = "mnt"; el.style.width = "800px"; document.body.appendChild(el); }
   createRoot(el).render(React.createElement(ContourEditor, { src, contours, caseKey: "t", muted: "", card: "" }));
+};
+
+/**
+ * Determinism probe for the resolved object: the same still-photo path as __contactsExport (gradeFrame, refineWithSam,
+ * autoDesign), then the same adapter every renderer calls. Returns only the facts the reference rule reads, so two runs can be
+ * compared field by field. Dev-only, never imported by the shipped app.
+ */
+(globalThis as { __resolvedExport?: (c: HTMLCanvasElement) => Promise<unknown> }).__resolvedExport = async (canvas) => {
+  const g0 = await gradeFrame(canvas);
+  const g = await refineWithSam(g0);
+  if (!g.engine || !g.region) return null;
+  const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
+  const d = autoDesign(inp, canvas, undefined);
+  if (!d) return null;
+  const rv = resolveFromDesign({ design: d });
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  return {
+    reference: rv.reference.state,
+    reason: rv.reference.reason,
+    failed: rv.reference.failed,
+    anchor: d.widthAnchor,
+    spanPx: r2(d.spanPx),
+    spanMm: r2(d.spanMm),
+    denom: "value" in rv.widthDenominatorMm ? r2(rv.widthDenominatorMm.value.mm) : null,
+    teeth: rv.teeth.map((t) => ({
+      fdi: t.fdi,
+      iou: "value" in t.identity ? Math.round(t.identity.value.iou * 1000) / 1000 : null,
+      widthPct: "value" in t.widthPctMeasured ? Math.round(t.widthPctMeasured.value) : "withheld",
+    })),
+  };
 };

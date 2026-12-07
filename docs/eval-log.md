@@ -183,3 +183,32 @@ the full-details table) take their column title, their cells and their reference
 
 Not verified this run: the printed layout. The change moves text in two tables, and a PDF has to be rendered and looked at. That is
 part of the f687dfecca extraction, not a claim made here.
+
+## Is the resolved object run-stable? 7 Dec 2026 18:52 (build d6dac96 + the probe below)
+
+Probe: `script/resolved-repeat.mjs` drives `client/eval.html` in headless Chrome and calls `window.__resolvedExport` N times on
+`/downloads/image-b073d815.jpg` (out1, 1280x824) in ONE browser session, then prints each run and whether they agree. The eval
+build's bundle hash was identical before and after the rebuild (`eval-Diu_pXNi.js`), so a difference between sessions cannot be a
+build artifact.
+
+| session | runs | result |
+|---|---|---|
+| A, first build | 4 | DISAGREE at runs 2, 3, 4 |
+| B, after a rebuild | 4 | all identical, and equal to A's run 1 |
+| C, instrumented | 4 | all identical, no page errors |
+
+Session A, run 1: `central_average`, span 586 px, denominator 8.5 mm, 11 0.758/105, 12 0.635/84, 13 0.546/66, 21 0.805/95, 22 and
+23 not detected. Session A, runs 2-4: `widths_refused`, anchor `smile_width_fallback`, span 454 px, only 21 carries a contour
+(0.466), 11, 12, 13, 22 and 23 carry none.
+
+CONTROL: with the model and worker fetches blocked (`vision_bundle`, `samWorker`, `vision_wasm_internal.wasm`,
+`mobilesam_encoder.onnx`), one run reproduces the degraded signature exactly - `widths_refused`, anchor `smile_width_fallback`,
+span 454 px, failed `11, 13, 23`, 21 at 0.466. Same span, same failing teeth, same reason.
+
+So the run-to-run difference is not the design logic and not the build: it is the segmenter failing to load or respond in that
+session, after which the app falls back to a degraded detection path and says nothing. Before this week's change that degraded path
+still printed widths; now the reference rule refuses them, which is why the same failure shows up as `widths_refused` rather than as
+a different set of numbers.
+
+Not settled: why the load failed in session A only. It did not reproduce in two later sessions. The app surfaces no error when it
+happens, so the user cannot tell a degraded read from a good one; that is a defect in its own right and is not fixed here.
