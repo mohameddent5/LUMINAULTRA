@@ -512,6 +512,7 @@ function FramePanel({
         : `the read is ${r.h.heightMm!.toFixed(1)} mm; all six come out ${spanMm}, shorter than a published crown, so what is read here is the crown that is visible and not the whole crown: the lip or the gum is over it`;
     }
   }
+  const sharedWhy = scaleSuspect || cutShort;
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
 
   return (
@@ -1003,8 +1004,14 @@ function FramePanel({
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-sm font-medium text-white/80">{toothLabel(i)}</span>
                     <span className="text-sm tabular-nums">
-                      {unknownIdx.includes(i) ? <span className="text-white/40">unknown</span> : `${mm.toFixed(2)} mm`}
-                      {lb && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+                      {widthsUntrusted ? (
+                        <span className="text-amber-300/90">width refused</span>
+                      ) : unknownIdx.includes(i) ? (
+                        <span className="text-white/40">unknown</span>
+                      ) : (
+                        `${mm.toFixed(2)} mm`
+                      )}
+                      {lb && !widthsUntrusted && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
                     </span>
                   </div>
                   <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px] leading-snug">
@@ -1018,6 +1025,11 @@ function FramePanel({
                         <span className="text-amber-300/90">refused</span>
                       )}
                     </dd>
+                    {/* A row that refuses for its own reason carries it here, so the phone says why and not only that it
+                        refused. When all six share one fault, the sentence under the list says it once instead. */}
+                    {!h?.ok && !sharedWhy && h?.why ? (
+                      <dd className="col-span-2 -mt-0.5 text-[11px] leading-snug text-white/45">{h.why}</dd>
+                    ) : null}
                     <dt className="text-white/45">Where from</dt>
                     <dd className="text-right text-white/60">{h?.source ?? "-"}</dd>
                     <dt className="text-white/45">Paper H</dt>
