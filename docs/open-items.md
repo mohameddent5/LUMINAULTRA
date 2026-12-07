@@ -3427,3 +3427,17 @@ the fraction of pitch are printed with the refusal so the value can be checked a
 
 What it does not do: it does not decide which of two crowns a wide gap belongs to, and it does not replace fixing the trace.
 A frame whose lateral is skipped is still a frame the trace got wrong; the guard only stops the wrong pair being scored.
+
+### Identity check: match each traced contour to a design polygon by overlap - pre-registered 7 Dec 2026 17:31, before the code
+
+Rule: assign traced contours to design polygons one to one by maximum IoU. A design tooth that gets no traced contour, or a
+traced count that differs from the expected count, refuses the frame and names the tooth that is missing.
+
+Refusal threshold: a tooth whose best-overlap IoU is below 0.35 has its contacts refused. Why 0.35 - measured on out1 at
+1fca32f, the four teeth traced where their crowns are score IoU 0.56, 0.64, 0.76 and 0.81, and the two that are not score 0.08
+and 0.13. The band between 0.13 and 0.56 is empty, and 0.35 sits in the middle of it. It is refusal-only: it cannot pass a
+tooth that positional matching would have refused, and it cannot manufacture a contact.
+
+Why not positional order, with the numbers: on the same frame the traced centroids are monotonic left to right (13, 12, 11,
+21, 22, 23), so an order check passes on the very frame where the lateral is skipped. Order is not evidence of identity; overlap
+is.

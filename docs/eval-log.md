@@ -133,3 +133,21 @@ difference: `refineWithSam` in client/src/pages/studio.tsx builds an instance ma
 (x + region.x0) * k into a region-sized array and `regrade` reads contours out of it, so an off-by-one in that mapping
 or a label ordered differently from the crowns shows up exactly like this. Not fixed: the fix belongs in that mapping
 and must be diagnosed against the label ids, not by moving contours to match the proposal shapes.
+
+## 7 Dec 2026 17:31 - the label diff on out1: order is clean, overlap is not
+
+Per tooth at 1fca32f: traced centroid x, traced area, the design polygon's area, their ratio, and the IoU between the traced
+contour and the design polygon it was matched to.
+
+| tooth | traced centroid x | traced area | design area | ratio | IoU |
+| 13 | 325.9 | 5832 | 5318 | 1.10 | 0.56 |
+| 12 | 408.4 | 7151 | 7853 | 0.91 | 0.64 |
+| 11 | 518.8 | 10756 | 12943 | 0.83 | 0.76 |
+| 21 | 633.6 | 11704 | 13155 | 0.89 | 0.81 |
+| 22 | 795.1 | 6074 | 8216 | 0.74 | 0.08 |
+| 23 | 845.6 | 2880 | 5692 | 0.51 | 0.13 |
+
+Ordered by traced centroid x the sequence is 13, 12, 11, 21, 22, 23 - monotonic, so an order check would pass this frame.
+The overlap separates cleanly: 0.56 to 0.81 for the four teeth traced where their crowns are, 0.08 and 0.13 for the two that
+are not, and 23's traced area is half its design area. The identity check is therefore specified on IoU, with the threshold
+pre-registered in open-items before it exists in code.
