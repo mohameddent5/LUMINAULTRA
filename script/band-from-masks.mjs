@@ -67,10 +67,36 @@ for (const f of spec.frames) {
 
   const masks = [];
   let proposals = 0;
-  for (const s of SCALES) {
-    const w = s * W, step = 0.15 * w;
-    for (let x = xMin + w / 2; x <= xMax - w / 2; x += step) {
-      const X0 = x - w / 2, X1 = x + w / 2, Y0 = yMid - w / 2, Y1 = yMid + w / 2;
+  // Seeds from the enamel read's own column centres: a proposal inside every crown by construction, with the scale taken
+  // from that column's enamel height rather than from a ladder of frame fractions.
+  const seedCols = [];
+  {
+    const msx = probe.maskSmall;
+    for (let c = 0; c < msx.w; c++) {
+      let run = -1, best = [0, -1];
+      for (let y2 = 0; y2 < msx.h; y2++) {
+        const on = msx.data[y2 * msx.w + c] > 0;
+        if (on && run < 0) run = y2;
+        if ((!on || y2 === msx.h - 1) && run >= 0) { const e = on ? y2 : y2 - 1; if (e - run > best[1] - best[0]) best = [run, e]; run = -1; }
+      }
+      if (best[1] > best[0]) seedCols.push({ x: c * msx.step, y: (best[0] + best[1]) / 2 * msx.step, h: (best[1] - best[0]) * msx.step });
+    }
+  }
+  const rowSeeds = seedCols.filter((c) => Math.abs(c.y - yMid) < 0.5 * crownH && c.h > 0.3 * crownH && c.h < 1.8 * crownH);
+  const seeds = [];
+  {
+    let lastX = -1e9;
+    for (const c of rowSeeds) {
+      const side = 0.95 * c.h;
+      if (c.x - lastX < 0.35 * side) continue;
+      seeds.push({ x: c.x, y: c.y, w: side });
+      lastX = c.x;
+    }
+  }
+  for (const seed of seeds) {
+    const w = seed.w, x = seed.x, ySeed = seed.y;
+    {
+      const X0 = x - w / 2, X1 = x + w / 2, Y0 = ySeed - w / 2, Y1 = ySeed + w / 2;
       const negs = [];
       for (const dx of [-0.32, 0, 0.32]) {
         const nx = x + dx * w;
