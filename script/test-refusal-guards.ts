@@ -10,6 +10,7 @@ import { resolveFromDesign } from "../client/src/lib/resolvedValues";
 import { compareHomologousPairs } from "../client/src/lib/refusedPairs";
 import { shareFooterText } from "../client/src/lib/withholdText";
 import { countTeeth } from "../client/src/lib/toothCount";
+import { measureLines } from "../client/src/lib/screening";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
   { x, y },
@@ -114,6 +115,38 @@ const design = (refuse: number[]) => ({
   const rv = resolveFromDesign({ design: designWithExtra as never });
   assert.equal(rv.teeth.length, 6, "the resolver counts the accountable teeth, not the extras");
   assert.ok(!rv.teeth.some((t) => t.fdi === 14), "the premolar beside the front six never enters the resolver");
+}
+
+
+// 5. THE ROW TEST, FINDER-INDEPENDENT: the refusal is injected straight into the row, so its behaviour is proven without the
+// finder, without a photo and without a model load. This is the test that would have caught the 1.8 mm row on its own.
+{
+  const face = {
+    ipl: [{ x: 0, y: 0 }, { x: 100, y: 0 }],
+    mid: [{ x: 50, y: 0 }, { x: 50, y: 100 }],
+    com: [{ x: 10, y: 60 }, { x: 90, y: 60 }],
+    marks: { glabella: { x: 50, y: -40 }, subnasale: { x: 50, y: 20 }, stomion: { x: 50, y: 40 }, menton: { x: 50, y: 90 }, upperLip: { x: 50, y: 30 } },
+  } as never;
+  const lines = {
+    mid: [{ x: 50, y: 0 }, { x: 50, y: 100 }] as [{ x: number; y: number }, { x: number; y: number }],
+    dmid: [{ x: 52, y: 10 }, { x: 52, y: 70 }] as [{ x: number; y: number }, { x: number; y: number }],
+    cw: 100, ctop: 34, pxPerMm: 10, marks: (face as { marks: unknown }).marks,
+  } as never;
+
+  const clean = measureLines(lines);
+  const gumOk = clean.find((r) => r.id === "gum-show");
+  assert.ok(gumOk, "with nothing refused the gum-show row exists");
+  assert.match(String(gumOk!.value), /mm/, "and it prints a millimetre value when a caliper is present");
+
+  const refused = measureLines({ ...(lines as object), centralRefusedFdi: [21] } as never);
+  const gum = refused.find((r) => r.id === "gum-show");
+  const mid = refused.find((r) => r.id === "midline");
+  assert.ok(gum && mid, "both rows still appear when a central is refused, as refusals rather than as silence");
+  assert.equal(gum!.value, "not measured", "the gum-show row prints no number");
+  assert.equal(mid!.value, "not measured", "the dental midline row prints no number");
+  assert.match(String(gum!.note), /21 is not verified/, "the row names the tooth it is waiting on");
+  assert.match(String(mid!.note), /21 is not verified/, "and so does the midline row");
+  assert.ok(!/\d\s?mm/.test(String(gum!.value) + String(gum!.note)), "no millimetre value survives anywhere on the row");
 }
 
 console.log("refusal guards: OK");
