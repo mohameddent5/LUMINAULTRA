@@ -1830,3 +1830,25 @@ read from the hue mask inside that region. Two quick versions of that were measu
 the whole band's rows reached x 0 and x 2544 on that frame, and restricting the fill to the span already carrying
 enamel collapsed it to 836-1964 and moved the sample from 13 candidates to 12. The regression set for any such change
 is sample, smile3 and new1 rendering the same six, and the PNG frames' columns not moving at all.
+
+### The property was never the problem
+
+To put it in the terms that matter: the enamel in the shadowed third is there, and there is more of it than in the
+well-lit controls (median vertical run 97 cells against 46 and 62). What fails is that **the band is chosen from a mask
+with no notion of where the mouth is.** That single sentence kills a family of fixes: no threshold on the contrast cut,
+no gain on the hue cut, no re-weighting of red against green changes where the band lands, because none of them knows
+what a mouth is. The band has to be constrained by a region, and the region has to come from something other than one
+mask's own projection.
+
+One attempt at that was made and reverted. The region was the union of all three readings, bounded by the largest
+connected run of columns where all three agree there is enamel, and the hue mask was read inside it; the selection
+among fitting readings was changed to prefer the reading with the most columns. What happened:
+
+- the sample frame did not move: 13 candidates, same columns
+- g007p1, a PNG control that must not move, went from 12 candidates to 13 because the hue reading now won there
+- new1 moved to the Otsu reading - 17 scattered columns from 36 to 1888, outside the arch at both ends - so the
+  selection rule, not the region read, did the damage
+
+Reverted to 0fbf4ac. The lesson is the tiebreak, not the region: "the reading that found the most columns" prefers a
+scattered reading over a coherent one. A reading should be scored by the best structural fit it can support, not by how
+many columns it offers, and that means detection has to hand the fit more than one reading to choose between.
