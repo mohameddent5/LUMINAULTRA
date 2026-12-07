@@ -2912,3 +2912,30 @@ noise side.
 Open question, recorded and not answered: the automated validity test refuses a frame that is visibly correct (lab5). Either
 the 0.90 bar is too strict, or lab5's edge is genuinely weaker - consistent with it being the frame where the lip is not 25
 levels darker. Deciding between those needs a frame set, not one frame, and it is not guessed here.
+
+
+## Why adequacy fails at half width: the trace's wiggle has a scale, and it is not fine
+
+Column-to-column displacement of the trace, measured, not judged:
+
+  frame   columns  max |dY|  mean |dY|  fraction moving  lag-1 autocorr  sign-change rate  FFT peak period
+  out1      531       2        0.46         0.34             +0.588            0.17            58.9 columns
+  face3b    670       2        0.30         0.24             +0.513            0.16            55.8 columns
+  lab5      351       2        0.68         0.50             +0.629            0.07            38.9 columns
+
+Autocorrelation of the displacement on out1 at lags 2, 3, 4, 5, 8, 10, 15, 20: 0.59, 0.51, 0.46, 0.43, 0.35, 0.18, 0.10,
+-0.06. face3b: 0.51, 0.45, 0.36, 0.29, 0.16, 0.02, -0.05.
+
+The displacement is positively autocorrelated over about 10 to 15 columns and decorrelates by lag 15. It is not white, so it is
+not per-column derivation alone; it is not alternating, so the trace is not flipping between two edges; and there is no
+sub-pixel step in the trace at all, because the seam is integer rows. What it is: neighbouring columns agreeing locally and
+disagreeing at a few-column scale, with the dominant wiggle at 58.9 columns on out1 and 55.8 on face3b against pitches of 106
+and 134 px - roughly half a pitch, which is the embrasure spacing itself.
+
+That reframes the adequacy failure. The rule compares noise at w/2 against noise at w with w a quarter of the pitch, so w/2 is
+an eighth of a pitch, far below a wiggle living at half a pitch. On out1 noise(w/2) is 0.594 against noise(w) 1.411, so
+adequacy fails because what the median filter removes at w is mostly structure rather than noise. The rule is reporting that
+the window is too small relative to the trace's own curvature, not that the trace is noisy.
+
+Nothing is smoothed and no method change is proposed. The next measurement is the autocorrelation of the residual after the
+chirp fit, which separates a half-pitch wiggle that is the signal from one that is noise.
