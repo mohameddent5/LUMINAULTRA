@@ -72,7 +72,7 @@ export type Detect = {
   /** what it took for enamel, at quarter resolution, so the page can show its work */
   maskSmall: { w: number; h: number; step: number; data: Uint8Array };
   /** what the read was made of: thresholds and block counts, for checking the read rather than showing it */
-  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[] };
+  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[] };
 };
 
 function emptyDetect(note: string): Detect {
@@ -753,7 +753,21 @@ function detectCore(
     const dropped: number[] = admissible.filter((v) => !kept.includes(v));
     kept.sort((a, b) => a - b);
     const x1Px = Math.min(width, e1 * step);
-    const all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
+    let all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
+    // The two band edges are candidates like any other, and on a tight band the edge is the canine's outline. Measured
+    // here so the ends decision is set from numbers: an edge column's own enamel height (endsH) and the distance up to
+    // the first pink above it (endsPink). Nothing is refused on these yet - see docs/open-items.md: refusing an edge
+    // whose enamel is a sliver was gated and it broke the sample frame, whose left edge carries NO enamel (height 0) and
+    // is load-bearing for its arrangement, so the band's extent edge is not a crown outline on any of the three frames.
+    const edgeH = (x: number): number => {
+      const c = Math.min(sw - 1, Math.max(0, Math.round((x - x0Px) / step)));
+      return colH[c] ?? 0;
+    };
+    const pinkAt = (x: number): number =>
+      pinkAbove[Math.min(sw - 1, Math.max(0, Math.round((x - x0Px) / step)))];
+    const endsPink: number[] = all.length ? [pinkAt(all[0]), pinkAt(all[all.length - 1])] : [];
+    const endsH: number[] = all.length ? [edgeH(all[0]), edgeH(all[all.length - 1])] : [];
+    const endsRefused: number[] = [];
     const bounds: number[] = [];
     for (const x of all) if (!bounds.length || x - bounds[bounds.length - 1] >= 3) bounds.push(x);
     const unbounded: number[] = all.filter((x) => {
@@ -860,7 +874,7 @@ function detectCore(
       heightPx: crownH,
       note,
       maskSmall: { w: sw, h: sh, step, data: m2 },
-      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded },
+      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded, endsPink, endsRefused, endsH },
     };
   };
   const readBand = (): Detect | null => {
