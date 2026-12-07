@@ -2340,3 +2340,40 @@ Pen: no correction was applied. Against his outlines the four middle teeth read 
 median 3.2 px wide (2.5 to 4.9), so on those teeth the model is within a few px of his crowns. The canines' 14 and 22 px
 are not explained by the pen.
 
+
+## The arch frame (script/arch-frame.mjs)
+
+The row is levelled before anything is measured, and a tooth's position comes from the measured arch curve rather than
+from a sum of published ratios.
+
+1. Tilt from the incisal boundary: the lowest enamel pixel in each column traces the incisal edge, and a robust line
+   through those points gives the tilt. This survives a turned head where the per-column band read does not.
+2. The frame and the page's enamel mask are rotated by that angle, so the box prompt (which is axis-aligned in this
+   decoder) is oriented to the arch. A rotated box cannot be given to MobileSAM; levelling the image is the only way to
+   orient a prompt.
+3. A circle is fitted to the levelled enamel row, and the six teeth are placed along it by arc length from the midline,
+   each consuming its predicted width. No ratio is ever summed into a straight-line distance.
+
+Placement error against his outlines, mean absolute centre error in px, arch frame versus the column version on the same
+central pair: new1 9.5 vs 12.6, image-b073d815 4.8 vs 8.4, image-333f1ae5 25.9 vs 21.6, image-6314925c 14.1 vs 10.9.
+Better on the two clean frontal frames, worse on the other two.
+
+Two of five frames fail outright and both failures are the enamel read, not the geometry:
+
+- image-6314925c: levelling fine (2.75 deg) but the row lands on the moustache 150 px above the teeth, so all six boxes
+  are on hair. At 30 to 70 px crowns the quarter-resolution enamel mask (a 35 px canine is 9 cells across) stops finding
+  the crown band. This is the resolution cliff: it is upstream of the prompts, and where the boxes did land on a tooth the
+  masks were right.
+- image-0621ea73: the 13 degree tilt is found, but mapping the central pair into the levelled frame collapsed the
+  intercentral distance to 11 px, because the pair's y is taken from the per-column row fit, the read that fails on a
+  tilted head. That is a bug in the mapping, not a verdict on the arch idea.
+
+Mask widths read narrow as teeth get smaller: image-b073d815 canine L 49 against his 74 (-34 per cent), lateral L 81
+against 98 (-17), centrals -5 and -7. On image-333f1ae5 the left central came back 50 px against his 100, so that mask
+split the tooth.
+
+Unit correction, do not skip: the canine's offset from the midline was reported earlier as 1.855 "central widths". It is
+2.07 central widths or 2.16 intercentral distances on image-b073d815; 1.855 came from dividing by 134.6 px, which is
+neither. Measured in intercentral distances across frames with his outlines, laterals read 1.30 to 1.46 (published 1.36)
+and canines 1.79 to 2.29, left wide and right narrow on the same face. The canine is the one tooth with that much spread,
+and a fixed ratio cannot carry it.
