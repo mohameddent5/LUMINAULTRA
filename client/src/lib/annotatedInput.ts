@@ -1,6 +1,21 @@
 /**
  * ANNOTATED-INPUT GUARD, second version: a heuristic, labelled as one.
  *
+ * RETIRED 2026-12-08 ON HIS RULING. This module ships no output on any surface: no flag, no notice, no log line a user or a
+ * clinician could read. It is kept dark, with its readings, so nobody retries the same measure. The measure cannot work on the
+ * frames in hand, in both directions:
+ *   - it misses thin outlines: the inked frame reads 0.159 % of the frame in outline colour, under the 0.2 % cut-off of the
+ *     first version, and this version's stroke half reads 2 to 4 pieces against a cut-off of 25;
+ *   - it fires on gloves: a clean retracted intraoral view with blue nitrile gloves reads 0.273 % cyan, over that 0.2 % cut-off.
+ *     Measured by the audit on /downloads/cand-cyan-3c33ab62.png, 3880x3132; that file is not in this workspace, so it is the
+ *     audit's measurement and is not re-measured here. It is one glove photo: it shows the measure can fail, not how often.
+ * No cut-off on this measure sits below a clean frame and above an inked one, so there is nothing to tune. A third colour
+ * version is not to be shipped on this set.
+ *
+ * What replaced it: export provenance (client/src/lib/exportProvenance.ts) - the app hashes every export it writes on this
+ * device and flags an import that matches one, with its limit stated to the reader - plus a one-line import prompt as a second
+ * layer, which is cheap, honest, and cannot misfire on a glove.
+ *
  * Why: the app can be fed its own exports. A frame with outlines already drawn on it is somebody's annotation, not a photo, and
  * if the ink steers the finder the app quietly reads a different mouth. Nothing on the import path noticed before this.
  *

@@ -70,6 +70,17 @@ decoder and thresholds if it is a colour measure. A screenshot of the app is a d
 app's own chrome is coloured: status dots, chips and the midline are yellow, which is exactly the colour the annotated-input guard
 counts. A number without its file cannot be told apart from one taken off a screenshot, so it is not evidence.
 
+## The glove photo: the permanent negative control for any future ink detector
+
+`/downloads/cand-cyan-3c33ab62.png`, 3880x3132: a clean retracted intraoral view with gloved hands in frame. It reads **0.273 %
+cyan** against the 0.2 % cut-off of the first annotated-input measure, so that measure flags a clean clinical photograph as an
+export. The cyan is blue nitrile gloves. Measured by the audit; the file is not in this workspace, so this record carries the
+audit's numbers and I have not re-measured it.
+
+It is a permanent negative control for any future detector, and it is one photograph: it shows the measure can fail, not how
+often. Together with the inked frame that reads 0.159 %, under the same cut-off, it is why no cut-off exists on that measure that
+sits below a clean frame and above an inked one.
+
 ## Frames that are not independent
 
 `face3b` and `face2` have both been through the app, so a hand label on either is anchored on outlines we have already seen.

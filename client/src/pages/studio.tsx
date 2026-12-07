@@ -60,7 +60,7 @@ import { geometryChecks, geometrySummary } from "@/lib/geometryChecks";
 import { openCamera, describeCameraError, watchStreamEnded } from "@/lib/camera";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
-import { detectAnnotationInk, annotatedInputText } from "../lib/annotatedInput";
+import { IMPORT_PROMPT, differenceHash, matchExport, provenanceText, recordExport } from "../lib/exportProvenance";
 import { measureRefineShift } from "@/lib/refineShift";
 import { jpegToPdf } from "@/lib/pdf";
 import { conditionsLine, type CaptureConditions } from "@/lib/captureGuide";
@@ -1231,6 +1231,8 @@ export default function Studio() {
   const [split, setSplit] = useState(50);
   const [saved, setSaved] = useState(false);
   const [msg, setMsg] = useState("");
+  // An import that matches an export this device wrote. Its own line, because a notice written into msg is wiped by the read.
+  const [provNotice, setProvNotice] = useState("");
   const [engineDown, setEngineDown] = useState(false);
   const [hasPhoto, setHasPhoto] = useState(false);
   const [engine, setEngine] = useState<TeethEngine | null>(null);
@@ -1431,12 +1433,15 @@ export default function Studio() {
     try {
       const im = await loadImage(url);
       const c0 = toCanvas(im, im.naturalWidth, im.naturalHeight, 1280);
-      // ANNOTATED-INPUT GUARD (heuristic): a frame that already carries this app's outline colours is somebody's export, and it
-      // must not pass as a fresh photo. It flags visibly; it does not silently pass and it does not claim certainty.
+      // EXPORT PROVENANCE, NOT A COLOUR DETECTOR. His ruling 2026-12-08: the colour guard is retired and ships no output on any
+      // surface, because no cut-off on that measure sits below a clean frame and above an inked one - it missed thin outlines
+      // (0.159 % on an inked frame, under the 0.2 % cut-off) and fired on blue nitrile gloves (0.273 % on a clean one, over it).
+      // This asks a different question: did this device write this picture? Its limit is stated to the reader: it does not
+      // catch a screenshot, another device, or another tool.
       try {
-        const ink = detectAnnotationInk(c0.getContext("2d")!.getImageData(0, 0, c0.width, c0.height));
-        setMsg(ink.flagged ? annotatedInputText(ink) : "");
-      } catch { /* a canvas that cannot be read is not evidence of ink */ }
+        const m = matchExport(differenceHash(c0.getContext("2d")!.getImageData(0, 0, c0.width, c0.height)));
+        setProvNotice(m ? provenanceText(m) : "");
+      } catch { /* a canvas that cannot be read is not evidence of provenance */ }
       await process(c0);
     } catch {
       setMsg("This file could not be opened as a photo. Choose a JPG or PNG photo, or use the camera.");
@@ -1847,6 +1852,9 @@ export default function Studio() {
     // This footer is what the patient receives, so it carries the cap reason and names the teeth with no measurement.
     // Every word of the patient's footer comes from the shared string list, so an Arabic card cannot name a refused tooth in English.
     x.fillText(patientFooter, fx, h + 72);
+    // Provenance: the card the patient receives is an export this device wrote, so its hash is kept and a re-import of it is
+    // recognised. This is the check that replaces the colour guard, and its limit is stated wherever it fires.
+    try { recordExport("patient preview card", x.getImageData(0, 0, c.width, c.height)); } catch { /* an unreadable canvas records nothing */ }
     x.direction = "ltr";
     x.textAlign = "left";
     return c;
@@ -2219,6 +2227,12 @@ export default function Studio() {
           </ol>
         </nav>
 
+        {provNotice && (
+          <p data-testid="provenance" className="mb-4 rounded-xl border border-amber-300/40 p-3 text-base text-amber-200">
+            {provNotice}
+          </p>
+        )}
+
         <div aria-live="polite" className="sr-only">
           {t.step(step + 1, 4)}: {t.steps[step]}
         </div>
@@ -2337,6 +2351,11 @@ export default function Studio() {
                 </button>
                 <p className={`mt-2 text-sm ${muted}`} data-testid="guide-explainer">
                   The shutter stays locked until head angle, distance, framing, light, sharpness and a parted smile all hold, then it fires by itself. That narrows the conditions a photo is taken under; it does not make two sessions give the same numbers.
+                </p>
+                {/* The second layer, and only a second layer: it cannot misfire on a glove or a light, and it cannot catch a
+                    screenshot either, so it sits beside provenance rather than replacing it. */}
+                <p className={`mt-2 text-sm ${muted}`} data-testid="import-prompt">
+                  {IMPORT_PROMPT}
                 </p>
                 <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
                   <button className="min-h-[44px] text-sm underline underline-offset-4" onClick={() => fileRef.current?.click()}>
