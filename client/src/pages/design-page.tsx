@@ -243,6 +243,8 @@ function FramePanel({
   const [history, setHistory] = useState<number[][]>([]);
   // the copy button says "Copied" only until the set changes, so it never claims a stale copy
   const [copied, setCopied] = useState(false);
+  // The user's own scale, in millimetres, when the frame cannot supply one: the caliper width of the central incisor.
+  const [calTxt, setCalTxt] = useState("");
   const setField = useRef<HTMLInputElement | null>(null);
   // one source for the two panels: the protocol panel reads the same frame and the same worker reply
   useEffect(() => {
@@ -411,6 +413,28 @@ function FramePanel({
    * height is refused in the row with the reason. No height is ever filled from the paper value.
    */
   const ROW_CLASS = ["canine", "lateral", "central", "central", "lateral", "canine"] as const;
+  const calMm = Number(calTxt.replace(",", "."));
+  const calOk = Number.isFinite(calMm) && calMm > 3 && calMm < 15;
+  // A six-tooth fit is only a scale when it identified six teeth. Two checks, both anatomical rather than chosen: the fit
+  // must be inside this frame's own contact placement, and it must not put a lateral wider than the central on its side,
+  // which no projection does. A frame with five crowns fails the second (9.50 lateral against a 7.66 central), and then
+  // its widths refuse too: a plausible-looking row of six labels is worse than no row.
+  const widthPxOf = best ? best.boundaries.slice(1).map((b, i) => b - best.boundaries[i]) : [];
+  const lateralWiderThanCentral = widthPxOf.length === 6 && (widthPxOf[1] >= widthPxOf[2] || widthPxOf[4] >= widthPxOf[3]);
+  const widthsUntrusted = !best || fitRefused || lateralWiderThanCentral;
+  const widestPx = widthPxOf.length ? Math.max(...widthPxOf) : NaN;
+  // The scale: the user's caliper width first, because it is a measurement they made; the six-tooth fit only when it
+  // identified six teeth. With neither there is no scale, and the row says exactly that.
+  const mmPerPx = calOk && Number.isFinite(widestPx) && widestPx > 0
+    ? calMm / widestPx
+    : !widthsUntrusted && best
+      ? 1 / best.k
+      : null;
+  const scaleSource = calOk && mmPerPx != null
+    ? `scale from your caliper width (${calMm} mm, on the widest measured tooth)`
+    : mmPerPx != null
+      ? "scale from the six-tooth fit"
+      : null;
   const rowTeeth = frame && frame.fromDetect && frame.detect.boundaries.length === 7 && frame.detect.teeth.length === 6 ? frame.detect.teeth : null;
   const heights = best
     ? best.mm.map((mm, i) => {
@@ -429,12 +453,13 @@ function FramePanel({
           source = "mirrored from the partner across the midline";
         }
         if (!rowTeeth) source = "no per-tooth read: the seven were chosen from more than seven candidates";
+        if (scaleSource) source = `${source} · ${scaleSource}`;
         const h = measuredCrownHeight({
           cervicalY,
           incisalY,
           widthPx: best.boundaries[i + 1] - best.boundaries[i],
           toothClass: cls,
-          mmPerPx: 1 / best.k,
+          mmPerPx,
         });
         const band = paperBandFor(cls);
         const paperRatio = (band.low + band.high) / 2;
@@ -451,11 +476,13 @@ function FramePanel({
         const clampRow = CLAMP_VERDICTS.find((r) => r.landmark === "clinical_crown_height" && r.tooth === clampTooth);
         const clamp = clampRow && clampRow.low != null && clampRow.high != null ? { low: clampRow.low, high: clampRow.high } : null;
         const outsideClamp = clamp != null && h.heightMm != null && (h.heightMm < clamp.low || h.heightMm > clamp.high);
-        const ok = h.heightMm != null && h.state !== "flag" && !outsideClamp;
+        const ok = h.heightMm != null && h.state !== "flag" && !outsideClamp && mmPerPx != null;
         const outside = outsideClamp && h.heightMm != null && clamp ? (h.heightMm > clamp.high ? "high" : "low") : null;
         // The module's own reason says the ratio was "printed and flagged"; here the row refuses instead, so the row
         // carries the numbers that made it refuse and nothing else.
-        const why = outsideClamp && clamp
+        const why = mmPerPx == null
+          ? "no six-tooth fit on this frame and no calibration, so there is no scale: enter the central incisor's width in millimetres and this height prints"
+          : outsideClamp && clamp
           ? `the read spans ${h.heightMm!.toFixed(1)} mm; the published crown height for a ${cls} is ${clamp.low}-${clamp.high} mm, so this span is not one crown and no height is printed`
           : h.heightMm != null && h.state === "flag" && h.window && h.ratio != null && h.widthMm != null
             ? `the read spans ${h.heightMm.toFixed(1)} mm on a ${h.widthMm.toFixed(2)} mm width, a width/height of ${h.ratio.toFixed(2)}; twice the paper band is ${h.window[0].toFixed(2)}-${h.window[1].toFixed(2)}, so that span is not one crown and no height is printed`
@@ -872,6 +899,32 @@ function FramePanel({
             {Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm on this frame: twice the{" "}
             {DETECT_STEP_PX} px contact grid at this frame&apos;s own scale.
           </p>
+          <div className="mt-2 rounded border border-white/15 p-2">
+            <label className="flex flex-wrap items-center gap-2 text-xs text-white/70">
+              Central incisor width in mm (caliper, optional)
+              <input
+                inputMode="decimal"
+                value={calTxt}
+                onChange={(e) => setCalTxt(e.target.value)}
+                data-testid="design-cal-mm"
+                className="w-16 rounded bg-white/10 px-2 py-1 text-sm text-white/90 outline-none"
+                placeholder="8.5"
+              />
+              <span className="text-white/45">
+                {calOk
+                  ? `Heights use your ${calMm} mm as the scale, on the widest measured tooth.`
+                  : "Empty: a height prints only when the six-tooth fit identified six teeth, and then at its scale."}
+              </span>
+            </label>
+            {widthsUntrusted ? (
+              <p className="mt-1 text-xs text-amber-300/90">
+                The widths refuse on this frame.{" "}
+                {lateralWiderThanCentral
+                  ? "The fit put a wider tooth where the lateral is than where the central is, on the same side, and no projection makes a lateral wider than its central: this is not the front six."
+                  : "The fit misses the published profile by more than this frame's own contact placement can resolve."}
+              </p>
+            ) : null}
+          </div>
           <div className="mt-2 hidden md:block">
           <table className="w-full border-collapse text-sm">
             <thead>
@@ -894,9 +947,11 @@ function FramePanel({
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
                     <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
-                      {unknownIdx.includes(i) ? <span className="text-white/40">unknown</span> : mm.toFixed(2)}
-                      {lb && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
-                      {spread && spread.n && spread.min[i] !== undefined && !unknownIdx.includes(i) ? (
+                      {widthsUntrusted ? (
+                        <span className="text-amber-300/90">refused</span>
+                      ) : unknownIdx.includes(i) ? <span className="text-white/40">unknown</span> : mm.toFixed(2)}
+                      {lb && !widthsUntrusted && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+                      {spread && spread.n && spread.min[i] !== undefined && !widthsUntrusted && !unknownIdx.includes(i) ? (
                         <span className="block text-xs text-white/45">
                           {spread.min[i].toFixed(2)} to {spread.max[i].toFixed(2)}
                           {spread.span[i] > AGREEMENT_MAX_MM ? <span className="text-amber-300"> cannot pin</span> : null}
@@ -913,10 +968,10 @@ function FramePanel({
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">
                       {heights[i]?.paperH != null ? heights[i].paperH!.toFixed(2) : "-"}
                     </td>
-                    <td className="border-b border-white/10 py-1 tabular-nums">
+                    <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {heights[i]?.diff != null ? `${heights[i].diff! > 0 ? "+" : ""}${heights[i].diff!.toFixed(2)}` : "-"}
                     </td>
-                    <td className="border-b border-white/10 py-1 tabular-nums">
+                    <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {unknownIdx.includes(i) ? (
                         <span className="text-white/40">under the lip</span>
                       ) : lb || margin === null ? (
@@ -1018,8 +1073,9 @@ function FramePanel({
                 </>
               ) : (
                 <>
-                  {heights.filter((r) => r.ok).length} of {heights.length} heights printed; the rest refuse because the
-                  vertical read on them spans more than one crown.
+                  {heights.filter((r) => r.ok).length} of {heights.length} heights printed at {scaleSource}; the rest
+                  refuse because at that scale the read on them is outside the published crown height for the tooth, so
+                  the read or the scale is wrong on those and neither number is printed.
                 </>
               )}{" "}
               Where from is the vertical read that was used: that tooth&apos;s own columns, or its partner across the
