@@ -287,18 +287,24 @@ export function resolveValues(input: {
  */
 export function resolveFromDesign(input: {
   design: {
-    teeth: { fdi: number; real?: Pt[]; poly?: Pt[]; widthRel?: number; wh?: number }[];
+    teeth: { fdi: number; real?: Pt[]; poly?: Pt[]; widthRel?: number; wh?: number; extra?: boolean }[];
     traced?: { fdi: number; wMm: number; wh: number | null; axisDeg: number | null }[];
     spanPx?: number;
     spanMm?: number;
     widthAnchor?: ReferenceKind;
+    /** the count gate's object: which teeth this case is accountable for, and whether its own lists agree */
+    count?: import("./toothCount").ToothCount;
   };
   doc?: Pick<ContactExport, "contacts" | "pitch">;
   cantDeg?: number;
   edgeHeightPct?: number;
 }): ResolvedValues {
   const traced = new Map((input.design.traced ?? []).map((t) => [t.fdi, t]));
-  const teeth: ToothInput[] = input.design.teeth.map((t) => {
+  // A validated tooth beside the front six is drawn in the clean view and is never part of a ratio, a midline or a correction
+  // (DesignTooth.extra says so). It used to reach this resolver anyway, which is how the grade line came to count 7 teeth on a
+  // frame whose per-tooth table listed 6. The count gate owns which teeth the case is accountable for; this reads that list.
+  const accountable = input.design.count ? new Set(input.design.count.fdi) : null;
+  const teeth: ToothInput[] = input.design.teeth.filter((t) => !t.extra && (!accountable || accountable.has(t.fdi))).map((t) => {
     const tr = traced.get(t.fdi);
     return { fdi: t.fdi, real: t.real, poly: t.poly, widthRel: t.widthRel, wMm: tr?.wMm, wh: tr?.wh ?? t.wh, tiltDeg: tr?.axisDeg ?? undefined };
   });

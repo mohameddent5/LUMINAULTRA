@@ -293,6 +293,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         const tr = dd?.traced || [];
         if (!tr.length) return null;
         if (!rvTable) return <p className="text-sm" data-testid="traced-refused">The outline check did not run on this case, so no per-tooth table is shown.</p>;
+        // THE COUNT GATE: when the case's own lists disagree about which teeth it has, no row prints. The table reads the same
+        // count object the grade line reads, so it cannot list six teeth under a line that counted seven.
+        if (dd!.count?.disagree) return <p className="text-sm" data-testid="traced-count-refused">{dd!.count.reason}</p>;
         const cal = dd!.scaleTag === "calibrated", mpp = dd!.mmPerPx;
         const w = (v: number) => (cal ? v.toFixed(1) : `${Math.round(v / mpp)}`);
         // This table's cells and its reference line come from the one resolved object, so a tooth the trace did not find cannot

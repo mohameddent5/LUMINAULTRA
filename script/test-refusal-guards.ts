@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { resolveFromDesign } from "../client/src/lib/resolvedValues";
 import { compareHomologousPairs } from "../client/src/lib/refusedPairs";
 import { shareFooterText } from "../client/src/lib/withholdText";
+import { countTeeth } from "../client/src/lib/toothCount";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
   { x, y },
@@ -68,6 +69,51 @@ const design = (refuse: number[]) => ({
   const en = shareFooterText({ acceptable: true, tier: "C", capReason: null, caseId: null, refused: [22, 23], lang: "en" });
   assert.ok(en.includes("No measurement for 22, 23"), en);
   assert.ok(!/[\u0660-\u0669]/.test(ar), "Arabic-Indic digits would make 22 and 23 read as different numbers");
+}
+
+
+// 4. THE COUNT GATE: one object, computed once, that the resolver, the grade line, the table and the chips read
+{
+  const six = [11, 12, 13, 21, 22, 23];
+  const rows = (f: number[]) => f.map((fdi) => ({ fdi }));
+  const agree = countTeeth({ teeth: rows(six), traced: rows(six) });
+  assert.equal(agree.total, 6);
+  assert.equal(agree.disagree, false, "six teeth with six outlines agree");
+  assert.equal(agree.reason, "", "an agreeing case carries no refusal sentence");
+
+  // clinical-sample's shape: a detected premolar beside the front six. The count stays six, the premolar is carried as an
+  // extra, and this is NOT a refusal - the page used to count seven because nothing separated the two lists.
+  const withExtra = countTeeth({ teeth: [{ fdi: 11 }, { fdi: 12 }, { fdi: 13 }, { fdi: 14, extra: true }, { fdi: 21 }, { fdi: 22 }, { fdi: 23 }], traced: rows(six) });
+  assert.equal(withExtra.total, 6, "a tooth beside the front six is not in the denominator");
+  assert.deepEqual(withExtra.extras, [14]);
+  assert.equal(withExtra.disagree, false, "an extra tooth is carried, not reconciled away and not refused");
+
+  const dup = countTeeth({ teeth: [...rows(six), { fdi: 21 }], traced: rows(six) });
+  assert.equal(dup.disagree, true, "a tooth listed twice refuses the case");
+  assert.match(dup.reason, /listed twice \(21\)/);
+
+  const missing = countTeeth({ teeth: rows(six), traced: rows([11, 12, 13, 21, 22]) });
+  assert.equal(missing.disagree, true, "a tooth with no outline refuses the case");
+  assert.deepEqual(missing.missingOutline, [23]);
+  assert.match(missing.reason, /no outline \(23\)/);
+
+  const orphan = countTeeth({ teeth: rows([11, 12, 13, 21, 22]), traced: rows(six) });
+  assert.equal(orphan.disagree, true, "an outline with no tooth behind it refuses the case");
+  assert.deepEqual(orphan.orphanRows, [23]);
+
+  // and the resolver reads that list: the extra tooth must not reach it, which is what printed "of 7" over a six-row table
+  const real = box(0, 100);
+  const designWithExtra = {
+    teeth: [
+      ...six.map((fdi, i) => ({ fdi, real: box(i * 70, 100), poly: real, widthRel: 1, wh: 0.85 })),
+      { fdi: 14, real: box(420, 100), poly: real, widthRel: 1, wh: 0.85, extra: true },
+    ],
+    traced: six.map((fdi) => ({ fdi, wMm: 8.5, wh: 0.85, axisDeg: null })),
+    count: withExtra,
+  };
+  const rv = resolveFromDesign({ design: designWithExtra as never });
+  assert.equal(rv.teeth.length, 6, "the resolver counts the accountable teeth, not the extras");
+  assert.ok(!rv.teeth.some((t) => t.fdi === 14), "the premolar beside the front six never enters the resolver");
 }
 
 console.log("refusal guards: OK");

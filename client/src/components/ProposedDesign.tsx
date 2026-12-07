@@ -81,6 +81,9 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
   }, [d, src, showReal, layer, markers, full, ideal, manualTick, withheldKey]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
+  // THE COUNT GATE: a case whose own lists disagree about which teeth it has is not drawn. The chips name teeth, and a name
+  // is exactly what a disagreeing count cannot support.
+  if (d.count?.disagree) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{d.count.reason}</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
     <section className="space-y-2 pt-1" data-testid="proposed-design">

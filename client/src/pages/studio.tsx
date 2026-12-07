@@ -1737,6 +1737,9 @@ export default function Studio() {
       const dd = autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, src);
       if (!dd) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[] };
       const rv = resolveFromDesign({ design: dd });
+      // THE COUNT GATE: the denominator and the refusal below read one object, computed once inside autoDesign, instead of
+      // this block counting teeth off whatever list it happened to hold. It printed "of 7" beside a six-row table before.
+      const count = dd.count;
       const refused = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld !== "not_detected").map((t) => t.fdi);
       const notFound = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld === "not_detected").map((t) => t.fdi);
       // The same refusal travels to the screening rows as the centre of each refused tooth, so the edge line and the cant are
@@ -1744,8 +1747,11 @@ export default function Studio() {
       const bad = new Set([...rv.unverified, ...rv.notDetected]);
       const refusedCx = tracedContours(dd).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((a, q) => a + q.x, 0) / t.pts.length);
       const why: string[] = [];
-      if (refused.length || notFound.length) why.push(gradeCapReason(refused, notFound, rv.teeth.length, lang));
-      if (rv.widthColumnWithheld) why.push("no width reference");
+      if (count.disagree) why.push(count.reason);
+      else {
+        if (refused.length || notFound.length) why.push(gradeCapReason(refused, notFound, count.total, lang));
+        if (rv.widthColumnWithheld) why.push("no width reference");
+      }
       // What the table actually printed, kept for the archive and its export. A refused tooth contributes nothing here:
       // the same bad set that withholds its row withholds its numbers, so a saved case cannot carry a figure the page refused.
       const measured: Record<string, number> = {};
@@ -1753,7 +1759,7 @@ export default function Studio() {
       // withheld cell stores nothing rather than a zero. widthPctMeasured is the measured column (traced mm over the
       // reference's denominator), not the proposal's width ratio, which would store the outline's number as a measurement.
       const val = (r: unknown) => (r && typeof r === "object" && "value" in r ? (r as { value: unknown }).value : undefined);
-      for (const t of rv.teeth) {
+      for (const t of count.disagree ? [] : rv.teeth) {
         if (bad.has(t.fdi)) continue;
         const wp = val(t.widthPctMeasured);
         const wh = val(t.wh);
