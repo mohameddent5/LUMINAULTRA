@@ -18,7 +18,7 @@
  *
  * Pure functions only: no DOM, no canvas.
  */
-import { SIX_MM, SMALLEST_MM, anySubset } from "./shapeSelect";
+import { FRONTAL_SMALLEST_MM, SIX_MM, SMALLEST_MM, anySubset } from "./shapeSelect";
 
 /** The grid the enamel mask is read on, in pixels. It is the resolution of every contact this module places: a contact
  * cannot be located more finely than the cell it sits in, and the page says so beside the widths. */
@@ -435,6 +435,53 @@ function detectCore(
         cx0 = a;
         cx1 = b + 1;
       }
+    }
+    // A band's edge is where the enamel stops, and on a retracted view that is not a crown's edge: the frame cuts a
+    // premolar, and the enamel from that cut to the first embrasure is part of a tooth. Left as an end it puts a
+    // non-tooth at the end of the row, and worse, it hides the real contact: the spacing floor refuses a contact that
+    // sits closer to that edge than the narrowest tooth, which on the retracted frame is 46 px against a 106 px floor,
+    // so the canine's contact never reaches the list at all. The embrasure itself is visible in the mask before any
+    // profile exists - the enamel in that column is short, because the contact is dark at the top - so the edge is
+    // decided here, on the enamel's own column heights, and the profile and the floor are then measured from the band
+    // that is left. A band that does end on a crown (the panel's) has no such column inside the window and is untouched.
+    const edgeCells = Math.max(2, Math.round((FRONTAL_SMALLEST_MM * (cx1 - cx0)) / SIX_MM));
+    const bandHeights = colH.slice(cx0, cx1).filter((h) => h > 0);
+    if (bandHeights.length >= 4) {
+      const hMed = median(bandHeights);
+      // An embrasure is two things at once: the enamel in that column is short, AND the column is dark against the band.
+      // Either one alone fires on a crown's own cervical slope or on a shadow inside a tooth, which is what moved two
+      // frames that were already right.
+      const win: number[] = [];
+      for (let c = cx0; c < cx1; c++) {
+        const t = tops[c];
+        if (t < 0) continue;
+        const b = Math.min(bots[c], t + Math.round(crownH / step) - 1);
+        const vals: number[] = [];
+        for (let x = c * step; x < Math.min(width, (c + 1) * step); x++) {
+          for (let y = t * step; y < Math.min(height, (b + 1) * step); y += 2) vals.push(lum[y * width + x]);
+        }
+        win.push(vals.length ? median(vals) : 255);
+      }
+      const winCut = win.length ? otsuCut(new Float32Array(win)) : 0;
+      let a2 = cx0;
+      for (let c = cx0 + 1; c <= Math.min(cx0 + edgeCells, cx1 - 2); c++) {
+        if (colH[c] > 0 && colH[c] < hMed * 0.5 && win[c - cx0] < winCut) {
+          a2 = c;
+          break;
+        }
+      }
+      let b2 = cx1;
+      for (let c = cx1 - 2; c >= Math.max(cx1 - 1 - edgeCells, cx0 + 1); c--) {
+        if (colH[c] > 0 && colH[c] < hMed * 0.5 && win[c - cx0] < winCut) {
+          b2 = c + 1;
+          break;
+        }
+      }
+      // A segment under four cells is not a crown on this grid at all: a contact cannot be placed more finely than one
+      // cell, so a one- to three-cell edge is noise and moving the band's edge for it changes a frame that was already
+      // right. Only a segment wide enough to be a crown is re-read as a partial one.
+      if (a2 - cx0 >= 4) cx0 = a2;
+      if (cx1 - b2 >= 4) cx1 = b2;
     }
     // the profile: the median luminance of each column over that column's own enamel, cut at one crown height so that a
     // lower row of teeth cannot stretch the band. A contact is a dark column running most of the crown's height.

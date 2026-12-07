@@ -17,6 +17,15 @@ export const SMALLEST_MM = 6.5; // the lateral, the smallest tooth in the papers
 export const SYM_W = 0.5; // weight on the mirror-symmetry term
 export const MIN_TOOTH_PX = 40.0; // below this a tooth is not measurable, so k has a floor
 export const SIX_MM = 48.0; // the six anteriors on the papers' means
+/**
+ * The narrowest anterior as it appears on a frontal photograph, which is what an edge segment is compared against.
+ * SMALLEST_MM is mesiodistal - the distance around the arch - and a frontal photograph shows less than that for every
+ * tooth but the central: pictorial widths on a 30 cm frontal photograph (PMC6797460, Table 1) are canine 4.91, lateral
+ * 5.91, central 8.13 mm; the Acta Odontol Scand cast-versus-frontal study (139 casts) gives frontal canine 5.422,
+ * lateral 6.030. Used only to bound how far inward an edge may be re-read, never as the spacing floor: substituting it
+ * for the floor was measured and moves the panel's 1014 to 958 and turns the g008 refusal into a 3/6 fit.
+ */
+export const FRONTAL_SMALLEST_MM = 4.91;
 
 export type KBounds = readonly [number, number];
 
