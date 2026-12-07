@@ -41,7 +41,14 @@ export const PRIOR_WINDOW_SD = 2;
  * be agreed is vocabulary, and even that is a parameter: `labels` maps any detector's class names onto the three this
  * module needs, so a different detector can feed it without a rewrite.
  */
-export type AnchorLabels = { central: string; lateral: string; canine: string };
+export type AnchorLabels = {
+  /** one name, or every name the detector uses for that tooth (a detector that labels FDI 11 and 21 separately needs both) */
+  central: string | readonly string[];
+  lateral: string | readonly string[];
+  canine: string | readonly string[];
+};
+
+const names = (v: string | readonly string[]): string[] => (typeof v === "string" ? [v] : [...v]).map(norm);
 
 export const DEFAULT_ANCHOR_LABELS: AnchorLabels = {
   central: "Central Incisor",
@@ -94,7 +101,7 @@ const norm = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, " ");
  */
 export function pickCentrals(dets: readonly CrownBox[], labels: AnchorLabels = DEFAULT_ANCHOR_LABELS): { pair: [CrownBox, CrownBox]; note: string } | null {
   const centrals = dets
-    .filter((d) => norm(d.label) === norm(labels.central) && d.x1 > d.x0 && Number.isFinite(d.confidence))
+    .filter((d) => names(labels.central).includes(norm(d.label)) && d.x1 > d.x0 && Number.isFinite(d.confidence))
     .slice()
     .sort((a, b) => centre(a) - centre(b));
   if (centrals.length < 2) return null;
@@ -127,7 +134,7 @@ export function pickCentrals(dets: readonly CrownBox[], labels: AnchorLabels = D
  */
 function measureAgainstPrior(
   dets: readonly CrownBox[],
-  label: string,
+  label: string | readonly string[],
   side: "L" | "R",
   mesialEdgePx: number,
   predictedPx: number,
@@ -139,8 +146,9 @@ function measureAgainstPrior(
   const predictedOuter = side === "L" ? inner - predictedPx : inner + predictedPx;
   const lo = side === "L" ? predictedOuter - sdPx : inner - 0.25 * predictedPx;
   const hi = side === "L" ? inner + 0.25 * predictedPx : predictedOuter + sdPx;
+  const want = names(label);
   const candidates = dets.filter((d) => {
-    if (norm(d.label) !== norm(label)) return false;
+    if (!want.includes(norm(d.label))) return false;
     const c = centre(d);
     return c >= lo && c <= hi;
   });

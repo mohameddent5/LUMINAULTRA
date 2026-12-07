@@ -77,7 +77,7 @@ const foreign = [
   box("tooth_22", 0.82, 1506, 1723),
   box("tooth_23", 0.78, 1709, 1870),
 ];
-const mapped = anchorFrontSix(foreign, { central: "tooth_11", lateral: "tooth_12", canine: "tooth_13" });
+const mapped = anchorFrontSix(foreign, { central: ["tooth_11", "tooth_21"], lateral: ["tooth_12", "tooth_22"], canine: ["tooth_13", "tooth_23"] });
 check("another detector's class names work through the label map", mapped.ok === true, mapped.ok ? "" : mapped.reason);
 check("and the default names find nothing in that list", anchorFrontSix(foreign).ok === false);
 
