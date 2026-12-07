@@ -3110,3 +3110,49 @@ the periodic prior only to choose among the candidate assignments, which is a di
 a continuous fit. Its parameter budget is a notch detector plus an assignment rule, with no per-contact depth and no per-tooth
 height, so it is a small fraction of eleven. The test: if it localises as well as the per-tooth model on the held-out frames,
 the eleven parameters do not earn their place and the simpler model wins. That test is written before either is built.
+
+
+## Standing position: there is no held-out set, so there is no validation
+
+The clinic shoot is cancelled and no new frames are coming. That fixes what can be claimed from here.
+
+The seven frames stand as follows. out1 chose the model and cannot score it. face3b ruled on the class and cannot score it.
+face2 is too small to test anything (28 px pitch, two contacts). lab5 is refused by the automated trace test. new1, p333 and
+ob1 are trace invalid. So both candidate models can be built and compared on the frames that exist, and NEITHER CAN BE
+CERTIFIED. No number from either model may be reported as a result. What can honestly be delivered is a comparison, labelled
+as a comparison, with the reason no validation is possible stated beside it.
+
+The one route to more frames without a camera: new1, p333 and ob1 were refused because the trace ran off the tooth - lip,
+beard, gum - which is a crop problem rather than a photograph problem. Re-cropped onto the teeth they may return as three
+usable frames. They will not be held out, because they will have been looked at. That re-crop happens only after both models
+are written, so that they are not used to build what they then judge.
+
+## One criterion both models face - pre-registered before either is run
+
+The two candidates are the per-tooth model (per-contact depths plus per-tooth edge heights, about fourteen free parameters with
+the growth and polynomial terms) and the notch-first baseline (detect the embrasures directly, use the periodic prior only to
+choose among assignments, no per-contact depth and no per-tooth height). The notch-first baseline is the primary candidate: if
+it localises as well with far fewer parameters, the extra parameters do not earn their place and that is the answer.
+
+The criterion, in four parts, applied identically to both:
+
+1. Trace validity first. The frame must pass the automated ridge and sign test and the visual overlay check. A frame that fails
+   either is refused and contributes nothing to either model. No exceptions and no caveat rows.
+2. The statistic. Contact position error against the drawn contacts, in pixels and in per cent of pitch, reported per contact
+   and as a median per frame. Both models are fed the same trace and compared against the same drawn contacts.
+3. The control. The band-power statistic in the 0.35 to 0.7 pitch band against a matched synthetic at the frame's own residual
+   rms, five realisations, for each model. A model whose in-sample residual improves without moving the band fraction toward the
+   synthetic has fitted noise.
+4. The parameter count is printed beside every number, and the decision rule between the models is fixed before either is run.
+
+What replaces the old threshold. 2.65 was derived for the chirp class: it is the pitch divided by 2 pi times the 3 px precision
+target, which at the 50 px pitch floor gives 2.65. That derivation assumes the contact position comes from the phase of a single
+cosine, and it does not survive a change of model class. For the per-tooth model the contact position comes from the centre of a
+localised dip, so the standard error goes as sigma_x ~ (w / sqrt(N_eff)) * (sigma / A_dip), where w is the dip's half-width,
+N_eff the number of columns supporting it, and A_dip its depth. The threshold is therefore w / sqrt(N_eff) divided by the 3 px
+target, not pitch / 2 pi divided by it. The one constant that cannot be assumed is the shape factor that converts a Gaussian
+dip's curvature into a position variance; it is measured from the dip profile on the development frames, by a procedure written
+down before it is run, and the resulting threshold is fixed once and applied to both models.
+
+Until that shape factor is measured, no threshold is quoted for the new class and none is inherited. That is deliberate: a
+number invented now would be the same failure as 2.65 being reused from a class it does not describe.
