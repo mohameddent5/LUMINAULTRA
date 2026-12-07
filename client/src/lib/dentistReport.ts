@@ -119,11 +119,8 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       y += 30;
       x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
-      if (refusedSet.has(t.fdi)) {
-        x.fillStyle = SUB;
-        x.fillText("not verified: measurement refused", M + 330, y);
-        continue;
-      }
+      // Blank, not caveated: the tooth is named in the line below the table, and the three numeric cells stay empty.
+      if (refusedSet.has(t.fdi)) continue;
       x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : `${t.wMm.toFixed(1)} mm (assumed)`, M + 330, y);
       x.fillText(widthCell(i.resolved, t, i.calibrated), M + 560, y);
       x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
@@ -223,15 +220,25 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     x.fillStyle = SUB; x.font = "bold 20px sans-serif";
     x.fillText("Tooth", M, y); x.fillText(widthTitle(i.resolved, i.calibrated), M + 300, y); x.fillText("W/H", M + 640, y); x.fillText("Axis tilt", M + 820, y); y += 10;
     x.font = "18px sans-serif"; y = wrap(x, widthNote(i.resolved, i.calibrated), M, y + 20, W - 2 * M, 22);
+    // The one-page card prints no number for a refused tooth either: the three cells stay empty and the line under the
+    // table names the teeth. The refusal is read from the resolved object this report already carries.
+    const refusedCard = new Set<number>([...(i.resolved?.unverified ?? []), ...(i.resolved?.notDetected ?? [])]);
     for (const t of d.traced) {
       y += 32; x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
+      if (refusedCard.has(t.fdi)) continue;
       x.fillText(widthCell(i.resolved, t, i.calibrated), M + 300, y);
       // A bare "-" reads as "no value"; every blank now says why, so the card never withholds a number silently.
       x.fillText(t.wh ? t.wh.toFixed(2) : "no gum margin", M + 640, y);
       x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : t.axisSpreadDeg !== undefined ? `readings ${Math.round(t.axisSpreadDeg)}° apart` : "outline too soft", M + 820, y);
     }
     y += 30;
+    if (refusedCard.size) {
+      x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
+      const names = Array.from(refusedCard).sort((a, b) => a - b).join(", ");
+      y = wrap(x, `Not verified, no measurement printed: ${names}. The outline was not confirmed, so no width, W/H or axis tilt is given for ${refusedCard.size === 1 ? "that tooth" : "those teeth"}.`, M, y, W - 2 * M, 26);
+      y += 16;
+    }
     // An outline is drawn dashed when we do not trust it. The card used to leave the reader to guess why, so it says it:
     // one central reading much wider than the other means one of the two masks is probably merged with a neighbour or
     // clipped at its distal edge, and the wider of the two is the one drawn dashed.

@@ -20,7 +20,14 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
   // The design is built from the plain input. The refusal is downstream of the proposal, so feeding it back in would move the
   // proposal and change which teeth are refused - the same two-sources defect this file already carried once.
   const design = useMemo(() => { try { return autoDesign({ ...input, refusedCx: undefined }, src, calMm); } catch { return null; } }, [input, src, calMm]);
-  const rv = useMemo(() => (design ? resolveFromDesign({ design }) : null), [design]);
+  // FAIL CLOSED AND LOCAL: this call used to be unguarded, so a resolver throw took the whole step down through the app's
+  // error boundary. The step now stays up and refuses: no table, one sentence, and the exception goes to the console.
+  const rvState = useMemo(() => {
+    if (!design) return { rv: null as ReturnType<typeof resolveFromDesign> | null, failed: false };
+    try { return { rv: resolveFromDesign({ design }), failed: false }; } catch (e) { console.error("reflines resolver failed:", e); return { rv: null as ReturnType<typeof resolveFromDesign> | null, failed: true }; }
+  }, [design]);
+  const rv = rvState.rv;
+  const rvFailed = rvState.failed;
   const refusedCx = useMemo(() => {
     if (!rv || !design) return input.refusedCx ?? [];
     const bad = new Set([...rv.unverified, ...rv.notDetected]);
@@ -237,6 +244,11 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
     const Z = src.width / Wv;
     return { Z, ml: -(x / src.width) * Z * 100, mt: -(y / src.width) * Z * 100, ar: Wv / Hv };
   })();
+  if (rvFailed) return (
+    <section className={`${card} rounded-2xl p-4 space-y-2`} data-testid="reflines-failed">
+      <p className="text-base">The measurement check could not run on this photo, so no table is printed here. Nothing on this step is a measurement until that check runs.</p>
+    </section>
+  );
   return (
     <section className={`rounded-2xl p-5 space-y-3 ${card}`} data-testid="dentist-screen" aria-label="Reference lines and screening for the dentist">
       <h2 className="font-semibold">Tracing</h2>

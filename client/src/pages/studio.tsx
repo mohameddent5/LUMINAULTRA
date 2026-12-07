@@ -1732,10 +1732,10 @@ export default function Studio() {
   // "Reliable preview, usable with care" while two of six teeth were refused directly above it.
   const gradeInfo = useMemo(() => {
     const src = originalRef.current;
-    if (!engine || !region || !src) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number> };
+    if (!engine || !region || !src) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[] };
     try {
       const dd = autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, src);
-      if (!dd) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number> };
+      if (!dd) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[] };
       const rv = resolveFromDesign({ design: dd });
       const refused = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld !== "not_detected").map((t) => t.fdi);
       const notFound = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld === "not_detected").map((t) => t.fdi);
@@ -1760,11 +1760,11 @@ export default function Studio() {
         if (typeof wp === "number" && Number.isFinite(wp)) measured[`${t.fdi} width vs reference (percent)`] = wp;
         if (typeof wh === "number" && Number.isFinite(wh)) measured[`${t.fdi} width / crown height`] = wh;
       }
-      return { reason: why.length ? why.join("; ") : null, refusedCx, measured };
+      return { reason: why.length ? why.join("; ") : null, refusedCx, measured, refused: Array.from(new Set([...refused, ...notFound])).sort((a, b) => a - b) };
     } catch {
       // FAIL CLOSED: a resolver failure used to return no reason, which reads as "nothing wrong" and left the grade
       // uncapped. It now carries a reason, so the tier is capped and the page says the check itself failed.
-      return { reason: "the grade check could not run on this photo", refusedCx: [] as number[], measured: {} as Record<string, number> };
+      return { reason: "the grade check could not run on this photo", refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[] };
     }
   }, [engine, region, analysis, photoVersion, lang]);
   const gradeCap = gradeInfo.reason;
@@ -1813,7 +1813,9 @@ export default function Studio() {
     x.fillStyle = "#cbd5e1";
     const clinic = clinicName();
     x.fillText(`${clinic ? clinic + "  |  " : ""}Visual preview made by software. Not a guarantee of the final result.`, 18, h + 40);
-    x.fillText(`${quality?.acceptable ? "Capture verified" : "Low-confidence capture"} (confidence ${tier})  |  Consent recorded${caseId ? "  |  Case " + caseId : ""}`, 18, h + 72);
+    // This footer is what the patient receives, so it carries the cap reason and names the teeth with no measurement.
+    const refusedTxt = gradeInfo.refused.length ? `  |  No measurement for ${gradeInfo.refused.join(", ")}: outline not verified` : "";
+    x.fillText(`${quality?.acceptable ? "Capture verified" : "Low-confidence capture"} (confidence ${tier}${gradeCap ? `, capped: ${gradeCap}` : ""})  |  Consent recorded${caseId ? "  |  Case " + caseId : ""}${refusedTxt}`, 18, h + 72);
     return c;
   };
 

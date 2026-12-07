@@ -52,6 +52,14 @@ function Router() {
   );
 }
 
+// wouter's hash location keeps the query string inside the path, so "/esthetic?w=..." never matched the "/esthetic" route
+// and every share link fell through to the 404 page. Routing uses the path only; the pages read the query themselves.
+function usePathOnlyHashLocation() {
+  const [loc, nav] = useHashLocation();
+  const path = loc.split("?")[0];
+  return [path || "/", nav] as const;
+}
+
 function Frame() {
   const [path] = useLocation();
   if (path === "/") return <Studio />;
@@ -68,7 +76,7 @@ function App() {
       <TooltipProvider>
         <Toaster />
         <AuthGate>
-          {import.meta.env.VITE_STATIC ? <WouterRouter hook={useHashLocation}><Frame /></WouterRouter> : <Frame />}
+          {import.meta.env.VITE_STATIC ? <WouterRouter hook={usePathOnlyHashLocation}><Frame /></WouterRouter> : <Frame />}
         </AuthGate>
       </TooltipProvider>
     </QueryClientProvider>

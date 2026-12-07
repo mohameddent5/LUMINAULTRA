@@ -56,9 +56,14 @@ export function gradeCapReason(refused: number[], notFound: number[], total: num
 
 /** The sentence that sits next to the grade. The reason is always the first half of it, in both locales. */
 export function gradeCapLine(reason: string, lang: UiLang = uiLang()): string {
+  // "until these are verified" needs an antecedent. When the cap came from a check that could not run rather than from
+  // named teeth, the sentence names the check instead of dangling.
+  const namesTeeth = /\d/.test(reason);
   return lang === "ar"
-    ? `${reason}. التقييم محدود دون "صالحة مع الحذر" حتى يتم التحقق منها.`
-    : `${reason}. The grade is capped below "usable with care" until these are verified.`;
+    ? `${reason}. التقييم محدود دون "صالحة مع الحذر"${namesTeeth ? " حتى يتم التحقق منها." : "."}`
+    : namesTeeth
+      ? `${reason}. The grade is capped below "usable with care" until these are verified.`
+      : `${reason}. The grade is capped below "usable with care" because that check could not be completed.`;
 }
 
 /** A correction row for a refused tooth: no number, no direction, no amount. */
