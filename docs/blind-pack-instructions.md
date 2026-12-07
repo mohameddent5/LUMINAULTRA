@@ -24,3 +24,10 @@ closed V's separate, not-visible excluded and counted). It will not change to fi
   coordinates and nothing to score it against. Its mark cannot enter any error number.
 
 The dev set that can be scored against exported coordinates is out1 plus whatever the shoot adds.
+
+## The generated pack (7 Dec 2026)
+
+The pack is generated, not hand-assembled: `node script/build-blind-pack.mjs --out <dir> --commit <hash> --frame id:photo:pipelineDoc:scorable ...`
+writes the marking page per frame, this sheet, the Thursday steps and the pipeline coordinates into one folder outside the
+repository. The marking page writes a `lumina.contacts/1` document directly, so a mark is never typed in by hand. The sheet in
+the pack carries the landmark definition; this file stays as the source text for it.

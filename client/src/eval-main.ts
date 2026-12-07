@@ -18,7 +18,7 @@ import { autoDesign } from "./lib/autoDesign";
 import { drawDesignOverlay, setCleanIdeal } from "./lib/designDraw";
 import { fitCrown, crownPoly } from "./lib/crownShape";
 import { rowContacts } from "./lib/contacts";
-import { buildContactExport, LANDMARK_V1, MODEL_LANDMARK } from "./lib/contactExport";
+import { studioContactExport } from "./lib/contactExport";
 import type { ScreenInput } from "./lib/screening";
 import type { TeethEngine } from "./lib/smileEngine";
 
@@ -266,17 +266,16 @@ let lastCanvas: HTMLCanvasElement | null = null;
 
 /**
  * Coordinates harness: the contacts the app computes, written out as a coordinates document (lumina.contacts/1) instead of
- * as pixels. Runs the same still-photo path as __metrics and __contacts, so the numbers are the app's own. Dev-only: it is
- * part of the eval entry, never the shipped page.
+ * as pixels. Runs the same still-photo path as __metrics and __contacts and the same serialisation the studio uses, so the
+ * two paths cannot drift apart: the frame id is a hash of the decoded pixels in both.
  *
- * The document says which landmark the pipeline actually emits (contact-min-gap, the row where two traced outlines come
- * closest) rather than calling it landmark v1. The gates are passed in by the caller and default to null, meaning not
- * evaluated; the scorer excludes anything that is not certified true.
+ * The document says which landmark the pipeline actually emits (contact-min-gap) rather than calling it landmark v1. The gates
+ * default to null, meaning not evaluated; the scorer excludes anything that is not certified true.
  */
 (globalThis as {
   __contactsExport?: (
     c: HTMLCanvasElement,
-    opts?: { frameId?: string; commit?: string; config?: string; traceValid?: boolean | null; overlayChecked?: boolean | null },
+    opts?: { commit?: string; config?: string; traceValid?: boolean | null; overlayChecked?: boolean | null },
   ) => Promise<unknown>;
 }).__contactsExport = async (canvas, opts = {}) => {
   const g0 = await gradeFrame(canvas);
@@ -285,11 +284,10 @@ let lastCanvas: HTMLCanvasElement | null = null;
   const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
   const d = autoDesign(inp, canvas, undefined);
   if (!d) return null;
-  return buildContactExport({
-    frame: { id: opts.frameId ?? "frame", widthPx: canvas.width, heightPx: canvas.height },
-    design: d,
-    producer: { kind: "model", name: "pipeline (gradeFrame + refineWithSam + autoDesign)", landmarkEmitted: MODEL_LANDMARK, landmarkVersion: LANDMARK_V1.version },
-    pipeline: { commit: opts.commit ?? "unknown", config: opts.config ?? "eval-harness" },
+  return studioContactExport(canvas, d, {
+    commit: opts.commit ?? "unknown",
+    config: opts.config ?? "eval-harness",
+    name: "eval harness (gradeFrame + refineWithSam + autoDesign)",
     gates: { traceValid: opts.traceValid ?? null, overlayChecked: opts.overlayChecked ?? null },
   });
 };

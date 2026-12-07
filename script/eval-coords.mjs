@@ -10,7 +10,6 @@
 // refuse to print a number off this frame until the gate is actually evaluated.
 import { chromium } from "playwright-core";
 import fs from "fs";
-import crypto from "crypto";
 import { spawn } from "child_process";
 import path from "path";
 
@@ -33,7 +32,6 @@ const commit = val("--commit", "unknown");
 const port = Number(val("--port", "5058"));
 const dir = val("--dir", "dist-eval");
 
-const sha = crypto.createHash("sha256").update(fs.readFileSync(photo)).digest("hex");
 const srv = spawn("python3", ["-m", "http.server", String(port), "--directory", dir], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await sleep(900);
@@ -66,7 +64,6 @@ try {
     process.exit(4);
   }
   const d = doc.doc;
-  d.frame.sha256 = sha;
   fs.writeFileSync(out, JSON.stringify(d, null, 2));
   console.log(`${out}`);
   console.log(

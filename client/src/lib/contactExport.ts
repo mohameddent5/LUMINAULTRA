@@ -203,7 +203,7 @@ export function pairKey(a: number, b: number): string {
 export async function studioContactExport(
   canvas: { width: number; height: number; getContext: (id: "2d") => CanvasRenderingContext2D | null },
   design: Pick<AutoDesign, "teeth">,
-  opts: { commit?: string; config?: string } = {},
+  opts: { commit?: string; config?: string; name?: string; gates?: ContactExport["gates"] } = {},
 ): Promise<ContactExport | null> {
   const g = canvas.getContext("2d");
   if (!g) return null;
@@ -217,11 +217,11 @@ export async function studioContactExport(
     design,
     producer: {
       kind: "model",
-      name: "studio pipeline (gradeFrame + refineWithSam + autoDesign)",
+      name: opts.name ?? "studio pipeline (gradeFrame + refineWithSam + autoDesign)",
       landmarkEmitted: MODEL_LANDMARK,
       landmarkVersion: LANDMARK_V1.version,
     },
     pipeline: { commit: opts.commit ?? "unknown", config: opts.config ?? `studio, ${canvas.width}x${canvas.height}, photo as loaded` },
-    gates: { traceValid: null, overlayChecked: null },
+    gates: opts.gates ?? { traceValid: null, overlayChecked: null },
   });
 }

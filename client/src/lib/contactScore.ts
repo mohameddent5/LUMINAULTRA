@@ -113,9 +113,13 @@ function r1(v: number | null): string {
  * tested. The reference's pitch is the unit, so an error is never expressed in a unit the candidate defined.
  */
 export function scoreFrame(reference: ContactExport, candidate: ContactExport): FrameScore {
+  // The trace-validity gate is a property of a trace. A marker's document carries no trace, so it is checked only on documents
+  // whose producer is the pipeline. Two marker passes are still comparable: their scatter involves no trace at all.
   const gateProblems: string[] = [];
-  if (reference.gates.traceValid !== true) gateProblems.push(`reference frame's trace-validity gate is ${String(reference.gates.traceValid)}`);
-  if (candidate.gates.traceValid !== true) gateProblems.push(`candidate frame's trace-validity gate is ${String(candidate.gates.traceValid)}`);
+  if (reference.producer.kind === "model" && reference.gates.traceValid !== true)
+    gateProblems.push(`reference frame's trace-validity gate is ${String(reference.gates.traceValid)}`);
+  if (candidate.producer.kind === "model" && candidate.gates.traceValid !== true)
+    gateProblems.push(`candidate frame's trace-validity gate is ${String(candidate.gates.traceValid)}`);
   const pitch = scoringPitch(reference);
   const base = {
     frameId: reference.frame.id,

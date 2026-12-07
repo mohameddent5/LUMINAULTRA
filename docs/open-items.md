@@ -3229,6 +3229,17 @@ today is the horizontal midpoint between adjacent crown boxes at a single row - 
 contact point. So the old error column was measured against a different target, and it is not comparable with anything measured
 under v1: it is re-labelled, not reused.
 
+### Whose gate the trace-validity gate is (clarified 7 Dec 2026)
+
+The gate is a property of a trace, and only the pipeline produces one. The scorer therefore checks it on documents whose producer
+is the model, and not on a marker's document, which carries no trace. Two marker passes are still comparable and their scatter is
+still reported, because that measurement involves no trace at all. Nothing else about the gate moved: a model document whose
+trace-validity gate is not certified true still contributes no number, and its line still says so.
+
+Why this had to be settled now: with the gate demanded on every document, the blind pack's own marks could never be scored against
+each other, so Thursday's repeatability measurement - the number that decides whether a 6 per cent target is reachable at all -
+would have been blocked by a gate that has nothing to do with it.
+
 ### Scoring rule, fixed before any number is seen
 
 - Unit: pixels and per cent of that frame's pitch, reported per contact.
@@ -3240,6 +3251,30 @@ under v1: it is re-labelled, not reused.
   error.
 - Nothing is averaged across frames without its frame count beside it, and no frame that failed the trace-validity gate
   contributes to any of these numbers.
+
+### The blind pack, built as files (7 Dec 2026)
+
+`script/build-blind-pack.mjs` generates the pack into a directory outside the repository, because the frames are photographs and
+no photograph enters git. Contents, for the dev set as it honestly stands (out1 plus whatever the shoot adds):
+
+- `<frame>-mark.html` per frame: a self-contained marking page with the photograph embedded. Opens offline in a browser, shows the
+  photo at 1:1 (one screen pixel per photo pixel, no zoom), and refuses to export if the image's size is not the size the pack
+  expects. One click places a contact; the pair is chosen from a fixed list of adjacent FDI pairs; `closed V` and `not visible`
+  are checkboxes; a Pass selector separates the first pass from the repeat. **Download marks JSON** writes a `lumina.contacts/1`
+  document the scorer reads directly, so nothing is transcribed by hand.
+- `sheet.md`: the marker-facing sheet - landmark v1 with its date, the flat-bottomed and closed-V tie-breaks, the not-visible flag
+  and when to use it, the one line on what counts as marking wrongly, the plain statement that this pass is blind in time only
+  because the outlines are in the pixels, and the privacy statement.
+- `STEPS.md`: the Thursday sequence from opening the folder to handing back the files, with the two scoring commands.
+- `<frame>.pipeline.json`: the pipeline's own coordinates for a scorable frame, so the comparison needs no further export.
+- `pack.json`: what was built, from which commit.
+
+Verified by a scripted click-through, not by inspection: five clicks on out1 through the page produced
+`frame-ce48e2da7f4c.p1.m.marker.json`, and a second pass with every point nudged by (2, -1) px produced the same file for pass 2.
+Scoring the two passes against each other read back median 2.2 px (2.0 per cent of the 114.0 px pitch), worst 2.8 px (2.5 per
+cent), five contacts, none unmatched - which is the offset that was actually clicked, so the page records the pixel the marker
+clicked and the scorer measures it. Scoring the pass against the pipeline document was refused with "candidate frame's
+trace-validity gate is null" and printed no number, which is the gate doing its job.
 
 ### The blind pack: blind in time, not in content, unless the original can be re-exported
 

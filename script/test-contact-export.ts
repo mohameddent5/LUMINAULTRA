@@ -203,23 +203,36 @@ const extra = buildMarkerExport({
 const ex = scoreFrame(marker, extra);
 ok("a contact only the candidate has is listed", ex.unmatched.candOnly.length === 1 && ex.unmatched.candOnly[0] === "24-25");
 
-/* ---- the gates ---- */
-const uncertified = buildMarkerExport({
+/* ---- the gates: the trace gate belongs to a producer that makes a trace ---- */
+const modelUncertified = buildContactExport({
   frame,
-  producer: { name: "uncertified" },
+  design,
+  producer: { kind: "model", name: "pipeline", landmarkEmitted: "contact-min-gap", landmarkVersion: LANDMARK_V1.version },
+  pipeline,
+  gates: { traceValid: null, overlayChecked: null },
+});
+const un = scoreFrame(modelUncertified, modelUncertified);
+ok("a model document with an uncertified trace gate stops every number", !un.included && un.open.n === 0 && un.open.medianPx === null);
+ok("the refusal says why", (un.excludedReason ?? "").includes("trace-validity gate"));
+ok("an excluded frame prints no number", un.line.includes("no number printed"));
+
+const markerPassTwo = buildMarkerExport({
+  frame,
+  producer: { name: "dentist, second pass" },
   pipeline,
   gates: { traceValid: null, overlayChecked: null },
   points: [
-    { a: 11, b: 21, x: 12, y: 18 },
-    { a: 21, b: 22, x: 26, y: 17 },
-    { a: 22, b: 23, x: 40, y: 16 },
+    { a: 11, b: 21, x: 13, y: 18 },
+    { a: 21, b: 22, x: 27, y: 17 },
+    { a: 22, b: 23, x: 39, y: 16 },
+    { a: 23, b: 24, x: 55, y: 15 },
   ],
 });
-const un = scoreFrame(uncertified, uncertified);
-ok("an uncertified trace-validity gate stops every number", !un.included && un.open.n === 0 && un.open.medianPx === null);
-ok("the refusal says why", (un.excludedReason ?? "").includes("trace-validity gate"));
-ok("an excluded frame prints no number", un.line.includes("no number printed"));
-const setWithExcluded = scoreSet([{ reference: marker, candidate: marker }, { reference: uncertified, candidate: uncertified }]);
+const scatter = scoreFrame(marker, markerPassTwo);
+ok("two marker passes are scored without a trace gate, because neither carries a trace", scatter.included && scatter.open.n === 4, scatter.excludedReason ?? "");
+ok("their scatter is measured in px and % of the marker's own pitch", scatter.pitchPx === 14 && scatter.open.worstPx === 1, `${scatter.pitchPx} ${scatter.open.worstPx}`);
+
+const setWithExcluded = scoreSet([{ reference: marker, candidate: markerPassTwo }, { reference: modelUncertified, candidate: modelUncertified }]);
 ok("the set reports how many frames were excluded", setWithExcluded.framesSeen === 2 && setWithExcluded.framesIncluded === 1);
 ok("the set line carries its frame count", setWithExcluded.line.includes("1 of 2 frames scored"), setWithExcluded.line);
 
