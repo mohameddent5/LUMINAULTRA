@@ -2763,3 +2763,34 @@ whose trace is on the edge but only 72 per cent of whose columns sit on a ridge.
 SINGLE-SIGNAL 0 of 7. TWO-SIGNAL 0 of 7. Two frames are runnable under every gate (out1, face3b) and both are refused on
 the signal, not on the input. Five are refused as unrunnable. The accuracy column is the honest headline: where the trace is
 valid the raw error is now 0 to 40 per cent of pitch, and it was 45 to 179 before the anchor fix.
+
+
+## Machine-half sensitivity: what the pipeline does when its input moves
+
+The crown boxes are the only free input to the trace and selection stage. Moving them with every parameter frozen, and
+re-deriving the contacts, measures the pipeline's own stability. This is the MACHINE HALF of repeatability only: it says
+nothing about the error inside the ground truth, which needs the same dentist to re-draw the contacts without seeing his
+first pass. That half is outstanding.
+
+  frame   pitch  worst move, +-5 px box shift   worst move, +-10% box width   what happened
+  out1     106    85.3 px (80% of pitch) at +5   2.2 px (2%) at x0.90          5 contacts in and out, set jumped ~0.8 pitch
+  face3b   134     7.8 px (6%)                   2.1 px (2%)                   stable throughout
+  p333      86     6.7 px (8%)                  83.2 px (97%) at x0.90        contact count went 4 to 5
+  lab5      70     6.7 px (10%)                  2.6 px (4%)                   stable throughout
+  new1     270    46.6 px (17%) at -5            2.7 px (1%)                   stable to +-3 px, jumps at 5
+  face2     28    16.0 px (58%)                 10.4 px (37%)                 pitch 28 px, excluded by the pitch gate
+
+The branch is selected by the period fit. The period is a grid search over 0.6 to 1.15 of span/5 and its minimum is nearly
+flat: on out1 the best period is 114.5 px at rms 5.70 while a period 15 per cent away gives 5.78, a 1.4 per cent difference.
+A 5 px box shift tips that choice; the anchor then places the phase from the chosen period, and the contact-count term (how
+many multiples of 2 pi fall inside the trace span) turns a period change into a whole-pitch relocation or into one more
+contact. The Viterbi path is not the selector: it moves only 1 to 3 px under the same perturbations.
+
+An earlier measurement of this instability, on face3b and p333, was taken with the old half-pitch anchor and overstated it:
+with the corrected anchor, face3b moves 5.8 px under a 3 px shift, not 63. The anchor error was amplifying the period
+degeneracy.
+
+Not applied, pending a ruling, because both options are design changes: fix the contact count from the drawn set (the dentist
+supplies six teeth, so five contacts, leaving the period as span/5 and only the growth term free), or require the chosen
+period to beat the next-best by a stated margin and refuse the frame when it does not. The second is a refusal, not a repair,
+and fits the gate philosophy. The first changes what the fit is allowed to do.
