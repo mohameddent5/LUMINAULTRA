@@ -4,12 +4,14 @@
  * Checks the plumbing and the rule, not the model: nothing here measures how well the pipeline finds a landmark on a real
  * photograph. What it does check is that a document carries the landmark version, the frame, the gates and the contacts;
  * that the scorer prints median and worst per frame in px and % of pitch; that closed contacts are never pooled; that a
- * not-visible contact is excluded and counted; that an unmatched contact is listed rather than dropped; that an uncertified
- * trace-validity gate stops every number; and that two different landmark versions are refused rather than compared.
+ * not-visible contact is excluded and counted; that the pitch comes from visible neighbours only and is refused when there
+ * are fewer than two gaps; that an unmatched contact is listed rather than dropped; that an uncertified trace-validity gate
+ * stops every number; that two different landmark versions are refused rather than compared; that writing the document does
+ * not modify the design it reads; and that no identifier reaches the file.
  */
 
 import { buildContactExport, buildMarkerExport, LANDMARK_V1, parseContactExport, type ContactExport } from "../client/src/lib/contactExport";
-import { comparable, scoreFrame, scoreSet } from "../client/src/lib/contactScore";
+import { comparable, scoreFrame, scoreSet, scoringPitch } from "../client/src/lib/contactScore";
 import type { AutoDesign } from "../client/src/lib/autoDesign";
 import type { Pt } from "../client/src/lib/contacts";
 
@@ -33,8 +35,9 @@ const design = {
   ],
 } as unknown as Pick<AutoDesign, "teeth">;
 
-const frame = { id: "synthetic-a", widthPx: 100, heightPx: 40 };
+const frame = { id: "frame-abc123def456", widthPx: 100, heightPx: 40 };
 const pipeline = { commit: "test", config: "unit" };
+const before = JSON.stringify(design);
 const model = buildContactExport({
   frame,
   design,
@@ -49,8 +52,15 @@ ok("export carries landmark v1 with its date", model.landmark.version === "landm
 ok("export names what the model actually emits", model.producer.landmarkEmitted === "contact-min-gap");
 ok("export computes the frame pitch from its own contacts", model.pitch.px === 14, String(model.pitch.px));
 ok("export keeps the gates it was given, including unknown", model.gates.traceValid === true && model.gates.overlayChecked === null);
-ok("export names the frame with its pixel size", model.frame.id === "synthetic-a" && model.frame.widthPx === 100);
+ok("export names the frame with its pixel size", model.frame.id === "frame-abc123def456" && model.frame.widthPx === 100);
 ok("export states the pitch basis", model.pitch.basis.includes("median spacing"));
+ok("writing the document does not modify the design it reads", JSON.stringify(design) === before);
+
+/* ---- privacy: nothing identifying reaches the file ---- */
+const json = JSON.stringify(model).toLowerCase();
+for (const k of ["patient", "dob", "birth", "casename", "caseid", "firstname", "lastname", "phone", "email"])
+  ok(`the document carries no ${k} field`, !json.includes(`"${k}`), `found ${k}`);
+ok("the document's own keys are the fixed set", Object.keys(model).sort().join(",") === "contacts,frame,gates,landmark,pipeline,pitch,producer,schema", Object.keys(model).join(","));
 
 /* ---- the marker's own document, same schema ---- */
 const marker = buildMarkerExport({
@@ -61,6 +71,8 @@ const marker = buildMarkerExport({
   points: [
     { a: 11, b: 21, x: 12, y: 18 },
     { a: 21, b: 22, x: 26, y: 17 },
+    { a: 22, b: 23, x: 40, y: 16 },
+    { a: 23, b: 24, x: 54, y: 15 },
   ],
 });
 ok("marker document uses the same schema", marker.schema === model.schema);
@@ -68,7 +80,7 @@ ok("marker document says it emits the v1 landmark", marker.producer.landmarkEmit
 ok("marker document computes its own pitch", marker.pitch.px === 14, String(marker.pitch.px));
 
 /* ---- reading it back ---- */
-ok("parse accepts a document it wrote", parseContactExport(JSON.parse(JSON.stringify(marker))).contacts.length === 2);
+ok("parse accepts a document it wrote", parseContactExport(JSON.parse(JSON.stringify(marker))).contacts.length === 4);
 let threw = "";
 try {
   parseContactExport({ ...JSON.parse(JSON.stringify(marker)), schema: "lumina.contacts/0" });
@@ -89,8 +101,9 @@ ok("parse refuses a contact with no visible flag", threw.includes("visible"), th
 /* ---- the scoring rule ---- */
 const identity = scoreFrame(marker, marker);
 ok("identical coordinates score zero", identity.open.medianPx === 0 && identity.open.worstPx === 0);
-ok("a scored frame prints the landmark version", identity.line.includes("landmark v1") && identity.line.includes("2026-12-07"));
+ok("a scored frame prints the landmark version and date", identity.line.includes("landmark v1") && identity.line.includes("2026-12-07"));
 ok("a scored frame prints px and per cent of pitch", identity.line.includes("px") && identity.line.includes("% of pitch"));
+ok("a scored frame says how the pitch was obtained", identity.line.includes("visible neighbours"), identity.line);
 
 const shifted = buildMarkerExport({
   frame,
@@ -100,6 +113,8 @@ const shifted = buildMarkerExport({
   points: [
     { a: 11, b: 21, x: 14, y: 18 },
     { a: 21, b: 22, x: 26, y: 17 },
+    { a: 22, b: 23, x: 40, y: 16 },
+    { a: 23, b: 24, x: 54, y: 15 },
   ],
 });
 const sh = scoreFrame(marker, shifted);
@@ -115,35 +130,62 @@ const withClosed = buildMarkerExport({
   points: [
     { a: 11, b: 21, x: 12, y: 18, closed: true },
     { a: 21, b: 22, x: 26, y: 17 },
+    { a: 22, b: 23, x: 40, y: 16 },
+    { a: 23, b: 24, x: 54, y: 15 },
   ],
 });
 const cl = scoreFrame(marker, withClosed);
-ok("a closed contact is scored on its own", cl.closed.n === 1 && cl.open.n === 1, `open ${cl.open.n} closed ${cl.closed.n}`);
+ok("a closed contact is scored on its own", cl.closed.n === 1 && cl.open.n === 3, `open ${cl.open.n} closed ${cl.closed.n}`);
 
-const hidden = buildMarkerExport({
+/* ---- the pitch rule: visible neighbours only, refused below two gaps ---- */
+const oneHidden = buildMarkerExport({
   frame,
-  producer: { name: "hidden" },
+  producer: { name: "one hidden" },
   pipeline,
   gates: { traceValid: true, overlayChecked: null },
   points: [
-    { a: 11, b: 21, x: 12, y: 18, visible: false },
-    { a: 21, b: 22, x: 26, y: 17 },
+    { a: 11, b: 21, x: 12, y: 18 },
+    { a: 21, b: 22, x: 26, y: 17, visible: false },
+    { a: 22, b: 23, x: 40, y: 16 },
+    { a: 23, b: 24, x: 54, y: 15 },
   ],
 });
-const hv = scoreFrame(hidden, hidden);
-ok("a not-visible contact is excluded from the error", hv.open.n === 1 && hv.open.worstPx === 0, JSON.stringify(hv.open));
-ok("a not-visible contact is counted and given a rate", hv.notVisible.n === 1 && hv.notVisible.rate === 0.5, String(hv.notVisible.rate));
+const hv = scoreFrame(oneHidden, oneHidden);
+ok("a not-visible contact is excluded from the error", hv.open.n === 3, String(hv.open.n));
+ok("a not-visible contact is counted and given a rate", hv.notVisible.n === 1 && hv.notVisible.rate === 0.25, String(hv.notVisible.rate));
+ok("the pitch skips the not-visible contact's gaps", scoringPitch(oneHidden).px === 21, String(scoringPitch(oneHidden).px));
+ok("the frame line says the pitch came from visible neighbours", hv.line.includes("visible neighbours"), hv.line);
+
+const twoVisible = buildMarkerExport({
+  frame,
+  producer: { name: "two visible" },
+  pipeline,
+  gates: { traceValid: true, overlayChecked: null },
+  points: [
+    { a: 11, b: 21, x: 12, y: 18 },
+    { a: 21, b: 22, x: 26, y: 17, visible: false },
+    { a: 22, b: 23, x: 40, y: 16, visible: false },
+  ],
+});
+const tv = scoreFrame(twoVisible, twoVisible);
+ok("one gap between visible neighbours refuses the frame", !tv.included && tv.pitchPx === null, JSON.stringify({ inc: tv.included, px: tv.pitchPx }));
+ok("the refusal names the missing pitch", (tv.excludedReason ?? "").includes("no scoring pitch"), tv.excludedReason ?? "");
+ok("a refused frame prints no number", tv.line.includes("no number printed"));
 
 const missing = buildMarkerExport({
   frame,
   producer: { name: "missing" },
   pipeline,
   gates: { traceValid: true, overlayChecked: null },
-  points: [{ a: 11, b: 21, x: 12, y: 18 }],
+  points: [
+    { a: 11, b: 21, x: 12, y: 18 },
+    { a: 21, b: 22, x: 26, y: 17 },
+    { a: 22, b: 23, x: 40, y: 16 },
+  ],
 });
 const ms = scoreFrame(marker, missing);
-ok("a contact the candidate does not have is listed, not dropped", ms.unmatched.refOnly.length === 1 && ms.unmatched.refOnly[0] === "21-22", JSON.stringify(ms.unmatched));
-ok("an unmatched contact does not enter the error", ms.open.n === 1, String(ms.open.n));
+ok("a contact the candidate does not have is listed, not dropped", ms.unmatched.refOnly.length === 1 && ms.unmatched.refOnly[0] === "23-24", JSON.stringify(ms.unmatched));
+ok("an unmatched contact does not enter the error", ms.open.n === 3, String(ms.open.n));
 
 const extra = buildMarkerExport({
   frame,
@@ -154,10 +196,12 @@ const extra = buildMarkerExport({
     { a: 11, b: 21, x: 12, y: 18 },
     { a: 21, b: 22, x: 26, y: 17 },
     { a: 22, b: 23, x: 40, y: 16 },
+    { a: 23, b: 24, x: 54, y: 15 },
+    { a: 24, b: 25, x: 68, y: 14 },
   ],
 });
 const ex = scoreFrame(marker, extra);
-ok("a contact only the candidate has is listed", ex.unmatched.candOnly.length === 1 && ex.unmatched.candOnly[0] === "22-23");
+ok("a contact only the candidate has is listed", ex.unmatched.candOnly.length === 1 && ex.unmatched.candOnly[0] === "24-25");
 
 /* ---- the gates ---- */
 const uncertified = buildMarkerExport({
@@ -165,7 +209,11 @@ const uncertified = buildMarkerExport({
   producer: { name: "uncertified" },
   pipeline,
   gates: { traceValid: null, overlayChecked: null },
-  points: [{ a: 11, b: 21, x: 12, y: 18 }],
+  points: [
+    { a: 11, b: 21, x: 12, y: 18 },
+    { a: 21, b: 22, x: 26, y: 17 },
+    { a: 22, b: 23, x: 40, y: 16 },
+  ],
 });
 const un = scoreFrame(uncertified, uncertified);
 ok("an uncertified trace-validity gate stops every number", !un.included && un.open.n === 0 && un.open.medianPx === null);

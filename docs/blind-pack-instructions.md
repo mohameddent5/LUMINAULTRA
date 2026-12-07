@@ -15,3 +15,12 @@ outlines, because they are in the pixels of these files. Blind in time, not in c
 
 Before marking starts, the scoring rule is already fixed (pixels and per cent of pitch, per contact, median and worst per frame,
 closed V's separate, not-visible excluded and counted). It will not change to fit the result.
+
+## Frames in this pack
+
+- out1 (image-b073d815.jpg, 1280x824): scorable. It exports coordinates, so the mark can be scored against the pipeline's own.
+- face3b (image-c6c06891.jpg, 1280x636): PICTURE-ONLY, NOT SCORABLE. Mark it if you want to, but the app's photo check rejects
+  this frame ("mouth is too small in frame - move closer") and the tooth finder returns nothing, so there is no design, no
+  coordinates and nothing to score it against. Its mark cannot enter any error number.
+
+The dev set that can be scored against exported coordinates is out1 plus whatever the shoot adds.

@@ -35,11 +35,32 @@ export interface SetStats {
   worstPct: number | null;
 }
 
+/**
+ * The scoring pitch, by the rule the owner fixed on 7 Dec 2026: where a contact is flagged not visible, its gaps are not used,
+ * so the pitch comes from the median of the gaps between VISIBLE neighbours. Fewer than two such gaps and the frame is
+ * refused rather than scored against a pitch the data cannot supply.
+ */
+export function scoringPitch(reference: ContactExport): { px: number | null; basis: string; gaps: number } {
+  const vis = reference.contacts.filter((c) => c.visible).sort((a, b) => a.x - b.x);
+  const gaps: number[] = [];
+  for (let i = 1; i < vis.length; i++) gaps.push(vis[i].x - vis[i - 1].x);
+  if (gaps.length < 2) {
+    return {
+      px: null,
+      basis: `refused: ${gaps.length} gap${gaps.length === 1 ? "" : "s"} between visible neighbours (two are needed)`,
+      gaps: gaps.length,
+    };
+  }
+  return { px: median(gaps), basis: `median of ${gaps.length} gaps between visible neighbours`, gaps: gaps.length };
+}
+
 export interface FrameScore {
   frameId: string;
   landmarkVersion: string;
   landmarkDate: string;
   pitchPx: number | null;
+  /** how the scoring pitch was obtained, so a refused or thin pitch is visible on the line */
+  pitchBasis: string;
   /** false when a gate is not certified true; the frame then contributes nothing */
   included: boolean;
   excludedReason: string | null;
@@ -95,14 +116,17 @@ export function scoreFrame(reference: ContactExport, candidate: ContactExport): 
   const gateProblems: string[] = [];
   if (reference.gates.traceValid !== true) gateProblems.push(`reference frame's trace-validity gate is ${String(reference.gates.traceValid)}`);
   if (candidate.gates.traceValid !== true) gateProblems.push(`candidate frame's trace-validity gate is ${String(candidate.gates.traceValid)}`);
+  const pitch = scoringPitch(reference);
   const base = {
     frameId: reference.frame.id,
     landmarkVersion: reference.landmark.version,
     landmarkDate: reference.landmark.date,
-    pitchPx: reference.pitch.px,
+    pitchPx: pitch.px,
+    pitchBasis: pitch.basis,
     nRefContacts: reference.contacts.length,
     nCandContacts: candidate.contacts.length,
   };
+  if (pitch.px === null) gateProblems.push(`no scoring pitch - ${pitch.basis}`);
   if (gateProblems.length) {
     const reason = `excluded: ${gateProblems.join("; ")}`;
     return {
@@ -140,7 +164,7 @@ export function scoreFrame(reference: ContactExport, candidate: ContactExport): 
     }
     usedCand.add(key);
     const px = Math.hypot(c.x - r.x, c.y - r.y);
-    const pct = reference.pitch.px ? (px / reference.pitch.px) * 100 : null;
+    const pct = pitch.px ? (px / pitch.px) * 100 : null;
     const bucket = r.closed || c.closed ? closed : open;
     bucket.push({ px, pct });
   }
@@ -151,7 +175,7 @@ export function scoreFrame(reference: ContactExport, candidate: ContactExport): 
   const parts = [
     `${base.frameId}`,
     `${base.landmarkVersion} (${base.landmarkDate})`,
-    `pitch ${r1(base.pitchPx)} px`,
+    `pitch ${r1(base.pitchPx)} px (${base.pitchBasis})`,
     `open contacts ${o.n}: median ${r1(o.medianPx)} px (${r1(o.medianPct)}% of pitch), worst ${r1(o.worstPx)} px (${r1(o.worstPct)}%)`,
     `closed contacts ${cl.n}: ${cl.n ? `median ${r1(cl.medianPx)} px (${r1(cl.medianPct)}%), worst ${r1(cl.worstPx)} px (${r1(cl.worstPct)}%)` : "none"}`,
     `not visible ${notVisibleN} of ${base.nRefContacts} (${notVisibleRate === null ? "n/a" : `${Math.round(notVisibleRate * 100)}%`})`,

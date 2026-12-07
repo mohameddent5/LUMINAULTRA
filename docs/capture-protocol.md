@@ -79,3 +79,10 @@ Every frame captured under this protocol is marked to landmark v1: the incisal e
 incisal edge profile between two adjacent crowns. Full definition, tie-breaks and the not-visible flag are in
 docs/open-items.md; the shot card carries only the reminder. The version ID and date go on every frame's output and on every
 score. This does not change after marking starts.
+
+## Acceptance line at the time of shooting (added 7 Dec 2026)
+
+The app's own photo check is a capture criterion, not a scoring artefact. A frame is accepted only if the mouth fills enough of
+the frame to pass that check: the `mouthVisibility` signal must pass. On face3b it read 0 of frame width, the app answered
+"mouth is too small in frame - move closer" and the tooth finder returned nothing, so that frame is not exportable and cannot be
+scored against coordinates. Screen for it while shooting, on the device, instead of rejecting the frame afterwards.

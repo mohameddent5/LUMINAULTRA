@@ -5,6 +5,7 @@ import { StabilityCheck } from "@/components/StabilityCheck";
 import { stabilityNote, type StabilityResult } from "@/lib/stability";
 import { gumLineCheck } from "@/lib/gumLine";
 import { rowContacts } from "@/lib/contacts";
+import { studioContactExport, type ContactExport } from "@/lib/contactExport";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
@@ -1217,6 +1218,8 @@ export default function Studio() {
 
   const [busy, setBusy] = useState(false);
   const originalRef = useRef<HTMLCanvasElement | null>(null);
+  /** Serialisation only: the coordinates document for the frame on screen. No measured value is read back from it. */
+  const coordsRef = useRef<ContactExport | null>(null);
   const afterRef = useRef<HTMLCanvasElement>(null);
   const beforeShow = useRef<HTMLCanvasElement>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
@@ -1804,6 +1807,9 @@ export default function Studio() {
     const rows = reportRows(input, o0, undefined, agree, frameStats);
     let d3: AutoDesign | null = null;
     try { d3 = autoDesign(input, o0, undefined); } catch { d3 = null; }
+    // Serialisation only: the same AutoDesign the report already has, written out as numbers (lumina.contacts/1). Nothing
+    // below reads it, so no measured value can move because of it.
+    coordsRef.current = d3 ? await studioContactExport(o0, d3, { commit: __BUILD_ID__ }) : null;
     const sc = d3 ? (d3.scaleTag === "calibrated" ? "caliper calibrated" : "no millimetre scale (pixels and percent of a central width only; enter a caliper width for mm)") : "scale not available";
     const flags: string[] = [];
     if (quality) for (const sg of quality.signals) if (!sg.ok && !sg.warnOnly) flags.push(`photo check "${sg.id}" did not pass, so tooth boxes may be off`);
@@ -1912,6 +1918,16 @@ export default function Studio() {
     a.download = `smile-preview-${Date.now()}.png`;
     a.href = c.toDataURL("image/png");
     a.click();
+    const coords = coordsRef.current;
+    if (coords) {
+      // The coordinates that belong to this picture, as numbers beside it: the frame hash and the contacts, no name, no case ID.
+      const b = new Blob([JSON.stringify(coords, null, 2)], { type: "application/json" });
+      const j = document.createElement("a");
+      j.href = URL.createObjectURL(b);
+      j.download = `${coords.frame.id}.contacts.json`;
+      j.click();
+      setTimeout(() => URL.revokeObjectURL(j.href), 5000);
+    }
   };
 
   /** Ruler calibration: tap two marks of a ruler in the photo, enter their distance in mm. Gives mm at the ruler's own depth only. */

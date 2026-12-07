@@ -3277,6 +3277,9 @@ fixed above and adds nothing to it:
 
 - the unit is pixels and per cent of the frame's pitch; the pitch is the median spacing of consecutive contacts in the
   REFERENCE document, so an error is never expressed in a unit the candidate defined;
+- where a reference contact is flagged not visible, its gaps are not used: the pitch comes from the median of the gaps between
+  VISIBLE neighbours only, and a frame with fewer than two such gaps is refused rather than scored against a pitch the data
+  cannot supply. Fixed 7 Dec 2026, before any number existed;
 - per frame the median and the worst contact are both printed, the median as the headline;
 - a contact flagged `closed` by either side is scored in the closed set and never pooled with the open ones;
 - a contact the reference flags not visible is excluded from the error and reported as a count and a rate;
@@ -3298,8 +3301,21 @@ one.
 too small in frame - move closer" - the tooth finder returns nothing, so there is no design and no contacts. The export writes
 nothing rather than inventing coordinates, which is the behaviour the refusal document describes.
 
-Still open, and it is a decision rather than a build: the shipped page writes coordinates only if one line is added to the
-studio export path. The page is frozen by instruction, so it has not been touched. Until that line goes in, coordinates come
+THE STUDIO PATH, 7 Dec 2026: the owner approved one serialisation-only line in the studio export path, on four conditions,
+all met. `studioContactExport` (same module) takes the AutoDesign the page has already computed and returns the document; the
+page stores it in a ref when the report is built and writes it beside the picture when the picture is downloaded. It reads the
+design and returns a document, and nothing measured is read back from it.
+
+- The frame id is derived from a SHA-256 of the decoded pixels (`frame-<12 hex>`), never from a file name, so no name, date of
+  birth or case ID can reach the file. The document's key set is fixed and a test asserts no identifier field exists.
+- The gates are written as unknown, so the studio document is refused by the scorer until the trace-validity gate is actually
+  evaluated. The producer label stays `contact-min-gap`, so the definition mismatch travels with the number in the product path
+  as well.
+- Unchanged numbers, checked rather than asserted: out1 exported through the app's own path before the studio change and after
+  it gave the same 5 contacts at the same 114.0 px pitch, with identical contact rows and pitch value (the contacts+pitch
+  projection hashes the same both times).
+
+The old open item this replaces: The page is frozen by instruction, so it has not been touched. Until that line goes in, coordinates come
 from the dev-only eval entry (`window.__contactsExport`, `script/eval-coords.mjs`), which runs the same functions. Every new
 frame can be exported that way from the day of the shoot; the dentist's own frames will not carry coordinates inside the app
 until the page is unfrozen for that one line.

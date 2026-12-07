@@ -191,3 +191,37 @@ export function parseContactExport(raw: unknown): ContactExport {
 export function pairKey(a: number, b: number): string {
   return `${Math.min(a, b)}-${Math.max(a, b)}`;
 }
+
+/**
+ * The studio's own one-call serialisation: the AutoDesign the page has already computed, written out as a coordinates
+ * document. The frame id is derived from a hash of the decoded pixels, so no file name, patient name, date of birth or case
+ * ID can reach the document. The trace-validity gate is left unknown, which means the scorer refuses this frame until the
+ * gate is actually evaluated.
+ *
+ * Serialisation only: it reads the design and returns a document. Nothing measured is read back from it.
+ */
+export async function studioContactExport(
+  canvas: { width: number; height: number; getContext: (id: "2d") => CanvasRenderingContext2D | null },
+  design: Pick<AutoDesign, "teeth">,
+  opts: { commit?: string; config?: string } = {},
+): Promise<ContactExport | null> {
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  const px = g.getImageData(0, 0, canvas.width, canvas.height).data;
+  const dig = await crypto.subtle.digest("SHA-256", px);
+  const hash = Array.from(new Uint8Array(dig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return buildContactExport({
+    frame: { id: `frame-${hash.slice(0, 12)}`, widthPx: canvas.width, heightPx: canvas.height, sha256: hash },
+    design,
+    producer: {
+      kind: "model",
+      name: "studio pipeline (gradeFrame + refineWithSam + autoDesign)",
+      landmarkEmitted: MODEL_LANDMARK,
+      landmarkVersion: LANDMARK_V1.version,
+    },
+    pipeline: { commit: opts.commit ?? "unknown", config: opts.config ?? `studio, ${canvas.width}x${canvas.height}, photo as loaded` },
+    gates: { traceValid: null, overlayChecked: null },
+  });
+}
