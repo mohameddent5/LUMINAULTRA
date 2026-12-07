@@ -1161,7 +1161,9 @@ function FramePanel({
               : ""}
             {`${inRange} of ${measurableIdx.length} ${unknownIdx.length ? "measured" : "measurable"} widths sit inside the published ranges`}
             {lowerIdx.length
-              ? `, ${lowerIdx.length} printed as a minimum (${lowerIdx.map((i) => toothLabel(i)).join(", ")})`
+              ? `. ${lowerIdx.length === 1 ? "One more" : `${lowerIdx.length} more`} (${lowerIdx
+                  .map((i) => toothLabel(i))
+                  .join(", ")}) ${lowerIdx.length === 1 ? "prints" : "print"} as a minimum, not as a measurement, and ${lowerIdx.length === 1 ? "is" : "are"} not counted above`
               : ""}
             .
           </p>
