@@ -1880,3 +1880,28 @@ Two notes that belong with the table:
   canine L at 9.94 mm, outside every published range, and columns starting at x 720 so the shadowed third is not in the
   arrangement at all. So the flag cannot yet be attributed to the patient: the measurement moves by more than the flag
   itself depending on which reading sees the left side.
+
+## The band's extent: four tests measured, none works
+
+The phone frame's band spans x 420-1722 of 2544 - 51 per cent of the frame - with the chin and the shirt inside it, and
+its first and last candidates are the band's EXTENT edges, not detected contacts. So the outer two intervals run from a
+lip corner to a tooth and still come out as plausible canine widths (8.207 and 8.877 mm). Four tests were measured on
+the gate (sample, smile3, new1) and all four fail; do not retry them without a new measurement:
+
+1. Pink cut inside the mask (a column is on the arch only if there is pink within 1.5 crown heights above its enamel
+   top, cut at 0.15). smile3 and new1 fell from contrast with an arrangement to otsu with none. With the frame's own
+   Otsu pink cut and a 2-crown reach, smile3 moved to a different six with canine R at 10.154 mm. Removing columns
+   before the band's run changes the run, the core, the floor and the profile at once.
+2. Refusing a band edge whose own enamel height is under half the band's median crown height. `endsH` is [0, crownH] on
+   all three frames: the left candidate carries NO enamel on any of them. sample lost its arrangement (156 is its own
+   left boundary); new1 moved to 630,918,1150,1386,1622,1826,2064 at 9.71 mm canine L.
+3. Two passes: narrow the extent to pass one's six plus one tooth width each side and refuse the extent edges. In, gated,
+   and a no-op - all three frames reject it with `no-six-pass2`, including sample, whose six also starts at its extent
+   edge. Off by default (`__lumTwoPass = true` runs it) because it doubles the read time and returns the identical six.
+4. Pink just OUTSIDE each end (`endsOutside`, mean over a window one tooth wide beyond the end). sample 0.000/0.302,
+   smile3 0.000/0.103, new1 0.067/0.043. The panel frame has more pink outside its right end than the phone frame has
+   anywhere, so this does not separate them either.
+
+What the page does instead, and it is honest rather than a fix: when the fit's outer boundary is the extent edge, the
+headline says the outer two widths are bounded on the outside by where the enamel reading stops, not by a contact the
+fit found. True on the panel frame as well, so it is a statement about the method, not a workaround for one photograph.
