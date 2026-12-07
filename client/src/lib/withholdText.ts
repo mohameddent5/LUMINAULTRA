@@ -66,6 +66,18 @@ export function gradeCapLine(reason: string, lang: UiLang = uiLang()): string {
       : `${reason}. The grade is capped below "usable with care" because that check could not be completed.`;
 }
 
+/**
+ * THE COUNT LINE. A detected tooth with no traced contour is named on every surface that prints the count, from one function,
+ * so the Share card and the grade reason cannot drift apart and a reader never sees the number without the tooth beside it.
+ * It names teeth, so it is bilingual like every other refusal string: an Arabic card that lists teeth in an English sentence is
+ * the same guard failing in the other direction.
+ */
+export function countLine(fdis: number[], lang: UiLang = uiLang()): string {
+  if (!fdis.length) return "";
+  const list = fdis.join(lang === "ar" ? "، " : ", ");
+  return lang === "ar" ? `مكشوف، غير مقيس: ${list}` : `Detected, not measured: ${list}`;
+}
+
 /** A correction row for a refused tooth: no number, no direction, no amount. */
 export function correctionRefusedText(fdis: number[], lang: UiLang = uiLang()): string {
   const list = fdis.join(lang === "ar" ? "، " : ", ");
@@ -111,15 +123,18 @@ export function cantRefusedRowAr(): { label: string; value: string; note: string
  * direction. Digits stay Western in both locales, as they do everywhere else in the Arabic strings, and the Arabic comma
  * separates the list so a right-to-left sentence does not carry a left-to-right list separator.
  */
-export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; lang?: UiLang }): string {
+export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; lang?: UiLang }): string {
   const lang = o.lang ?? uiLang();
   const sep = lang === "ar" ? "، " : ", ";
   const head = o.acceptable ? (lang === "ar" ? "تم التحقق من الالتقاط" : "Capture verified") : lang === "ar" ? "التقاط منخفض الثقة" : "Low-confidence capture";
   const conf = lang === "ar" ? `(الثقة ${o.tier}${o.capReason ? `، محدودة: ${o.capReason}` : ""})` : `(confidence ${o.tier}${o.capReason ? `, capped: ${o.capReason}` : ""})`;
   const consent = lang === "ar" ? "تم تسجيل الموافقة" : "Consent recorded";
   const cse = o.caseId ? (lang === "ar" ? `الحالة ${o.caseId}` : `Case ${o.caseId}`) : "";
+  // The count line comes from countLine(), the same function the grade reason uses, so the patient card names the detected
+  // tooth that no row can use instead of carrying its own copy of the sentence. His ruling: Share reads the count object.
+  const count = countLine(o.detectedNotMeasured ?? [], lang);
   const refused = o.refused.length ? (lang === "ar" ? `لا قياس للأسنان ${o.refused.join(sep)}: لم يتم التحقق من المحيط` : `No measurement for ${o.refused.join(sep)}: outline not verified`) : "";
-  return [head, conf, consent, cse, refused].filter(Boolean).join("  |  ");
+  return [head, conf, consent, cse, count, refused].filter(Boolean).join("  |  ");
 }
 
 /** The caption over the per-tooth table. */

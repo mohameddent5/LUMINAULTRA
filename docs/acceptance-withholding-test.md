@@ -263,3 +263,44 @@ Until then the stopgap is recorded in `docs/blind-pack-instructions.md`, and the
 extraction. Checked 2026-12-07 on `report-out1.pdf` at 200 dpi: `pdftotext` returns nothing, and tesseract reads the refusal
 line as "Not verified, no measurement printed: 22, 23. The outline was not confirmed, so no width, W/H or axis tilt is given
 for". The content survives the image, so a reader who OCRs it is not misled; a reader who expects to search it cannot.
+
+---
+
+## Amendment 5, 2026-12-08T00:50+02:00: the fixture correction, and what each frame can carry
+
+Written after the audit's two corrections on 2026-12-08. The original condition and amendments 1 to 4 stand unchanged.
+
+**clinical-sample.png is a clean capture.** It was refiled as an annotated export on 2026-12-07 on a 38,654-pixel yellow count,
+and that count was not measured on the plate: the plate is `client/public/samples/clinical-sample.png`, 1572x735, sha256
+`1a360dbab1967f388d04825833aad1810bcc2206c94131adbdd012fe034b221f`, and with the guard's own thresholds it measures **0 yellow,
+0 cyan, 0 stroke-shaped pieces** at 1572x735, at 1280x598 and at 1024x479. The 38,654 came from a screenshot of the app, where the
+status dots, chips and midline are yellow. The frame's findings therefore carry no ink caveat.
+
+**The fixture, named.** clinical-sample.png is the fixture for two things and no others:
+
+19. **The finder refusal and the table withholding test are exercised on clinical-sample.png**, a clean frame, at 8.5 mm
+    calibration.
+20. **The two millimetre rows are unexercised, and stay marked unexercised.** clinical-sample has no face in the frame, so it
+    carries no facial midline and no lip edge, and the two mm rows cannot render on it. Every frame in hand with a face is a
+    full-face smile and none of those reads six teeth. No inked or annotated frame is substituted for them, and the requirement
+    is not softened to make them pass. They stay unexercised until a clean frame with a face and six verified teeth exists.
+
+**The values that must be absent on clinical-sample, listed before the run.** The case is the count disagreement, so the run
+fails if any of these appears: the 7-versus-6 count (a page saying seven teeth and a table listing six), the phantom 14 in the
+inventory, the double claim with anchors 44 px apart on one pointed crown, 22 accepted and printed at 48 % with 4.1 mm on the
+wrong crown, the central boxes at 181 and 186 px against a 109 px lateral, and the midline band about 35 % wide.
+
+**out1 becomes a regression case, labelled "inked input, steered read".** It is not evidence of identity. The six-contour
+reading, the -3.8 px mean on the verified four, and the +65 px and +52 px offsets of 22 and 23 are marked **observed on inked
+input**. Whether the lateral lost its box because of the ink is an **open question, not a finding**.
+
+**Share carries the refusal line, from the same count object.** The patient footer on the Share step and the card it exports read
+`shareFooterText`, which now takes the count object's `detectedNotMeasured` list and prints it through `countLine`, the same
+function the grade reason uses. It is not a copy of the sentence. Asserted in both locales by `npm run test:sharecount`: the line
+appears on a refusing case, is absent on a printing one, follows the object when the list changes, and "No measurement for 22,
+23" still appears beside it.
+
+**Every ink count states its method.** out1, `/downloads/image-b073d815.jpg` 1280x824, full frame, no crop, no resize, guard
+thresholds: 870 yellow + 782 cyan = 1,652 by PIL/libjpeg decode, and 976 + 1,082 = 2,058 through Chrome's canvas decode. The gap
+is the decoder. Neither number enters a distribution until the method is fixed, and the guard runs on Chrome's decode, so that is
+the method its distribution is measured by.

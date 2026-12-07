@@ -10,12 +10,26 @@
  * pixels of the two colours the app's own outlines use most, and requires them to be laid out as many small strokes rather than
  * one large block, so a yellow glove or a cyan background does not read as ink.
  *
- * Measured on the frames in hand, at full resolution (chosen, not derived):
- *   134811, annotated export   15,248 yellow+cyan pixels, 0.177% of frame
- *   out1, annotated export      2,140 yellow+cyan pixels, 0.203% of frame
- *   the four clean frames           0 yellow+cyan pixels
- *   clinical-sample.png        38,654 yellow pixels - it is an export too, not a clean capture
- * The cut-off below sits far under the annotated frames and far over the clean ones.
+ * Measured at the point this guard actually runs - `studio.tsx:1435` measures on a canvas capped to 1280 on the long side, Chrome
+ * decode - with the thresholds below:
+ *   134811, annotated export, 2544x3392 -> canvas 960x1280    1,904 ink in 2 stroke-shaped pieces
+ *   out1, annotated export, 1280x824                          2,058 ink in 2 pieces
+ *   clinical-sample.png, clean plate, 1572x735 -> 1280x598         0 ink, 0 pieces
+ *   image-f0805b96 / 3b8772ff / 27fdc893, clean, 960x1280           0 ink, 0 pieces
+ *   20261207_161929, a photograph with no drawn outlines          2,702 ink in 2 pieces
+ * Native, no cap, same decoder: 134811 13,598 in 4 pieces, out1 2,058 in 2, 161929 19,064 in 0.
+ *
+ * THE RULE AS WRITTEN CANNOT FIRE ON ANY FRAME IN HAND, and that is recorded rather than papered over. The stroke half reads 2 or
+ * 4 and never 25, so `flagged` is false everywhere, including on the annotated export the guard was written for. The count alone
+ * cannot carry it either: the photograph 20261207_161929 reads 19,064 native, higher than either inked frame. The 1,500 px / 25
+ * strokes cut-off is struck as a working rule. v3 (his plan) measures the dentition region, logs the count before and after the
+ * resize, and tests thin closed constant-width strokes, so the shape carries the discrimination instead of the count.
+ *
+ * METHOD, because two numbers for one file cost a clean fixture its status on 2026-12-07: out1 is 1,652 by PIL/libjpeg decode
+ * (870 yellow + 782 cyan) and 2,058 through Chrome's canvas decode, same frame, same thresholds. The difference is the decoder.
+ * The guard runs on Chrome's decode, so its distribution has to be measured there, and every count names its file, its
+ * dimensions and its decoder. The 38,654 once attributed to clinical-sample.png was measured on a screenshot of the app, where
+ * the status dots, chips and midline are yellow; the plate itself measures 0 at 1572x735, 1280x598 and 1024x479.
  *
  * LIMIT, stated: it detects saturated yellow and cyan only, the two colours this app draws outlines with most. A frame carrying
  * only red, blue, purple or pink outlines contributes nothing to this measure, and a real mouth with a yellow background could
@@ -35,11 +49,11 @@ export type InkEvidence = {
   flagged: boolean;
 };
 
-/** Chosen, not derived: 1,500 saturated outline pixels in the two colours. The annotated frames in hand measure 2,140 and
- *  15,248; the clean frames measure 0. */
+/** STRUCK as a working rule 2026-12-08: 1,500 saturated outline pixels in the two colours never fires, because the stroke half of
+ *  the rule caps out at 2 to 4 pieces on every frame in hand and a clean photograph reads higher than either inked frame. Kept
+ *  as the constant v3 starts from, not as a rule that works. */
 export const ANNOTATION_INK_PIXELS = 1500;
-/** Chosen, not derived: at least 25 separate strokes of 40 to 8,000 px. Outlines on six to eight teeth make dozens of small
- *  pieces; a glove or a painted wall makes one big block. */
+/** STRUCK with the pixel count above, for the same reason: no frame in hand reaches 25 stroke-shaped pieces at any resolution. */
 export const ANNOTATION_INK_STROKES = 25;
 const MIN_STROKE = 40, MAX_STROKE = 8000;
 

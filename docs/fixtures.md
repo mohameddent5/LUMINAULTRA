@@ -18,17 +18,57 @@ is the canine's centre to the pixel, 65 px or 0.59 of a central width right of t
 because of where they are, not because the tooth cannot be measured. Overlap matching catches a misplaced contour; it cannot
 place one.
 
-## clinical-sample.png: the count disagreement
+**out1 is a regression case, labelled "inked input, steered read", and it is not evidence of identity.** It carries eight drawn
+outlines in the full palette, so every placement result off it is marked **observed on inked input**: the six-contour reading,
+the -3.8 px mean on the verified four, 22 at +65 px and 23 at +52 px. Whether the lateral lost its box because of the ink is an
+**open question, not a finding**. The ink measurement itself, stated with its method: `/downloads/image-b073d815.jpg`,
+1280x824, full frame, no crop, no resize, guard thresholds, PIL/libjpeg decode 870 yellow + 782 cyan = 1,652; the same frame
+through Chrome's canvas decode 976 + 1,082 = 2,058. The two differ by decoder, not by colour definition, and both are stated
+wherever the number is used.
 
-**clinical-sample.png is the annotated-input fixture, not a clean capture and no longer the count-disagreement fixture.** It
-carries 38,654 saturated yellow pixels, the app's own outline colour, against 0 on each of the four clean frames: that makes it
-the guard's best positive control. `image-b073d815.jpg` (out1) is inked too - eight drawn outlines in the full palette, 1,652
-saturated yellow and cyan pixels by the audit's measurement, 2,140 by the app's own detector, the difference being the colour
-definition each uses. Every finding that has been demonstrated on either frame is therefore **observed on inked input**: the
-7-versus-6 count disagreement, the double claim with anchors 44 px apart on one crown, 22 printing 4.1 mm on the wrong crown, and
-the 35% midline band. They stay recorded as bugs in the app; their cause and frequency are unknown because the ink may have
-created them. The two frames that cleared 100 px per central were these two, so the px-per-central distribution has no clean
-evidence and must be re-measured from clean originals when they exist.
+## clinical-sample.png: the count disagreement, and it is a CLEAN frame
+
+**clinical-sample.png is a clean capture and it is the count-disagreement fixture.** It was refiled as an annotated export on
+2026-12-07 on the strength of a 38,654-pixel yellow count, and that number did not come from this file. Measured on the plate
+itself, `client/public/samples/clinical-sample.png` 1572x735, sha256
+`1a360dbab1967f388d04825833aad1810bcc2206c94131adbdd012fe034b221f`, with the guard's own thresholds (alpha >= 200, max >= 180,
+max-min >= 110, yellow r>180 g>180 b<110, cyan g>170 b>170 r<120): **0 yellow, 0 cyan, 0 stroke-shaped pieces**, at native
+1572x735, at 1280x598 and at 1024x479. It carries no drawn outlines. The 38,654 came from a screenshot of the app, where the
+status dots, chips and midline are yellow, and it is struck from the guard's distribution.
+
+The findings on this frame are therefore **not** ink-caveated, and they stand as first recorded:
+
+- the count disagreement: the resolver and the grade line counted 7 teeth while the per-tooth table listed 6. This is the case
+  `client/src/lib/toothCount.ts` exists for;
+- the double claim: two contours on one pointed crown with anchors 44 px apart, where 22 was accepted and printed 48 %;
+- the phantom 14 in the inventory;
+- the central boxes at 181 and 186 px against a 109 px lateral;
+- the midline band about 35 % wide.
+
+**What clinical-sample can carry, and what it cannot.** There is no face in the frame, so it carries the finder refusal and the
+table withholding test at 8.5 mm, and it cannot carry the two millimetre rows: no facial midline and no lip edge to measure them
+against. Every frame in hand with a face is a full-face smile and none of those reads six teeth, so the two mm rows have no clean
+fixture at all until one exists. They are marked unexercised, and no inked or annotated frame is substituted for them.
+
+**Which file each clinical-sample run actually read** (his hash check, 2026-12-08). The plate is the file the app serves as the
+sample (`studio.tsx:2346` fetches `samples/clinical-sample.png`), so any run that used the in-app sample button read the plate.
+
+| run | build | file the run read | against the plate's sha256 | verdict |
+| --- | --- | --- | --- | --- |
+| mm row sweep (`/tmp/lab/mm3.mjs`) | 202c0a3 | `/home/sandbox/lum/client/public/samples/clinical-sample.png`, uploaded from the repo | equal | clean |
+| slots row drive (`/tmp/lab/slots.mjs`) | build of that commit | same repo path | equal | clean |
+| the guard control that read 38,654 | not recorded | not the plate: a screenshot of the app | not equal | struck, inked |
+| the older 7-versus-6, 44 px double claim, 181 px centrals, 35 % band drives | before the harness logged its input path | **not recorded** | unknown | input file not recorded; the plate is clean, so these are not ink-caveated, and no run in the record shows a screenshot behind them |
+
+The lesson is recorded as a rule below rather than as an apology: a pixel measure that does not name its file and its dimensions
+cannot be reconciled, and one such number already cost a clean fixture its status.
+
+## Every pixel measure names its file and its dimensions
+
+From 2026-12-08, every count, share or offset printed in these docs carries the file it measured, the file's dimensions, and the
+decoder and thresholds if it is a colour measure. A screenshot of the app is a different file from the plate it shows, and the
+app's own chrome is coloured: status dots, chips and the midline are yellow, which is exactly the colour the annotated-input guard
+counts. A number without its file cannot be told apart from one taken off a screenshot, so it is not evidence.
 
 ## Frames that are not independent
 

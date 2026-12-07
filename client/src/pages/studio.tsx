@@ -10,7 +10,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign } from "@/lib/resolvedValues";
-import { gradeCapLine, gradeCapReason, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
+import { countLine, gradeCapLine, gradeCapReason, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1740,10 +1740,10 @@ export default function Studio() {
   // "Reliable preview, usable with care" while two of six teeth were refused directly above it.
   const gradeInfo = useMemo(() => {
     const src = originalRef.current;
-    if (!engine || !region || !src) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[] };
+    if (!engine || !region || !src) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[], detectedNotMeasured: [] as number[] };
     try {
       const dd = autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, src);
-      if (!dd) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[] };
+      if (!dd) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[], detectedNotMeasured: [] as number[] };
       const rv = resolveFromDesign({ design: dd });
       // THE COUNT GATE: the denominator and the refusal below read one object, computed once inside autoDesign, instead of
       // this block counting teeth off whatever list it happened to hold. It printed "of 7" beside a six-row table before.
@@ -1757,7 +1757,7 @@ export default function Studio() {
       const why: string[] = [];
       // A detected tooth with no traced contour is named on the page, not only in the export: a dentist has to see that a
       // tooth exists which no row can use.
-      if (count.detectedNotMeasured.length) why.push(`Detected, not measured: ${count.detectedNotMeasured.join(", ")}`);
+      if (count.detectedNotMeasured.length) why.push(countLine(count.detectedNotMeasured, lang));
       if (count.disagree) why.push(count.reason);
       else {
         if (refused.length || notFound.length) why.push(gradeCapReason(refused, notFound, count.total, lang));
@@ -1777,11 +1777,11 @@ export default function Studio() {
         if (typeof wp === "number" && Number.isFinite(wp)) measured[`${t.fdi} width vs reference (percent)`] = wp;
         if (typeof wh === "number" && Number.isFinite(wh)) measured[`${t.fdi} width / crown height`] = wh;
       }
-      return { reason: why.length ? why.join("; ") : null, refusedCx, measured, refused: Array.from(new Set([...refused, ...notFound])).sort((a, b) => a - b) };
+      return { reason: why.length ? why.join("; ") : null, refusedCx, measured, refused: Array.from(new Set([...refused, ...notFound])).sort((a, b) => a - b), detectedNotMeasured: count.detectedNotMeasured };
     } catch {
       // FAIL CLOSED: a resolver failure used to return no reason, which reads as "nothing wrong" and left the grade
       // uncapped. It now carries a reason, so the tier is capped and the page says the check itself failed.
-      return { reason: "the grade check could not run on this photo", refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[] };
+      return { reason: "the grade check could not run on this photo", refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[], detectedNotMeasured: [] as number[] };
     }
   }, [engine, region, analysis, photoVersion, lang]);
   const gradeCap = gradeInfo.reason;
@@ -1794,6 +1794,14 @@ export default function Studio() {
   const gradeLine = readRefused ? readRefusedLine(finderBoxes, lang) : gradeCap ? gradeCapLine(gradeCap, lang) : "";
   const tier = gradeCap || readRefused ? ("C" as const) : tierOf(quality, engine, !!analysis?.close);
   const levelWord = t.levelOf[Math.min(4, Math.floor(level * 5))];
+
+  // THE PATIENT FOOTER, computed once. Both the card that is downloaded or shared and the Share step that shows it read this
+  // one string, so what the dentist sees before sending is exactly what goes out, and the count line comes from the same count
+  // object the Design, Tracing and Report surfaces read rather than from a copy of the sentence.
+  const patientFooter = useMemo(
+    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, lang: lang === "ar" ? "ar" : "en" }),
+    [quality, tier, gradeCap, caseId, gradeInfo, lang],
+  );
 
   /* compare slider */
   const dragging = useRef(false);
@@ -1838,7 +1846,7 @@ export default function Studio() {
     x.fillText(`${clinic ? clinic + "  |  " : ""}${pv.disclaimer}`, fx, h + 40);
     // This footer is what the patient receives, so it carries the cap reason and names the teeth with no measurement.
     // Every word of the patient's footer comes from the shared string list, so an Arabic card cannot name a refused tooth in English.
-    x.fillText(shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, lang: rtl ? "ar" : "en" }), fx, h + 72);
+    x.fillText(patientFooter, fx, h + 72);
     x.direction = "ltr";
     x.textAlign = "left";
     return c;
@@ -2646,6 +2654,10 @@ export default function Studio() {
                 </div></details>
                 <p role="status" className="min-h-[1.5rem] text-emerald-300">
                   {msg}
+                </p>
+                {/* The patient's own footer, on screen before anything is sent: the same string the card carries. */}
+                <p data-testid="share-footer" dir={lang === "ar" ? "rtl" : "ltr"} className={`text-sm ${muted}`}>
+                  {patientFooter}
                 </p>
                 {rulerOpen && (
                     <div className="fixed inset-0 z-50 bg-black/90 overflow-auto p-3" data-testid="ruler-modal">
