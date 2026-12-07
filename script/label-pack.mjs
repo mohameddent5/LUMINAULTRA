@@ -1,3 +1,6 @@
+// SUPERSEDED for labelling by tools/label.html, which is the tool that places and saves the outlines. This script only builds the
+// printable page per frame plus an empty template; keep it for the paper route.
+//
 // Build the hand-labelling pack: one page per frame with the RAW photograph and nothing else, plus an empty label file that carries
 // the provenance fields. No traced contour, no overlay, no number: all of those anchor the eye (docs/hand-label-protocol.md).
 //

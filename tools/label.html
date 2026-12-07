@@ -1,0 +1,190 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Label pass: raw photo only</title>
+<!-- The hand-labelling tool (docs/hand-label-protocol.md). One raw photograph, nothing else: no traced contour, no proposal, no
+     overlay, no number. Plain clicks only - no snapping, no auto-fit, no suggestion of any kind, because the moment the tool helps
+     the labels stop being independent of the thing they are testing. Open this file directly in a browser. -->
+<style>
+  html,body{margin:0;height:100%}
+  body{display:flex;font:14px system-ui,sans-serif;background:#141414;color:#e6e6e6}
+  #stage{flex:1;overflow:auto;background:#000;display:flex;align-items:flex-start;justify-content:center}
+  canvas{display:block;max-width:100%;height:auto;cursor:crosshair}
+  #panel{width:310px;flex:none;padding:14px;border-left:1px solid #2e2e2e;overflow:auto}
+  label{display:block;margin:10px 0 3px;font-size:12px;color:#a8a8a8}
+  input,select,button{width:100%;box-sizing:border-box;font:inherit;padding:5px;background:#232323;color:#eee;border:1px solid #3d3d3d;border-radius:3px}
+  button{margin-top:6px;cursor:pointer;text-align:left}
+  button:hover{background:#2d2d2d}
+  #log{margin-top:12px;font-size:12px;line-height:1.45;color:#8fd3c0;white-space:pre-wrap}
+  h1{font-size:13px;margin:0 0 6px;color:#ccc;font-weight:600}
+  .note{font-size:11px;color:#7d7d7d;margin:4px 0 0;line-height:1.4}
+</style>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="panel">
+  <h1>Label pass</h1>
+  <p class="note">Raw photograph only. Click the outline of one tooth, close it, type its FDI number. No snapping, no fit, no hint.</p>
+
+  <label>Raw photo</label>
+  <input id="file" type="file" accept="image/*">
+
+  <label>Frame name</label>
+  <input id="frame" placeholder="face2 / out1 / face3b">
+
+  <label>Pass</label>
+  <select id="pass"><option value="1">pass 1</option><option value="2">pass 2</option></select>
+
+  <label>Who placed these outlines</label>
+  <input id="who" placeholder="your name">
+
+  <label>Had seen the traced outlines before labelling</label>
+  <select id="seen">
+    <option value="">choose</option>
+    <option value="no">no</option>
+    <option value="yes">yes</option>
+  </select>
+
+  <label>FDI number for the tooth you are tracing</label>
+  <input id="fdi" placeholder="e.g. 11">
+
+  <button id="close">Close this tooth</button>
+  <button id="unclear">Mark unclear (no outline)</button>
+  <button id="absent">Mark absent from the photo</button>
+  <button id="undo">Undo last point</button>
+  <button id="del">Delete last tooth</button>
+  <button id="save">Save JSON</button>
+  <div id="log">no photo loaded</div>
+</div>
+<script>
+const CRITERION = {
+  // Original entry, 7 Dec 2026 17:56 EET, left standing:
+  //   "the fixture counts as independent on a frame if the hand-versus-proposal overlap is at least 0.15 lower than the
+  //    hand-versus-hand overlap", reason: verified teeth in the existing fixtures span 0.56 to 0.81 (a spread of 0.25), so a
+  //    0.15 gap is more than half that band. Superseded by the amendment below, which is what this file carries.
+  original: "hand-versus-proposal at least 0.15 lower than hand-versus-hand, x=0.15, committed 2026-12-07T17:56:00+02:00",
+  amended: "2026-12-07T17:57:30+02:00",
+  readings: [
+    "contamination check: hand-versus-proposal overlap ABOVE hand-versus-hand overlap means the labels were anchored; the fixture is void on that frame",
+    "accuracy reading: the gap between hand-versus-hand and hand-versus-proposal, read against the hand's own noise",
+  ],
+  outcomes: ["contaminated", "inconclusive", "independent and distinguishable"],
+  // Amendment 2: the tripwire's tolerance, and what it may say.
+  tripwireMargin: 0.05,
+  tripwireMarginStatus: "chosen, not derived",
+  tripwireRule: "the flag is raised only when hand-vs-proposal exceeds hand-vs-hand by MORE than 0.05; inside that margin the reading is 'no contamination signal' and is never 'clean'",
+  tripwireLimit: "the tripwire can only raise a flag; it can never certify independence",
+  decisionTable: [
+    "flag raised (any gap): labels suspect, the fixture is void on that frame, nothing is scored",
+    "flag not raised and gap inside the hand's noise: inconclusive, neither pass nor fail",
+    "flag not raised and gap larger than the noise: independent and distinguishable, and only then does the gap carry an accuracy reading",
+  ],
+  cleanLimit: "only face2 may be called clean; on out1, face3b and f687dfecca the traced outlines had already been seen, so the tripwire catches only gross anchoring there",
+  mechanical: "noise = 1 - mean(hand-vs-hand); gap = mean(hand-vs-hand) - mean(hand-vs-proposal); contaminated when mean(hand-vs-proposal) > mean(hand-vs-hand); inconclusive when gap <= noise",
+  x: 0.15,
+  xStatus: "chosen, not derived",
+  reason: "chosen, not derived: the 0.56 to 0.81 band comes from traced-versus-proposal overlap, a different comparison from hand-versus-proposal, so it borrows scale without proving it",
+  failureCondition: "if the two passes disagree as much as the hand and the proposal do, the result is inconclusive, never a pass or a fail",
+  scope: "independent check on three frames; it can show the proposal is not a copy of the hand labels, it cannot show the pipeline is accurate in general",
+};
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const $ = (id) => document.getElementById(id);
+let img = null, teeth = [], cur = [], savedNames = new Set();
+const log = (m) => { $("log").textContent = m; };
+
+function render() {
+  if (!img) return;
+  ctx.drawImage(img, 0, 0);
+  ctx.lineWidth = Math.max(1, cv.width / 900);
+  // Closed teeth: thin neutral outline, no fill. Unclear / absent: nothing drawn.
+  ctx.strokeStyle = "rgba(255,255,255,0.45)";
+  for (const t of teeth) {
+    if (!t.outline || t.outline.length < 3) continue;
+    ctx.beginPath();
+    t.outline.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath(); ctx.stroke();
+  }
+  // The tooth being clicked now.
+  if (cur.length) {
+    ctx.strokeStyle = "#39d0a8";
+    ctx.beginPath();
+    cur.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.stroke();
+    ctx.fillStyle = "#39d0a8";
+    for (const [x, y] of cur) { ctx.beginPath(); ctx.arc(x, y, Math.max(1.6, cv.width / 700), 0, 7); ctx.fill(); }
+  }
+}
+
+$("file").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  const im = new Image();
+  im.onload = () => {
+    img = im; teeth = []; cur = [];
+    cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+    render();
+    log(`loaded ${f.name} (${im.naturalWidth}x${im.naturalHeight})\nteeth: 0`);
+  };
+  im.src = url;
+});
+
+cv.addEventListener("click", (e) => {
+  if (!img) return;
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) * (cv.width / r.width);
+  const y = (e.clientY - r.top) * (cv.height / r.height);
+  cur.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+  render();
+  log(`points in this tooth: ${cur.length}`);
+});
+
+function finish(label) {
+  if (label === "tooth" && cur.length < 3) { log("need at least 3 points to close a tooth"); return; }
+  const fdiRaw = $("fdi").value.trim();
+  const fdi = fdiRaw ? Number(fdiRaw) : null;
+  if (label === "tooth" && (!fdi || Number.isNaN(fdi))) { log("type the FDI number before closing a tooth"); return; }
+  teeth.push({ fdi: Number.isNaN(fdi) ? null : fdi, label, outline: label === "tooth" ? cur.slice() : [] });
+  cur = []; $("fdi").value = "";
+  render();
+  log(`teeth recorded: ${teeth.length}\nlast: ${label}${fdi ? " " + fdi : ""}`);
+}
+
+$("close").onclick = () => finish("tooth");
+$("unclear").onclick = () => finish("unclear");
+$("absent").onclick = () => finish("absent");
+$("undo").onclick = () => { cur.pop(); render(); log(`points in this tooth: ${cur.length}`); };
+$("del").onclick = () => { teeth.pop(); render(); log(`teeth recorded: ${teeth.length}`); };
+
+$("save").onclick = () => {
+  const frame = $("frame").value.trim(), pass = $("pass").value, who = $("who").value.trim(), seen = $("seen").value;
+  if (!img) return log("no photo loaded");
+  if (!frame) return log("give the frame a name");
+  if (!who) return log("say who placed the outlines");
+  if (!seen) return log('say whether you had seen the traced outlines ("no" is the useful answer for face2)');
+  if (cur.length) return log("a tooth is still open: close it or undo its points");
+  if (!teeth.length) return log("nothing recorded yet");
+  const now = new Date();
+  const doc = {
+    frame, pass: Number(pass),
+    photo: { name: $("file").files[0] ? $("file").files[0].name : "", width: img.naturalWidth, height: img.naturalHeight },
+    criterion: CRITERION,
+    provenance: {
+      whoPlaced: who,
+      tool: "tools/label.html: plain clicks on the raw photograph, no snapping, no auto-fit, no suggestion",
+      placedAt: now.toISOString(),
+      hadSeenTracedOutlines: seen,
+      corrections: [],
+    },
+    teeth,
+    note: "outline points are in the photograph's own pixel grid; an unclear or absent tooth carries no outline",
+  };
+  let name = `${frame}-labels-pass${pass}-${now.toISOString().replace(/[:.]/g, "-")}.json`;
+  while (savedNames.has(name)) name = name.replace(/\.json$/, "-b.json");
+  savedNames.add(name);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));
+  a.download = name;
+  a.click();
+  log(`saved ${name}\n${teeth.length} teeth: ${teeth.filter((t) => t.label === "tooth").length} outlined, ` +
+      `${teeth.filter((t) => t.label === "unclear").length} unclear, ${teeth.filter((t) => t.label === "absent").length} absent\n` +
+      "a second pass on this frame saves as its own file; nothing here overwrites the first");
+};
+</script>
