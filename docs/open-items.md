@@ -3260,6 +3260,50 @@ contactSummary, and the evaluation harness consumes them - but nothing writes th
 PDF. Writing the coordinates out is a small feature, and it is done BEFORE the shoot so that every new frame carries its
 coordinates from the start and scoring never depends on pixels with lines in them again.
 
+BUILT, 7 Dec 2026: `client/src/lib/contactExport.ts` writes a frame's contacts as a coordinates document (schema
+`lumina.contacts/1`). The document carries the target definition (landmark v1, 7 Dec 2026), the frame with its pixel size and
+sha256, the pipeline commit and configuration, the two gates, the frame's pitch, and one row per contact with its FDI pair,
+position, gap, band and height share, plus the `closed` and `visible` flags v1 requires.
+
+The document separates two things that were being confused:
+
+- `landmark` is the TARGET: incisal embrasure apex, v1.
+- `producer.landmarkEmitted` is what actually produced the points. The pipeline emits `contact-min-gap`, the row where two
+  traced outlines come closest. That is named as itself, not called v1, so a score computed from it carries the definition
+  mismatch openly.
+
+Scoring is `client/src/lib/contactScore.ts`, run from the command line with `script/score-contacts.ts`. It implements the rule
+fixed above and adds nothing to it:
+
+- the unit is pixels and per cent of the frame's pitch; the pitch is the median spacing of consecutive contacts in the
+  REFERENCE document, so an error is never expressed in a unit the candidate defined;
+- per frame the median and the worst contact are both printed, the median as the headline;
+- a contact flagged `closed` by either side is scored in the closed set and never pooled with the open ones;
+- a contact the reference flags not visible is excluded from the error and reported as a count and a rate;
+- contacts are matched by FDI pair and by nothing else. A pair that exists on one side only is listed as unmatched, never
+  paired up by position;
+- a frame whose trace-validity gate is not certified `true` contributes no number at all, and the line says so;
+- two documents with different landmark versions, or from different frames, are refused rather than compared;
+- every aggregate carries the frame count it was made from.
+
+What a real frame produced, as plumbing evidence and not as an accuracy claim: `image-b073d815.jpg` (1280x824) gave 5
+contacts with a pitch of 114.0 px through the app's own path (gradeFrame, refineWithSam, autoDesign) at natural size. Scored
+against itself the error is 0.0 px by construction. A copy with three contacts moved by known amounts (4 px sideways, 3 px
+vertically and flagged closed, 2 px sideways) and one pair deleted read back as: open median 2.0 px (1.8% of pitch), worst
+4.0 px (3.5%), the closed contact separate at 3.0 px (2.6%), one unmatched pair listed. That is the runner measuring what it
+is told to measure. It says nothing about how well the pipeline places the landmark, and no number from it may be quoted as
+one.
+
+`image-c6c06891.jpg` (face3b, 1280x636) produced no document at all: the app's own photo check refuses the frame - "mouth is
+too small in frame - move closer" - the tooth finder returns nothing, so there is no design and no contacts. The export writes
+nothing rather than inventing coordinates, which is the behaviour the refusal document describes.
+
+Still open, and it is a decision rather than a build: the shipped page writes coordinates only if one line is added to the
+studio export path. The page is frozen by instruction, so it has not been touched. Until that line goes in, coordinates come
+from the dev-only eval entry (`window.__contactsExport`, `script/eval-coords.mjs`), which runs the same functions. Every new
+frame can be exported that way from the day of the shoot; the dentist's own frames will not carry coordinates inside the app
+until the page is unfrozen for that one line.
+
 ### Shoot plan, staged so it can start without waiting on paperwork
 
 Ten frames on volunteers first - colleagues, friends, himself - who consent easily, with the cross-polarised setup tested on
