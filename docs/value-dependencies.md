@@ -1,0 +1,41 @@
+# Every reported value, and the inputs it depends on
+
+Pre-registered 7 Dec 2026 17:33, before the code. One rule: a value is withheld if any input it depends on is unverified. The
+contact rule, the width-column rule and the cant rule are instances of it, not separate rules. The dialog, the PDF and Share
+must all render from this table, so they cannot disagree.
+
+An input is unverified when the tooth fails the identity check (best overlap under 0.35, or no traced contour, or a traced
+count that differs from the expected count). Two kinds of blank are distinguished in the export and on every surface:
+`unverified` (an outline exists but does not match the proposal, code `unverified`) and `not detected` (no outline at all,
+code `not_detected`). They are never shown as the same blank.
+
+| value | inputs | withheld when | code |
+|---|---|---|---|
+| contact (pair a/b) | the two adjacent traced contours | either tooth unverified or not detected | `unverified` / `not_detected` |
+| per-tooth width % | that tooth's contour, and the central reference (see below) | that tooth unverified, or the central reference withheld | `unverified` |
+| per-tooth W/H | that tooth's contour only | that tooth unverified | `unverified` |
+| axis tilt per tooth | that tooth's contour only | that tooth unverified | `unverified` |
+| symmetry warning | the two contours of each mirrored pair | either tooth of the pair unverified | `unverified` |
+| pitch | the surviving contacts | fewer than 3 contacts survive | `unverified` |
+| incisal plane cant | the incisal edge curve over every contributing crown | any contributing tooth unverified | `unverified` |
+| central edge height % | the two central contours only | either central unverified | `unverified` |
+
+## The central reference for width %
+
+The report shows 11 at 105 per cent and 21 at 95 per cent, which is what a reference set to the mean of the two centrals
+produces. That is a reading of the screen, not of the code: the line that computes the width percentage has not been located
+yet, and nothing may be withheld on this basis until it is. When it is found, this section quotes the line, and if the
+reference is the mean of the two centrals then one unverified central shifts every ratio on the page, so the whole width column
+is withheld when either central is unverified and the footer states the reference.
+
+## Consequences, from the rule rather than as separate decisions
+
+- The pitch is stated with its basis - "from 3 of 5 contacts" - whenever any contact has been withheld, so the number never
+  changes meaning from frame to frame without saying so.
+- The symmetry warning is replaced, not supplemented, by the named message ("22 and 23 unverified: the traced outline does not
+  match the proposal") whenever it would be computed from an unverified tooth. Otherwise the withheld figures leak back onto
+  the page through the warning's own text.
+- The central edge height is releasable on its own: it depends only on the two centrals, so it is released once both pass
+  identity even while the cant stays provisional. The cant draws on every contributing crown, so it stays held until they all pass.
+- The output-level test on f687dfecca: the PDF text and the export contain no 59 and no 50, name 22 and 23 as unverified, and
+  carry no contact value for the pairs adjacent to them. It fails today, and it is the acceptance test for this work.
