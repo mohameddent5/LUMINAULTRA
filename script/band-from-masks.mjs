@@ -93,6 +93,12 @@ for (const f of spec.frames) {
       lastX = c.x;
     }
   }
+  // Union, not a choice: a sparse uniform ladder at 0.6 of a mask width fills in wherever the enamel read gives nothing,
+  // and the containment dedup cleans up the overlap, so extra proposals cost little and cannot drop a crown.
+  {
+    const side = crownH, step = 0.6 * side;
+    for (let x = xMin + side / 2; x <= xMax - side / 2; x += step) seeds.push({ x, y: yMid, w: side });
+  }
   for (const seed of seeds) {
     const w = seed.w, x = seed.x, ySeed = seed.y;
     {
