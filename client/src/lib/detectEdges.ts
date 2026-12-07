@@ -359,7 +359,7 @@ function detectCore(
    * rows that carry enamel are split from the rows that do not by Otsu's cut of the row counts. That is the frame's own
    * number again, and it does not care whether the crowns are separated or merged.
    */
-  const readBandOf = (m2: Uint8Array): Detect | null => {
+  const readBandOf = (m2in: Uint8Array): Detect | null => {
     // The crown's own vertical extent, column by column. A row projection lands on the brightest rows - the incisal edge
     // on a bright photograph - and collapses the band to a strip, which put 9 px gaps into the candidates on the first
     // attempt. The top and the bottom of the enamel in each column are what the frame itself says a crown's height is.
@@ -374,7 +374,7 @@ function detectCore(
     const mRow = Math.round(sh * 0.05);
     for (let y = 0; y < sh; y++) {
       let cnt = 0;
-      for (let x = 0; x < sw; x++) if (m2[y * sw + x]) cnt++;
+      for (let x = 0; x < sw; x++) if (m2in[y * sw + x]) cnt++;
       rowOn.push(y >= mRow && y <= sh - 1 - mRow && cnt >= rowMin);
     }
     const rowGroups: { a: number; b: number; mass: number }[] = [];
@@ -386,7 +386,7 @@ function detectCore(
       const a = y;
       let mass = 0;
       while (y < sh && rowOn[y]) {
-        for (let x = 0; x < sw; x++) if (m2[y * sw + x]) mass++;
+        for (let x = 0; x < sw; x++) if (m2in[y * sw + x]) mass++;
         y++;
       }
       rowGroups.push({ a, b: y - 1, mass });
@@ -404,7 +404,7 @@ function detectCore(
       let allCells = 0;
       for (let y = 0; y < sh; y++) {
         for (let x = 0; x < sw; x++) {
-          if (!m2[y * sw + x]) continue;
+          if (!m2in[y * sw + x]) continue;
           allCells++;
           if (y >= best.a && y <= best.b) inWin++;
         }
@@ -414,6 +414,18 @@ function detectCore(
         rHi = best.b;
       }
     }
+    // A hole fill was tried here and is NOT in. Two versions, both measured, both worse:
+    // - filling red-minus-green cells across the whole band's rows: candidates went to x 0 and x 2544 on the phone frame
+    //   (the fill reached the frame's edges and the background), 17 candidates where the frame has 15 real ones;
+    // - restricting the fill to the span already carrying enamel (a hole is a gap BETWEEN enamel columns): the phone
+    //   frame's candidates collapsed to 836-1964, losing the whole left half, and the sample frame moved from 13
+    //   candidates to 12 with different columns.
+    // So the shadowed third is not recoverable by adding hue cells to a band read that is already built: adding them
+    // changes the per-column enamel runs, and through those the core, the extent and the profile. The property is real
+    // (red-minus-green covers 31-53 per cent of the shadowed third against 0 per cent from the contrast mask), and the
+    // third whole-frame reading below is what currently uses it. A real fix has to rebuild the band from the hue
+    // reading, not patch this one.
+    const m2 = m2in;
     const tops: number[] = [];
     const bots: number[] = [];
     for (let x = 0; x < sw; x++) {
