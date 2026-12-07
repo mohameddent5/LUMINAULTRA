@@ -2423,3 +2423,7 @@ Measured on the frames where his own outlines are the truth, the arch frame's la
 
 Range 0.59 to 0.81, centred on the published 0.72 and nowhere near the app's 0.92. That is on his frames, which is the
 easy case; the test is whether it holds on image-1e006c25 and image-c6c06891, where nothing has been tuned.
+
+Read that range honestly: it is no systematic bias, not agreement. The spread is about 0.11 either side of centre, wider
+than the paper's own SD of 0.06, so the chain is centred right and looser than the population it is compared to, and the
+spread still needs narrowing before any of these numbers is quoted as if it were the paper's.
