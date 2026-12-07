@@ -40,6 +40,15 @@ export type DetectTooth = {
   x1: number;
   y0: number;
   y1: number;
+  /**
+   * The same two edges read as the longest unbroken run of enamel in the tooth's own columns, inside the band's own rows.
+   * On a retracted frame that run is the incisal edge to the free gingival margin, so a height taken from it comes off gum
+   * that is visible in the pixels. The first-to-last read cannot do that: a stray enamel cell on the gum, on the frame's
+   * bright margin or on a highlight stretches it to the whole frame. Kept separate from y0/y1, which the contact profile
+   * uses, so no width answer moves. NaN where this path does not read it.
+   */
+  y0r: number;
+  y1r: number;
   /** true when this block of enamel was too wide for one tooth and was split at its darkest column */
   split?: boolean;
 };
@@ -188,7 +197,7 @@ function longestRun(flags: Uint8Array): [number, number] {
   return [bestStart, bestStart + bestLen];
 }
 
-export function detectBoundaries(
+function detectCore(
   data: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
@@ -441,10 +450,71 @@ export function detectBoundaries(
       bs.sort((p, q) => p - q);
       return { y0: ts[Math.floor(ts.length / 2)], y1: bs[Math.floor(bs.length / 2)] };
     };
+    // The vertical read a height can use: the longest unbroken run of enamel in a column, counted only inside the band's
+    // own rows. Restricting to the band is what removes the frame's bright top margin, which is a solid block of "enamel"
+    // cells across every column and can be taller than a crown on a short frame.
+    // The frame's own margin is excluded, not the band's extent: the band's extent is the first-to-last read, which is
+    // the very read this one replaces, and on the retracted panel it is 64 px on three of five crowns, so clamping to it
+    // would cap the height at 64 px. What has to be excluded is the bright border of the picture, which is a solid block
+    // of enamel-coloured cells across every column.
+    const loRow = Math.round(sh * 0.05);
+    const hiRow = sh - 1 - Math.round(sh * 0.05);
+    // The mask is built on a grid whose cells are means, so a cell straddling a crown's edge or a highlight drops out and
+    // the run breaks where the enamel does not. Two empty cells (8 px) are closed inside a run for that reason; three are
+    // a real break - the incisal plane of the other arch, a shadow under the lip - and end it.
+    const RUN_GAP_CELLS = 2;
+    const runOf = (c: number): { y0: number; y1: number } => {
+      let bestStart = -1;
+      let bestEnd = -1;
+      let bestLen = 0;
+      let start = -1;
+      let gap = 0;
+      for (let y = loRow; y <= hiRow; y++) {
+        const on = m2[y * sw + c] === 1;
+        if (on) {
+          if (start < 0) start = y;
+          gap = 0;
+        } else if (start >= 0) {
+          gap++;
+          if (gap > RUN_GAP_CELLS || y === hiRow) {
+            const end = y - gap;
+            const len = end - start + 1;
+            if (len > bestLen) { bestLen = len; bestStart = start; bestEnd = end; }
+            start = -1;
+            gap = 0;
+          }
+        }
+      }
+      if (start >= 0) {
+        const end = hiRow;
+        const len = end - start + 1;
+        if (len > bestLen) { bestLen = len; bestStart = start; bestEnd = end; }
+      }
+      return bestLen > 0 ? { y0: bestStart * step, y1: (bestEnd + 1) * step } : { y0: NaN, y1: NaN };
+    };
+    const edgeOfRun = (xa: number, xb: number): { y0: number; y1: number } => {
+      const ca = Math.max(0, Math.round((xa - x0Px) / step));
+      const cb = Math.min(sw - 1, Math.round((xb - x0Px) / step));
+      const ts: number[] = [];
+      const bs: number[] = [];
+      for (let c = ca; c <= cb; c++) {
+        const r = runOf(c);
+        if (Number.isFinite(r.y0) && r.y1 > r.y0) {
+          ts.push(r.y0);
+          bs.push(r.y1);
+        }
+      }
+      const span = cb - ca + 1;
+      if (!ts.length || ts.length < span * 0.6) return { y0: NaN, y1: NaN };
+      ts.sort((p, q) => p - q);
+      bs.sort((p, q) => p - q);
+      return { y0: ts[Math.floor(ts.length / 2)], y1: bs[Math.floor(bs.length / 2)] };
+    };
     const teeth: DetectTooth[] = [];
     for (let i = 0; i + 1 < bounds.length; i++) {
       const e = edgeOf(bounds[i], bounds[i + 1]);
-      teeth.push({ x0: bounds[i], x1: bounds[i + 1], y0: e.y0, y1: e.y1 });
+      const r = edgeOfRun(bounds[i], bounds[i + 1]);
+      teeth.push({ x0: bounds[i], x1: bounds[i + 1], y0: e.y0, y1: e.y1, y0r: r.y0, y1r: r.y1 });
     }
     const note =
       (bounds.length < 7
@@ -608,7 +678,7 @@ export function detectBoundaries(
   const splitCrown = (b: { x0: number; x1: number; y0: number; y1: number }, depth: number) => {
     const w = b.x1 - b.x0;
     if (!needSplit || depth >= 2 || w < medW * 1.35) {
-      teeth.push({ x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, split: depth > 0 });
+      teeth.push({ x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, y0r: NaN, y1r: NaN, split: depth > 0 });
       return;
     }
     const inner = darkestIn(b.x0 + Math.round(w * 0.28), b.x1 - Math.round(w * 0.28), b.y0, b.y1);
@@ -660,7 +730,7 @@ export function detectBoundaries(
   const y1Row = Math.max(...row2.map((t) => t.y1));
   const teethOf = (list: number[]): DetectTooth[] => {
     const out: DetectTooth[] = [];
-    for (let i = 0; i + 1 < list.length; i++) out.push({ x0: list[i], x1: list[i + 1], y0: y0Row, y1: y1Row });
+    for (let i = 0; i + 1 < list.length; i++) out.push({ x0: list[i], x1: list[i + 1], y0: y0Row, y1: y1Row, y0r: NaN, y1r: NaN });
     return out;
   };
   const maskSmall = { w: sw, h: sh, step, data: mask };
@@ -746,4 +816,84 @@ export function detectBoundaries(
     maskSmall,
     debug,
   };
+}
+
+/**
+ * The vertical read a height can use, at the picture's own resolution.
+ *
+ * The detector reads its mask on a 4-px grid of cell means, and a crown is not solid there: the same contiguous-run rule
+ * that gives 415 px on the retracted panel at full resolution gives 40 to 100 px on that grid, because a cell that
+ * straddles an edge or a highlight averages out and breaks the run. So the height is read here instead, on the pixels:
+ * enamel is what is not pink (red minus green below the frame's own Otsu cut) and bright (luminance above the Otsu cut
+ * inside that population), and a column's crown is its longest unbroken run of that, counted inside the frame's margins.
+ *
+ * Nothing here touches the contact profile or the scale: only y0r/y1r, which the page uses for a height.
+ */
+function fullResRunEdges(
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  teeth: readonly { x0: number; x1: number }[],
+): { y0: number; y1: number }[] {
+  const n = width * height;
+  const lum = new Float32Array(n);
+  const pink = new Float32Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const r = data[p];
+    const g = data[p + 1];
+    const b = data[p + 2];
+    lum[i] = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    pink[i] = (r - g) / 255;
+  }
+  const tP = otsuCut(pink);
+  const keptLum = new Float32Array(n);
+  let kept = 0;
+  for (let i = 0; i < n; i++) if (pink[i] <= tP && lum[i] > 0.02) keptLum[kept++] = lum[i];
+  if (kept < 100) return teeth.map(() => ({ y0: NaN, y1: NaN }));
+  const tL = otsuCut(keptLum.subarray(0, kept));
+  const lo = Math.round(height * 0.05);
+  const hi = height - 1 - Math.round(height * 0.05);
+
+  return teeth.map((t) => {
+    const xa = Math.max(0, Math.round(t.x0));
+    const xb = Math.min(width - 1, Math.round(t.x1));
+    const tops: number[] = [];
+    const bots: number[] = [];
+    for (let x = xa; x <= xb; x++) {
+      let start = -1;
+      let bestStart = -1;
+      let bestEnd = -1;
+      let bestLen = 0;
+      for (let y = lo; y <= hi; y++) {
+        const i = y * width + x;
+        const on = pink[i] <= tP && lum[i] > 0.02 && lum[i] > tL;
+        if (on && start < 0) start = y;
+        if ((!on || y === hi) && start >= 0) {
+          const end = on ? y : y - 1;
+          const len = end - start + 1;
+          if (len > bestLen) { bestLen = len; bestStart = start; bestEnd = end; }
+          start = -1;
+        }
+      }
+      if (bestLen > 0) {
+        tops.push(bestStart);
+        bots.push(bestEnd);
+      }
+    }
+    if (tops.length < (xb - xa + 1) * 0.6) return { y0: NaN, y1: NaN };
+    tops.sort((a, b) => a - b);
+    bots.sort((a, b) => a - b);
+    return { y0: tops[Math.floor(tops.length / 2)], y1: bots[Math.floor(bots.length / 2)] };
+  });
+}
+
+export function detectBoundaries(
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+): Detect {
+  const det = detectCore(data, width, height);
+  if (!det.teeth.length) return det;
+  const runs = fullResRunEdges(data, width, height, det.teeth);
+  return { ...det, teeth: det.teeth.map((t, i) => ({ ...t, y0r: runs[i].y0, y1r: runs[i].y1 })) };
 }
