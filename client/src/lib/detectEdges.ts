@@ -866,15 +866,32 @@ function detectCore(
       const subs = d.boundaries.length >= 7 ? enumerateSubsets(d.boundaries, width) : [];
       const valid = subs.filter((sub) => sixToothStructure(sub.mm).ok);
       const best = valid.length ? bestSubset(valid, "plain") : null;
-      return { d, valid: valid.length, rms: best ? best.rms : Infinity };
+      return { d, valid: valid.length, rms: best ? best.rms : Infinity, mm: best ? best.mm : null };
     });
     // A diagnostic switch, for measuring one reading on a frame without changing which reading the page uses: the daily
     // page never sets it. `__lumForceRead = "region-hue"` asks for that reading alone, so its arrangement can be compared
     // with the one the guard chose. It is not a selection rule and nothing in the app depends on it.
+    // The range across readings: every reading that yields a structurally valid six is a measurement of the same six
+    // teeth by a different property of the pixels, and where they disagree that disagreement IS the error bar on this
+    // frame - measured here, not assumed from a population. Attached to whichever reading wins, so the page can print a
+    // range instead of a single number, and say the spread is unknown when only one reading produced a valid six.
+    const spreadRows = scored.filter((row) => row.valid > 0 && row.mm);
+    const spread =
+      spreadRows.length > 1
+        ? {
+            readings: spreadRows.length,
+            low: Array.from({ length: 6 }, (_, i) => Math.min(...spreadRows.map((row) => row.mm![i]))),
+            high: Array.from({ length: 6 }, (_, i) => Math.max(...spreadRows.map((row) => row.mm![i]))),
+          }
+        : null;
+    const withSpread = (d: Detect): Detect => {
+      (d.debug as { spread?: typeof spread }).spread = spread;
+      return d;
+    };
     const forced = (globalThis as any).__lumForceRead;
     if (typeof forced === "string") {
       const only = cands.find((d) => (d.debug as { read?: string }).read === forced);
-      if (only) return only;
+      if (only) return withSpread(only);
     }
     // Only a reading that supports a structurally valid front six can win on merit. When none does, nothing has changed:
     // the first reading the papers can fit at all, else the one that found the most contacts. That keeps every frame
@@ -883,12 +900,12 @@ function detectCore(
     // not re-opened by a reading that scores better on paper: the regression set is what says a change is safe, and a
     // lower residual from a different set of columns is not evidence of a better frame. Only when the contrast reading
     // cannot make a valid front six does another reading get to win.
-    if ((scored[0]?.valid ?? 0) > 0) return cands[0];
+    if ((scored[0]?.valid ?? 0) > 0) return withSpread(cands[0]);
     const withValid = scored
       .slice(1)
       .filter((row) => row.valid > 0)
       .sort((p, q) => p.rms - q.rms);
-    if (withValid.length) return withValid[0].d;
+    if (withValid.length) return withSpread(withValid[0].d);
     const fit = cands.find((d) => anySubset(d.boundaries, width));
     if (fit) return fit;
     return cands.reduce((a, b) => (b.boundaries.length > a.boundaries.length ? b : a));

@@ -513,6 +513,12 @@ function FramePanel({
   // legitimately be. Per-side SDs are 0.52 to 1.14 mm and published photo repeatability is about 0.5 mm, so a difference
   // under about 1 mm is ordinary anatomy and cannot be separated from our own error. Above that the page asks for a look
   // at the patient; it does not call the patient asymmetric and it never refuses an arrangement for symmetry.
+  // The range across readings, when more than one reading produced a structurally valid six on this frame. It is the
+  // only honest error bar available per tooth: the readings measure the same teeth from different properties of the same
+  // pixels, so where they disagree, that is what this frame can and cannot resolve.
+  const readSpread = frame?.fromDetect
+    ? ((frame.detect.debug as { spread?: { readings: number; low: number[]; high: number[] } }).spread ?? null)
+    : null;
   const symmetryPairs = best
     ? ([[2, 3, "central"], [1, 4, "lateral"], [0, 5, "canine"]] as const)
         .map(([a, b, name]) => {
@@ -1221,7 +1227,10 @@ function FramePanel({
                 {symmetryPairs.map((row) => (
                   <li key={row.name}>
                     {row.name === "central" ? "Centrals" : row.name === "lateral" ? "Laterals" : "Canines"}: L{" "}
-                    {row.wa.toFixed(2)} mm, R {row.wb.toFixed(2)} mm, {row.diff.toFixed(2)} mm apart
+                    {row.wa.toFixed(2)} mm, R {row.wb.toFixed(2)} mm,{" "}
+                    {row.diff < (Number.isFinite(fitLimitMm) ? fitLimitMm : 0)
+                      ? `the same on this frame's grid (which cannot resolve less than ${Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm)`
+                      : `${row.diff.toFixed(2)} mm apart`}
                     {row.diff > 1 ? " · check this" : ""}
                   </li>
                 ))}
@@ -1234,6 +1243,40 @@ function FramePanel({
               </p>
             </div>
           ) : null}
+          <div className="mt-2">
+            <p className="text-sm font-semibold text-white/90">Across readings</p>
+            {readSpread ? (
+              <>
+                <ul className="mt-1 text-sm text-white/70">
+                  {readSpread.low.map((low, i) => {
+                    const high = readSpread.high[i];
+                    const spreadMm = high - low;
+                    const width = widthMmAt(i);
+                    if (!Number.isFinite(width)) return null;
+                    return (
+                      <li key={i}>
+                        {toothLabel(i)}: {low.toFixed(2)} to {high.toFixed(2)} mm across {readSpread.readings} readings
+                        {spreadMm > 1 ? " · check this" : ""}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="mt-1 text-sm text-white/60">
+                  Each reading measures the same six teeth from a different property of the same pixels - brightness
+                  against its surroundings, the frame&apos;s own luminance split, and red-minus-green, which is what enamel
+                  has and gum and lip do not. Where they disagree, that disagreement is this frame&apos;s error on that
+                  tooth, measured here rather than assumed from a published spread. A tooth whose readings span more than
+                  about 1 mm is worth checking on the patient: the disagreement is between readings, not a finding about
+                  the tooth.
+                </p>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-white/60">
+                One reading yields a structurally valid front six on this frame, so the spread across readings is unknown
+                here. A single number above is one measurement, not a settled one.
+              </p>
+            )}
+          </div>
           <div className="mt-2 rounded border border-white/15 p-2">
             <label className="flex flex-wrap items-center gap-2 text-xs text-white/70">
               Central incisor width in mm (caliper, optional)
