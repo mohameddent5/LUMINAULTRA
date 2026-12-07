@@ -84,3 +84,18 @@ export function readRefusedLine(boxes: number, lang: UiLang = uiLang()): string 
     ? `Nothing is measured: no usable reading came off this photo. The finder had ${boxes} box${boxes === 1 ? "" : "es"} on it, and a box is not a reading.`
     : "Nothing is measured: no usable reading came off this photo.";
 }
+
+/**
+ * The cant row when the cant is withheld, in Arabic (clause 5 and 14). The English row is built in screening.ts, where the
+ * finding is made, and is left there rather than duplicated here. The Arabic sentence carries the same claim. It does not
+ * carry the machine reason string that the English row interpolates, because those reasons are English until the resolver's
+ * reasons are bilingual too: stated here so the gap is recorded, not hidden.
+ */
+export function cantRefusedRowAr(): { label: string; value: string; note: string } {
+  return {
+    label: "ميل المستوى القاطع مقابل الخط الأفقي للصورة",
+    value: "لم يُقس",
+    note:
+      "لا يُطبع أي ميل: يُرسم الميل على كل تاج مساهم، وأحدها على الأقل غير مُتحقَّق منه. الخط على الصورة مرسوم متقطعًا لأنه مؤقت، وليس قياسًا حتى يتم التحقق من المحيطات التي يستند إليها.",
+  };
+}

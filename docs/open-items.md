@@ -3478,3 +3478,36 @@ refused teeth.
 **The grade itself is the user's decision, not the build's.** Whether a case with refused teeth refuses outright or carries a
 qualified verdict is his call, and it has been put to him. Until he answers, the grade's wording does not change: the refusal count
 is shown beside it instead.
+
+## Marker defects, recorded 2026-12-07 (not fixed: the fix depends on the pair-labelling question)
+
+Found by instrumenting the contact markers on the traced layer and driving out1. Two defects, both in the marker's own
+geometry. Neither is in the outline, the identity check or the contact rule, and nothing was changed to fix them.
+
+**The mechanism.** `designDraw.ts`, `drawTraced`, the contact block: the traced contours are sorted by their left edge and
+each is paired with the next in that sorted order. That is positional adjacency, not tooth adjacency. The only guard is a
+distance test, `B.x - A.x > 0.2 * min(wPx)`, which skips a pair. The marker sits at the mean of two vertices: the single
+rightmost point of the left contour and the single leftmost point of the right contour. It never reads a contact, an FDI
+pair, or the resolved contacts.
+
+**Defect 1: pairing by sort order, so a missing contour silently joins two non-neighbours.** On out1 the contour row has a
+hole: contour 21 ends at x 683 and contour 22 begins at x 762, which is 79 px, about 6 mm at 13 px/mm. The rendered layer
+shows the hole as a plain tooth with no contour between them. The loop pairs those two anyway, and the midpoint lands on
+empty tooth rather than on any contact. The 0.2-of-width guard is a distance test, not an adjacency test, so a hole can pass
+or fail it for the wrong reason. A marker drawn on a pair that is not a pair is worse than no marker: a dentist reads the
+marker as "these two teeth meet here".
+
+**Defect 2: the marker's height is not a contact height.** It is the mean of two arbitrary extreme vertices. On the 22/23
+pair the two source points are (823, 366.75) and (822, 381.5): 15 px apart vertically, neither of them a contact point, so
+the marker can sit above or below where the crowns actually meet even when the horizontal position is right.
+
+**What each of them means for a reader.** Both are the same class as the chip and the cant: a surface inventing its own
+pairing instead of reading the resolved contacts, which are keyed by FDI pair and already refuse the pairs that involve a
+refused tooth. Whatever the pair-labelling question turns out to be, the direction of the fix is the same: pair from the
+resolved contacts, take the height from the two contours' facing edges at the contact's own height, and draw nothing where
+either tooth is refused or has no contour.
+
+**Open, and it changes the fix.** He counted five markers; the published build 420dfae carries this same code with no
+withheld filter, and on the contours measured here it would draw four, because the 79 px hole exceeds its own cutoff and
+that pair would be skipped. So the build he is reading has contours that differ from this one. The fix waits on which of the
+two he is actually seeing.

@@ -185,12 +185,50 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
     for (const t of d.teeth) if (t.gumReal && !isWithheld(t.fdi)) { g.save(); g.fillStyle = "rgba(244,114,182,1)"; g.strokeStyle = "rgba(15,23,42,0.9)"; g.lineWidth = lw * 0.5; g.beginPath(); g.arc(t.gumReal.x, t.gumReal.y, lw * 1.3, 0, 6.3); g.stroke(); g.fill(); g.restore(); }
     // contact points: where two neighbouring contours face each other, at the height of their most facing points (measured from the contours, not a rule)
     const ord = [...tc].sort((a, b) => Math.min(...a.pts.map((q) => q.x)) - Math.min(...b.pts.map((q) => q.x)));
+    // PROVENANCE DUMP (2026-12-07): every marker records the two source points it was drawn between, the contour each came
+    // from, the space they are in, and the gap. Written to window.__luminaMarkers so a probe can read what was drawn instead
+    // of reading the picture. There is no run id in the app; one is minted here from the design's own data so two dumps can
+    // be told apart: runId = fdi:pointcount:width of every contour, in order, hashed.
+    const mlog: unknown[] = [];
+    const space = { imgW: imgSize?.w ?? null, imgH: imgSize?.h ?? null, designSpanPx: d.spanPx ?? null, mmPerPx: d.mmPerPx ?? null, scaleTag: d.scaleTag ?? null };
+    const sig = tc.map((t) => `${t.fdi}:${t.pts.length}:${Math.round(t.wPx)}`).join("|");
+    let runId = 0; for (let k = 0; k < sig.length; k++) runId = (runId * 31 + sig.charCodeAt(k)) % 1e9;
     for (let i = 0; i + 1 < ord.length; i++) {
       const A = ord[i].pts.reduce((m, q) => (q.x > m.x ? q : m)), B = ord[i + 1].pts.reduce((m, q) => (q.x < m.x ? q : m));
-      if (B.x - A.x > 0.2 * Math.min(ord[i].wPx, ord[i + 1].wPx)) continue;
+      const gapPx = B.x - A.x;
+      const skipped = gapPx > 0.2 * Math.min(ord[i].wPx, ord[i + 1].wPx);
+      mlog.push({
+        i, runId, space,
+        left: { fdi: ord[i].fdi, poly: `real:${ord[i].fdi}`, nPts: ord[i].pts.length, wPx: +ord[i].wPx.toFixed(2), minX: +Math.min(...ord[i].pts.map((q) => q.x)).toFixed(2), maxX: +Math.max(...ord[i].pts.map((q) => q.x)).toFixed(2) },
+        right: { fdi: ord[i + 1].fdi, poly: `real:${ord[i + 1].fdi}`, nPts: ord[i + 1].pts.length, wPx: +ord[i + 1].wPx.toFixed(2), minX: +Math.min(...ord[i + 1].pts.map((q) => q.x)).toFixed(2), maxX: +Math.max(...ord[i + 1].pts.map((q) => q.x)).toFixed(2) },
+        A: { x: +A.x.toFixed(2), y: +A.y.toFixed(2) }, B: { x: +B.x.toFixed(2), y: +B.y.toFixed(2) },
+        gapPx: +gapPx.toFixed(2), cx: +((A.x + B.x) / 2).toFixed(2), cy: +((A.y + B.y) / 2).toFixed(2), skipped,
+      });
+      if (skipped) continue;
       const cx = (A.x + B.x) / 2, cy = (A.y + B.y) / 2;
       g.save(); g.fillStyle = "rgba(34,211,238,1)"; g.strokeStyle = "rgba(15,23,42,0.9)"; g.lineWidth = lw * 0.5; g.beginPath(); g.arc(cx, cy, lw * 1.3, 0, 6.3); g.stroke(); g.fill(); g.restore();
     }
+    // the two source points themselves, so the marker can be judged against what it was drawn from: A red, B white.
+    // DEBUG ONLY, OFF BY DEFAULT (his ruling): the diagnostic exists, the drawn surface does not change. Add ?markerdebug to
+    // the URL to see the crosses. The dump below is data and draws nothing, so it stays on.
+    const debugCrosses = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("markerdebug");
+    for (const m of debugCrosses ? (mlog as { A: { x: number; y: number }; B: { x: number; y: number } }[]) : []) {
+      for (const [q, col] of [[m.A, "rgba(248,113,113,1)"], [m.B, "rgba(255,255,255,1)"]] as [{ x: number; y: number }, string][]) {
+        g.save(); g.strokeStyle = col; g.lineWidth = lw * 0.7; g.beginPath(); g.moveTo(q.x - lw * 2.2, q.y); g.lineTo(q.x + lw * 2.2, q.y); g.moveTo(q.x, q.y - lw * 2.2); g.lineTo(q.x, q.y + lw * 2.2); g.stroke(); g.restore();
+      }
+    }
+    if (typeof window !== "undefined") (window as unknown as { __luminaMarkers?: unknown }).__luminaMarkers = { runId, space, contours: tc.map((t) => ({ fdi: t.fdi, nPts: t.pts.length, wPx: +t.wPx.toFixed(2) })), markers: mlog };
+    // DIAGNOSTIC ONLY, NOTHING IS DRAWN FROM THIS: the same pairing run over every traced contour, including the ones the
+    // refusal removed from the layer above. It answers "what would a build without the withheld filter have drawn", which is
+    // how a marker seen on an older build is checked against this one. No path, arc or label is drawn from this block.
+    const all = tracedContours(d);
+    const ordAll = [...all].sort((a, b) => Math.min(...a.pts.map((q) => q.x)) - Math.min(...b.pts.map((q) => q.x)));
+    const mAll: unknown[] = [];
+    for (let i = 0; i + 1 < ordAll.length; i++) {
+      const A = ordAll[i].pts.reduce((m, q) => (q.x > m.x ? q : m)), B = ordAll[i + 1].pts.reduce((m, q) => (q.x < m.x ? q : m));
+      mAll.push({ i, left: ordAll[i].fdi, right: ordAll[i + 1].fdi, leftMaxX: +Math.max(...ordAll[i].pts.map((q) => q.x)).toFixed(2), rightMinX: +Math.min(...ordAll[i + 1].pts.map((q) => q.x)).toFixed(2), leftMinX: +Math.min(...ordAll[i].pts.map((q) => q.x)).toFixed(2), rightMaxX: +Math.max(...ordAll[i + 1].pts.map((q) => q.x)).toFixed(2), A: { x: +A.x.toFixed(2), y: +A.y.toFixed(2) }, B: { x: +B.x.toFixed(2), y: +B.y.toFixed(2) }, gapPx: +(B.x - A.x).toFixed(2), cx: +((A.x + B.x) / 2).toFixed(2), cy: +((A.y + B.y) / 2).toFixed(2), drawnInThisBuild: !isWithheld(ordAll[i].fdi) && !isWithheld(ordAll[i + 1].fdi) });
+    }
+    if (typeof window !== "undefined") (window as unknown as { __luminaMarkersAll?: unknown }).__luminaMarkersAll = { runId, contours: all.map((t) => ({ fdi: t.fdi, nPts: t.pts.length, wPx: +t.wPx.toFixed(2), minX: +Math.min(...t.pts.map((q) => q.x)).toFixed(2), maxX: +Math.max(...t.pts.map((q) => q.x)).toFixed(2), minY: +Math.min(...t.pts.map((q) => q.y)).toFixed(2), maxY: +Math.max(...t.pts.map((q) => q.y)).toFixed(2) })), markers: mAll };
   }
   const lf = Math.max(4.5, Math.min(fs * 0.95, (tc.length ? Math.min(...tc.map((t) => t.wPx)) : fs * 4) * 0.3));
   g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";

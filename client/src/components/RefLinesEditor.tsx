@@ -3,7 +3,7 @@ import { resolveFromDesign } from "@/lib/resolvedValues";
 import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
-import { refusalOfIdentity, refusalText, uiLang, type RefusalState } from "@/lib/withholdText";
+import { cantRefusedRowAr, refusalOfIdentity, refusalText, uiLang, type RefusalState } from "@/lib/withholdText";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -277,11 +277,20 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
           return st ? refusalText(st, lang) : "";
         };
         const den = rv.widthDenominatorMm;
-        const refLine = rv.widthColumnWithheld
-          ? `No widths: ${rv.reference.reason.replace(/^no widths:\s*/i, "")}`
-          : "value" in den
-            ? `${rv.reference.label}. Denominator: ${den.value.from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width"}, ${den.value.n} teeth.`
-            : `No widths: ${"withheld" in den ? den.reason : ""}`;
+        // The reference line is a stated basis, not a value, so in Arabic mode it has to be Arabic too (clause 5). It is
+        // built from the resolver's own codes and lists rather than translated from the English sentence, so the two cannot
+        // drift apart.
+        const refLine = lang === "ar"
+          ? rv.widthColumnWithheld
+            ? `لا توجد عروض: ${rv.reference.failed.length ? `فشل التحقق من ${rv.reference.failed.join("، ")}، لذا ` : ""}لا يتوفر متوسط القاطعين ولا عرض الابتسامة كمرجع.`
+            : "value" in den
+              ? `${den.value.from === "central_average" ? "العروض نسبةً إلى متوسط 11 و21" : "العروض نسبةً إلى عرض الابتسامة الكلي (بديل)، غير قابلة للمقارنة بصور أخرى"}. المقام: ${den.value.from === "central_average" ? "متوسط القاطعين المتتبَّعين" : "عرض الابتسامة المتتبَّع"}، ${den.value.n} أسنان.`
+              : "لا توجد عروض: لم يُحدَّد المقام."
+          : rv.widthColumnWithheld
+            ? `No widths: ${rv.reference.reason.replace(/^no widths:\s*/i, "")}`
+            : "value" in den
+              ? `${rv.reference.label}. Denominator: ${den.value.from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width"}, ${den.value.n} teeth.`
+              : `No widths: ${"withheld" in den ? den.reason : ""}`;
         return (
           <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">Per-tooth widths and heights</summary><table className="text-sm w-full" data-testid="traced-table">
             <caption className="text-left font-semibold">Traced per tooth (as detected, not idealized; {cal ? "caliper calibrated" : "pixels, no mm scale"})</caption>
@@ -297,14 +306,18 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         );
       })()}
       <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">Screening notes ({findings.length})</summary><ul className="space-y-2">
-        {findings.map((f) => (
+        {findings.map((f) => {
+          // The cant's refusal row is a refusal statement, so it is Arabic in Arabic mode like every other one.
+          const arCant = lang === "ar" && f.id === "incisal-plane" && cantWithheld ? cantRefusedRowAr() : null;
+          return (
           <li key={f.id} className="text-base" data-testid={`screen-${f.id}`}>
             <span className={`inline-block w-2.5 h-2.5 rounded-full mr-2 align-baseline ${dot(f.level)}`} aria-hidden />
-            <span className="font-semibold">{f.label}: {f.value}</span>
+            <span className="font-semibold">{arCant ? arCant.label : f.label}: {arCant ? arCant.value : f.value}</span>
             <span className="sr-only"> ({f.level})</span>
-            <span className={`block text-sm ${muted}`}>{f.note}</span>
+            <span className={`block text-sm ${muted}`}>{arCant ? arCant.note : f.note}</span>
           </li>
-        ))}
+          );
+        })}
       </ul></details>
     </section>
   );
