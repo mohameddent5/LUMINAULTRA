@@ -2456,3 +2456,32 @@ widths must average exactly 8.5 mm, because each is its span times 8.5 over the 
 overlay prints 9.1 and 9.0, a mean of 9.05. So that overlay did not come from the 8.5 assumption: it used a ruler or a
 supplied tooth width, or its drawn boxes and its panel numbers are produced by different paths. Either way the assumption
 is not what produced those numbers, and the 0.92 is worse than it looks rather than better.
+
+## How the app labels the row, and why the 0.92 is a box not a swap
+
+`client/src/lib/toothIdentity.ts` assigns every tooth its slot by counting outward from the midline pair, by index:
+`slot = i <= leftCentral ? leftCentral - i + 1 : i - rightCentral + 1`, with the class from a fixed array
+`SLOT_CLASS = [unknown, central, lateral, canine, posterior x4]`. Labels are positional. A lateral/canine swap cannot be
+produced by the widths; it can only come from the detected sequence having the wrong number of spans (a merged pair, or a
+premolar counted in).
+
+Each tooth is then checked against a band for its slot, `client/src/lib/fdiInventory.ts`:
+`SLOT_RELWIDTH_BANDS = { 1: [0.75, 1.33], 2: [0.50, 0.74], 3: [0.39, 0.63] }`. Slot 2 is the lateral, ceiling 0.74, so a
+lateral at 0.92 or 0.93 is outside that band and the app's own flag fires, with text that already names the suspects:
+"possible substitution, shift, or a merged outline - unconfirmed".
+
+Two conclusions. The 0.92 is the slot-2 box being too wide, about 20 px at 11.4 px/mm, not a label swap - a swap would
+read 0.51 to 0.63 in slot 2, a canine's true share, which sits inside the lateral band and would pass silently. And the
+bands overlap: lateral [0.50, 0.74] and canine [0.39, 0.63] share 0.50 to 0.63, so the swap the check might be meant to
+catch is invisible to it, while the too-wide box is caught.
+
+## Sufficiency gate: refuse on what the chain produces
+
+The band reader now ends with a sufficiency test rather than a statistic read off the enamel row: a six-tooth row needs six
+adjacent crowns, so if the longest run of similar-height masks is shorter than that, the chain refuses and names the stage
+that came up short. Measured on the eight frames:
+
+  MEASURE  new1 6/6 | image-6314925c 9/6 | image-44297b43 6/6 | image-c6c06891 6/6
+  REFUSE   image-b073d815 5/6 | image-333f1ae5 5/6 | image-0621ea73 4/6 | image-1e006c25 2/6
+
+That refusal is honest and actionable ("I could not find your teeth") and needs no threshold anyone invented.

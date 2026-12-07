@@ -219,5 +219,13 @@ for (const f of spec.frames) {
   console.log(`\n== ${f.tag} ${W}x${H} | ${proposals} proposals -> ${kept.length} masks, ${similar.length} similar, run ${bestRun.length}`);
   console.log(`   band x ${out1.band[0]}-${out1.band[1]} y ${out1.band[2]}-${out1.band[3]} w ${out1.bandW} h ${out1.bandH} central ~${out1.centralPx} px slope ${slopeDeg}`);
   console.log(`   colour at centres S/R-G: ${colour.map((c) => c.S + "/" + c.rg).join(" ")}`);
+  // Sufficiency, not a made-up threshold: a six-tooth row needs six adjacent crowns. If the longest run is shorter than
+  // that, the chain refuses and names the stage that came up short instead of printing a number off a partial row.
+  const NEED = 6;
+  const verdict = bestRun.length >= NEED
+    ? `MEASURE (run ${bestRun.length} of ${NEED})`
+    : `REFUSE (band stage: ${bestRun.length} adjacent crowns of the ${NEED} the row needs, from ${kept.length} masks)`;
+  out1.verdict = verdict;
+  console.log(`   verdict: ${verdict}`);
 }
 writeFileSync("/tmp/band-from-masks.json", JSON.stringify(out, null, 1));
