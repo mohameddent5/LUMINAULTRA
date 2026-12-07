@@ -2205,3 +2205,42 @@ far better prompt set than the page's default 14x14 grid of up to 196 points, wh
 and deduping.
 
 Overlays: /downloads/his-marks-masks-image-0a130fe9.png, -image-e4b937c3.png, -image-1becae63.png.
+
+## Constraining the MobileSAM prompt: box, negatives, both (2026-12-07)
+
+Three ways to stop the per-tooth masks running past the cervical margin, run on the same three frames and six teeth
+(script/sam-constrain-prompt.mjs). Expected crown widths from the papers (central 8.13, lateral 5.91, canine 4.91 mm),
+with px/mm from each frame's intercentral distance: 15.74, 14.53 and 13.30 px/mm, so expected widths are 128/93/77,
+118/86/71 and 108/79/65 px for central/lateral/canine.
+
+First finding, a trap worth recording: the decoder takes a box as two corner points with labels 2 and 3. The same two
+corners with labels 1 and 1 (two positive points) return a mask covering the whole frame on four of six teeth
+(958x1268 px). Box prompts must use labels 2,3.
+
+Second finding, the mechanism: the mask's top edge is image-driven, not box-driven. Raising the box top by 24 to 46 px
+moved the mask's top edge by a median of 0 px. SAM finds the cervical edge itself when it is given a box; the box is not
+clipping the mask vertically. Width follows the box only partly: a box widened from 0.7 to 1.3 times expected width
+moved the mask width by a median of 22 per cent of that change, and on the centrals by 5 to 15 px of a 65 to 77 px change.
+
+MODE A, box only (0.9 x expected width, square), 18 teeth: mask width 53 to 123 px, height 68 to 130 px; width error
+against his stroke box +14 to +75 px; mask top 1 to 30 px above the detected gingival margin (median +6, 7 of 18 above
+10 px). At 0.7 x width the leak falls to a median of +2 px (1 of 18 above 10 px) but the masks lose 25 px of width.
+
+MODE B, his point plus three negatives in the gingiva (18 teeth): the leak is gone, median -1 px, worst +4 px, none above
+10 px. But the mask collapses to roughly his stroke box, median 34 px narrower than the expected crown width, and on four
+teeth exactly the stroke width. Point plus negatives alone is not a crown segmenter.
+
+MODE C, box plus negatives (0.9 x width, square): leak median +3 px, worst +14 px, 1 of 18 above 10 px, width median
+11 px narrower than expected. This is the mode that both stops at the gum and keeps a crown.
+
+It also fixes the merge that the point prompt produced: frame 1 tooth 4 was 203 px wide with a single point (two crowns)
+and is 118 px with the box plus negatives.
+
+Caveats. The margin here is a colour test (r-g > 18, r > 85, r-b > 12) read up the mid-facial line, not a marked
+gumline: his cyan free-gingival-margin strokes are not in these three frames. n = 3 frames of one mouth, 18 teeth. And
+"width against expected" uses paper averages, so it is not accuracy. A mask that stops short of the margin scores well
+on leak, which is why the two numbers have to be read together.
+
+Pictures: /downloads/modeC-image-0a130fe9.png, -image-e4b937c3.png, -image-1becae63.png (960x1280), mode C masks with
+the box prompt dashed, the three negatives as crosses and his stroke box in white.
+
