@@ -28,12 +28,27 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
   }, [design]);
   const rv = rvState.rv;
   const rvFailed = rvState.failed;
+  // One resolved object for the table and for the screening rows, and it is the app's own design (the input as given, refusal
+  // included). This file used to resolve two different designs: the table's refused 22 and 23 while the screening row above it
+  // printed a cant measured off those same refused teeth. Same defect as the report surfaces, in a smaller place.
+  const tableDesign = useMemo(() => { try { return autoDesign(input, src, calMm); } catch (e) { console.error("reflines table design failed:", e); return null; } }, [input, src, calMm]);
+  const rvTable = useMemo(() => {
+    if (!tableDesign) return null;
+    try { return resolveFromDesign({ design: tableDesign }); } catch (e) { console.error("reflines table resolver failed:", e); return null; }
+  }, [tableDesign]);
   const refusedCx = useMemo(() => {
     if (!rv || !design) return input.refusedCx ?? [];
     const bad = new Set([...rv.unverified, ...rv.notDetected]);
     return tracedContours(design).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((a, q) => a + q.x, 0) / t.pts.length);
   }, [rv, design, input.refusedCx]);
-  const cantWithheld = rv && "withheld" in rv.cant ? rv.cant.reason : undefined;
+  // FAIL CLOSED: if either resolution withholds the cant, the row withholds it. If the table's resolution did not run at all,
+  // the row withholds too, because a number from a resolution that never happened is the failure this whole file guards against.
+  const cantWithheld = (() => {
+    const reasons = [rvTable, rv].filter(Boolean).map((o) => (o && "withheld" in o.cant ? o.cant.reason : undefined)).filter((x): x is string => !!x);
+    if (reasons.length) return reasons[0];
+    if (!rvTable) return "the outline check did not run on this case, so no cant is printed";
+    return undefined;
+  })();
   const auto = useMemo(() => autoLines({ ...input, refusedCx }), [input, refusedCx]); // eslint-disable-line react-hooks/exhaustive-deps
   const [lines, setLines] = useState<RefLines>(auto.lines);
     const [showW, setShowW] = useState(true);
@@ -274,14 +289,15 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         </details>
       )}
       {(() => {
-        const dd = autoDesign(input, src, calMm);
+        const dd = tableDesign;
         const tr = dd?.traced || [];
         if (!tr.length) return null;
+        if (!rvTable) return <p className="text-sm" data-testid="traced-refused">The outline check did not run on this case, so no per-tooth table is shown.</p>;
         const cal = dd!.scaleTag === "calibrated", mpp = dd!.mmPerPx;
         const w = (v: number) => (cal ? v.toFixed(1) : `${Math.round(v / mpp)}`);
         // This table's cells and its reference line come from the one resolved object, so a tooth the trace did not find cannot
         // print a width, a crown height or a W/H here while the report withholds it. Nothing else in this file reads it.
-        const rv = resolveFromDesign({ design: dd! });
+        const rv = rvTable;
         const why = (fdi: number) => {
           const t = rv.teeth.find((x) => x.fdi === fdi);
           if (!t) return refusalText("not_read", lang);

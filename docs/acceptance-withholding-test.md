@@ -202,3 +202,34 @@ Run on build ba55b79, out1, design step.
 Also observed on the design step, same frame: the cant row reads "Incisal plane vs image horizontal: -5 degrees (check)",
 measured, while the Trace step withholds the cant because 22 and 23 are unverified. Two steps, opposite answers on one
 frame, same class as the refusal divergence. Not fixed.
+
+### Correction to the first Amendment 4 run, 2026-12-07T23:29+02:00: the earlier run measured the frozen build, not this branch
+
+The run recorded above was made against `client/dist-static` as checked out, which is the frozen Pages build, not a build of
+this branch. The build command I used, `vite build --outDir client/dist-static` from the repo root, resolves `outDir` from the
+config's root (`client`), so it wrote to `client/client/dist-static` and the directory being served never changed. The recipe
+that serves a build of this branch is `VITE_STATIC=1 npx vite build --outDir dist-static --emptyOutDir` from the repo root.
+Two of the findings recorded above are therefore withdrawn:
+
+- The chips dataset is present on this branch. `reflines-canvas` carries `chips` (per-chip FDI and text), `lines` and `rv`.
+- The cant divergence is not a defect on this branch. The design step already withholds it.
+
+Re-run on a build of this branch (87f7696 plus the change below), out1, design step. All three checks pass:
+
+- **Check 1, chip set against the table rows: PASS.** `chips` reads 13 "66 %", 12 "84 %", 11 "105 %", 21 "95 %", 22 "not
+  verified", 23 "not verified". The table prints widths 116, 93, 73, 106 px for 11, 12, 13, 21 against a central mean of 111 px,
+  which is 104.5, 83.8, 65.8 and 95.5 per cent, and refuses 22 and 23. No chip prints a number for a tooth the table refuses,
+  and every chip that prints a number matches the table's own width for that tooth to the rounding.
+- **Check 2, reproducibility: PASS.** Two renders of the same state with a step change and return between them are
+  byte-identical.
+- **Check 3, named strings: PASS.** The refusal line ("No correction for 22, 23: the outline was not verified, so the
+  measurement was refused."), the grade claim with its cap, the reference line, and "not verified" in the table's cells are
+  all present on this step.
+
+The cant row reads "Incisal plane vs image horizontal: not measured" with the reason "the cant draws on every contributing
+crown, and at least one is unverified", so no number is printed from the refused teeth.
+
+One change to the code accompanies this note. `RefLinesEditor.tsx` resolved two different designs in one file: the per-tooth
+table resolved the design built from the input as given, while the screening rows above it took the cant's withholding from a
+second design built with `refusedCx` stripped. On out1 both agreed, so nothing visible changed. They are now one resolved
+object, and if the table's resolution does not run the screening rows withhold the cant instead of falling back to a number.
