@@ -418,6 +418,9 @@ function detectCore(
    * rows that carry enamel are split from the rows that do not by Otsu's cut of the row counts. That is the frame's own
    * number again, and it does not care whether the crowns are separated or merged.
    */
+  // Options for a second pass over the same mask: the extent may only be narrowed, and the band's two extent edges can
+  // be excluded from the candidate list. Null for pass one, which is every frame's default read.
+  let bandOptions: { clamp?: [number, number]; strictEnds?: boolean } | null = null;
   const readBandOf = (m2in: Uint8Array): Detect | null => {
     // The crown's own vertical extent, column by column. A row projection lands on the brightest rows - the incisal edge
     // on a bright photograph - and collapses the band to a strip, which put 9 px gaps into the candidates on the first
@@ -663,6 +666,16 @@ function detectCore(
       if (a2 - e0 >= 4) e0 = a2;
       if (e1 - b2 >= 4) e1 = b2;
     }
+    // A second pass may only NARROW the extent: a widening pass would let the mask grow back onto the shirt, which is
+    // the defect the pass exists to remove.
+    if (bandOptions?.clamp) {
+      const c0 = Math.ceil(bandOptions.clamp[0] / step);
+      const c1 = Math.floor(bandOptions.clamp[1] / step);
+      if (c1 - c0 >= 6) {
+        e0 = Math.max(e0, c0);
+        e1 = Math.min(e1, c1);
+      }
+    }
     // the profile: the median luminance of each column over that column's own enamel, cut at one crown height so that a
     // lower row of teeth cannot stretch the band. A contact is a dark column running most of the crown's height.
     const prof: number[] = [];
@@ -754,6 +767,11 @@ function detectCore(
     kept.sort((a, b) => a - b);
     const x1Px = Math.min(width, e1 * step);
     let all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
+    // Pass two can refuse the band's two extent edges as candidates. They are placed where the enamel mask stops, which
+    // is a crown outline only when the mask stops at the crown: on a frame whose mask also covers the beard the outer
+    // interval runs from a lip corner to a tooth. Excluding them is only ever done in the second pass, and only kept if
+    // that pass still yields a structurally valid front six.
+    if (bandOptions?.strictEnds && all.length > 8) all = all.slice(1, -1);
     // The two band edges are candidates like any other, and on a tight band the edge is the canine's outline. Measured
     // here so the ends decision is set from numbers: an edge column's own enamel height (endsH) and the distance up to
     // the first pink above it (endsPink). Nothing is refused on these yet - see docs/open-items.md: refusing an edge
@@ -931,10 +949,59 @@ function detectCore(
       (d.debug as { spread?: typeof spread }).spread = spread;
       return d;
     };
+    // TWO PASSES. Pass one reads the band the mask gives, and the fit is allowed to use the band's two extent edges as
+    // the outer boundaries. Those edges are placed where the enamel mask stops, which is a crown outline only when the
+    // mask stops at the crown; on a frame whose mask also covers the beard and the shirt they sit on the beard, and the
+    // outer two intervals then run from a lip corner to a tooth - plausible canine widths measured from something that
+    // is not a canine. Pass two narrows the extent to the front six pass one accepted plus at most one tooth width on
+    // each side, refuses the extent edges as candidates, and refits. It is accepted only when it yields a structurally
+    // valid six inside that narrowed span; otherwise pass one stands, unchanged. Where pass one's six already spans
+    // contacts - the panel frame, the smile frame - pass two either reproduces the same six or loses, and the gate says
+    // which by requiring those frames to be identical to the digit.
+    const twoPass = (d: Detect): Detect => {
+      const nameOf = (d.debug as { read?: string }).read;
+      const why = (reason: string): Detect => {
+        (d.debug as { twoPass?: unknown }).twoPass = { rejected: reason };
+        return d;
+      };
+      const maskOf = named.find(([n]) => n === nameOf);
+      if (!maskOf) return why("no-mask");
+      const subs = d.boundaries.length >= 7 ? enumerateSubsets(d.boundaries, width) : [];
+      const valid = subs.filter((sub) => sixToothStructure(sub.mm).ok);
+      const best = valid.length ? bestSubset(valid, "plain") : null;
+      if (!best) return why("no-six-pass1");
+      const b0 = best.boundaries[0];
+      const b6 = best.boundaries[best.boundaries.length - 1];
+      const tooth = (b6 - b0) / 6;
+      const [mx0, , mx1] = d.debug.mouth;
+      const lo = Math.max(mx0, b0 - tooth);
+      const hi = Math.min(mx1, b6 + tooth);
+      bandOptions = { clamp: [lo, hi], strictEnds: true };
+      const again = readBandOf(maskOf[1]);
+      bandOptions = null;
+      if (!again) return why("no-band-pass2");
+      (again.debug as { read?: string }).read = nameOf;
+      const subs2 = again.boundaries.length >= 7 ? enumerateSubsets(again.boundaries, width) : [];
+      const valid2 = subs2.filter((sub) => sixToothStructure(sub.mm).ok);
+      const best2 = valid2.length ? bestSubset(valid2, "plain") : null;
+      if (!best2) return why("no-six-pass2");
+      const w0 = best2.boundaries[0];
+      const w1 = best2.boundaries[best2.boundaries.length - 1];
+      // Pass two may only narrow: a six that reaches outside the span pass one handed it is refused, because that is the
+      // mask growing back onto the shirt through the second pass.
+      if (w0 < lo - step || w1 > hi + step) return why("widened");
+      (again.debug as { twoPass?: unknown }).twoPass = {
+        extentBefore: [mx0, mx1],
+        extentAfter: [again.debug.mouth[0], again.debug.mouth[2]],
+        sixBefore: [b0, b6],
+        sixAfter: [w0, w1],
+      };
+      return again;
+    };
     const forced = (globalThis as any).__lumForceRead;
     if (typeof forced === "string") {
       const only = cands.find((d) => (d.debug as { read?: string }).read === forced);
-      if (only) return withSpread(only);
+      if (only) return withSpread(twoPass(only));
     }
     // Only a reading that supports a structurally valid front six can win on merit. When none does, nothing has changed:
     // the first reading the papers can fit at all, else the one that found the most contacts. That keeps every frame
@@ -943,12 +1010,12 @@ function detectCore(
     // not re-opened by a reading that scores better on paper: the regression set is what says a change is safe, and a
     // lower residual from a different set of columns is not evidence of a better frame. Only when the contrast reading
     // cannot make a valid front six does another reading get to win.
-    if ((scored[0]?.valid ?? 0) > 0) return withSpread(cands[0]);
+    if ((scored[0]?.valid ?? 0) > 0) return withSpread(twoPass(cands[0]));
     const withValid = scored
       .slice(1)
       .filter((row) => row.valid > 0)
       .sort((p, q) => p.rms - q.rms);
-    if (withValid.length) return withSpread(withValid[0].d);
+    if (withValid.length) return withSpread(twoPass(withValid[0].d));
     const fit = cands.find((d) => anySubset(d.boundaries, width));
     if (fit) return fit;
     return cands.reduce((a, b) => (b.boundaries.length > a.boundaries.length ? b : a));
