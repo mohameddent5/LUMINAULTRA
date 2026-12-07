@@ -290,7 +290,15 @@ function detectCore(
       if (contrast[i] > cCut && gY[i] > 0.02) mask[i] = 1;
     }
   }
-
+  // Shadowed enamel, measured and NOT wired in. The mask above is a brightness test against a local window, so where a
+  // whole side of the arch is in shadow the enamel there has nothing to stand out from and the mask loses it: on
+  // /downloads/20261207_060817-6bb20e31.jpg the left third has nineteen consecutive candidate columns with no enamel at
+  // all. Red-minus-green does not need brightness - gingiva, lip and skin carry pink and enamel does not - and a mask
+  // built from it alone covers 31 to 53 per cent of that region against 0 per cent from the contrast mask. But unioning
+  // it into this mask as a whole-frame test moves the band: on that frame the candidates jumped from 15 across
+  // 336-2064 to 15 across 720-1988, losing the whole left half, because the union changed the band's extent rather than
+  // filling a hole inside it. The fix is to fill holes only inside a band already found by the contrast reading, not to
+  // union two whole-frame masks. Until that is built and measured, this stays a finding, not a change.
   /**
    * The second reading, for a frame that is filled with teeth. A retracted intraoral frame has no dark mouth around the
    * crowns, so the mouth-contrast mask cannot separate them; what separates them there is the shadow of each embrasure,

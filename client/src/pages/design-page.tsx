@@ -505,6 +505,21 @@ function FramePanel({
   // scale and its heights at the caliper's would be two measurements wearing one column heading.
   const widthMmAt = (i: number): number =>
     best ? (calOk && mmPerPx != null ? (best.boundaries[i + 1] - best.boundaries[i]) * mmPerPx : best.mm[i]) : NaN;
+  // Left against right, reported and never gated. The published data (Cao 2023, 100 Han adults with normal occlusion,
+  // intraoral scans) puts the largest homologous anterior difference at 0.11 mm, but no study reports the standard
+  // deviation of a within-mouth left-minus-right difference, so no paper says how far apart one person's two centrals may
+  // legitimately be. Per-side SDs are 0.52 to 1.14 mm and published photo repeatability is about 0.5 mm, so a difference
+  // under about 1 mm is ordinary anatomy and cannot be separated from our own error. Above that the page asks for a look
+  // at the patient; it does not call the patient asymmetric and it never refuses an arrangement for symmetry.
+  const symmetryPairs = best
+    ? ([[2, 3, "central"], [1, 4, "lateral"], [0, 5, "canine"]] as const)
+        .map(([a, b, name]) => {
+          const wa = widthMmAt(a);
+          const wb = widthMmAt(b);
+          return Number.isFinite(wa) && Number.isFinite(wb) ? { name, wa, wb, diff: Math.abs(wa - wb) } : null;
+        })
+        .filter((row): row is { name: "central" | "lateral" | "canine"; wa: number; wb: number; diff: number } => row !== null)
+    : [];
   const heights = best
     ? best.mm.map((mm, i) => {
         const cls = ROW_CLASS[i] as Parameters<typeof measuredCrownHeight>[0]["toothClass"];
@@ -1197,6 +1212,26 @@ function FramePanel({
             resolve {Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm (twice its {DETECT_STEP_PX} px contact
             grid), so a deviation smaller than that is this picture&apos;s noise rather than the mouth&apos;s shape.
           </p>
+          {symmetryPairs.length ? (
+            <div className="mt-2">
+              <p className="text-sm font-semibold text-white/90">Left against right</p>
+              <ul className="mt-1 text-sm text-white/70">
+                {symmetryPairs.map((row) => (
+                  <li key={row.name}>
+                    {row.name === "central" ? "Centrals" : row.name === "lateral" ? "Laterals" : "Canines"}: L{" "}
+                    {row.wa.toFixed(2)} mm, R {row.wb.toFixed(2)} mm, {row.diff.toFixed(2)} mm apart
+                    {row.diff > 1 ? " · check this" : ""}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-sm text-white/60">
+                A left-right difference under about 1 mm is ordinary anatomy and cannot be separated from this
+                method&apos;s own error; above about 1 mm it is worth looking at on the patient. It is a difference to
+                check, not a finding of asymmetry: no published study reports how far apart one person&apos;s two
+                homologous teeth may legitimately be.
+              </p>
+            </div>
+          ) : null}
           <div className="mt-2 rounded border border-white/15 p-2">
             <label className="flex flex-wrap items-center gap-2 text-xs text-white/70">
               Central incisor width in mm (caliper, optional)
