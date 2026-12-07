@@ -2126,3 +2126,26 @@ Conclusion recorded for the next attempt: the two published ratio bands are a po
 arch test - canine narrower than its lateral, laterals between canine and central, centrals widest and close to equal,
 the two sides agreeing - is not in the search, and adding it is a new rule, not a conversion. And boundary placement is a
 separate defect: until the fit lands near the crowns, changing the profile only relocates the error.
+
+## Central-anchored six, first measurement (2026-12-07)
+
+Prototype in `client/src/lib/centralAnchor.ts`, runner `script/anchor-six.ts`. k comes from the two centrals against the
+paper's 8.13 mm frontal central mean; each side's lateral is predicted at 0.72 of its own central and its canine at 0.80
+of that lateral; a detection is accepted for an outer tooth only inside a two-SD window around the prediction. Every
+tooth reports measured or predicted.
+
+| frame | centrals px | k | centrals mm | outer found | inside spread | arch |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20261207_060817-6bb20e31.jpg | 298 (0.90), 306 (0.93) | 37.15 | 8.02, 8.24 | 4 of 4 | 3 | yes |
+| 20261206_045504-33e2ed72.jpg | 178 (0.70), 210 (0.83) | 23.86 | 7.46, 8.80 | 2 of 4 | 0 | NO: centrals 18 per cent apart |
+| clinical-sample-082d25af.png | 221 (0.87), 223 (0.92) | 27.31 | 8.09, 8.17 | 3 of 4 | 0 | NO: canine R 5.82 wider than lateral R 3.41 |
+| smile3_annotated-067fb4df.jpg | 214 (0.71), 231 (0.77) | 27.37 | 7.82, 8.44 | 2 of 4 | 2 | yes |
+| 20261207_053751-915883e4.jpg | 315 (0.90), 332 (0.93) | 39.79 | 7.92, 8.34 | 3 of 4 | 2 | yes |
+
+new1 draws 4.82, 6.46, 8.02, 8.24, 5.49, 4.28 mm with boundaries 518, 689, 919, 1212, 1507, 1709 to 697, 929, 1217,
+1518, 1711, 1868 - the model's crown edges exactly.
+
+Two findings that must travel with this. Of the 14 outer crowns the model actually found, 7 sit outside the paper's own
+spread: either the masks are biased at the outer crowns or these mouths are not the population mean, and this run cannot
+tell those apart. And the left canine was not found on three of five frames, so on those frames that number is a
+prediction and must be labelled one.
