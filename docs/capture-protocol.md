@@ -72,3 +72,10 @@ This is written before the set is shot, so it cannot be moved afterwards. Adopte
 
 No new signal. No new threshold. No change to the gate. The point of the set is to test whether the measurement conditions
 were the limit, and that question is only answerable if nothing else moves at the same time.
+
+## Landmark, v1 (7 Dec 2026)
+
+Every frame captured under this protocol is marked to landmark v1: the incisal embrasure apex - the lowest point of the V in the
+incisal edge profile between two adjacent crowns. Full definition, tie-breaks and the not-visible flag are in
+docs/open-items.md; the shot card carries only the reminder. The version ID and date go on every frame's output and on every
+score. This does not change after marking starts.
