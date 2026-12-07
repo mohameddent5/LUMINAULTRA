@@ -492,6 +492,11 @@ function FramePanel({
   const unionCrown = clampCrownRows.length
     ? { low: Math.min(...clampCrownRows.map((r) => r.low!)), high: Math.max(...clampCrownRows.map((r) => r.high!)) }
     : { low: 5.7, high: 11.9 };
+  // One width per tooth, on one scale. When the caliper is set, that is the interval in pixels times the caliper's own
+  // scale; the fit's scale is only used when there is no caliper at all. A table that printed its widths at the fit's
+  // scale and its heights at the caliper's would be two measurements wearing one column heading.
+  const widthMmAt = (i: number): number =>
+    best ? (calOk && mmPerPx != null ? (best.boundaries[i + 1] - best.boundaries[i]) * mmPerPx : best.mm[i]) : NaN;
   const heights = best
     ? best.mm.map((mm, i) => {
         const cls = ROW_CLASS[i] as Parameters<typeof measuredCrownHeight>[0]["toothClass"];
@@ -519,7 +524,7 @@ function FramePanel({
         });
         const band = paperBandFor(cls);
         const paperRatio = (band.low + band.high) / 2;
-        const paperH = paperRatio > 0 ? mm / paperRatio : null;
+        const paperH = paperRatio > 0 ? (Number.isFinite(widthMmAt(i)) ? widthMmAt(i) / paperRatio : null) : null;
         // A height is printed only when the vertical read is one crown. The enamel band is read from the top of the
         // enamel to the bottom of it in the tooth's own columns, and on a smile frame that span crosses both arches:
         // 20 mm on the sample frame, which is two crowns and not a measurement of either. The paper band is the gate -
@@ -1054,7 +1059,7 @@ function FramePanel({
           </div>
           <p className="mt-2 text-xs leading-relaxed text-white/60">
             {crownScale != null
-              ? `Scale from your caliper width (${calMm} mm, on the widest complete crown, ${crownWidest} px).`
+              ? `Scale from your caliper width (${calMm} mm, on position ${(calPick ?? 0) + 1}, ${Math.round(calToothIv?.widthPx ?? 0)} px).`
               : "No scale on this frame: there is no six-tooth fit to take one from, so enter the central incisor's width in millimetres and the heights print."}{" "}
             {crownRows.some((r) => !r.complete)
               ? "A crown cut by the frame edge has no width on this frame, so only its height is given. "
@@ -1172,9 +1177,27 @@ function FramePanel({
               />
               <span className="text-white/45">
                 {calOk
-                  ? `Widths and heights use your ${calMm} mm as the scale, on the widest measured interval.`
-                  : "Empty: with no caliper, a millimetre prints only when the six-tooth fit identified six teeth, and then at its own scale."}
+                  ? `Widths and heights use your ${calMm} mm as the scale, on position ${(calPickSix ?? 0) + 1}${calTooth == null ? " (the default: a central incisor - change it below if you measured a different tooth)" : ""}. The tooth you name reproduces by construction, so read the other five as the measurements.`
+                  : "Empty: with no caliper, a millimetre prints only when the six-tooth fit identified six teeth, and then at its own scale, which is a fitted scale and not an independent one."}
               </span>
+              {calOk && widthPxOf.length ? (
+                <span className="flex flex-wrap items-center gap-1">
+                  <span className="text-white/45">I measured</span>
+                  {widthPxOf.map((_, i) => (
+                    <button
+                      key={`sixcal-${i}`}
+                      type="button"
+                      onClick={() => setCalTooth(i)}
+                      className={
+                        "rounded px-1.5 py-0.5 text-xs " +
+                        (calPickSix === i ? "bg-white/25 text-white" : "bg-white/10 text-white/70")
+                      }
+                    >
+                      position {i + 1}
+                    </button>
+                  ))}
+                </span>
+              ) : null}
             </label>
             {widthsUntrusted ? (
               <p className="mt-1 text-xs text-amber-300/90">
@@ -1204,21 +1227,24 @@ function FramePanel({
             <tbody>
               {best.mm.map((mm, i) => {
                 const lb = lower[i];
-                const margin = marginMm(SIX[i], mm);
                 const pxw = best.boundaries[i + 1] - best.boundaries[i];
+                const wPrint = mmPerPx != null ? widthMmAt(i) : widthsUntrusted ? null : mm;
+                const margin = marginMm(SIX[i], wPrint ?? mm);
                 return (
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
                     <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">
                       {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
-                      {widthsUntrusted ? (
-                        mmPerPx != null ? (
-                          <span>{(pxw * mmPerPx).toFixed(2)}</span>
+                      {wPrint != null ? (
+                        unknownIdx.includes(i) && !widthsUntrusted ? (
+                          <span className="text-white/40">unknown</span>
                         ) : (
-                          <span className="text-amber-300/90">refused</span>
+                          <span>{wPrint.toFixed(2)}</span>
                         )
-                      ) : unknownIdx.includes(i) ? <span className="text-white/40">unknown</span> : mm.toFixed(2)}
+                      ) : (
+                        <span className="text-amber-300/90">refused</span>
+                      )}
                       {lb && !widthsUntrusted && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
                       {spread && spread.n && spread.min[i] !== undefined && !widthsUntrusted && !unknownIdx.includes(i) ? (
                         <span className="block text-xs text-white/45">
@@ -1270,9 +1296,10 @@ function FramePanel({
           <div className="mt-2 md:hidden">
             {best.mm.map((mm, i) => {
               const lb = lower[i];
-              const margin = marginMm(SIX[i], mm);
               const h = heights[i];
               const pxw = best.boundaries[i + 1] - best.boundaries[i];
+              const wPrint = mmPerPx != null ? widthMmAt(i) : widthsUntrusted ? null : mm;
+              const margin = marginMm(SIX[i], wPrint ?? mm);
               return (
                 <div key={`card-${SIX[i]}-${i}`} className="border-b border-white/10 py-2">
                   <div className="flex items-baseline justify-between gap-2">
@@ -1280,16 +1307,14 @@ function FramePanel({
                       {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
                     </span>
                     <span className="text-sm tabular-nums">
-                      {widthsUntrusted ? (
-                        mmPerPx != null ? (
-                          <span>{`${(pxw * mmPerPx).toFixed(2)} mm`}</span>
+                      {wPrint != null ? (
+                        unknownIdx.includes(i) && !widthsUntrusted ? (
+                          <span className="text-white/40">unknown</span>
                         ) : (
-                          <span className="text-amber-300/90">width refused</span>
+                          `${wPrint.toFixed(2)} mm`
                         )
-                      ) : unknownIdx.includes(i) ? (
-                        <span className="text-white/40">unknown</span>
                       ) : (
-                        `${mm.toFixed(2)} mm`
+                        <span className="text-amber-300/90">width refused</span>
                       )}
                       {lb && !widthsUntrusted && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
                     </span>
