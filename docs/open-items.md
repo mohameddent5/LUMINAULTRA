@@ -3054,3 +3054,23 @@ check before it is called done.
 3. Tooth labels are positional, and the bands overlap, so a lateral/canine swap passes silently.
 4. There is no place for the dentist to supply the midline or the tooth count, which is the one input the assisted version
    needs. Until that exists the assisted path cannot be labelled assisted.
+
+
+## The residual plotted on out1: the model class is wrong, not the fit
+
+The residual was rendered on the frame (trace in cyan, trace plus residual at x3 in magenta, drawn contacts in yellow;
+/downloads/out1-residual.png) and read. Range -18.3 to +9.8 px on a 106 px pitch.
+
+It is not a periodic band spread across the frame. It is localised: deep negative dips at three drawn contacts (about -9 px at
+column 372, -10 px at 464, -18 px at 770) and one large positive lobe from 780 to 830, the canine step on the right. Between
+contacts it sits within a few pixels; the long stretch from 550 to 690 is a slow drift of +4 to +8, not oscillation.
+
+So the band power is concentrated where the teeth are not alike - at individual contacts, where embrasure depth differs tooth
+to tooth, and at the canine, where the edge steps up. A single periodic chirp with one growth term has no per-contact depth
+term and no per-tooth step, so it cannot represent that, and the synthetic control confirms the model's own flexibility cannot
+manufacture it (2 to 3 per cent against 38.6 on the frame).
+
+Conclusion, stated plainly: the model class is wrong, not the fit. The fix is a model allowing per-contact depth and per-tooth
+edge height steps, not a better chirp, a longer window or a smoother trace.
+
+The two lists freeze to the owner's contents; anything not named by him sits in a third section marked as an addition.
