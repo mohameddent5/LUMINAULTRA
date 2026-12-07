@@ -3311,6 +3311,11 @@ design and returns a document, and nothing measured is read back from it.
 - The gates are written as unknown, so the studio document is refused by the scorer until the trace-validity gate is actually
   evaluated. The producer label stays `contact-min-gap`, so the definition mismatch travels with the number in the product path
   as well.
+- NOT YET EXERCISED IN THE RUNNING APP: the page sits behind sign-in and the API server is not running here, so the
+  click-through that actually produces the file (build the report, download the picture, receive the JSON) has not been done.
+  What is verified is that the line compiles in the real client build, that the serialisation function is unit-tested (it does
+  not modify the design, its key set is fixed, no identifier field exists), and that the measured numbers on out1 are
+  byte-identical before and after. The click-through is owed before the shoot, and it is not a reason to hold the shoot.
 - Unchanged numbers, checked rather than asserted: out1 exported through the app's own path before the studio change and after
   it gave the same 5 contacts at the same 114.0 px pitch, with identical contact rows and pitch value (the contacts+pitch
   projection hashes the same both times).
