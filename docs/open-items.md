@@ -3199,15 +3199,27 @@ interquartile range reported rather than a single figure:
 
 The table decides what the target means. It does not decide whether any model passes, and no model result enters it.
 
-### One definition of the landmark
+### The landmark: NOT YET DEFINED, pending the owner's choice
 
-"Contact" means the APEX OF THE EMBRASURE: the most coronal point at which the outlines of two adjacent crowns meet, marked
-once per contact, at a fixed zoom, on a frame with no model output visible.
+The first version of this paragraph merged two different landmarks into one sentence - "the apex of the embrasure: the most
+coronal point where the outlines of two adjacent crowns meet". Those are not the same thing and the sentence is withdrawn. The
+two candidates, stated separately:
 
-What the current derivation computes, side by side, because it is a different thing: the drawn contacts used in every number
-reported today are the horizontal midpoints between adjacent crown boxes, taken from the app's outlines at a single row. That
-is the centre of the gap between two boxes, not the apex of the embrasure. So part of the 16 to 72 per cent is a definition
-mismatch rather than a localisation error, and the blind re-draw is the first measurement that can separate the two.
+  THE CONTACT POINT is where two adjacent crowns touch. On a maxillary tooth that is further GINGIVALLY.
+  THE INCISAL EMBRASURE APEX is the deepest point of the V notch where the incisal edge dips between two teeth. That is
+  further INCISALLY.
+
+They are different points on different parts of the tooth, and a marker told to find one while thinking of the other will
+produce scatter that is definitional, not measurement. The owner is being asked to choose; nothing is marked until he does, and
+the choice is not made here.
+
+When he answers, the definition is written in four parts and no looser: the landmark name; what it is anatomically; how it is
+located on the image; and one sentence on what would count as marking it wrongly.
+
+What the current derivation computes, beside whichever landmark is chosen: the horizontal midpoint between adjacent crown boxes
+at a single row, taken from the app's outlines. That is NEITHER of the two candidates. It is the centre of the gap between two
+boxes, so the mismatch is a third source of error, alongside the marker's own scatter and the model's error, and the blind
+re-draw is the only measurement that can separate the three.
 
 ### Shoot plan, staged so it can start without waiting on paperwork
 
