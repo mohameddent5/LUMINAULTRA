@@ -31,11 +31,14 @@ the chips all read, and any disagreement between surfaces refuses the case inste
 `face3b` and `face2` have both been through the app, so a hand label on either is anchored on outlines we have already seen.
 They stay as later frames with "had seen traced outlines: yes" in their provenance. They are not the noise bar.
 
-## f687dfecca is not a frame
+## f687dfecca and out1 are one frame
 
-It is the app's case id: `studio.tsx:1333-1334` sets it to the first ten hex digits of sha256 over the PNG encoding of the app's
-working canvas. It can never match any file's pixel hash, and every out1 artefact from 2026-12-07 carries it because out1 was
-the only frame loaded in those runs. The fixture set is therefore two frames, not three.
+f687dfecca is the app's case id: `studio.tsx:1333-1334` sets it to the first ten hex digits of sha256 over the PNG encoding of
+the app's working canvas, so it can never match any file's pixel hash. Reproducing the case from out1 returns the same id, and
+the app stores no upload: what the patient archive holds is a 480x169 thumbnail of the cropped working canvas. That thumbnail
+correlates with out1's crop at 0.9951 (aHash distance 7 of 64) and carries the same six ink outlines on the same teeth. So
+**out1 and f687dfecca are recorded as one frame**, with the caveat that the comparison is a thumbnail against the original
+because no full-resolution upload exists. The fixture set is two frames, not three.
 
 ## The ink on out1, and its provenance
 

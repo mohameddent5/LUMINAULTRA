@@ -46,14 +46,18 @@ Nothing here is closed by omission. Each line names what would close it.
 | Item | State | What closes it |
 | --- | --- | --- |
 | The design fit is stored from the app's own button | Normal-session path by code, not driven end to end | A run that clicks Design tab, Proposed, "Fitted to each tooth" and reads the key back |
-| Is f687dfecca the same photo as out1 | Open. Closed on inference earlier and re-opened: inference is not measurement | The stored upload for f687dfecca, hashed on decoded pixels against out1's `435d6805d5ba9814`. If it comes back "same photo", the fixture note records out1 and f687dfecca as one frame |
 | Placement cause on out1 (slot-based naming) | Likely, not proven. The per-tooth offsets rule out a single shift and a single scale, which is not the same as explaining the frame | Someone showing why the lateral got no box of its own. Nothing is tuned to the guess meanwhile |
-| Calibrate mm control | **Driven at 202c0a3, and one row leaks: proven, not fixed.** On `20261207_134811` (2544x3392), after a 9.5 mm caliper, the per-tooth table reads 12, 21, 22 and 23 "not verified" while "Gum show at this smile" prints 1.8 mm tagged (ok) and "calibrated on the entered central width", off a central box that is not verified. The cant row and the incisal-edge fit withhold and name the refused teeth on the same frame. `out1` and `clinical-sample.png` have no whole face and mount no millimetre row, so neither can exercise the rule | The fix to that row under the three ruler rules, then the same run showing the row withheld and naming 21 |
-| Saved-data export: no UI route found, reachability unknown | Not driven. `save-reading-data` is in `studio.tsx` but is not rendered by the flow, so there is no route a dentist can reach from the screen | Either a reachable route found and the replay driven, or the control confirmed absent from the build, in which case the replay is a code-only risk: lower priority, still recorded |
+| Calibrate mm control | **Driven, and one row leaks: proven, not fixed.** Both routes are reachable: the "Calibrate mm (optional)" block on the report step (`cal-mm`) and the ruler under More on the last studio step (`more-actions`). The audit has driven both. **Driven at 202c0a3, and one row leaks: proven, not fixed.** On `20261207_134811` (2544x3392), after a 9.5 mm caliper, the per-tooth table reads 12, 21, 22 and 23 "not verified" while "Gum show at this smile" prints 1.8 mm tagged (ok) and "calibrated on the entered central width", off a central box that is not verified. The cant row and the incisal-edge fit withhold and name the refused teeth on the same frame. `out1` and `clinical-sample.png` have no whole face and mount no millimetre row, so neither can exercise the rule | The fix to that row under the three ruler rules, then the same run showing the row withheld and naming 21 |
+| Saved-data export: reachable at the last step under More | Reachable, and the control driven by the audit (`save-reading-data`, under More on the last studio step). The replay itself is not driven by me: no save, reload and refusal-set comparison has been run | The replay run: save with 22 and 23 refused, reload under a changed build, the loaded file asserted by its build stamp before anything is read out of it, refusal set identical |
 | A fresh frame for the noise bar | Pending, with the sourcing agent | A frame of a different case, never through the app, six anteriors, with its licence and source |
 | Placement mechanism on out1 | Likely, not proven | An explanation of why the lateral got no box of its own; nothing is tuned to the guess meanwhile |
 
 Closed, with the reason recorded rather than dropped:
+
+- **"Is f687dfecca the same photo as out1"**: closed as **one frame**. The app stores no upload, only a 480x169 thumbnail of
+  the cropped working canvas; that thumbnail correlates with out1's crop at 0.9951 (aHash 7 of 64) with the same six ink
+  outlines on the same teeth, and reproducing the case from out1 returns the same id. The caveat travels with it: thumbnail
+  against original, because no full-resolution upload exists.
 
 - **"The SVG export is dead code"**: closed as a false alarm. The export is a button on the design step
   (`ProposedDesign.tsx:147`, "Save outline (SVG)") and it withholds refused teeth; the wrong surface was scanned, the report

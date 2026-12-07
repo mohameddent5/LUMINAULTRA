@@ -150,8 +150,9 @@ these three rules exist:
 
 **Where the exposure is, driven at 202c0a3: one row, not two.** The live control is not a ruler modal. On the report step the
 "Calibrate mm (optional)" details block holds `cal-mm` and `cal-state`, and a caliper width entered there is what puts a scale
-into every later row. `ruler-open` and `save-reading-data` are in `studio.tsx` but are not rendered by the flow, so no route to
-them exists on this build's screen. The test ran on four frames. `out1` (1280x824) and `clinical-sample.png` (1572x735) have no
+into every later row. `ruler-open` and `save-reading-data` are on the last studio step under More (`more-actions`), not on the
+design step, so they are reachable but were not the surface this run drove; the audit has driven both. The caliper block on the
+report step is a second, independent route to the same scale. The test ran on four frames. `out1` (1280x824) and `clinical-sample.png` (1572x735) have no
 whole face, so they mount no millimetre row at all: the facial rows read "n/a, no whole face in the frame" and the millimetre
 rows do not exist. Neither frame can exercise these rules, and out1 cannot carry an mm result of any kind.
 `20261207_161929` (a face frame) mounts eleven rows and prints millimetres on two of them, but nothing on that frame is refused,
