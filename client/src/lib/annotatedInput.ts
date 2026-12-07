@@ -31,12 +31,14 @@
  *   out1, annotated export, 1280x824                          2,058 ink in 2 pieces
  *   clinical-sample.png, clean plate, 1572x735 -> 1280x598         0 ink, 0 pieces
  *   image-f0805b96 / 3b8772ff / 27fdc893, clean, 960x1280           0 ink, 0 pieces
- *   20261207_161929, a photograph with no drawn outlines          2,702 ink in 2 pieces
+ *   20261207_161929, AN ANNOTATED frame (six coloured outlines)  2,702 ink in 2 pieces
  * Native, no cap, same decoder: 134811 13,598 in 4 pieces, out1 2,058 in 2, 161929 19,064 in 0.
  *
  * THE RULE AS WRITTEN CANNOT FIRE ON ANY FRAME IN HAND, and that is recorded rather than papered over. The stroke half reads 2 or
  * 4 and never 25, so `flagged` is false everywhere, including on the annotated export the guard was written for. The count alone
- * cannot carry it either: the photograph 20261207_161929 reads 19,064 native, higher than either inked frame. The 1,500 px / 25
+ * cannot carry it either, and the point once made here was wrong: 161929 is not a clean photograph, it carries six coloured
+ * outlines drawn on the teeth in colours this guard never counted, so every frame in hand above zero ink is inked or annotated
+ * and NO clean frame carries a non-trivial ink load. There is no separation on this measure to find. The 1,500 px / 25
  * strokes cut-off is struck as a working rule. v3 (his plan) measures the dentition region, logs the count before and after the
  * resize, and tests thin closed constant-width strokes, so the shape carries the discrimination instead of the count.
  *
