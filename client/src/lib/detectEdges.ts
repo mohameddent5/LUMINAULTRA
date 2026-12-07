@@ -1058,7 +1058,7 @@ function fullResRunEdges(
     // width over height in the papers; inverted here because the bound is on the height
     return { lo: 1 / wHi, hi: 1 / wLo, maxH: POSITION_MM[i].maxH, meanW: POSITION_MM[i].meanW };
   };
-  return teeth.map((t, tIdx) => {
+  const edgesOf = (t: { x0: number; x1: number }, tIdx: number, loR: number, hiR: number): { y0: number; y1: number } => {
     const xa = Math.max(0, Math.round(t.x0));
     const xb = Math.min(width - 1, Math.round(t.x1));
     const win = positionWindow(tIdx);
@@ -1086,7 +1086,7 @@ function fullResRunEdges(
       let bestRow = -1;
       let bestVal = Infinity;
       const nX = Math.max(1, Math.ceil((xb - xa + 1) / 2));
-      for (let y = lo; y <= hi; y++) {
+      for (let y = loR; y <= hiR; y++) {
         let sum = 0;
         for (let x = xa; x <= xb; x += 2) sum += lum[y * width + x];
         const v = sum / nX;
@@ -1099,7 +1099,7 @@ function fullResRunEdges(
       let bestStart = -1;
       let bestEnd = -1;
       let bestLen = 0;
-      for (let y = lo; y <= hi; y++) {
+      for (let y = loR; y <= hiR; y++) {
         const i = y * width + x;
         const on = pink[i] <= tP && lum[i] > 0.02 && lum[i] > tL;
         if (on && start < 0) start = y;
@@ -1125,7 +1125,7 @@ function fullResRunEdges(
         // lower band, so it carries no constant that is not the photograph's.
         let gum = NaN;
         const gumPink = (gumCut || tP) * 0.8;
-        for (let y = Math.max(lo, bestStart); y <= hi; y++) {
+        for (let y = Math.max(loR, bestStart); y <= hiR; y++) {
           const j = y * width + x;
           if (pink[j] > gumPink && lum[j] > 0.12) { gum = y; break; }
         }
@@ -1156,8 +1156,31 @@ function fullResRunEdges(
     tops.sort((a, b) => a - b);
     bots.sort((a, b) => a - b);
     return { y0: tops[Math.floor(tops.length / 2)], y1: bots[Math.floor(bots.length / 2)] };
-  });
+  };
+
+  // The search is constrained to the row's own arch band, and the band is the row's own distribution rather than a
+  // constant: the first read gives the crown ends, and the band is their median widened by their own median absolute
+  // deviation. A tooth is then re-read inside that band, so a shadowed crown is looked for where its own row is, and it
+  // refuses only when nothing in the band fits its columns. That is what "these six are not one arch" means, and it
+  // carries no number that is not the row's own.
+  const first = teeth.map((t, i) => edgesOf(t, i, lo, hi));
+  const okFirst = first.filter((r) => Number.isFinite(r.y0) && Number.isFinite(r.y1) && r.y1 > r.y0);
+  if (okFirst.length < 3) return first;
+  const medianOf = (v: number[]): number => {
+    const a = [...v].sort((x, y) => x - y);
+    return a[Math.floor(a.length / 2)];
+  };
+  const madOf = (v: number[], m: number): number => medianOf(v.map((x) => Math.abs(x - m)));
+  const m0 = medianOf(okFirst.map((r) => r.y0));
+  const m1 = medianOf(okFirst.map((r) => r.y1));
+  const hMed = medianOf(okFirst.map((r) => r.y1 - r.y0));
+  const pad0 = Math.max(3 * madOf(okFirst.map((r) => r.y0), m0), hMed * 0.1);
+  const pad1 = Math.max(3 * madOf(okFirst.map((r) => r.y1), m1), hMed * 0.1);
+  const rowLo = Math.max(lo, Math.round(m0 - pad0));
+  const rowHi = Math.min(hi, Math.round(m1 + pad1));
+  return teeth.map((t, i) => edgesOf(t, i, rowLo, rowHi));
 }
+
 
 /**
  * How much of a crown's own height a candidate boundary is darker than the surfaces either side of it.
