@@ -3178,3 +3178,52 @@ What that means for the repeatability question, and the options as they stand:
   needs checking frame by frame before promising it.
 - Masking or inpainting the outlines is rejected: it would alter the edge being marked, and the result would measure the
   inpainting.
+
+
+## Pre-registration for the blind re-draw: decision table, landmark definition, provenance
+
+All of this is written before anyone marks anything. If the meaning of the number is set after seeing it, the pre-registration
+is broken.
+
+### Decision table, fixed now
+
+His own scatter between two passes, measured per contact in pixels and in per cent of pitch, with the median and the
+interquartile range reported rather than a single figure:
+
+  scatter below 5 per cent of pitch      the 6 per cent localisation target stands unchanged
+  scatter between 5 and 8 per cent       the target is revised to sit above the measured scatter, and the revised figure is
+                                         set from the scatter, not from what any model achieves
+  scatter above 8 per cent               localisation is judged against a different ground truth: a single annotator cannot
+                                         supply a target that tight, and the comparison moves to a definition-level question
+                                         (does the model place the same landmark the dentist places) rather than a precision one
+
+The table decides what the target means. It does not decide whether any model passes, and no model result enters it.
+
+### One definition of the landmark
+
+"Contact" means the APEX OF THE EMBRASURE: the most coronal point at which the outlines of two adjacent crowns meet, marked
+once per contact, at a fixed zoom, on a frame with no model output visible.
+
+What the current derivation computes, side by side, because it is a different thing: the drawn contacts used in every number
+reported today are the horizontal midpoints between adjacent crown boxes, taken from the app's outlines at a single row. That
+is the centre of the gap between two boxes, not the apex of the embrasure. So part of the 16 to 72 per cent is a definition
+mismatch rather than a localisation error, and the blind re-draw is the first measurement that can separate the two.
+
+### Shoot plan, staged so it can start without waiting on paperwork
+
+Ten frames on volunteers first - colleagues, friends, himself - who consent easily, with the cross-polarised setup tested on
+the same day. Patient cases only once the protocol is proven: written consent, metadata stripped, frames labelled by ID only,
+never by name.
+
+### Pipeline freeze and provenance
+
+Before the shoot, record the commit hash and the configuration used. The held-out half goes into a folder the code cannot read
+until the final count. Every number produced after the freeze carries three things: the frame it came from, the commit it was
+computed at, and an overlay-checked flag. Numbers without those three are not reported. Today's retractions all came from
+numbers with no provenance, and this is the mechanism that stops that repeating.
+
+### Second marker, optional
+
+If a second dentist is available, ten minutes on the same two blind frames. His own two passes measure his consistency; a
+second person measures whether the ground truth is real. It matters more now that the contacts are derived from the segmenter,
+because the question of what the ground truth is has stopped being theoretical.
