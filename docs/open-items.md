@@ -2999,3 +2999,58 @@ absorb, and the synthetic says that is not the fit being flexible.
 This contradicts the reading sent at 4:27, which called the long-wavelength misfit the fit's own flexibility. Both readings
 agree the height SNRs are provisional; they disagree about whether the model is failing. The control is the one that tested
 it, and it says the structure is real and unexplained.
+
+
+## Working rule: a control before a verdict
+
+Five corrections in one hour all had the same shape: a statistic was read before a matched control existed to say what that
+statistic looks like when the model is right. The band-power control took minutes to build and would have prevented all five.
+So: no verdict from a single lag, a single threshold or a single frame. Every statement about the model carries the statistic,
+its stability band, and what a matched synthetic says the statistic should be. Without all three the output is "not
+established", which is a legitimate and frequent result.
+
+## Proposed replacement for the adequacy rule - WRITTEN, NOT RUN, awaiting a ruling
+
+What is wrong with the current rule: it compares noise measured at w/2 against noise at w, where noise is the scatter left
+after a median filter of that width. Both widths are smaller than the scale of the structure the trace actually carries - the
+embrasure spacing is about one pitch, so a quarter-pitch filter sits inside the feature it is meant to separate - so the rule
+reports structure as noise and fails a frame for having signal in it.
+
+What the replacement measures: the residual after the chirp fit, in the frequency band where the embrasure signal lives, as a
+ratio to the residual outside that band, with the same statistic computed on a matched synthetic. Concretely, two numbers per
+frame: (1) band power fraction in 0.35 to 0.7 of a pitch, and (2) the same fraction on a synthetic chirp plus white noise at
+the frame's own residual rms, averaged over five realisations. The rule is then: a frame is admissible for an amplitude
+estimate if the observed band fraction exceeds the synthetic mean by at least three synthetic spreads. Why it cannot be fooled
+by embrasure-scale structure: it does not assume the structure is noise. It asks whether the structure is there, at the scale
+the signal lives at, and it uses the control to say how much of it a pure-noise frame would show.
+
+Predicted values, written down and NOT computed: on out1 the observed band fraction is 38.6 per cent against a synthetic 2.6
+(spread 0.5 to 4.0), so the predicted verdict is admissible by a wide margin. On face3b it is 17.1 against 2.2 (spread 1.0 to
+3.1), predicted admissible but by a much narrower margin, roughly five spreads. Both are predictions from numbers already in
+this file; neither has been produced by the proposed rule, and the rule has not been applied to any frame.
+
+## Shoot card and split rule
+
+The one-page shot card is docs/capture-protocol.md. The acceptance checks to run at the moment of shooting: pitch at least
+50 px measured on one central incisor; no enamel pixel at 255 in any channel; the incisal edge sharp at 100 per cent zoom;
+all six anterior teeth in frame with at least half a crown of margin each side; the trace-validity test passed when the frame
+is processed, with a failure meaning re-shoot rather than excuse.
+
+Split rule, fixed so it cannot be changed afterwards: frames are numbered in shooting order, and the frame index decides the
+split - even indices go to development, odd to held-out - before any frame is looked at or processed. The held-out half is not
+opened, not measured and not used to choose anything until the final count. A frame that fails the acceptance checks at
+shooting is discarded at shooting and does not enter either half; a frame that fails a pipeline gate later stays in its half
+and is reported as refused. out1 is a development frame and can never count toward a held-out result.
+
+## What stands between the app and the assisted version, smallest first
+
+Read from the code and from today's frames, not from the roadmap. This list is a starting point, and each item needs its own
+check before it is called done.
+
+1. The masks do not meet at the contacts. Every mask stops short of its neighbour, so the five contacts are gaps rather than
+   shared edges and every width is short at both ends. If the check reads contacts from masks, it reads them from gaps.
+2. Millimetres are an assumption, not a measurement: the central incisor is taken as 8.5 mm. Without a labelled scale marker
+   nothing in the app can print a millimetre honestly.
+3. Tooth labels are positional, and the bands overlap, so a lateral/canine swap passes silently.
+4. There is no place for the dentist to supply the midline or the tooth count, which is the one input the assisted version
+   needs. Until that exists the assisted path cannot be labelled assisted.
