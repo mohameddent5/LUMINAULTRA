@@ -19,7 +19,7 @@ const ORDER = ["canine", "lateral", "central", "central", "lateral", "canine"];
 const COLS = ["255,80,80", "80,200,120", "80,140,255", "255,200,60", "200,100,255", "60,220,220"];
 
 function loadRGB(file, sw, sh) {
-  return execSync(`python3 -c "from PIL import Image;import sys;im=Image.open(sys.argv[1]).convert('RGB').resize((int(sys.argv[2]),int(sys.argv[3])),Image.BILINEAR);sys.stdout.buffer.write(im.tobytes())" "${file}" ${sw} ${sh}`, { maxBuffer: 1 << 28 });
+  return execSync(`python3 -c "from PIL import Image,ImageOps;import sys;im=ImageOps.exif_transpose(Image.open(sys.argv[1])).convert('RGB').resize((int(sys.argv[2]),int(sys.argv[3])),Image.BILINEAR);sys.stdout.buffer.write(im.tobytes())" "${file}" ${sw} ${sh}`, { maxBuffer: 1 << 28 });
 }
 
 const summary = {};

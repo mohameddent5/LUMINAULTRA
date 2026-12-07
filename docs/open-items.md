@@ -2244,3 +2244,61 @@ on leak, which is why the two numbers have to be read together.
 Pictures: /downloads/modeC-image-0a130fe9.png, -image-e4b937c3.png, -image-1becae63.png (960x1280), mode C masks with
 the box prompt dashed, the three negatives as crosses and his stroke box in white.
 
+## The end-to-end chain, and what blocks it (2026-12-07)
+
+The chain Main specified: find the two centrals with the page's own detector and no marks, predict the four outer teeth
+from them, prompt all six with mode C (box plus three negatives), measure the six masks, score against the annotated
+boundaries. Runner script/anchor-chain.mjs, detector probe script/probe-detect.mjs.
+
+Step 1 does not hold. The page's detector does not name teeth: it returns 12 to 15 candidate contact intervals and no
+six of its own (`six` is empty); the width search then chooses seven. Run live today, with no strokes on the frame:
+
+| frame | the page's chosen six | central pair it implies | against the truth |
+| --- | --- | --- | --- |
+| 20261207_060817 (new1) | 336, 630, 882, 1150, 1478, 1746, 2064 | 268 px and 328 px wide, d 298 px, midline 1165 | true d 294.5 px (-1.2 per cent), true midline 1220.8, so 55 px (1.5 mm) left |
+| image-0a130fe9 | none, the search refused | - | - |
+| image-e4b937c3 | none, the search refused | - | - |
+| image-1becae63 | 262, 370, 450, 554, 666, 746, 834 | d 108 px, midline 556 | his stroke centrals are 127.96 px apart on that frame, midline 532.4, so d 16 per cent low and 24 px right |
+| image-b073d815 (his outlines) | none, the search refused | - | - |
+
+So on 5 frames the chain starts on 2, and on those the central pair is 1 to 16 per cent wrong in distance and 24 to 55 px
+wrong in position. Three refusals. The page's detector also reads the crown row on new1 as 2148 px tall (y 268 to 2416),
+so its vertical read is unusable there and the chain's vertical anchor had to come from the enamel run in each predicted
+column, from the page's own quarter-resolution enamel mask.
+
+Arms, run on new1 with the annotated central pair as a labelled diagnostic (his marks and the annotation are not in the
+pipeline; this substitutes the annotation for step 1 only, to separate the geometry question from the detection one).
+Per-boundary error against 518, 697, 929, 1218, 1518, 1723, 1868:
+
+| arm | boundaries | error px | mean abs px (mm) |
+| --- | --- | --- | --- |
+| 1 published ratios, flat | 557, 702, 921, 1216, 1514, 1752, 1882 | +39, +5, -8, -2, -4, +29, +14 | 14.4 (0.40) |
+| 1b published x, his arch height | 537, 693, 921, 1216, 1514, 1716, 1855 | +19, -4, -8, -2, -4, -7, -13 | 8.1 (0.22) |
+| 2 his template | 550, 703, 921, 1216, 1511, 1713, 1855 | +32, +6, -8, -2, -7, -10, -13 | 11.1 (0.31) |
+
+Arm 1 flat also loses a mask outright: the right canine box sits 76 px too low because the papers give widths and no arch
+height, and the mask comes back 86 px wide (2.37 mm) on a crown that is about 180 px. With the arch height restored
+(arm 1b) that mask is 133 px. So the published width ratios transfer and the vertical rise of the arch does not come from
+the papers at all; his template is the only source of it here.
+
+Widths against his eight outlines on image-b073d815.jpg, front six (teal, red, blue, purple, pink, yellow), with the
+annotated central pair again as a diagnostic:
+
+| tooth | his outline w, cx | arm 1 mask w, cx | arm 2 mask w, cx | width error (central widths) |
+| --- | --- | --- | --- | --- |
+| teal canine L | 74, 328 | 63, 331 | 45, 340 | -0.09 / -0.24 |
+| red lateral L | 98, 412 | 90, 413 | 88, 414 | -0.07 / -0.08 |
+| blue central L | 122, 520 | 115, 520 | 115, 520 | -0.06 / -0.06 |
+| purple central R | 119, 635.5 | 108, 636 | 108, 636 | -0.09 / -0.09 |
+| pink lateral R | 79, 728.5 | 65, 730 | 65, 730 | -0.12 / -0.12 |
+| yellow canine R | 60, 792 | 58, 819 | 58, 791 | -0.02 / -0.02, centre +27 px on arm 1, -1 px on arm 2 |
+
+Two readings that matter. The masks sit inside his outlines and read 6 to 14 px narrow on every tooth, a systematic
+-0.07 of a central width; that is the mask stopping at the contact shadow rather than at the drawn outline. And the two
+arms agree on the centrals and laterals to within 2 px but diverge at the canines, which is where both the position and
+the arch height differ and where the masks are weakest: on this frame arm 1 puts the right canine 27 px right of his
+outline and arm 2 puts it 1 px right.
+
+His own canines read narrow against the published ratios (0.61 and 0.50 of a central, against 0.58 expected from
+0.72 x 0.80), so a pipeline that also reads them narrow is agreeing with the annotation, not failing.
+

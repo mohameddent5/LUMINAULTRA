@@ -23,7 +23,7 @@ const MM = { canine: 4.91, lateral: 5.91, central: 8.13 };
 const ORDER = ["canine", "lateral", "central", "central", "lateral", "canine"];
 
 function loadRGB(file, sw, sh) {
-  return execSync(`python3 -c "from PIL import Image;import sys;im=Image.open(sys.argv[1]).convert('RGB').resize((int(sys.argv[2]),int(sys.argv[3])),Image.BILINEAR);sys.stdout.buffer.write(im.tobytes())" "${file}" ${sw} ${sh}`, { maxBuffer: 1 << 28 });
+  return execSync(`python3 -c "from PIL import Image,ImageOps;import sys;im=ImageOps.exif_transpose(Image.open(sys.argv[1])).convert('RGB').resize((int(sys.argv[2]),int(sys.argv[3])),Image.BILINEAR);sys.stdout.buffer.write(im.tobytes())" "${file}" ${sw} ${sh}`, { maxBuffer: 1 << 28 });
 }
 
 const out = { frames: {} };
