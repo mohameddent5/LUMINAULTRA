@@ -2172,9 +2172,14 @@ the best frame). The smallest error on any tooth on any frame is +6.24 mm.
 Resolution is not the excuse: one map pixel is 13.25 frame px, about 0.36 mm at k 37.15. The failure is representational
 and domain.
 
-What the generator lacks, from synth.py and data.py: the arch is a circular arc of fixed radius with widths from
-TOOTH_DEF and exact contact boundaries; uniform lighting; no lip or shadow occlusion across the crowns, no specular on
+What the generator lacks, from synth.py and data.py: each tooth is a flat polygon of one colour with exact contact
+boundaries on a circular arc of fixed radius, widths from TOOTH_DEF; uniform lighting; no lip or shadow occlusion across the crowns, no specular on
 wet enamel, no cervical colour bleed, no perspective or yaw, no sensor noise, no JPEG artifacts; and the identity label
 is the generator's own instance map, so the net learned the renderer's palette and its parametric arch rather than the
-appearance of enamel. Closing that gap is domain randomisation across all of those plus supervision that is not the
-renderer's own polygons, which is a research programme and not a training run.
+appearance of enamel. The supervision point is the important one: the labels are the renderer's own instance map, so the
+net learned the renderer, not teeth. Closing that gap is domain randomisation across all of those plus supervision that
+is not the renderer's own polygons, which is a research programme and not a training run.
+
+This is the project's answer to "why not use the net we have": because on real photographs it is not a detector. It
+finds tooth-ish regions that run to the frame edge or shatter into specks, its landmark head is silent on two frames of
+three, and its best tooth on any frame is 6.24 mm wrong.

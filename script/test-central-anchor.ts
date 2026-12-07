@@ -68,5 +68,18 @@ if (brokenOut.ok) {
 
 check("no centrals means no anchor", anchorFrontSix([box("Canine", 0.9, 0, 100)]).ok === false);
 
+// A different detector's vocabulary feeds the same module without a rewrite: only the three names have to be mapped.
+const foreign = [
+  box("tooth_13", 0.8, 518, 698),
+  box("tooth_12", 0.86, 688, 929),
+  box("tooth_11", 0.9, 918, 1219),
+  box("tooth_21", 0.93, 1212, 1527),
+  box("tooth_22", 0.82, 1506, 1723),
+  box("tooth_23", 0.78, 1709, 1870),
+];
+const mapped = anchorFrontSix(foreign, { central: "tooth_11", lateral: "tooth_12", canine: "tooth_13" });
+check("another detector's class names work through the label map", mapped.ok === true, mapped.ok ? "" : mapped.reason);
+check("and the default names find nothing in that list", anchorFrontSix(foreign).ok === false);
+
 console.log(failures ? `\n${failures} failure(s)` : "\nall central-anchor tests pass");
 process.exit(failures ? 1 : 0);

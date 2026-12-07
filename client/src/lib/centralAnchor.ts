@@ -35,6 +35,20 @@ export const CANINE_TO_LATERAL = { mean: 0.8, sd: 0.13 } as const;
 /** How far from the predicted position a detection may sit and still be read as that tooth, in standard deviations. */
 export const PRIOR_WINDOW_SD = 2;
 
+/**
+ * What a detector has to hand over for this module: a class name, a confidence and a box. Nothing about the model that
+ * produced them is assumed - not its architecture, not its resolution, not its output format. The only thing that has to
+ * be agreed is vocabulary, and even that is a parameter: `labels` maps any detector's class names onto the three this
+ * module needs, so a different detector can feed it without a rewrite.
+ */
+export type AnchorLabels = { central: string; lateral: string; canine: string };
+
+export const DEFAULT_ANCHOR_LABELS: AnchorLabels = {
+  central: "Central Incisor",
+  lateral: "Lateral Incisor",
+  canine: "Canine",
+};
+
 export type AnchoredTooth = {
   /** "central" | "lateral" | "canine" */
   kind: "central" | "lateral" | "canine";
@@ -78,9 +92,9 @@ const norm = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, " ");
  * within 25 per cent. The agreement check is not anatomy, it is a guard against taking one central and a duplicate of it
  * as the pair; when no pair agrees, the two most confident centrals are used and the caller is told in the reasons.
  */
-export function pickCentrals(dets: readonly CrownBox[]): { pair: [CrownBox, CrownBox]; note: string } | null {
+export function pickCentrals(dets: readonly CrownBox[], labels: AnchorLabels = DEFAULT_ANCHOR_LABELS): { pair: [CrownBox, CrownBox]; note: string } | null {
   const centrals = dets
-    .filter((d) => norm(d.label) === norm("Central Incisor") && d.x1 > d.x0 && Number.isFinite(d.confidence))
+    .filter((d) => norm(d.label) === norm(labels.central) && d.x1 > d.x0 && Number.isFinite(d.confidence))
     .slice()
     .sort((a, b) => centre(a) - centre(b));
   if (centrals.length < 2) return null;
@@ -138,8 +152,8 @@ function measureAgainstPrior(
  * The whole chain: centrals give k, the ratios give predictions, the detections are measured inside the prediction's
  * window. `dets` should already have been through collapseDuplicates.
  */
-export function anchorFrontSix(dets: readonly CrownBox[]): AnchorResult {
-  const picked = pickCentrals(dets);
+export function anchorFrontSix(dets: readonly CrownBox[], labels: AnchorLabels = DEFAULT_ANCHOR_LABELS): AnchorResult {
+  const picked = pickCentrals(dets, labels);
   if (!picked) return { ok: false, reason: "fewer than two central incisor detections, so there is no anchor" };
   const [leftC, rightC] = picked.pair;
   const centralPx: [number, number] = [width(leftC), width(rightC)];
@@ -155,7 +169,7 @@ export function anchorFrontSix(dets: readonly CrownBox[]): AnchorResult {
     const centralMm = width(central) / k;
     const lateralMm = LATERAL_TO_CENTRAL.mean * centralMm;
     const lateralPx = lateralMm * k;
-    const lateralBox = measureAgainstPrior(dets, "Lateral Incisor", side, side === "L" ? central.x0 : central.x1, lateralPx, k, LATERAL_TO_CENTRAL.sd);
+    const lateralBox = measureAgainstPrior(dets, labels.lateral, side, side === "L" ? central.x0 : central.x1, lateralPx, k, LATERAL_TO_CENTRAL.sd);
     const lateralMeasuredMm = lateralBox ? width(lateralBox) / k : null;
     const lateralSpreadMm = LATERAL_TO_CENTRAL.sd * centralMm;
     teeth.push({
@@ -174,7 +188,7 @@ export function anchorFrontSix(dets: readonly CrownBox[]): AnchorResult {
     const canineMm = CANINE_TO_LATERAL.mean * lateralMm;
     const caninePx = canineMm * k;
     const mesial = lateralBox ? (side === "L" ? lateralBox.x0 : lateralBox.x1) : side === "L" ? central.x0 - lateralPx : central.x1 + lateralPx;
-    const canineBox = measureAgainstPrior(dets, "Canine", side, mesial, caninePx, k, CANINE_TO_LATERAL.sd);
+    const canineBox = measureAgainstPrior(dets, labels.canine, side, mesial, caninePx, k, CANINE_TO_LATERAL.sd);
     const canineMeasuredMm = canineBox ? width(canineBox) / k : null;
     const canineSpreadMm = CANINE_TO_LATERAL.sd * lateralMm;
     teeth.push({
