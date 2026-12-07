@@ -3074,3 +3074,39 @@ Conclusion, stated plainly: the model class is wrong, not the fit. The fix is a 
 edge height steps, not a better chirp, a longer window or a smoother trace.
 
 The two lists freeze to the owner's contents; anything not named by him sits in a third section marked as an addition.
+
+
+## Parameter budget and pre-registration for the new class - WRITTEN BEFORE ANYTHING IS BUILT
+
+Why this exists: the residual is localised at contacts and at the canine step on both frames with a valid trace and an adequate
+pitch (out1 and face3b), so a single periodic chirp with one growth term cannot represent it. The obvious repair is a model with
+per-contact depths and per-tooth heights. The obvious repair is also the dangerous one, because a model with enough freedom
+fits any single trace and a lower residual is not evidence of anything.
+
+Parameter count. Per-contact depths: five, one per contact, each buying the embrasure depth at that contact. Per-tooth edge
+heights: six, one per tooth, each buying the vertical step between neighbouring teeth. That is eleven free parameters on a
+single trace, before the growth term and the low-order polynomial, which add three more. Fourteen against a trace of 351 to
+670 columns is not a fatal ratio, but it is far from the count the gate was designed under, and the difference matters in one
+specific place.
+
+What it does to the SNR threshold. The threshold of 2.65 was derived as the SNR needed to reach a localisation precision of
+6 per cent of pitch, with the amplitude estimated from a fit that had four terms - offset, linear, quadratic and one cosine.
+Eleven more parameters fit noise as well as signal, so the effective noise floor of the amplitude estimate rises and the
+threshold derived under four terms does not carry over. The honest statement: 2.65 is not valid for the new class and must be
+re-derived, by the same route (the precision target divided by the sensitivity of the amplitude estimate), with the new
+parameter count. No number is proposed here, because proposing one without the derivation is exactly the failure mode this
+section exists to prevent.
+
+Held-out criterion, fixed now. The new class is judged only on frames nobody has looked at. In-sample residual is not evidence:
+adding eleven parameters reduces it by construction. The comparison between the per-tooth model and the notch-first baseline is
+made on the same held-out frames, with the same statistic, and the number of parameters is reported beside every result.
+
+out1 is spent. It is the frame that told us what model to build, so it cannot also score the model. Neither can face3b, which
+was looked at in the same hour for the same purpose. Both are development frames permanently.
+
+The notch-first baseline, treated as the primary candidate rather than a control. Detect the embrasure notches directly - the
+dips are 9 to 18 px at the contacts on out1 and 2 to 11 px on face3b, and the notch is the strong part of the signal - then use
+the periodic prior only to choose among the candidate assignments, which is a discrete choice over a handful of orderings, not
+a continuous fit. Its parameter budget is a notch detector plus an assignment rule, with no per-contact depth and no per-tooth
+height, so it is a small fraction of eleven. The test: if it localises as well as the per-tooth model on the held-out frames,
+the eleven parameters do not earn their place and the simpler model wins. That test is written before either is built.
