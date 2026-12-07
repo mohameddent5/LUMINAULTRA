@@ -3526,3 +3526,24 @@ So the exported artifact carries no measurement and no grade at all. Two defects
 1. `measurements` is stored empty on save, so the export's measurement section cannot print anything.
 2. "0/100" is printed as a number where nothing was computed. A reader takes it as a score of zero, not as "not computed".
 The stored grade reason added in 5b8ac6f is not exported either, so the export still cannot carry a grade with its reason.
+
+## Structural defect: refusal state is per surface, not one state every surface reads, 2026-12-07T22:45+02:00
+
+Three symptoms, one cause. The symptoms, all seen on out1:
+1. the Trace table refused teeth 22 and 23 while the design step offered corrections for them;
+2. the SVG exported from the design step drew both refused teeth and declared nothing;
+3. the archive export printed a prioritisation index of 0/100 where nothing had been computed.
+
+(1) and (2) are the same defect: each surface recomputed the refusal from its own design object.
+RefLinesEditor and ProposedDesign each call autoDesign and resolveFromDesign separately, and ProposedDesign
+additionally passes a ratio set and a fit, so the two can disagree on the same photo. There is no single
+refusal state in the flow that every surface reads; the refusal lives in the table that happens to compute it.
+Fixed for the design step and the SVG on 2026-12-07 in e3ecf76 by computing one list in DsdFlow and passing it
+down. That is a patch, not the structure: any new surface can still compute its own answer, and the next one will.
+
+(3) is the same shape in the archive: the page stored a number it never computed, so the export could print a
+zero that no code had calculated.
+
+The structural fix, not done tonight and not to be done without a decision: one resolved object per case,
+computed once, holding the refusal list, the measured values, the grade and its reason, read by every surface
+including the exports. Until then each surface's honesty is a property of that surface, not of the app.
