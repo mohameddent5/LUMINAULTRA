@@ -2031,8 +2031,8 @@ photograph shows 37.9 mm of the six, not the cast's 48 mm.
 The target the fit was chasing was impossible: the page's profile is mesiodistal and sums to 48.0 mm, while a frontal
 photograph can only show the six's frontal sum. The papers' frontal means (PMC6797460 Table 1: 4.91, 5.91, 8.13, 8.13,
 5.91, 4.91 mm) sum to 37.90 mm. At the page's own k of 35.82 that is 1357.6 px, against the 1350 px the segmentation
-model measures across the same six crowns on `20261207_060817-6bb20e31.jpg` (the file is 3392x2544; the export's width
-and height fields are the other way round): 7.6 px, 0.21 mm, over the whole arch. The 378 px (10.6 mm) the page invents
+model measures across the same six crowns on `20261207_060817-6bb20e31.jpg` (decoded frame 2544 wide by 3392 tall; the
+stored file is 3392x2544 with EXIF orientation 8): 7.6 px, 0.21 mm, over the whole arch. The 378 px (10.6 mm) the page invents
 to reach 48 mm would not need inventing.
 
 Where the boundaries land, model boundaries 518, 697, 929, 1217, 1518, 1711, 1868 px:
