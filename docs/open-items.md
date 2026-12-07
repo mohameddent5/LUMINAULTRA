@@ -2149,3 +2149,32 @@ Two findings that must travel with this. Of the 14 outer crowns the model actual
 spread: either the masks are biased at the outer crowns or these mouths are not the population mean, and this run cannot
 tell those apart. And the left canine was not found on three of five frames, so on those frames that number is a
 prediction and must be labelled one.
+
+## How far lumina_dental_net.onnx is from real crowns: measured 2026-12-07
+
+`client/public/models/lumina_dental_net.onnx`, sha256 e5db4475...2e3aeb, 1,769,000 bytes, the committed synthetic
+model. It has no seven-boundary output: it is 192x128 with `seg` (6 anatomical classes), `ident` (instance map, order
+fixed by synth.py line 30 as FDI 14, 13, 12, 11, 21, 22, 23, 24) and `kp` (40 landmark heatmaps at 32x48). So the
+comparable quantity is each FDI tooth's horizontal extent from the instance head, scaled from the 192-wide map to the
+frame, against the reference widths 179, 240, 298, 306, 204, 159 px at k 37.15.
+
+| frame | FDI 13 | FDI 12 | FDI 11 | FDI 21 | FDI 22 | FDI 23 |
+| --- | --- | --- | --- | --- | --- | --- |
+| new1 | +54.75 mm | +20.30 | +6.24 | +41.00 | +28.75 | +54.94 |
+| clinical-sample | +40.13 | +25.28 | +45.11 | +13.51 | +10.20 | +63.85 |
+| new2 | +57.25 | +24.23 | no region | +26.35 | +22.69 | +63.50 |
+
+Every error is positive and enormous. The instance regions run to the frame edge (x 0 or 2544) or shatter into specks of
+20-700 map pixels; the segmentation head splits the frame into 39 regions on new1 and 39 on new2; the landmark head is
+near silent (1 of 40 channels above 0.5 on new1 and new2, median peak 0.08 and 0.05; 12 above 0.5 on clinical-sample,
+the best frame). The smallest error on any tooth on any frame is +6.24 mm.
+
+Resolution is not the excuse: one map pixel is 13.25 frame px, about 0.36 mm at k 37.15. The failure is representational
+and domain.
+
+What the generator lacks, from synth.py and data.py: the arch is a circular arc of fixed radius with widths from
+TOOTH_DEF and exact contact boundaries; uniform lighting; no lip or shadow occlusion across the crowns, no specular on
+wet enamel, no cervical colour bleed, no perspective or yaw, no sensor noise, no JPEG artifacts; and the identity label
+is the generator's own instance map, so the net learned the renderer's palette and its parametric arch rather than the
+appearance of enamel. Closing that gap is domain randomisation across all of those plus supervision that is not the
+renderer's own polygons, which is a research programme and not a training run.
