@@ -3454,3 +3454,27 @@ is.
   check, so it may not be the thing that admits or refuses a frame.
 - Frame-level readings that depend on the traced contours - the incisal plane cant and the central edge height percentage - are
   provisional while any tooth they draw on is withheld. They are not printed as values until the identity check passes.
+
+## Acceptance surfaces for the withholding test (2026-12-07T18:17:11+02:00)
+
+Found by driving out1 through the app's own static test build (`script/eval-static-table.mjs`). The per-tooth table withholds
+correctly: 22 and 23 read "not verified" in both cells with n/a for the ratio, the reference is named and the denominator says two
+teeth. Two other surfaces still print a number for a refused tooth, so the test must read them too.
+
+**Required surfaces, all of them, before the test passes:**
+
+1. the per-tooth table (dialog) - already correct on out1
+2. the PDF text
+3. the export document
+4. the gum show cell
+5. **the canvas chip** - `client/src/lib/designDraw.ts`, the width badge on the traced view. On out1 it still prints 50% and 59%
+   on the two unverified teeth, with the red "check by eye" beside them. This is the surface a dentist looks at first.
+6. **the case grade** - `client/src/lib/metricStates.ts`. On out1 the page still grades the case "Reliable preview, usable with
+   care" while two of six teeth are refused, which contradicts the table directly above it.
+
+The test passes only when no surface prints 59 or 50 for those teeth and no surface grades the case without accounting for the
+refused teeth.
+
+**The grade itself is the user's decision, not the build's.** Whether a case with refused teeth refuses outright or carries a
+qualified verdict is his call, and it has been put to him. Until he answers, the grade's wording does not change: the refusal count
+is shown beside it instead.
