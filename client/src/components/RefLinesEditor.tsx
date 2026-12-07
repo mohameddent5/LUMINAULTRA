@@ -2,7 +2,7 @@ import { autoDesign } from "@/lib/autoDesign";
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput } from "@/lib/screening";
+import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
 import { refusalOfIdentity, refusalText, uiLang, type RefusalState } from "@/lib/withholdText";
 
 /**
@@ -106,60 +106,50 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
       // box width directly - a different source - and printed 50% and 59% on the two refused teeth.
       const dd0 = design;
       const rv0 = rv;
-      const withheldFdi = new Map<number, RefusalState>();
-      if (rv0) for (const t of rv0.teeth) {
-        const st = refusalOfIdentity(t.identity);
-        if (st) withheldFdi.set(t.fdi, st);
-      }
-      const fdiAt = (cxImg: number): number | null => {
-        let best: { fdi: number; d: number } | null = null;
-        for (const tr of dd0 ? tracedContours(dd0) : []) {
-          const mx = tr.pts.reduce((a, q) => a + q.x, 0) / tr.pts.length;
-          const d = Math.abs(mx - cxImg);
-          if (!best || d < best.d) best = { fdi: tr.fdi, d };
-        }
-        return best ? best.fdi : null;
-      };
-      const cwPx = lines.cw || 0;
-      const ppm = lines.cw && mm > 3 && mm < 15 ? lines.cw / mm : 0;
-      g.textAlign = "center";
-      g.font = `600 ${Math.max(10, Math.round(src.width / 90))}px sans-serif`;
-      const mid0 = lines.dmid ? (lines.dmid[0].x + lines.dmid[1].x) / 2 : upT.reduce((a, t) => a + t.cx, 0) / Math.max(1, upT.length);
-      const six = [...upT].sort((a, b) => Math.abs(a.cx - mid0) - Math.abs(b.cx - mid0)).slice(0, 6);
+      // ONE CHIP PER TRACED CONTOUR, and one source for its number. The chip used to be placed by pairing each engine box
+      // with the nearest traced contour, which is how a single contour labelled two boxes on a wide frame (23 twice, 13
+      // nowhere). It now hangs off the contour itself and prints what the width column prints, read from the same resolved
+      // tooth: the traced width in mm when the photo is calibrated, the measured ratio against the reference when it is
+      // not, and the refusal wording when either is withheld. No pairing, so no pairing to get wrong.
+      // The 0.6-of-box-width distance cutoff that guarded the old pairing is recorded in docs/constants.md as a chosen
+      // threshold; with the pairing gone it gates nothing.
+      const cal = dd0?.scaleTag === "calibrated";
+      const listed = new Set((dd0?.traced ?? []).map((t) => t.fdi));
+      const tracedMm = new Map((dd0?.traced ?? []).map((t) => [t.fdi, t.wMm]));
+      const rvBy = new Map((rv0?.teeth ?? []).map((t) => [t.fdi, t]));
+      const conts = dd0 ? tracedContours(dd0) : [];
       const base = Math.max(10, Math.round(src.width / 90));
-      // The overlay's own data, exposed for the acceptance test: a chip's text and the FDI it was drawn for, so the test can
-      // compare the render against the data source instead of reading the picture alone.
       const chips: { fdi: number | null; x: number; text: string }[] = [];
-      for (const t of six) {
-        const cxp = input.region.x0 + t.bx + t.bw / 2, yb = input.region.y0 + t.by + t.bh;
-        const fs = Math.min(base, t.bw / 4.8);
-        const wh = t.bw / Math.max(1, t.bh);
-        const fdi = fdiAt(cxp);
-        const st = fdi !== null ? withheldFdi.get(fdi) : undefined;
-        const word = st ? refusalText(st, lang) : undefined;
-        const w1 = word ?? (ppm ? `${(t.bw / ppm).toFixed(1)}mm` : cwPx ? `${Math.round((t.bw / cwPx) * 100)}%` : "");
-        const f2 = Math.max(6, Math.min(base, fs));
+      for (const c of conts) {
+        const r = rvBy.get(c.fdi);
+        // The chip set is the table's row set, so a tooth the table lists has one chip and a contour it does not list
+        // prints nothing. This is the pairing the acceptance test checks: FDI on the photo against FDI in the table.
+        if (!r || !listed.has(c.fdi)) continue;
+        const st = refusalOfIdentity(r.identity);
+        const mmTraced = tracedMm.get(c.fdi);
+        let w1 = st ? refusalText(st, lang) : "";
+        if (!w1) {
+          if (cal && typeof mmTraced === "number") w1 = `${mmTraced.toFixed(1)} mm`;
+          else if ("value" in r.widthPctMeasured) w1 = `${Math.round(r.widthPctMeasured.value)} %`;
+          else w1 = refusalText("no_reference", lang);
+        }
+        const cxp = c.pts.reduce((a, q) => a + q.x, 0) / c.pts.length;
+        const yb = Math.max(...c.pts.map((q) => q.y));
+        const f2 = Math.max(6, Math.min(base, c.wPx / 4.8));
         g.font = `600 ${f2}px sans-serif`;
-        // One number per tooth on the photo: the width. The width/height ratio used to be printed as a second line under
-        // every tooth, which put two stacked numbers under each of six teeth on top of a clinical photo. It is not lost:
-        // the same ratio, per tooth, is in the "Per-tooth widths and heights" table right under this picture, and the
-        // colour of the width still flags a ratio outside the normal band.
-        //
-        // The chip is sized to its own text and kept inside the photo, and it sits below the incisal plane line. It used to be
-        // the width of the tooth, so a refusal longer than a narrow tooth was cut in half ("ot verified" on the export) and the
-        // text sat on the line. A label a reader cannot parse is a failed check, not a cosmetic defect.
         const tw = g.measureText(w1).width;
-        const bw2 = Math.max(t.bw - 2, tw + f2 * 0.9);
+        const bw2 = Math.max(c.wPx - 2, tw + f2 * 0.9);
         const bx = Math.min(Math.max(cxp - bw2 / 2, 2), Math.max(2, src.width - bw2 - 2));
         const by = yb + lw * 2.4;
         g.fillStyle = "rgba(15,23,42,0.78)";
         g.fillRect(bx, by, bw2, f2 + 6);
-        g.fillStyle = word ? "#e2e8f0" : Math.abs(wh - 0.75) > 0.12 ? "#fcd34d" : "#e2e8f0";
+        const whv = "value" in r.wh ? r.wh.value : null;
+        g.fillStyle = st ? "#e2e8f0" : whv !== null && Math.abs(whv - 0.75) > 0.12 ? "#fcd34d" : "#e2e8f0";
         g.fillText(w1, bx + bw2 / 2, by + f2 + 1);
-        // No ratio flag on a withheld tooth: there is no number to judge, and the red note was the other half of the same leak.
-        const odd = !word && (wh < 0.5 || wh > 1.15); // box is probably merged, split or includes gum: not a usable ratio
+        // No ratio flag on a withheld tooth: there is no number to judge. The band and the flag are the table's own rule.
+        const odd = !st && whv !== null && (whv < 0.5 || whv > 1.15);
         if (odd) { g.fillStyle = "#f87171"; g.fillText("check by eye", bx + bw2 / 2, by + f2 * 2 + 8); }
-        chips.push({ fdi, x: Math.round(bx + bw2 / 2), text: w1 });
+        chips.push({ fdi: c.fdi, x: Math.round(bx + bw2 / 2), text: w1 });
       }
       if (cv.current) {
         cv.current.dataset.chips = JSON.stringify(chips);

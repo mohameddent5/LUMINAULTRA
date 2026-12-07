@@ -1737,13 +1737,14 @@ export default function Studio() {
       const dd = autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, src);
       if (!dd) return { reason: null as string | null, refusedCx: [] as number[] };
       const rv = resolveFromDesign({ design: dd });
-      const refused = rv.teeth.filter((t) => "withheld" in t.identity).map((t) => t.fdi);
+      const refused = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld !== "not_detected").map((t) => t.fdi);
+      const notFound = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld === "not_detected").map((t) => t.fdi);
       // The same refusal travels to the screening rows as the centre of each refused tooth, so the edge line and the cant are
       // fitted through verified teeth only instead of through a box the table has already disowned.
       const bad = new Set([...rv.unverified, ...rv.notDetected]);
       const refusedCx = tracedContours(dd).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((a, q) => a + q.x, 0) / t.pts.length);
       const why: string[] = [];
-      if (refused.length) why.push(gradeCapReason(refused.length, rv.teeth.length, refused, lang));
+      if (refused.length || notFound.length) why.push(gradeCapReason(refused, notFound, rv.teeth.length, lang));
       if (rv.widthColumnWithheld) why.push("no width reference");
       return { reason: why.length ? why.join("; ") : null, refusedCx };
     } catch {

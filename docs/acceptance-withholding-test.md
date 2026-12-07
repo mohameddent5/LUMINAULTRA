@@ -101,3 +101,25 @@ Still English-only, and stated rather than fixed: the surrounding prose of the D
 "at the biting edge" paragraph, the layer labels). The refusal strings themselves are bilingual from the one table, so in Arabic
 mode the refusal appears in Arabic inside an English frame. That is a UI translation gap, not a withholding gap, and it is the
 next thing to hand over if the Design panel is to be shown in Arabic.
+
+---
+
+## Amendment 3, 2026-12-07T18:56+02:00: the chip's number, and the grade's two states
+
+15. **The photo carries the table's number, from one source.** The chip on the photo prints what the width column prints,
+    read from the same resolved tooth: the traced width in mm when the photo is calibrated, the measured ratio against the
+    reference when it is not, and the refusal wording when either is withheld. Before this the chip printed the engine box
+    width over the central box while the table printed the traced width over the reference's denominator, so the photo and
+    the table could disagree on the same tooth (out1, tooth 13: 66 % on the photo against 70 % by the table's basis). A
+    dentist reads the photo first, so the photo must not carry a parallel number.
+16. **One chip per traced contour, and the chip set is the table's row set.** The chip used to be placed by pairing each
+    engine box with the nearest traced contour, unbounded and not one-to-one, which printed a correct number under the wrong
+    tooth on a wide frame (23 twice, 13 nowhere). It is now drawn once per traced contour, labelled with that contour's own
+    FDI, and only for teeth the table lists. A contour the table does not list prints nothing.
+17. **The grade names the two states separately.** "N teeth not verified: ..." and "N not found: ..." are different states
+    and are never collapsed into one word, in both locales.
+18. **The chip-data-versus-table comparison runs on every frame, not only out1.** The overlay exposes each chip's FDI and
+    text on the canvas dataset; the acceptance run reads that against the per-tooth table and requires, per tooth: one chip,
+    the chip's FDI equal to the row's FDI, the chip's text equal to the row's value or its refusal wording, and no chip for a
+    tooth with no row. OCR of the render cannot catch a mislabelled chip, because the number is right and only the tooth
+    under it is wrong. This is the check that would have caught the 23-twice defect.

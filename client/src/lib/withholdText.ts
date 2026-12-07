@@ -44,11 +44,14 @@ export function refusalOfIdentity(identity: unknown): RefusalState | null {
 }
 
 /** Why the grade is capped: the count and the teeth, so the reason always travels with the letter. */
-export function gradeCapReason(count: number, total: number, fdis: number[], lang: UiLang = uiLang()): string {
-  const list = fdis.join(lang === "ar" ? "، " : ", ");
-  return lang === "ar"
-    ? `${count} من ${total} أسنان غير مُتحقَّق منها: ${list}`
-    : `${count} of ${total} teeth not verified: ${list}`;
+export function gradeCapReason(refused: number[], notFound: number[], total: number, lang: UiLang = uiLang()): string {
+  const sep = lang === "ar" ? "، " : ", ";
+  const parts: string[] = [];
+  // A tooth whose outline was refused and a tooth the finder never detected are two different states, and the table and the
+  // chip already say so. The grade reason must not collapse them into one word.
+  if (refused.length) parts.push(lang === "ar" ? `${refused.length} من ${total} أسنان غير مُتحقَّق منها: ${refused.join(sep)}` : `${refused.length} of ${total} teeth not verified: ${refused.join(sep)}`);
+  if (notFound.length) parts.push(lang === "ar" ? `${notFound.length} لم يُعثر ${notFound.length === 1 ? "عليه" : "عليها"}: ${notFound.join(sep)}` : `${notFound.length} not found: ${notFound.join(sep)}`);
+  return parts.join("; ");
 }
 
 /** The sentence that sits next to the grade. The reason is always the first half of it, in both locales. */

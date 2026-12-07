@@ -226,3 +226,33 @@ So the resolver now carries both, named for what they are:
 reference and the sample it came from. Under the fallback the smile width in millimetres has to be supplied by the caller
 (`smileWidthMm`); when it is missing the measured column prints nothing and says the denominator was not supplied, rather than
 falling back to the central mean.
+
+---
+
+## What "verified" certifies, and what it does not (added 2026-12-07, his ruling)
+
+`toothIdentity` (`client/src/lib/contactExport.ts:157`) compares, inside one tooth record, the outline the app traced
+(`real`) against the outline the app proposed for that same FDI (`poly`), and passes the tooth when their overlap is at or
+above 0.35 (`IDENTITY_IOU_FLOOR`, `contactExport.ts:150`). Nothing pairs a traced contour with a box, so nothing can be
+paired wrongly here.
+
+What that certifies: **the traced outline sits on the crown it has been named for.** It does not certify that the name is the
+right tooth. Names are assigned by position (`toothIdentity.ts`), so a proposal placed on the wrong tooth would carry its own
+trace with it, the overlap would still be high, and the tooth would still read verified.
+
+Read "verified" as a check on the outline, never as "this is tooth 22".
+
+## Chosen thresholds, and what they gate
+
+A threshold that was picked rather than derived is recorded here with what it gates, so it is not mistaken for a finding
+later. Two are recorded.
+
+| constant | value | derived or chosen | what it gates | can it change a measured value? |
+|---|---|---|---|---|
+| `IDENTITY_IOU_FLOOR` (`contactExport.ts:150`) | 0.35 | chosen: it sits in an observed empty band between a matched contour (0.56 and up) and a mismatched one (0.13 and down) on the fixtures read so far, so the band is data and the position inside it is a choice | whether a tooth's outline counts as matching its proposal at all | yes, by design: it decides whether anything is measured |
+| chip label pairing distance, 0.6 of the box width (formerly in `RefLinesEditor.tsx`, now unreachable) | 0.6 | chosen: a label further than 0.6 of its own box width from the contour it would sit under was treated as too far to name | whether a width label printed on the photo at all | no: it only decided whether a label printed, never a number |
+
+The 0.6 pairing distance no longer gates anything: the chip is drawn once per traced contour, so there is no box-to-contour
+pairing left to refuse. It is kept on record because it was a chosen number in the product, and because the honest way to
+retire it is to say so rather than to delete it. If the chip's own geometry ever grounds a distance rule, the number gets
+replaced, not defended.
