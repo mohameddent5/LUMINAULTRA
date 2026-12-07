@@ -59,3 +59,11 @@ Therefore: the width column is withheld when either central is unverified, as he
   identity even while the cant stays provisional. The cant draws on every contributing crown, so it stays held until they all pass.
 - The output-level test on f687dfecca: the PDF text and the export contain no 59 and no 50, name 22 and 23 as unverified, and
   carry no contact value for the pairs adjacent to them. It fails today, and it is the acceptance test for this work.
+
+## Where the three renderers live (mapped 7 Dec 2026 17:35, for the wiring)
+
+The report surface is not in `client/src/pages/studio.tsx`: grepping that file for `widthRel` and `wh` returns nothing, and the
+PDF path is `client/src/lib/dsdBridge.ts` with the flow in `client/src/components/DsdFlow.tsx`. Share is a step in that flow
+(`steps: ["Patient", "Photo", "Design", "Share"]`, labels at studio.tsx lines 143 and 193). So the wiring lands in dsdBridge and
+DsdFlow, and the check that a renderer has no rule of its own is that neither file computes a width ratio, a height ratio, an
+angle or a pitch after the resolver exists - they read `ResolvedValues` and print either the value or its code's wording.
