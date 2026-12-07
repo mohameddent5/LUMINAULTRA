@@ -62,11 +62,11 @@ those are constant.
 - Contact error in pixels and in per cent of pitch, with the pitch printed for every frame.
 - Trace validity per frame, so a frame can be refused as unrunnable rather than scored on the wrong edge.
 
-## Kill criterion, proposed for the ruling
+## Kill criterion
 
 If fewer than half of the protocol frames certify under the unchanged rule, autonomous localisation stays a research track
 and the shipped product is "dentist draws, system checks": the gate becomes a quality flag on the dentist's own placement.
-This is written before the set is shot, so it cannot be moved afterwards.
+This is written before the set is shot, so it cannot be moved afterwards. Adopted by the owner before the set is shot and fixed: it does not move after the set is shot.
 
 ## What is not in this protocol
 
