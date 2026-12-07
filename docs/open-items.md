@@ -2382,9 +2382,11 @@ and a fixed ratio cannot carry it.
 
 image-32cbf8df.jpg is a measurement overlay, not an outline annotation: per-tooth widths in mm across the top
 (7.6, 8.3, 9.1, 9.0, 8.1, 7.5), per-tooth heights (10.7, 9.8, 10.5, 10.6, 9.7, 10.4), a five-segment row underneath
-(8.3, 9.1, 9.0, 8.1, 7.5) and a total of 48.3 mm. It is the same face as image-1e006c25. Whether these numbers are the
-app's own output or his measurement is not yet known, so this frame is a reference for what the app claims and is not a
-truth to score against.
+(8.3, 9.1, 9.0, 8.1, 7.5) and a total of 48.3 mm. It is the same face as image-1e006c25. Provenance is settled: the app produced
+that overlay, he measured nothing by hand. So this is not an unverified claim to record, it is the app's current output on
+a face that is not his, and it is the baseline the new chain has to beat. The app's widths there are clinically plausible
+- 9.1 and 9.0 centrals, 8.3 and 8.1 laterals, 7.6 and 7.5 canines - and it got its own total wrong. Beat those numbers or
+do not claim the chain is better.
 
 The arithmetic on that overlay, from his own measurement of it: the outlined row spans 436 px, 48.3 mm over 436 px is
 9.03 px/mm, and the six per-tooth widths sum to 49.6 mm against a stated total of 48.3. The 1.3 mm difference is the five

@@ -21,7 +21,7 @@ const spec = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const enc = await ort.InferenceSession.create("client/public/models/mobilesam_encoder.onnx");
 const dec = await ort.InferenceSession.create("client/public/models/mobilesam_decoder.onnx");
 const SIDE = 1024, Q = 0.5;
-const SCALES = [0.055, 0.07, 0.085, 0.10, 0.115, 0.13, 0.145, 0.16, 0.175];
+const SCALES = [0.06, 0.08, 0.10, 0.12, 0.14, 0.16];
 
 function loadRGB(file, sw, sh) {
   return execSync(`python3 -c "from PIL import Image,ImageOps;import sys;im=ImageOps.exif_transpose(Image.open(sys.argv[1])).convert('RGB').resize((int(sys.argv[2]),int(sys.argv[3])),Image.BILINEAR);sys.stdout.buffer.write(im.tobytes())" "${file}" ${sw} ${sh}`, { maxBuffer: 1 << 28 });
@@ -68,7 +68,7 @@ for (const f of spec.frames) {
   const masks = [];
   let proposals = 0;
   for (const s of SCALES) {
-    const w = s * W, step = 0.18 * w;
+    const w = s * W, step = 0.3 * w;
     for (let x = xMin + w / 2; x <= xMax - w / 2; x += step) {
       const X0 = x - w / 2, X1 = x + w / 2, Y0 = yMid - w / 2, Y1 = yMid + w / 2;
       const negs = [];
@@ -102,15 +102,21 @@ for (const f of spec.frames) {
   }
   // dedupe by IoU, keeping the larger
   masks.sort((a, b) => b.area - a.area);
+  // Containment, applied both ways. A mask that largely contains two or more others is a merged blob, not a crown, and
+  // is dropped; among the survivors a mask is dropped only when most of it sits inside another. Two adjacent crowns that
+  // are both correct overlap a few pixels at the contact and neither contains the other.
+  const frac = (a, b) => {
+    if (a.box[0] > b.box[2] || a.box[2] < b.box[0] || a.box[1] > b.box[3] || a.box[3] < b.box[1]) return 0;
+    let inter = 0;
+    for (let i = 0; i < ow * oh; i += 2) if (a.m[i] && b.m[i]) inter++;
+    return (2 * inter) / Math.max(1, a.area);
+  };
+  const containedCount = masks.map((m, i) => masks.reduce((s2, o, j) => (i === j ? s2 : s2 + (frac(o, m) > 0.85 ? 1 : 0)), 0));
+  const survivors = masks.filter((m, i) => containedCount[i] < 2);
   const kept = [];
-  for (const c of masks) {
+  for (const c of survivors) {
     let dup = false;
-    for (const k of kept) {
-      if (c.box[0] > k.box[2] || c.box[2] < k.box[0] || c.box[1] > k.box[3] || c.box[3] < k.box[1]) continue;
-      let inter = 0;
-      for (let i = 0; i < ow * oh; i += 2) if (c.m[i] && k.m[i]) inter++;
-      if ((2 * inter) / (c.area + k.area - 2 * inter) > 0.45) { dup = true; break; }
-    }
+    for (const k of kept) if (frac(c, k) > 0.85) { dup = true; break; }
     if (!dup) kept.push(c);
   }
   kept.sort((a, b) => a.cx - b.cx);
