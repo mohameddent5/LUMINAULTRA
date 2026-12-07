@@ -112,6 +112,11 @@ const CURATED_ONLY = typeof __CURATED_ONLY__ !== "undefined" && __CURATED_ONLY__
 const SIX = ["canine", "lateral", "central", "central", "lateral", "canine"] as const;
 /** the live path must name the side: two rows reading "canine" cannot be told apart */
 const toothLabel = (i: number) => `${SIX[i]} ${i < 3 ? "L" : "R"}`;
+/**
+ * When the frame's six teeth are not identified, a row is a position and says so. A class label there would claim an
+ * identity the fit does not have, and the height beside it would then look like that class's height.
+ */
+const positionLabel = (i: number) => `position ${i + 1} ${i < 3 ? "L" : "R"}`;
 const sentenceCase = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** What the browser read off a frame the user loaded: numbers only, the pixels are discarded with the canvas. */
@@ -430,12 +435,27 @@ function FramePanel({
     : !widthsUntrusted && best
       ? 1 / best.k
       : null;
+  // A scale taken from the six-tooth fit is NOT independent of the six teeth it then scores: the fit picks the
+  // arrangement whose widths best match the published profile, so its widths land near paper by construction and its
+  // margins are residuals of that fit, not validation of the measurement. Only a caliper width, measured by a person on
+  // the tooth, is an outside scale. The page must never read the six-tooth route's margins as agreement with the papers.
   const scaleSource = calOk && mmPerPx != null
     ? `scale from your caliper width (${calMm} mm, on the widest measured tooth)`
     : mmPerPx != null
       ? "scale from the six-tooth fit"
       : null;
   const rowTeeth = frame && frame.fromDetect && frame.detect.boundaries.length === 7 && frame.detect.teeth.length === 6 ? frame.detect.teeth : null;
+  // Identity does not enter the height multiplication: the height in millimetres is the enamel run in pixels times a
+  // scale, and the scale comes from the user's caliper. So when the caliper is set and the identity gate has failed, the
+  // millimetres still print and only the comparison to published values is withheld. What a label cannot be dropped for
+  // is the anatomical bound: no published crown height lies outside the union of the three classes, so a read outside it
+  // is not one crown whatever tooth it is, and that check survives an unknown label.
+  const crownRows = ["maxillary_central", "maxillary_lateral", "maxillary_canine"]
+    .map((t) => CLAMP_VERDICTS.find((r) => r.landmark === "clinical_crown_height" && r.tooth === t))
+    .filter((r): r is NonNullable<typeof r> => r != null && r.low != null && r.high != null);
+  const unionCrown = crownRows.length
+    ? { low: Math.min(...crownRows.map((r) => r.low!)), high: Math.max(...crownRows.map((r) => r.high!)) }
+    : { low: 5.7, high: 11.9 };
   const heights = best
     ? best.mm.map((mm, i) => {
         const cls = ROW_CLASS[i] as Parameters<typeof measuredCrownHeight>[0]["toothClass"];
@@ -476,19 +496,33 @@ function FramePanel({
         const clampRow = CLAMP_VERDICTS.find((r) => r.landmark === "clinical_crown_height" && r.tooth === clampTooth);
         const clamp = clampRow && clampRow.low != null && clampRow.high != null ? { low: clampRow.low, high: clampRow.high } : null;
         const outsideClamp = clamp != null && h.heightMm != null && (h.heightMm < clamp.low || h.heightMm > clamp.high);
-        const ok = h.heightMm != null && h.state !== "flag" && !outsideClamp && mmPerPx != null && !widthsUntrusted;
-        const outside = outsideClamp && h.heightMm != null && clamp ? (h.heightMm > clamp.high ? "high" : "low") : null;
+        const outsideUnion = h.heightMm != null && (h.heightMm < unionCrown.low || h.heightMm > unionCrown.high);
+        // Two gates, not one. The scale gate decides whether a millimetre exists at all; the identity gate decides whether
+        // the row may be compared to published values. With the caliper set and the six teeth unidentified, the height
+        // prints and Paper H, Diff and Margin stay blank.
+        const ok = mmPerPx != null && h.heightMm != null && (widthsUntrusted ? !outsideUnion : h.state !== "flag" && !outsideClamp);
+        const outside = widthsUntrusted
+          ? outsideUnion && h.heightMm != null
+            ? (h.heightMm > unionCrown.high ? "high" : "low")
+            : null
+          : outsideClamp && h.heightMm != null && clamp
+            ? (h.heightMm > clamp.high ? "high" : "low")
+            : null;
         // The module's own reason says the ratio was "printed and flagged"; here the row refuses instead, so the row
         // carries the numbers that made it refuse and nothing else.
-        const why = widthsUntrusted
-          ? "the width check refused this frame's six teeth, so no height comes off that assignment either: a height is not printed on a tooth the width fit has disowned"
-          : mmPerPx == null
-          ? "no six-tooth fit on this frame and no calibration, so there is no scale: enter the central incisor's width in millimetres and this height prints"
-          : outsideClamp && clamp
-          ? `the read spans ${h.heightMm!.toFixed(1)} mm; the published crown height for a ${cls} is ${clamp.low}-${clamp.high} mm, so this span is not one crown and no height is printed`
-          : h.heightMm != null && h.state === "flag" && h.window && h.ratio != null && h.widthMm != null
-            ? `the read spans ${h.heightMm.toFixed(1)} mm on a ${h.widthMm.toFixed(2)} mm width, a width/height of ${h.ratio.toFixed(2)}; twice the paper band is ${h.window[0].toFixed(2)}-${h.window[1].toFixed(2)}, so that span is not one crown and no height is printed`
-            : h.reason;
+        const why = mmPerPx == null
+          ? widthsUntrusted
+            ? "the six teeth were not identified on this frame and there is no calibration, so there is no scale: enter the central incisor's width in millimetres and this height prints"
+            : "no six-tooth fit on this frame and no calibration, so there is no scale: enter the central incisor's width in millimetres and this height prints"
+          : widthsUntrusted
+            ? outsideUnion
+              ? `the read spans ${h.heightMm!.toFixed(1)} mm; no published crown height falls outside ${unionCrown.low}-${unionCrown.high} mm (lateral 5.7-10.6, canine 6.8-11.5, central 7.4-11.9), so this span is not one crown and no height is printed`
+              : h.reason
+            : outsideClamp && clamp
+              ? `the read spans ${h.heightMm!.toFixed(1)} mm; the published crown height for a ${cls} is ${clamp.low}-${clamp.high} mm, so this span is not one crown and no height is printed`
+              : h.heightMm != null && h.state === "flag" && h.window && h.ratio != null && h.widthMm != null
+                ? `the read spans ${h.heightMm.toFixed(1)} mm on a ${h.widthMm.toFixed(2)} mm width, a width/height of ${h.ratio.toFixed(2)}; twice the paper band is ${h.window[0].toFixed(2)}-${h.window[1].toFixed(2)}, so that span is not one crown and no height is printed`
+                : h.reason;
         // Paper H is the height the paper's width/height implies at the measured width, so with the width refused it is
         // arithmetic on a disowned number and is not printed.
         const shownPaperH = widthsUntrusted ? null : paperH;
@@ -522,7 +556,10 @@ function FramePanel({
         : `the read is ${r.h.heightMm!.toFixed(1)} mm; all six come out ${spanMm}, shorter than a published crown, so what is read here is the crown that is visible and not the whole crown: the lip or the gum is over it`;
     }
   }
-  const sharedWhy = scaleSuspect || cutShort || widthsUntrusted;
+  // The shared sentence is for a frame where nothing prints. When the identity gate fails but the caliper gives a scale,
+  // heights do print, so each refused row carries its own reason (the anatomical bound) and the note says why there is
+  // no paper comparison.
+  const sharedWhy = scaleSuspect || cutShort || (widthsUntrusted && heights.length > 0 && heights.every((r) => !r.ok));
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
 
   return (
@@ -731,9 +768,13 @@ function FramePanel({
                 const margin = marginMm(SIX[i], mm);
                 return (
                   <tr key={`p-${i}`} className="align-top">
-                    <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
+                    <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">
+                      {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
+                    </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{mm.toFixed(2)}</td>
-                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
+                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">
+                      {widthsUntrusted ? "-" : PROFILE[i].toFixed(2)}
+                    </td>
                     <td className="border-b border-white/10 py-1 tabular-nums">
                       {margin === null ? (
                         <span className="text-white/40">none</span>
@@ -956,7 +997,9 @@ function FramePanel({
                 const margin = marginMm(SIX[i], mm);
                 return (
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
-                    <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
+                    <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">
+                      {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
+                    </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {widthsUntrusted ? (
                         <span className="text-amber-300/90">refused</span>
@@ -969,7 +1012,9 @@ function FramePanel({
                         </span>
                       ) : null}
                     </td>
-                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
+                    <td className="border-b border-white/10 py-1 pr-2 text-white/60">
+                      {widthsUntrusted ? "-" : PROFILE[i].toFixed(2)}
+                    </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {heights[i]?.ok ? heights[i].h.heightMm!.toFixed(2) : <span className="text-amber-300/90">refused</span>}
                     </td>
@@ -984,7 +1029,9 @@ function FramePanel({
                       {heights[i]?.diff != null ? `${heights[i].diff! > 0 ? "+" : ""}${heights[i].diff!.toFixed(2)}` : "-"}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
-                      {unknownIdx.includes(i) ? (
+                      {widthsUntrusted ? (
+                        <span className="text-white/40">-</span>
+                      ) : unknownIdx.includes(i) ? (
                         <span className="text-white/40">under the lip</span>
                       ) : lb || margin === null ? (
                         <span className="text-white/40">none</span>
@@ -1013,7 +1060,9 @@ function FramePanel({
               return (
                 <div key={`card-${SIX[i]}-${i}`} className="border-b border-white/10 py-2">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-sm font-medium text-white/80">{toothLabel(i)}</span>
+                    <span className="text-sm font-medium text-white/80">
+                      {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
+                    </span>
                     <span className="text-sm tabular-nums">
                       {widthsUntrusted ? (
                         <span className="text-amber-300/90">width refused</span>
@@ -1027,7 +1076,9 @@ function FramePanel({
                   </div>
                   <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px] leading-snug">
                     <dt className="text-white/45">Papers</dt>
-                    <dd className="text-right tabular-nums text-white/60">{PROFILE[i].toFixed(2)} mm</dd>
+                    <dd className="text-right tabular-nums text-white/60">
+                      {widthsUntrusted ? "-" : `${PROFILE[i].toFixed(2)} mm`}
+                    </dd>
                     <dt className="text-white/45">Height</dt>
                     <dd className="text-right tabular-nums">
                       {h?.ok ? (
@@ -1048,7 +1099,9 @@ function FramePanel({
                     </dd>
                     <dt className="text-white/45">Margin</dt>
                     <dd className="text-right tabular-nums">
-                      {unknownIdx.includes(i) ? (
+                      {widthsUntrusted ? (
+                        <span className="text-white/40">-</span>
+                      ) : unknownIdx.includes(i) ? (
                         <span className="text-white/40">under the lip</span>
                       ) : lb || margin === null ? (
                         <span className="text-white/40">none</span>
@@ -1080,7 +1133,17 @@ function FramePanel({
           ) : null}
           {heights.length ? (
             <p className="mt-2 text-xs leading-relaxed text-white/60">
-              {widthsUntrusted && heights.length ? (
+              {widthsUntrusted && heights.some((r) => r.ok) ? (
+                <>
+                  The six teeth could not be identified on this frame, so nothing here is compared to published values: no
+                  Papers, Paper H, Diff or Margin is shown, and the rows are positions left to right rather than named
+                  teeth. The heights themselves are the enamel run in pixels times your caliper&apos;s scale, and a
+                  tooth&apos;s identity does not enter that multiplication, so the millimetres stand on their own. One
+                  part of the scale is still an assumption: it divides your caliper width by the widest of the six
+                  intervals, which takes the widest interval to be the central incisor. With the six unidentified that
+                  is unverified, and every height here scales with it.
+                </>
+              ) : widthsUntrusted && heights.length ? (
                 <>
                   No height is printed on this frame either: the width check refused the six teeth it was given, so the
                   assignment is not the front six, and a height is not printed on a tooth the width fit has disowned. The
@@ -1124,7 +1187,11 @@ function FramePanel({
             <p className="mt-1 text-xs leading-relaxed text-white/45">
               Where from is the vertical read that was used: that tooth&apos;s own columns, or its partner across the
               midline. Paper H is the height the paper&apos;s width/height implies at the measured width, printed to
-              compare against and never the measured height.
+              compare against and never the measured height. Margin is how far that row&apos;s measured width sits inside
+              the published width range for the tooth the row is labelled (canine 7.5-8.5, lateral 6.5-7.5, central
+              8.5-9.5 mm), to the nearer end, so it is not the difference from Papers, which is the paper&apos;s mean
+              width: 8.00 against 7.86 is 0.14 by the mean and 0.36 by the range, and the two answer different
+              questions. Margin is blank wherever the row has no identity to measure against.
             </p>
           ) : null}
           {Number.isFinite(contactUncMm) ? (
@@ -1153,9 +1220,12 @@ function FramePanel({
                 );
               })()}{" "}
               {(() => {
-                const margins = best.mm
-                  .map((mm, i) => (lower[i] || unknownIdx.includes(i) ? null : marginMm(SIX[i], mm)))
-                  .filter((v): v is number => v !== null);
+                const margins = widthsUntrusted
+                  ? []
+                  : best.mm
+                      .map((mm, i) => (lower[i] || unknownIdx.includes(i) ? null : marginMm(SIX[i], mm)))
+                      .filter((v): v is number => v !== null);
+                if (!margins.length) return "";
                 const n = margins.filter((v) => Math.abs(v) < contactUncMm).length;
                 return n === 0
                   ? "Every margin above is larger than that, so each of them is a difference the picture can resolve."
