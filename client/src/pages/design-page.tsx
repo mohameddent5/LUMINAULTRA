@@ -683,6 +683,12 @@ function FramePanel({
     calToothIv && calOk && isComplete(calToothIv.x0, calToothIv.x1) && calToothIv.widthPx > 0
       ? calMm / calToothIv.widthPx
       : null;
+  // A crown whose own-column read inside its row's band came back empty is not in that row's arch: the band search found
+  // nothing that is one crown in its columns. That is a fact about where the crown sits, not a missing measurement, and
+  // the page says it rather than leaving a blank row to be read as a failed measurement.
+  const crownNotInArch = crownShown
+    ? crownShown.intervals.filter((iv) => !Number.isFinite(iv.heightPx)).length
+    : 0;
   const crownRows = crownShown
     ? crownShown.intervals.map((iv, i) => ({
         // Left to right, no side: a frame that carries two crowns has no midline to name a side from.
@@ -1074,6 +1080,9 @@ function FramePanel({
               : ""}
             Nothing here is compared to the published widths, because a frame that carries fewer than six crowns is not a
             front six and the labels would be positions, not teeth.
+            {crownNotInArch > 0
+              ? ` ${crownNotInArch} of the ${crownRows.length} crowns on this frame are not found in their own arch: the read inside their own row's band came back empty for ${crownNotInArch === 1 ? "it" : "them"}, so ${crownNotInArch === 1 ? "it carries" : "they carry"} no height rather than a number taken from the arch above.`
+              : ""}
           </p>
         </div>
       ) : null}
