@@ -2485,3 +2485,27 @@ that came up short. Measured on the eight frames:
   REFUSE   image-b073d815 5/6 | image-333f1ae5 5/6 | image-0621ea73 4/6 | image-1e006c25 2/6
 
 That refusal is honest and actionable ("I could not find your teeth") and needs no threshold anyone invented.
+
+## The unseen face: agreement with its own outlines, and the direction of the bias
+
+image-c6c06891.jpg, 1280x636, the only usable face that is not his. Main measured the drawn spans independently, left to
+right: 80, 100, 164, 164, 97, 76 px over a row from x 290 to x 952. The chain's masks on the same frame:
+
+  tooth       outlines   chain   chain / outlines
+  canine L       80        71          0.89
+  lateral L     100        71          0.71
+  central L     164       159          0.97
+  central R     164       127          0.77
+  lateral R      97        81          0.84
+  canine R       76        41          0.54
+
+Laterals over the mean central: outlines 0.61 and 0.59, chain 0.50 and 0.57. The right side agrees to 0.02 and the left is
+0.11 low, but the chain's absolute widths are 3 to 46 per cent narrow, so the ratio agreeing on one side is partly two
+errors cancelling. The claim that holds is about bias, not accuracy: the app reads laterals at 0.90 to 0.93, and the chain's
+bias against this face's own outlines is -0.11 and -0.02, i.e. narrow, the opposite direction. The chain does not show the
+app's defect on the one face it has never seen.
+
+Method, and it applies to every later comparison: on a single face the test is agreement with the outlines drawn on that
+face, plus the direction of the bias. A comparison against the published 0.72 is a population check that needs many faces.
+This face sits 1.8 and 2.2 SD below 0.72 at the paper's SD of 0.06, which is an ordinary narrow-lateral patient, not
+necessarily an error by anyone.
