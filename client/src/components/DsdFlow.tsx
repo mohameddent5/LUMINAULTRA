@@ -68,6 +68,8 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       return tracedContours(dd).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((acc, q) => acc + q.x, 0) / t.pts.length);
     })() : [];
     const a = autoLines({ ...input, refusedCx });
+    // Same rule on the report step: a refused central withholds the gum-show row and the dental midline and names the tooth.
+    a.lines.centralRefusedFdi = rv ? [...rv.unverified, ...rv.notDetected].filter((f) => f === 11 || f === 21) : [];
     if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
     if (rv && "withheld" in rv.cant) a.lines.cantWithheld = rv.cant.reason;
     if (!rv) a.lines.cantWithheld = "the outline check did not run on this case, so no cant is printed";
@@ -76,7 +78,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     {
       // M7: per-FDI-slot inventory row (present / unclear outline / not visible, never "missing").
       const invRow = inventoryFinding(inventoryOf(input));
-      f.push({ id: "fdi-inventory", label: "Tooth inventory (FDI slots)", value: invRow.value, level: invRow.level, note: invRow.note });
+      f.push({ id: "fdi-inventory", label: "Slots visible in this photo", value: invRow.value, level: invRow.level, note: invRow.note });
     }
     {
       // M16: how far the careful (SAM) reading moved the first reading's outlines. Reported, never hidden.

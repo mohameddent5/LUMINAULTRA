@@ -184,8 +184,14 @@ export function buildInventory(teeth: ToothWithSolidity[], refX: number): FdiInv
 export function inventoryFinding(inv: FdiInventory): { value: string; level: "ok" | "note"; note: string } {
   const parts = [inv.summary, "Implant, pontic and restored states are never guessed from a photo; they can only come from clinical entry."];
   if (inv.notes.length) parts.push(inv.notes.join(" "));
+  // A SLOT-VISIBILITY STATEMENT, NOT A COUNT. The six teeth this case measures are slots 1 to 3 on each side; a premolar or
+  // molar the photo also shows is named as outside that count instead of being added to a number. This row knows what is
+  // visible in the photo and nothing about how many teeth the case is accountable for, so it is not driven by the count
+  // object and it prints no bare number beside the slots.
+  const outside = inv.slots.filter((s) => s.slot >= 4 && (s.state === "present" || s.state === "indistinct")).map((s) => s.fdi).sort((a, b) => a - b);
+  const head = inv.summary.split(".")[0] + ".";
   return {
-    value: inv.summary.split(".")[0] + ".",
+    value: outside.length ? `${head} ${outside.join(" and ")} ${outside.length === 1 ? "is a slot" : "are slots"} outside the six-tooth count this case measures; no count is printed on this row.` : head,
     level: inv.sufficient && inv.notes.length === 0 ? "ok" : "note",
     note: parts.join(" "),
   };

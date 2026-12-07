@@ -79,6 +79,13 @@ export interface RefLines {
   cantWithheld?: string;
   /** how many teeth the plane fit left out because their outline was refused */
   planeRefusedOut?: number;
+  /**
+   * FDI of the central teeth whose outline the resolved table refused. The gum-show row is the top of the two central boxes
+   * and the dental midline is the gap between them, so a refused central withholds both: a millimetre value built on an
+   * unverified box is exactly what the ruler rules forbid, and on 20261207_134811 this row printed 1.8 mm while 21 was not
+   * verified. Set by the caller, which holds the resolved table and the FDI with it.
+   */
+  centralRefusedFdi?: number[];
   /** width of a central incisor in pixels, the scale for percent and mm values */
   cw?: number;
   /** image y of the top of the two central tooth boxes (about the gingival margin) */
@@ -173,7 +180,13 @@ export function measureLines(L: RefLines): Finding[] {
       if (up > 0) out.push({ id: "lower-third", label: "Lower third split: subnasale to lips vs lips to menton", value: `1 : ${r1((low - up) / up)}`, level: Math.abs((low - up) / up - 2) > 0.7 ? "note" : "ok", note: "Ideal is about 1 : 2. The lip point is the middle of the lip opening, so a wide smile shifts it." });
     }
   }
-  if (L.mid && L.dmid && L.cw) {
+  if (L.centralRefusedFdi?.length) {
+    const nm = L.centralRefusedFdi.join(" and ");
+    out.push({
+      id: "midline", label: "Dental midline vs facial midline", value: "not measured", level: "note",
+      note: `No midline shift is printed: the dental midline is the gap found between the two central teeth boxes, and ${nm} ${L.centralRefusedFdi.length === 1 ? "is" : "are"} not verified. A shift in millimetres from an unverified box is not a measurement.`,
+    });
+  } else if (L.mid && L.dmid && L.cw) {
     const [p, q] = L.mid;
     const my = (L.dmid[0].y + L.dmid[1].y) / 2, mx = (L.dmid[0].x + L.dmid[1].x) / 2;
     const t = q.y === p.y ? 0 : (my - p.y) / (q.y - p.y);
@@ -231,7 +244,13 @@ export function measureLines(L: RefLines): Finding[] {
       note: "Line through the incisal edge points of the front upper teeth. Edge points come from the tooth boxes and a curved arch tilts the fit a little, so about 2 to 3° error. The occlusal plane itself needs a profile or an intraoral view.",
     });
   }
-  if (L.marks?.upperLip && L.ctop !== undefined && L.cw) {
+  if (L.centralRefusedFdi?.length) {
+    const nm = L.centralRefusedFdi.join(" and ");
+    out.push({
+      id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: "not measured", level: "note",
+      note: `No gum show is printed: the row is measured from the top of the two central tooth boxes, and ${nm} ${L.centralRefusedFdi.length === 1 ? "is" : "are"} not verified. A millimetre value built on an unverified box is not a measurement.`,
+    });
+  } else if (L.marks?.upperLip && L.ctop !== undefined && L.cw) {
     const sc = scaleOf(L);
     const gumPx = L.ctop - L.marks.upperLip.y;
     const goal = "Goal: 0 to 2 mm ok, 2 to 3 mm borderline, above 3 mm gummy. Sources disagree on the limit (about 1 to 2 mm is normal, \"excessive\" is above 2 mm for some authors and 3 to 4 mm for others, and one video study found tolerance differs by sex, up to about 3 mm for female and 1.5 mm for male smiles), so read the band as a guide. Only valid if the photo is a natural posed smile. The top of the tooth box stands in for the gingival margin; on the one photo with hand-marked cervical margins it sat 7 to 21% of the box height above them (median 16%, 7 teeth), so this number is probably too high by 1 to 2 mm, and the lip edge comes from the face mesh";
@@ -398,12 +417,12 @@ export function screen(inp: ScreenInput): Finding[] {
   const out = measureLines(lines);
   const inv = inventoryOf(inp);
   const invRow = inventoryFinding(inv);
-  out.push({ id: "fdi-inventory", label: "Tooth inventory (FDI slots)", value: invRow.value, level: invRow.level, note: invRow.note });
+  out.push({ id: "fdi-inventory", label: "Slots visible in this photo", value: invRow.value, level: invRow.level, note: invRow.note });
   if (!enough) {
     out.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so no dental measurements were made." });
     return out;
   }
-  if (!trusted) out.push({ id: "midline-unreliable", label: "Dental midline and central edges", value: "n/a", level: "note", note: "The row found is not symmetric enough (fewer than 3 teeth on a side, or the two sides differ by more than 30% in width, e.g. a missing, broken or merged tooth), so the dental midline and the central edge heights were not measured. Mark them by eye." });
+  if (!trusted && !lines.centralRefusedFdi?.length) out.push({ id: "midline-unreliable", label: "Dental midline and central edges", value: "n/a", level: "note", note: "The row found is not symmetric enough (fewer than 3 teeth on a side, or the two sides differ by more than 30% in width, e.g. a missing, broken or merged tooth), so the dental midline and the central edge heights were not measured. Mark them by eye." });
   if (asym) out.push(asym);
   out.push(...smileArcFindings(inp));
   out.push(...endSideFindings(inp));

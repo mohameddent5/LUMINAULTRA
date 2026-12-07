@@ -49,7 +49,14 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
     if (!rvTable) return "the outline check did not run on this case, so no cant is printed";
     return undefined;
   })();
-  const auto = useMemo(() => autoLines({ ...input, refusedCx }), [input, refusedCx]); // eslint-disable-line react-hooks/exhaustive-deps
+  const auto = useMemo(() => {
+    const a = autoLines({ ...input, refusedCx });
+    // The refusal follows the value into the rows that rest on the central pair: a refused 11 or 21 withholds the gum-show
+    // row and the dental midline, and the row names the tooth instead of printing a number off an unverified box.
+    const bad = rv ? [...rv.unverified, ...rv.notDetected] : [];
+    a.lines.centralRefusedFdi = bad.filter((f) => f === 11 || f === 21);
+    return a;
+  }, [input, refusedCx, rv]); // eslint-disable-line react-hooks/exhaustive-deps
   const [lines, setLines] = useState<RefLines>(auto.lines);
     const [showW, setShowW] = useState(true);
   const cv = useRef<HTMLCanvasElement>(null);
