@@ -2794,3 +2794,35 @@ Not applied, pending a ruling, because both options are design changes: fix the 
 supplies six teeth, so five contacts, leaving the period as span/5 and only the growth term free), or require the chosen
 period to beat the next-best by a stated margin and refuse the frame when it does not. The second is a refusal, not a repair,
 and fits the gate philosophy. The first changes what the fit is allowed to do.
+
+
+## Period identifiability: a refusal margin, applied before any frame was looked at
+
+Rule, fixed before application and not moved afterwards: the chosen period must beat every distinct alternative by at least
+5 per cent in rms, where distinct means differing by one contact count or by 15 per cent or more in period, whichever is
+looser. If it does not, the frame is refused as unidentifiable and says so.
+
+  frame   pitch  best p0   rms   cycles  best distinct alt p0  alt rms  alt cycles  margin  verdict
+  new1     270    226.6   15.34     5          223.9            15.36       6        1.00    REFUSE: period not identifiable
+  out1     106    114.5    5.70     4          106.0             5.75       5        1.01    REFUSE: period not identifiable
+  p333      86     96.7    8.46     4           51.4             8.63       8        1.02    REFUSE: period not identifiable
+  ob1       34     33.6    4.94     5           33.9             4.94       4        1.00    REFUSE: period not identifiable
+  lab5      70     79.8    7.66     4           69.3             8.08       5        1.05    identified, at the boundary
+  face2     28     31.7    1.08     4           27.8             1.12       5        1.04    REFUSE: period not identifiable
+  face3b   134    121.8    4.58     5          109.7             4.62       6        1.01    REFUSE: period not identifiable
+
+Six of seven frames are refused. The competing period differs by one contact count on every frame, and the rms difference
+between them is 0.4 to 2 per cent - so the trace does not choose between five and six contacts, or between four and five, on
+this data. That is the same ambiguity that produced the branch flips under a 3 to 5 px box shift, now stated as a refusal
+rather than left as an instability.
+
+A refusal margin is not a tuned threshold. It decides whether the period was IDENTIFIED, not whether a measurement passes;
+it sits before the gate and cannot turn a refusal into a certification. It is kept in its own paragraph, and in its own
+stage of the pipeline, so it is never folded into the gate.
+
+The assisted track is where the contact count may be supplied: the dentist draws the teeth, so five contacts is legitimate
+there, and the period becomes span/5 with only the growth term free. Every number computed with a supplied count is labelled
+assisted and is never reported as autonomous. The research-track fit is not given the count.
+
+Supersession: the earlier face3b and p333 sensitivity figures (63 px and 33 px moves under a 3 px box shift) were measured
+with the defective half-pitch anchor and are superseded by the re-measured table above, taken with the corrected anchor.
