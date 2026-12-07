@@ -1732,10 +1732,10 @@ export default function Studio() {
   // "Reliable preview, usable with care" while two of six teeth were refused directly above it.
   const gradeInfo = useMemo(() => {
     const src = originalRef.current;
-    if (!engine || !region || !src) return { reason: null as string | null, refusedCx: [] as number[] };
+    if (!engine || !region || !src) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number> };
     try {
       const dd = autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, src);
-      if (!dd) return { reason: null as string | null, refusedCx: [] as number[] };
+      if (!dd) return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number> };
       const rv = resolveFromDesign({ design: dd });
       const refused = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld !== "not_detected").map((t) => t.fdi);
       const notFound = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld === "not_detected").map((t) => t.fdi);
@@ -1746,9 +1746,19 @@ export default function Studio() {
       const why: string[] = [];
       if (refused.length || notFound.length) why.push(gradeCapReason(refused, notFound, rv.teeth.length, lang));
       if (rv.widthColumnWithheld) why.push("no width reference");
-      return { reason: why.length ? why.join("; ") : null, refusedCx };
+      // What the table actually printed, kept for the archive and its export. A refused tooth contributes nothing here:
+      // the same bad set that withholds its row withholds its numbers, so a saved case cannot carry a figure the page refused.
+      const measured: Record<string, number> = {};
+      for (const t of rv.teeth) {
+        if (bad.has(t.fdi)) continue;
+        const wr = t.widthRel as number | undefined;
+        const wh = t.wh as number | undefined;
+        if (typeof wr === "number" && Number.isFinite(wr)) measured[`${t.fdi} width over reference`] = wr;
+        if (typeof wh === "number" && Number.isFinite(wh)) measured[`${t.fdi} width over height`] = wh;
+      }
+      return { reason: why.length ? why.join("; ") : null, refusedCx, measured };
     } catch {
-      return { reason: null as string | null, refusedCx: [] as number[] };
+      return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number> };
     }
   }, [engine, region, analysis, photoVersion, lang]);
   const gradeCap = gradeInfo.reason;
@@ -2044,8 +2054,10 @@ export default function Studio() {
         id: Date.now(),
         date: when.toLocaleDateString(),
         patientName: name.trim() || `Unnamed patient ${archive.length + 1}`,
-        harmony: 0,
-        measurements: {},
+        // Nothing computes a prioritisation index on this path, so none is stored. A stored 0 printed as "0/100",
+        // which a reader takes as a score of zero rather than as "not computed".
+        harmony: null,
+        measurements: gradeInfo.measured,
         consent: {
           confirmedAt: consentAt.current,
           statement:

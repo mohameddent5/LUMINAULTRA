@@ -260,6 +260,11 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
   const cm = parseFloat(calTxt.replace(",", "."));
   const calMm = cm > 3 && cm < 15 ? cm : undefined;
   const traceContours = useMemo(() => { try { const dd = autoDesign(input, src, calMm); return dd ? tracedContours(dd).map((t) => t.pts) : null; } catch { return null; } }, [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One refusal list for the whole flow, computed from the same design call the Trace table uses, so the design step and the
+  // SVG it exports withhold exactly what the table withholds. Refusal state should live in one place, not per surface.
+  const withheldFdi = useMemo(() => {
+    try { const dd = autoDesign(input, src, calMm); if (!dd) return [] as number[]; const r = resolveFromDesign({ design: dd }); return Array.from(new Set([...r.unverified, ...r.notDetected])).sort((a, b) => a - b); } catch { return [] as number[]; }
+  }, [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
   return (
     <div className="space-y-3" data-testid="dsd-flow">
@@ -270,7 +275,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
         ))}
       </div>
       <div hidden={step !== "trace"} className="space-y-3">{guided && <p className={`text-sm ${muted}`} data-testid="trace-optional">A guided capture does not need any tracing: the design and the measurements are automatic. Open this only to change an outline by hand. Every change is logged and can be undone.</p>}<RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} caseKey={caseKey} muted={muted} card={card} mouth={mouth || null} refusedCx={input.refusedCx} />}</div>
-      <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
+      <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} withheld={withheldFdi} /></div>
       <div hidden={step !== "report"}><details className={`${card} rounded-2xl p-3`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Calibrate mm (optional)</summary>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Central incisor width in mm (caliper)
         <input inputMode="decimal" value={calTxt} onChange={(e) => setCalTxt(e.target.value)} className="w-20 rounded-lg px-2 py-1 bg-slate-900 border border-slate-600" data-testid="cal-mm" />

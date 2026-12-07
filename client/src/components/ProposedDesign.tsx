@@ -8,7 +8,7 @@ import { correctionRefusedText } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
-export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string }) {
+export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, withheld = [] }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; withheld?: number[] }) {
   const [fit, setFit] = useState(getDesignFit());
   const d = useMemo(() => autoDesign(input, src, calMm, ratioSet, fit), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet, fit]); // eslint-disable-line react-hooks/exhaustive-deps
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
@@ -24,8 +24,12 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // The refusal is decided once, in the resolved object, and the drawing reads that list: a tooth whose outline the width
   // check refused is not drawn as a finding on the canvas, in the saved image, or in the PDF that reuses this canvas.
   const rv = useMemo(() => { try { return d ? resolveFromDesign({ design: d }) : null; } catch { return null; } }, [d]);
-  const withheldKey = rv ? `${rv.unverified.join(",")}|${rv.notDetected.join(",")}` : "";
-  const refusedFdi = useMemo(() => new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? [])]), [rv]);
+  // The refusal is decided once for the whole flow and passed in: this component used to recompute it from its own design
+  // object, which disagreed with the Trace table on the same frame and exported an SVG that drew the two teeth the table
+  // refused. The set below is the union of both, so no surface can withhold less than the table does.
+  const refusedList = useMemo(() => Array.from(new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? []), ...withheld])).sort((a, b) => a - b), [rv, withheld]);
+  const withheldKey = refusedList.join(",");
+  const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);
   // A correction tells a dentist what to do to enamel, so a refused tooth gets no row at all: no number, no direction, no
   // amount, and a line saying the measurement was refused.
   const corr = useMemo(() => {
@@ -36,7 +40,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     };
   }, [d, refusedFdi]);
   useEffect(() => {
-    setWithheldFdi(rv ? new Set<number>([...rv.unverified, ...rv.notDetected]) : null);
+    setWithheldFdi(refusedList.length ? new Set<number>(refusedList) : null);
   }, [withheldKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
