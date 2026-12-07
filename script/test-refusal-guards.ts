@@ -11,7 +11,7 @@ import { compareHomologousPairs } from "../client/src/lib/refusedPairs";
 import { shareFooterText } from "../client/src/lib/withholdText";
 import { countTeeth } from "../client/src/lib/toothCount";
 import { measureLines } from "../client/src/lib/screening";
-import { detectAnnotationInk } from "../client/src/lib/annotatedInput";
+import { detectAnnotationInk, ANNOTATION_INK_PIXELS, ANNOTATION_INK_STROKES } from "../client/src/lib/annotatedInput";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
   { x, y },
@@ -160,25 +160,41 @@ const design = (refuse: number[]) => ({
 }
 
 
-// 6. ANNOTATED-INPUT GUARD: a frame carrying this app's own outline colours is flagged, a clean mouth is not
+// 6. ANNOTATED-INPUT GUARD: absolute ink pixels laid out as strokes, not a share of the frame
 {
-  const W = 200, H = 200, n = W * H;
+  const W = 400, H = 400, n = W * H;
   const clean = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) { clean[i * 4] = 214; clean[i * 4 + 1] = 205; clean[i * 4 + 2] = 196; clean[i * 4 + 3] = 255; }
   const cleanEv = detectAnnotationInk({ data: clean, width: W, height: H });
   assert.equal(cleanEv.flagged, false, "enamel, lip and skin tones do not read as ink");
-  assert.ok(cleanEv.sampled > 0, "the share carries its sample size");
+  assert.equal(cleanEv.inkPixels, 0, "and they contribute no ink pixels at all");
 
-  const inked = new Uint8ClampedArray(clean);
-  const ink = Math.round(n * 0.01); // 1% of the frame in the app's own yellow
-  for (let i = 0; i < ink; i++) { inked[i * 4] = 250; inked[i * 4 + 1] = 240; inked[i * 4 + 2] = 20; inked[i * 4 + 3] = 255; }
-  const inkedEv = detectAnnotationInk({ data: inked, width: W, height: H });
-  assert.equal(inkedEv.flagged, true, "a frame with drawn-on outline colour is flagged, not passed");
-  assert.ok(inkedEv.yellowShare > 0.005, `the yellow share is measured: ${inkedEv.yellowShare}`);
+  const paint = (arr: Uint8ClampedArray, rgb: [number, number, number]) => {
+    for (let k = 0; k < 40; k++) {
+      const x0 = 10 + (k % 8) * 45, y0 = 10 + Math.floor(k / 8) * 70;
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 30; dx++) {
+        const i = ((y0 + dy) * W + (x0 + dx)) * 4;
+        arr[i] = rgb[0]; arr[i + 1] = rgb[1]; arr[i + 2] = rgb[2]; arr[i + 3] = 255;
+      }
+    }
+    return arr;
+  };
+  const inkedEv = detectAnnotationInk({ data: paint(new Uint8ClampedArray(clean), [250, 240, 20]), width: W, height: H });
+  assert.equal(inkedEv.flagged, true, "outline-shaped ink is flagged, not passed");
+  assert.ok(inkedEv.inkPixels >= ANNOTATION_INK_PIXELS, `the count is measured: ${inkedEv.inkPixels}`);
+  assert.ok(inkedEv.strokes >= ANNOTATION_INK_STROKES, `and so is the stroke count: ${inkedEv.strokes}`);
 
-  const cyan = new Uint8ClampedArray(clean);
-  for (let i = 0; i < ink; i++) { cyan[i * 4] = 40; cyan[i * 4 + 1] = 220; cyan[i * 4 + 2] = 230; cyan[i * 4 + 3] = 255; }
-  assert.equal(detectAnnotationInk({ data: cyan, width: W, height: H }).flagged, true, "cyan outlines are caught too");
+  // the non-trivial negative control: the same amount of the same colour in one big block - a glove, a painted wall
+  const blob = new Uint8ClampedArray(clean);
+  for (let y = 100; y < 160; y++) for (let x = 100; x < 160; x++) {
+    const i = (y * W + x) * 4;
+    blob[i] = 250; blob[i + 1] = 240; blob[i + 2] = 20; blob[i + 3] = 255;
+  }
+  const blobEv = detectAnnotationInk({ data: blob, width: W, height: H });
+  assert.ok(blobEv.inkPixels >= ANNOTATION_INK_PIXELS, `the block has enough of the colour: ${blobEv.inkPixels}`);
+  assert.equal(blobEv.flagged, false, "a solid block of the same colour is not ink: the stroke test carries it");
+
+  assert.equal(detectAnnotationInk({ data: paint(new Uint8ClampedArray(clean), [40, 220, 230]), width: W, height: H }).flagged, true, "cyan outlines are caught too");
 }
 
 console.log("refusal guards: OK");
