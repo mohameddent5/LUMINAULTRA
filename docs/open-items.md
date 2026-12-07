@@ -3199,27 +3199,66 @@ interquartile range reported rather than a single figure:
 
 The table decides what the target means. It does not decide whether any model passes, and no model result enters it.
 
-### The landmark: NOT YET DEFINED, pending the owner's choice
+### Landmark v1, 7 Dec 2026 - fixed, and it does not change after marking starts
 
-The first version of this paragraph merged two different landmarks into one sentence - "the apex of the embrasure: the most
-coronal point where the outlines of two adjacent crowns meet". Those are not the same thing and the sentence is withdrawn. The
-two candidates, stated separately:
+LANDMARK: the incisal embrasure apex - the lowest point of the V-shaped gap in the incisal edge profile between two adjacent
+crowns. On the edge line, NOT at the gingival side where the crowns touch.
 
-  THE CONTACT POINT is where two adjacent crowns touch. On a maxillary tooth that is further GINGIVALLY.
-  THE INCISAL EMBRASURE APEX is the deepest point of the V notch where the incisal edge dips between two teeth. That is
-  further INCISALLY.
+Why this one and not the contact point: it is where the edge trace actually goes and where the residual dips, and it is what a
+periodic model has been missing. The contact point sits higher up the tooth, where the edge never goes, so marking it would put
+the targets somewhere the measurement does not look.
 
-They are different points on different parts of the tooth, and a marker told to find one while thinking of the other will
-produce scatter that is definitional, not measurement. The owner is being asked to choose; nothing is marked until he does, and
-the choice is not made here.
+TIE-BREAKS, fixed now so they cannot be decided per frame:
+- V rounded or flat-bottomed: mark the horizontal midpoint of the flat part.
+- Teeth overlapping or the V closed: mark where the two edge lines meet, and flag that contact "closed" so it is scored
+  separately.
+- Cannot be marked at all - lip covering the edge, motion blur, a worn edge with no dip: flag it "not visible". Never guess.
+  A high not-visible rate is itself a finding about the capture protocol.
 
-When he answers, the definition is written in four parts and no looser: the landmark name; what it is anatomically; how it is
-located on the image; and one sentence on what would count as marking it wrongly.
+HOW IT IS MARKED: fixed zoom, edge only, one point per contact. Crown outlines hidden in the pack if that is possible at all
+(see below), so the marker is not tracing them.
 
-What the current derivation computes, beside whichever landmark is chosen: the horizontal midpoint between adjacent crown boxes
-at a single row, taken from the app's outlines. That is NEITHER of the two candidates. It is the centre of the gap between two
-boxes, so the mismatch is a third source of error, alongside the marker's own scatter and the model's error, and the blind
-re-draw is the only measurement that can separate the three.
+WHAT COUNTS AS MARKING IT WRONGLY: any point that is not on the incisal edge line - the contact point higher up the tooth, a
+point inside a crown, a point on the gingiva, or a guess where the edge is not visible.
+
+VERSION: landmark v1, 7 Dec 2026. The ID and date are printed on every frame's output and on every score, so that scores from
+different versions can never be mixed by accident.
+
+The same definition applies to the model. Whatever the pipeline emits as a "contact" has to be this landmark. What it computes
+today is the horizontal midpoint between adjacent crown boxes at a single row - neither the incisal embrasure apex nor the
+contact point. So the old error column was measured against a different target, and it is not comparable with anything measured
+under v1: it is re-labelled, not reused.
+
+### Scoring rule, fixed before any number is seen
+
+- Unit: pixels and per cent of that frame's pitch, reported per contact.
+- Per frame: the median over contacts and the worst contact, both reported. The median is the headline; the worst contact is
+  never hidden.
+- Closed V's: scored separately and never pooled with open ones. Not-visible contacts: excluded from the error statistics and
+  reported as a count and a rate per frame.
+- The scatter between two passes of the same marker is reported the same way, so it is directly comparable with the model's
+  error.
+- Nothing is averaged across frames without its frame count beside it, and no frame that failed the trace-validity gate
+  contributes to any of these numbers.
+
+### The blind pack: blind in time, not in content, unless the original can be re-exported
+
+Checked, not assumed: the app's crown outlines are burned into the image files themselves. The raw files on hand have no
+outline-free version - the annotation is in the pixels, so hiding it is not a matter of switching off a layer, and masking or
+inpainting it would alter the very edge being marked.
+
+The one route to a genuinely outline-free frame is re-exporting the same photograph from the app without the design overlay, on
+the device that holds the original. That is not something this pipeline can do from the files it has. Until such an export
+exists, the re-draw on out1 and face3b is BLIND IN TIME ONLY: the marker does not see his earlier pass, but the outlines are
+present in both passes and are therefore a constant. His scatter is still measurable; the separation between his own wobble
+and the outline derivation is not.
+
+### Coordinates out of the app, before the shoot
+
+Contacts already exist as numbers inside the app - client/src/lib/contacts.ts exposes contactBetween, rowContacts and
+contactSummary, and the evaluation harness consumes them - but nothing writes them out. The only exports are a picture and a
+PDF. Writing the coordinates out is a small feature, and it is done BEFORE the shoot so that every new frame carries its
+coordinates from the start and scoring never depends on pixels with lines in them again.
 
 ### Shoot plan, staged so it can start without waiting on paperwork
 
