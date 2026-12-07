@@ -246,7 +246,9 @@ So every run starts here:
     sh script/build-static.sh                      # builds client/dist-static and writes build.json with the commit id
     node script/check-served-build.mjs <base-url> "$(git rev-parse --short HEAD)"
 
-The second command is the gate. It fetches `/build.json` from the served page and compares its `id` to the commit just built.
+The second command is the gate. It fetches `/build.json` from the served page and compares its `id` to the commit just built. It
+also refuses a working tree with uncommitted changes, because a build made from a dirty tree is not the commit it is stamped
+with and the stamp would then be a lie. `client/dist-static` is excluded from that check, since the build itself writes there.
 A missing stamp, an empty id or a mismatch aborts the run before any measurement is taken. The harness scripts call the same
 check in-process, so no check can run unstamped.
 
