@@ -3441,3 +3441,16 @@ tooth that positional matching would have refused, and it cannot manufacture a c
 Why not positional order, with the numbers: on the same frame the traced centroids are monotonic left to right (13, 12, 11,
 21, 22, 23), so an order check passes on the very frame where the lateral is skipped. Order is not evidence of identity; overlap
 is.
+
+### Withholding, pre-registered 7 Dec 2026 17:32, before the code
+
+- A tooth that fails the identity check (best-overlap IoU under 0.35, or no traced contour, or a traced count that differs from
+  the expected count) shows "unverified" where its value would print, and the banner names it. No number, no percentage, no ratio.
+- Every contact that touches a withheld tooth is refused and named. Withholding a tooth withholds the contacts on both of its
+  sides, so a wide pair dies by identity rather than by the gap guard. The gap guard stays a backstop.
+- Axis tilt is withheld with the tooth: an angle is a reading off the same contour, so a tooth whose contour is unverified
+  cannot carry an angle either.
+- Symmetry stays a warning and never becomes a gate. Real smiles are asymmetric and a mirrored mis-trace would pass a symmetry
+  check, so it may not be the thing that admits or refuses a frame.
+- Frame-level readings that depend on the traced contours - the incisal plane cant and the central edge height percentage - are
+  provisional while any tooth they draw on is withheld. They are not printed as values until the identity check passes.

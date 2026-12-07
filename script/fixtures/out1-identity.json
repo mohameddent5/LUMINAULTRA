@@ -1,0 +1,15 @@
+{
+  "note": "Regression fixture for the identity check, recorded 7 Dec 2026 at 1fca32f. The expectation here is the KNOWN-BAD state: the traced contours for 22 and 23 do not sit on their crowns, so identity must refuse them and the contacts either side of them. When the trace is fixed this fixture must be re-recorded deliberately, flipping 22 and 23 to pass, and that flip is the evidence the fix worked.",
+  "frameSha256": "ce48e2da7f4c1cb4b37988aab800b5618f7db705af3337a269037b00e9bc06d5",
+  "photo": "image-b073d815.jpg (1280x824, not in the repository: patient photographs never enter git)",
+  "iouFloor": 0.35,
+  "expectRefused": [22, 23],
+  "teeth": [
+    { "fdi": 13, "centroidX": 325.9, "iou": 0.56 },
+    { "fdi": 12, "centroidX": 408.4, "iou": 0.64 },
+    { "fdi": 11, "centroidX": 518.8, "iou": 0.76 },
+    { "fdi": 21, "centroidX": 633.6, "iou": 0.81 },
+    { "fdi": 22, "centroidX": 795.1, "iou": 0.08 },
+    { "fdi": 23, "centroidX": 845.6, "iou": 0.13 }
+  ]
+}
