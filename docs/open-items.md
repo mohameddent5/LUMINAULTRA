@@ -2399,3 +2399,27 @@ Two rules follow, and they must be chosen deliberately rather than by accident:
   median 3.2 px wide on these frames, which at 9.03 px/mm is 0.35 mm per boundary, 0.7 mm per tooth.
 - A total is never the sum of per-tooth widths. Summing double-counts every contact. The total is the span from the first
   tooth's outer edge to the last tooth's outer edge, or the per-tooth widths have to be exclusive at the contacts.
+
+## The acceptance test: lateral/central ratio on a face the chain has never seen
+
+The app's own measurement overlays read their laterals about a quarter too wide relative to their own centrals. Two
+overlays, two different faces, both agree with each other and both disagree with the literature:
+
+  overlay                   widths (mm)                         laterals / mean central
+  first  (image-32cbf8df)   7.6 8.3 9.1 9.0 8.1 7.5, total 48.3   8.3/9.05 = 0.92, 8.1/9.05 = 0.90
+  second (new face)         7.3 8.7 9.5 9.2 8.6 7.1, total 49.1   8.7/9.35 = 0.93, 8.6/9.35 = 0.92
+
+Published lateral/central is 0.72 (J Clin Exp Dent 2019, already in this repo). Subtracting the 0.3 mm stroke from every
+tooth leaves the app at 0.92, so the stroke is not the explanation. The total-versus-parts gap is 1.3 mm on both overlays
+(49.6 against 48.3; 50.4 against 49.1), so the contact double-count is mechanical and not a measurement accident.
+
+So the chain is not better than the app because its numbers look like the app's. It is better when it gets this ratio right
+on a face it has never seen, and if it reproduces 0.92 then we have rebuilt the same bug with more machinery.
+
+Measured on the frames where his own outlines are the truth, the arch frame's laterals over its own central mean:
+
+  new1 0.81 / 0.64 | b073d815 0.71 / 0.59 | 333 0.76 / 0.81 | 0a130fe9 0.66 / 0.64 | e4b937c3 0.72 / 0.69
+  1becae63 0.73 / 0.66 | 6314925c 0.74 / 0.70
+
+Range 0.59 to 0.81, centred on the published 0.72 and nowhere near the app's 0.92. That is on his frames, which is the
+easy case; the test is whether it holds on image-1e006c25 and image-c6c06891, where nothing has been tuned.

@@ -68,7 +68,7 @@ for (const f of spec.frames) {
   const masks = [];
   let proposals = 0;
   for (const s of SCALES) {
-    const w = s * W, step = 0.3 * w;
+    const w = s * W, step = 0.15 * w;
     for (let x = xMin + w / 2; x <= xMax - w / 2; x += step) {
       const X0 = x - w / 2, X1 = x + w / 2, Y0 = yMid - w / 2, Y1 = yMid + w / 2;
       const negs = [];
