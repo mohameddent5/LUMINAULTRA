@@ -1224,7 +1224,7 @@ function FramePanel({
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Papers</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Height</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Where the height came from</th>
-                <th className="border-b border-white/15 py-1 pr-2 font-medium">Paper H</th>
+                <th className="whitespace-nowrap border-b border-white/15 py-1 pr-2 font-medium">Paper H</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Diff</th>
                 <th className="border-b border-white/15 py-1 font-medium">Margin</th>
               </tr>
@@ -1241,7 +1241,7 @@ function FramePanel({
                       {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
                       {!widthsUntrusted && SIX[i] === "canine" ? <span className="text-white/50"> §</span> : null}
                     </td>
-                    <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
+                    <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2 tabular-nums">
                       {wPrint != null ? (
                         unknownIdx.includes(i) && !widthsUntrusted ? (
                           <span className="text-white/40">unknown</span>

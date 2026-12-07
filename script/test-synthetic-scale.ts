@@ -240,6 +240,15 @@ if (found.length === 7) {
     }
     if (Math.abs(w - PIN.widths[i]) > 0.05) fail.push(`tooth ${i + 1} width moved to ${w.toFixed(2)} mm, was ${PIN.widths[i]}`);
   });
+  // 2b. the page's own claim, against drawn truth: every width and every height within 1 mm of what was drawn. This is
+  // the assertion that has to hold on the page, not the grid bound above - the bound says the reading is possible, this
+  // says it is good enough to print with the plus-or-minus the page prints.
+  heights.forEach((h: number, i: number) => {
+    if (!(Math.abs(h - CROWN_MM) <= 1.0)) fail.push(`crown ${i + 1} is ${h.toFixed(2)} mm against ${CROWN_MM.toFixed(2)} drawn, outside the 1 mm the page claims`);
+  });
+  widths.forEach((w: number, i: number) => {
+    if (!(Math.abs(w - WIDTHS_MM[i]) <= 1.0)) fail.push(`tooth ${i + 1} is ${w.toFixed(2)} mm against ${WIDTHS_MM[i].toFixed(2)} drawn, outside the 1 mm the page claims`);
+  });
   console.log(
     `synthetic: caliper ${CAL_MM} mm on position ${CAL_POSITION} -> heights ${heights.map((h: number) => h.toFixed(2)).join(", ")} mm ` +
       `(drawn ${CROWN_MM.toFixed(2)}, grid bound ${tolH.toFixed(2)}), widths ${widths.map((w: number) => w.toFixed(2)).join(", ")} mm ` +
