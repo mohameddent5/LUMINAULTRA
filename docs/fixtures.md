@@ -20,6 +20,11 @@ place one.
 
 ## clinical-sample.png: the count disagreement
 
+**clinical-sample.png is an annotated export, not a clean capture.** It carries 38,654 saturated yellow pixels (0.177% of the
+frame is yellow+cyan on 134811; this frame measures 38,654 yellow alone), which is the app's own outline colour. Every record
+that cites this frame must label it as annotated. It is not a negative control for the annotated-input guard, and the count
+gate's driven evidence on it is **driven on an annotated frame**, not on a clean photo.
+
 The resolver and the grade line report 7 teeth, the per-tooth table reports 6, and the resolver names a phantom 14. The case
 pins the count gate: the count is computed once, before naming, as one object that the table, the resolver, the grade line and
 the chips all read, and any disagreement between surfaces refuses the case instead of being reconciled. The central boxes are
