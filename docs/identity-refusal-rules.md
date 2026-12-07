@@ -43,28 +43,57 @@ either the canine's contour or it refuses, and it cannot stay "22".
 This is the rule that makes the naming independent of position. It cannot place a contour that is in the wrong place; it can
 only stop the wrong name reaching a surface, which is what the frame shows it must do.
 
+## The midline is a verified input, and its tolerance can be unverified
+
+Naming outward from the midline is only as good as the midline. The midline result carries an **enumerated state**, not a note:
+
+- `verified`: the drawn midline crosses the incisal contact of the two centrals within +/-15% of the narrower central's width,
+  and that central width is itself verified.
+- `pass_tolerance_unverified`: the midline is inside the band, but the central width the band scales from is not verified, so
+  the band may be far wider than it should be. clinical-sample is this case: its central boxes are 181 and 186 px against a
+  109 px lateral.
+- `refused`: either central not found, no visible contact (diastema, missing or peg central, heavy restoration), or the line
+  outside the band. All three read "can't confirm identity" on the page.
+
+**Nothing downstream may see a bare pass.** Any consumer that treats the midline as a verified input must read the state and
+treat `pass_tolerance_unverified` as unconfirmed; a test asserts that a consumer cannot observe "pass" without the state
+alongside it, because a silent pass at this level is the same defect one level up. The offset is reported as a number in both
+px and % of central width, so a failure shows how far off it was. The 15% is **chosen, not derived**, and it only justifies
+itself for the assignment rule actually used: with centroid assignment the flip point is half a central width, with overlap
+assignment it is a different number.
+
 ## Rule 4: the refusal reason may not lie
 
 out1's 22 and 23 were refused as "unverified" when the cause was misplacement, and nothing on the page or in the export could
 say so. The cause is recorded separately from the wording, so the fixtures and the export carry the truth while the
 dentist-facing sentence stays "can't confirm identity" (an unusual mouth is not a broken app).
 
-Cause codes:
+Condition codes, **descriptive of what is observed, never causal**:
 
-- `misplaced_on_other_crown`: the anchor lies on a crown, but not the one the name implies
+- `anchor_on_other_crown`: the anchor lies on a crown, but not the one the name implies
 - `no_crown_under_anchor`: nothing crown-like under the anchor (Rule 2)
 - `double_claimed`: another contour claims the same crown (Rule 1)
 - `not_detected`: no contour at all for the position
 - `outline_mismatch`: the contour is on the right crown but does not match the proposal, which is today's "unverified"
 
+### No cause is recorded until the numbers say something
+
+The per-contour offsets against the hand ink on out1 are measured: **+65 px** for the contour named 22 and **+52 px** for 23,
+against a **-6 to -2 px** bias (mean -3.8 px) on the four contours that are correct. Different offsets, so it is neither one
+shift nor one scale. The numbers are recorded and **the cause field stays unset**. These codes must not turn into a causal
+claim in code, docs or comments until a comparison justifies one: "the finder reads the arch one crown wide" is a hypothesis,
+not a finding, and it is written here only to say it is not being claimed.
+
 ## What each permanent fixture expects
 
-**out1**, `image-b073d815.jpg`, 1280x824: refused teeth 22 and 23, with cause codes `misplaced_on_other_crown` for 22 (on the
-canine) and `no_crown_under_anchor` for 23 (over the retromolar gap). Recorded as refused correctly, placement still wrong.
+**out1**, `image-b073d815.jpg`, 1280x824: refused teeth 22 and 23, **and the assertion is on the condition codes as well as the
+refusals** - a test that only checks "22 and 23 are refused" would pass on a frame refused for the wrong reason, which is
+exactly what happened tonight. Expected: 22 `anchor_on_other_crown`, 23 `no_crown_under_anchor`. Recorded as refused
+correctly, placement still wrong.
 
-**clinical-sample.png**: 22 and 23 both refused with `double_claimed`, and **no "48%" on any surface**; that check is
-output-level and OCRs the rendered report for the number. The frame also pins the count gate: resolver and grade line say 7,
-the per-tooth table says 6, and the two must agree or the case refuses.
+**clinical-sample.png**: 22 and 23 both refused with `double_claimed`, and **no "48%" anywhere**: a text and OCR sweep over
+every surface, the share card, the per-tooth table, the photo chips and the archive export, finds no 48%. The frame also pins
+the count gate: resolver and grade line say 7, the per-tooth table says 6, and the two must agree or the case refuses.
 
 ## The claim this work supports, kept narrow
 
