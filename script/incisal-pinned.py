@@ -7,7 +7,8 @@ count cannot drift with the row extent. The periodic term is a single cos, which
 THE SPACING SIGN WAS WRONG IN THE BRIEF AND IN MY EARLIER CODE. Contact spacing peaks at the midline and DECREASES
 outward, because the central pair is the widest interval in the arch. Drawn spacings: new1 233 278 273 214, out1 96 112
 104 78, p333 87 113 79 62. A model whose pitch grows outward cannot fit these, which is why every earlier fit preferred a
-pitch far from the anatomical one. The same inversion was in the five-contact selection's spacing constraint.
+pitch far from the anatomical one. The inversion was only in this chirp pitch model: the five-contact selection requires
+dd[1] (the interval spanning the midline) to be the largest, which is the correct direction.
 
 Results with the corrected sign: the fit prefers constant pitch (growth 0.00) on all three frames and yields four or five
 contacts; out1 gives five evenly spaced contacts 324 422 522 622 720 against drawn 370 466 578 682 760, a systematic
