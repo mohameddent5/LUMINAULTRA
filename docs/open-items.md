@@ -1852,3 +1852,31 @@ among fitting readings was changed to prefer the reading with the most columns. 
 Reverted to 0fbf4ac. The lesson is the tiebreak, not the region: "the reading that found the most columns" prefers a
 scattered reading over a coherent one. A reading should be scored by the best structural fit it can support, not by how
 many columns it offers, and that means detection has to hand the fit more than one reading to choose between.
+
+## The reference state at 06ef416: nine frames, the reading that won, and what rendered
+
+Measured through the page's own pipeline (script/probe-frame.mjs drives the real page; a 17-second wait is needed
+before the results panel renders). "Reading" is which of the four the fit chose; the page names it on the detect object.
+
+| frame | file, pixels | reading | candidates | outcome |
+| --- | --- | --- | --- | --- |
+| sample | client/public/samples/clinical-sample.png 1572x735 | contrast | 13 | renders: centrals 9.07 / 9.07, laterals 7.13 / 6.64, canines 7.86 / 8.18 |
+| smile3 | /downloads/smile3_annotated-067fb4df.jpg 1659x2212 | contrast | 16 | renders: centrals 8.13 / 8.65, laterals 7.44 / 6.75, canines 8.65 / 8.56 |
+| new1 | /downloads/20261207_060817-6bb20e31.jpg 2544x3392 | contrast | 16 | renders: centrals 7.48 / 9.16 (check), laterals 7.03 / 7.48, canines 8.21 / 8.88 |
+| hisbig | /downloads/20261206_045504-33e2ed72.jpg 2544x3392 | hue | 13 | renders: centrals 9.32 / 8.27 (check), laterals 7.04 / 7.51, canines 7.66 / 8.32 |
+| new2 | /downloads/20261207_053751-915883e4.jpg 2544x3392 | otsu | 17 | renders: centrals 9.82 / 8.88, laterals 6.59 / 6.59, canines 8.41 / 7.53 |
+| retr1 | /downloads/image-6a3328bb.jpg 1280x1024 | hue | 14 | no arrangement |
+| g007p1 | /downloads/real-frames/mdpi/orig/d14-00205-g007-p1.png 1599x1037 | otsu | 12 | no arrangement |
+| g008p1 | /downloads/real-frames/mdpi/orig/d14-00205-g008-p1.png 1562x1048 | otsu | 13 | no arrangement |
+| his2 | /downloads/smile2_annotated-faa05d5a.jpg 1659x2212 | contrast | 14 | no arrangement |
+
+Two notes that belong with the table:
+
+- new2's laterals both read 6.59 mm. The arrangement is not malformed: its seven columns are 172, 422, 618, 910, 1174,
+  1370, 1594 and the two lateral intervals are each 196 px on a 4 px detection grid, so two independent column pairs
+  simply have the same pixel width. The page prints a 0.00 mm difference from it, which reads as certainty and is not.
+- new1's 1.67 mm central difference is not stable across readings. Forced through the hue reading (diagnostic flag
+  `__lumForceRead`, which the page never sets), the same frame gives centrals 7.89 / 8.05 - 0.15 mm apart - with
+  canine L at 9.94 mm, outside every published range, and columns starting at x 720 so the shadowed third is not in the
+  arrangement at all. So the flag cannot yet be attributed to the patient: the measurement moves by more than the flag
+  itself depending on which reading sees the left side.

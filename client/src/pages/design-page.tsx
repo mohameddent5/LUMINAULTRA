@@ -292,6 +292,8 @@ function FramePanel({
     worker.current.onmessage = (e: MessageEvent) => {
       const r = e.data as ShapeReply & { error?: string };
       if (r.id !== id) return;
+      // the search's own answer, so a probe can read the arrangement the page actually scored instead of the table
+      (globalThis as any).__lumLastReply = r;
       setSearch({ busy: false, reply: r, error: r.error ?? null });
     };
     worker.current.postMessage({ id, candidates, frameWidthPx });

@@ -868,6 +868,14 @@ function detectCore(
       const best = valid.length ? bestSubset(valid, "plain") : null;
       return { d, valid: valid.length, rms: best ? best.rms : Infinity };
     });
+    // A diagnostic switch, for measuring one reading on a frame without changing which reading the page uses: the daily
+    // page never sets it. `__lumForceRead = "region-hue"` asks for that reading alone, so its arrangement can be compared
+    // with the one the guard chose. It is not a selection rule and nothing in the app depends on it.
+    const forced = (globalThis as any).__lumForceRead;
+    if (typeof forced === "string") {
+      const only = cands.find((d) => (d.debug as { read?: string }).read === forced);
+      if (only) return only;
+    }
     // Only a reading that supports a structurally valid front six can win on merit. When none does, nothing has changed:
     // the first reading the papers can fit at all, else the one that found the most contacts. That keeps every frame
     // that does not yet render exactly where it was, which is the point of doing this narrowly.
