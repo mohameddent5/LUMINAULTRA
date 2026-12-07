@@ -63,3 +63,30 @@ change. The 21/22 pair carries a 78 px notch - wide enough that it is not an emb
 
 Three runs were needed because the pipeline is not run-stable (see the run-instability entry); the three runs here agreed exactly, so
 the document is the agreed draw and not one run's luck.
+
+## 7 Dec 2026 17:29 - the 78 px reconciled: the export and the drawing agree, the trace is what is wrong
+
+The first overlay run drew `d.teeth[].poly` (the design's proposal polygon). `buildContactExport` reads `d.teeth[].real`, the
+traced contour. So the first run compared the exported point against a shape the export never reads, and the 30 px I measured at
+the marker row was the proposal polygon's gap, not the trace's. The tool now draws `real` in white and `poly` in grey.
+
+The arithmetic, from the traced contours on out1 at 1fca32f:
+
+| tooth | traced contour x | at row 389 |
+| 11 | 464-575 | 464.6 .. 569.5 |
+| 21 | 582-683 | 582.6 .. 682.9 |
+| 22 | 762-823 | 762.0 .. 823.0 |
+| 23 | 822-873 | 823.1 .. 849.5 (row 402) |
+
+21/22 gap at row 389 = 762.0 - 682.9 - 1 = 78.1 px -> 78. Midpoint = (682.9 + 762.0) / 2 = 722.45 -> 722.5. That is the exported
+contact exactly, so the exported number describes the traced lines to the pixel: no stale design, no coordinate transform, no
+different row, no different pair.
+
+What is wrong is the trace. The lateral incisor's crown sits at about x 707-762 on the photograph, and the contour named 22 spans
+x 762-823 - one crown to the right. The lateral is not traced at all, so the 78 px "contact" is the untraced lateral's own face,
+and the 22/23 contact at 822.5 is the canine-premolar boundary rather than the lateral-canine one. The labels are positional
+(toothIdentity.ts), so the right side reads one tooth out without any label looking wrong on its own.
+
+Consequence: out1's 109.5 px is a correct statistic of a defective trace. It stays refused for reporting, and the fix is either a
+rule that refuses a pair whose gap exceeds a stated fraction of the pitch (a rule change, needs a ruling) or a trace that finds
+the lateral (the real fix).

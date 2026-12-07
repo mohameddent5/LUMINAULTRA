@@ -350,7 +350,7 @@ let lastCanvas: HTMLCanvasElement | null = null;
 };
 
 /** The overlay check: the app's own outlines, edge curve and each contact it exported, drawn on the photograph. */
-(globalThis as { __contactsOverlay?: (c: HTMLCanvasElement, opts?: { commit?: string; config?: string }) => Promise<{ doc: unknown; png: string; polys: { fdi: number; poly: { x: number; y: number }[] }[] } | { error: string }> }).__contactsOverlay = async (canvas, opts = {}) => {
+(globalThis as { __contactsOverlay?: (c: HTMLCanvasElement, opts?: { commit?: string; config?: string }) => Promise<{ doc: unknown; png: string; polys: { fdi: number; poly: { x: number; y: number }[]; real: { x: number; y: number }[] }[] } | { error: string }> }).__contactsOverlay = async (canvas, opts = {}) => {
   const g0 = await gradeFrame(canvas);
   const g = await refineWithSam(g0);
   if (!g.engine || !g.region) return { error: "the app found no design on this frame" };
@@ -377,7 +377,9 @@ let lastCanvas: HTMLCanvasElement | null = null;
     if (close) x.closePath();
     x.stroke();
   };
-  for (const t of d.teeth) line(t.poly, "rgba(255,255,255,0.95)", true);
+  // The export reads t.real (the traced contour), so the overlay must draw t.real. The proposal polygon is drawn dim.
+  for (const t of d.teeth) line(t.poly, "rgba(160,160,160,0.75)", true);
+  for (const t of d.teeth) if (t.real && t.real.length > 2) line(t.real, "rgba(255,255,255,0.98)", true);
   if (d.edgeCurve.length > 1) line(d.edgeCurve, "rgba(0,255,130,0.95)");
   if (d.midline.length > 1) line(d.midline, "rgba(255,214,0,0.95)");
   x.lineWidth = Math.max(1, c.width / 700);
@@ -396,7 +398,7 @@ let lastCanvas: HTMLCanvasElement | null = null;
     x.font = "600 13px system-ui, sans-serif";
     x.fillText(`${k.a}/${k.b} gap ${k.gapPx}`, k.x + 9, k.y - 11);
   }
-  return { doc, png: c.toDataURL("image/png"), polys: d.teeth.map((t) => ({ fdi: t.fdi, poly: t.poly })) };
+  return { doc, png: c.toDataURL("image/png"), polys: d.teeth.map((t) => ({ fdi: t.fdi, poly: t.poly, real: t.real ?? [] })) };
 };
 
 /** The proposal's geometry on a plain background: outlines, midline, arc. No photo pixels, for judging alignment. */
