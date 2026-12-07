@@ -19,7 +19,7 @@
  * Pure functions only: no DOM, no canvas.
  */
 import { WIDTH_HEIGHT } from "./detectionPriors";
-import { FRONTAL_SMALLEST_MM, SIX_MM, SMALLEST_MM, anySubset } from "./shapeSelect";
+import { FRONTAL_SMALLEST_MM, SIX_MM, SMALLEST_MM, anySubset, bestSubset, enumerateSubsets, sixToothStructure } from "./shapeSelect";
 
 /** The grid the enamel mask is read on, in pixels. It is the resolution of every contact this module places: a contact
  * cannot be located more finely than the cell it sits in, and the page says so beside the widths. */
@@ -352,6 +352,65 @@ function detectCore(
       }
     }
     return m;
+  };
+  /**
+   * The shadowed side, read inside a mouth region instead of across the whole frame. A hue-only band lands on the right
+   * half of a shadowed arch, because the hue mask also covers non-mouth surfaces, and the contrast reading's own region
+   * is exactly what is missing on a shadowed frame. So the region is the union of all three readings - where any of them
+   * believes there is mouth - bounded by the largest connected run of columns in which all three agree there is enamel,
+   * and the hue mask is read inside it only. It is offered as a reading, not preferred: the fit decides whether it
+   * supports a better front six than the others do.
+   */
+  const regionHueMask = (): Uint8Array => {
+    const a = mask;
+    const b = otsuMask();
+    const c = hueMask();
+    const hasCol = (m: Uint8Array, x: number): boolean => {
+      for (let y = 0; y < sh; y++) if (m[y * sw + x]) return true;
+      return false;
+    };
+    let runStart = -1;
+    let bestA = -1;
+    let bestB = -1;
+    for (let x = 0; x < sw; x++) {
+      const agree = hasCol(a, x) && hasCol(b, x) && hasCol(c, x);
+      if (agree) {
+        if (runStart < 0) runStart = x;
+        if (bestA < 0 || x - runStart > bestB - bestA) {
+          bestA = runStart;
+          bestB = x;
+        }
+      } else runStart = -1;
+    }
+    if (bestA < 0 || bestB - bestA < 4) return new Uint8Array(sw * sh);
+    const rowCount = new Float64Array(sh);
+    let maxRow = 0;
+    for (let y = 0; y < sh; y++) {
+      let n = 0;
+      for (let x = bestA; x <= bestB; x++) {
+        const i = y * sw + x;
+        if (a[i] || b[i] || c[i]) n++;
+      }
+      rowCount[y] = n;
+      if (n > maxRow) maxRow = n;
+    }
+    let r0 = -1;
+    let r1 = -1;
+    for (let y = 0; y < sh; y++) {
+      if (rowCount[y] >= maxRow * 0.25) {
+        if (r0 < 0) r0 = y;
+        r1 = y;
+      }
+    }
+    const out = new Uint8Array(sw * sh);
+    if (r0 < 0) return out;
+    for (let y = r0; y <= r1; y++) {
+      for (let x = bestA; x <= bestB; x++) {
+        const i = y * sw + x;
+        if (c[i]) out[i] = 1;
+      }
+    }
+    return out;
   };
   /**
    * One reading of one mask, as a band of teeth. The band is found by projection, not by connected blocks: a row of
@@ -785,8 +844,43 @@ function detectCore(
     // and 62 cells in the two well-lit controls - so what fails is the band and row selection on a mask that also
     // covers non-mouth surfaces, not the property itself. The rebuild needs a mouth-region constraint carried over
     // from the contrast reading, which is a bigger change than a reading swap and is not attempted here.
-    const cands = [readBandOf(mask), readBandOf(otsuMask()), readBandOf(hueMask())].filter((d): d is Detect => d !== null);
+    const named: [string, Uint8Array][] = [
+      ["contrast", mask],
+      ["otsu", otsuMask()],
+      ["hue", hueMask()],
+      ["region-hue", regionHueMask()],
+    ];
+    const cands = named
+      .map(([name, m]) => {
+        const d = readBandOf(m);
+        if (d) (d.debug as { read?: string }).read = name;
+        return d;
+      })
+      .filter((d): d is Detect => d !== null);
     if (!cands.length) return null;
+    // A reading is scored by the best structural fit it can support, not by how many columns it offers: the scattered
+    // reading offers more columns and supports a worse front six, which is why "most columns wins" was wrong. Among the
+    // readings, one that supports a structurally valid arrangement beats one that does not, and among equals the lower
+    // residual wins; a reading with no arrangement at all ranks last.
+    const scored = cands.map((d) => {
+      const subs = d.boundaries.length >= 7 ? enumerateSubsets(d.boundaries, width) : [];
+      const valid = subs.filter((sub) => sixToothStructure(sub.mm).ok);
+      const best = valid.length ? bestSubset(valid, "plain") : null;
+      return { d, valid: valid.length, rms: best ? best.rms : Infinity };
+    });
+    // Only a reading that supports a structurally valid front six can win on merit. When none does, nothing has changed:
+    // the first reading the papers can fit at all, else the one that found the most contacts. That keeps every frame
+    // that does not yet render exactly where it was, which is the point of doing this narrowly.
+    // The contrast reading keeps the frame whenever it already supports a structurally valid six. A frame that works is
+    // not re-opened by a reading that scores better on paper: the regression set is what says a change is safe, and a
+    // lower residual from a different set of columns is not evidence of a better frame. Only when the contrast reading
+    // cannot make a valid front six does another reading get to win.
+    if ((scored[0]?.valid ?? 0) > 0) return cands[0];
+    const withValid = scored
+      .slice(1)
+      .filter((row) => row.valid > 0)
+      .sort((p, q) => p.rms - q.rms);
+    if (withValid.length) return withValid[0].d;
     const fit = cands.find((d) => anySubset(d.boundaries, width));
     if (fit) return fit;
     return cands.reduce((a, b) => (b.boundaries.length > a.boundaries.length ? b : a));
