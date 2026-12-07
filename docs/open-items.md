@@ -2615,3 +2615,30 @@ Frame contrast for the gate, measured as enamel against the region 10 px below t
 143 against 55 below (contrast 88); image-b073d815 enamel 158 against 97 (contrast 61), where the space below the crowns
 is mid-grey tissue rather than the dark oral cavity. The gate should refuse on a measured contrast, and the threshold
 should come from frames either side of that gap rather than from judgement.
+
+
+## The interval shape, and the dip depth against the published ratio
+
+With five contacts on six teeth the four intervals are lateral, central, central, lateral. The canine width never appears
+as an interval, because the canine-lateral contact is the outermost one; a rebound at the lateral-canine interval needs a
+seventh contact at the canine-premolar before it can show. So the expected profile is a broad peak over the two central
+intervals with a fall at each end, not a V with a rebound on each side.
+
+Measured from the drawn contacts, with each frame's own stroke removed from the crowns before the contacts are taken:
+
+  frame  intervals (px)             outer/middle  left   right   published 0.72 +- 0.06
+  new1   232  289  300  205          0.79   0.70            both inside 1 SD
+  out1    96  118  114   73          0.83   0.63            left just outside
+  p333    82  125   86   55          0.78   0.52            right 3.3 SD below, that frame's own asymmetry
+
+On image-6bb20e31 both sides land inside one standard deviation of the published lateral/central ratio, which is the first
+time a drawn quantity in this project has matched the published figure without being tuned toward it. This is the drawings,
+not the detector.
+
+Two uses. As a shape constraint for the contact selection: the two middle intervals are the largest, the two outer smaller,
+and the outer/middle ratio per side is reported as the dip depth against 0.72 +- 0.06, so a lateral-canine swap shows up
+as a ratio outside the band on one side rather than passing silently. And as a second independent check for the refusal
+document: it needs no mask, no segmenter and no chirp, only contact positions.
+
+A caution recorded with it: constant pitch (growth 0.00) was the model's preferred fit on all three frames, which with
+four intervals and pixel noise is the absence of a curvature finding, not evidence that the pitch is constant.
