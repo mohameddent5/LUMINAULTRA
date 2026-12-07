@@ -2870,3 +2870,45 @@ held-out result. The held-out set must be frames nobody has looked at, and out1 
 Margin disclosure, as requested: the 5 per cent period-identifiability margin was set after observing a 1.4 per cent rms
 difference between competing periods on the cleanest frame, so it is a design decision informed by data and not a strict
 pre-registration. The held-out set judges it.
+
+
+## Second-signal re-run on valid frames only (replaces the earlier table, which is withdrawn)
+
+Valid frames only, corrected anchor (mid = middle drawn contact), rule unchanged: window 0.25 of pitch, adequacy one-sided at
+half the window, threshold 2.65, margin 3.18. The earlier four-attempt table was computed on traces that were not all on the
+incisal edge and is withdrawn.
+
+  out1, 106 px pitch, window 26.5 px - certifying frame, dev frame
+    height          amp  3.601  noise  1.411  w/2 0.594 (FAIL)  SNR 2.55  below 2.65
+    grey level      amp  6.606  noise  8.606  w/2 8.097 (pass)  SNR 0.77  below 2.65
+    colour R-G      amp 16.882  noise 11.013  w/2 7.937 (pass)  SNR 1.53  below 2.65
+    wedge width     amp  0.794  noise  2.592  w/2 2.216 (pass)  SNR 0.31  below 2.65
+    sub-pixel grey  amp  6.509  noise 11.071  w/2 9.890 (pass)  SNR 0.59  below 2.65
+
+  face3b, 134 px pitch, window 33.5 px - certifying frame
+    height          amp  3.309  noise  1.381  w/2 0.774 (FAIL)  SNR 2.40  below 2.65
+    grey level      amp 10.561  noise  7.416  w/2 5.954 (pass)  SNR 1.42  below 2.65
+    colour R-G      amp 12.283  noise 12.452  w/2 9.638 (pass)  SNR 0.99  below 2.65
+    wedge width     amp  0.414  noise  2.295  w/2 2.297 (pass)  SNR 0.18  below 2.65
+    sub-pixel grey  sparse, 41 usable columns, no number
+
+  face2, 28 px pitch, window 7.0 px - checked, unable to certify (below the 50 px floor)
+    height 1.52, grey level 0.70, colour 0.35, wedge 0.31, sub-pixel 0.86; adequacy fails on four of five
+
+  lab5, 70 px pitch, window 17.5 px - DIAGNOSTIC ROW ONLY, visually on the incisal edge, refused by the pre-registered
+  automated test at ridge 0.72 and sign 0.81. It cannot certify and nothing from it is a result.
+    height 2.87 (at threshold, adequacy FAIL), grey level 0.73, colour 1.50, wedge 0.94, sub-pixel 0.82
+
+No second signal clears 2.65 on any valid frame. The best is colour at 1.53 on out1 and 1.50 on lab5, about half the
+threshold: better than the withdrawn table implied, where colour looked like the weakest of the four, but not a safeguard.
+The architecture is single-signal today.
+
+The serious line is the first of each block: on both certifying frames the height signal itself is below 2.65 (2.55 and 2.40)
+and its adequacy fails at half width every time. On frames whose trace is valid, nothing certifies, not even the primary.
+Adequacy failing systematically at w/2 means the trace's fine-scale noise grows as the window shrinks: the trace jitters at
+scales below the window, which is the same instability the period-identifiability margin was reaching for, seen from the
+noise side.
+
+Open question, recorded and not answered: the automated validity test refuses a frame that is visibly correct (lab5). Either
+the 0.90 bar is too strict, or lab5's edge is genuinely weaker - consistent with it being the frame where the lip is not 25
+levels darker. Deciding between those needs a frame set, not one frame, and it is not guessed here.
