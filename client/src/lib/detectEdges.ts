@@ -72,7 +72,7 @@ export type Detect = {
   /** what it took for enamel, at quarter resolution, so the page can show its work */
   maskSmall: { w: number; h: number; step: number; data: Uint8Array };
   /** what the read was made of: thresholds and block counts, for checking the read rather than showing it */
-  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[] };
+  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][] };
 };
 
 function emptyDetect(note: string): Detect {
@@ -85,7 +85,7 @@ function emptyDetect(note: string): Detect {
     heightPx: NaN,
     note,
     maskSmall: { w: 0, h: 0, step: 4, data: new Uint8Array(0) },
-    debug: { lCut: NaN, yCut: NaN, blobs: 0, row: 0, mouth: [0, 0, 0, 0], gapDrops: [], innerDrops: [] },
+    debug: { lCut: NaN, yCut: NaN, blobs: 0, row: 0, mouth: [0, 0, 0, 0], gapDrops: [], innerDrops: [], sides: [] },
   };
 }
 
@@ -577,14 +577,46 @@ function detectCore(
     // The band's two ends are candidates like any other: on a wide view the band covers more than the six anteriors, so
     // which seven boundaries carry the front six is the fit's decision, not this stage's. The floor applies between all
     // of them, ends included, and the ends are kept first because they are the crown outlines.
+    // A contact is a column with enamel on both sides of it, over a run of rows: that is what two crowns meeting looks
+    // like. A lip corner, a shadow at the edge of the mouth, the dark line where the lip meets the teeth has enamel on
+    // one side only, and it is not a boundary between two teeth however dark it is. Applying this here, to the
+    // candidates, is what stops the search being offered a column it should never have been allowed to use.
+    // The two ends of the band have no outside to test, so the rule does not speak to them: they stay candidates, and
+    // the page already refuses a width taken off an end whose enamel tapers away under the lip.
+    const x0Px = e0 * step;
+    const crownCells = crownH / step;
+    const enamelRunCells = (g: number): number => {
+      if (g < 0 || g >= nCol) return 0;
+      const t = tops[g];
+      const b = bots[g];
+      if (t < 0 || b < 0) return 0;
+      return b - t + 1;
+    };
+    // The dark line of a contact is where the enamel mask breaks, so the enamel either side of it starts a few cells
+    // out: the read looks up to four cells away rather than at the immediate neighbour, which is the dark column itself.
+    const sideRun = (g: number, dir: number): number => {
+      let best = 0;
+      for (let d = 1; d <= 4; d++) best = Math.max(best, enamelRunCells(g + dir * d));
+      return best;
+    };
+    const twoSided = (g: number): boolean => sideRun(g, -1) >= 0.5 * crownCells && sideRun(g, 1) >= 0.5 * crownCells;
+    const contactRule = (globalThis as any).__lumContactSides !== 0;
+    const sides: number[][] = [];
+    // every valley the profile offers, with its enamel either side, so a candidate that never reached the search can be
+    // seen and named: this is how "the correct seven are not in the candidate set" is answered rather than guessed.
+    const allValleys: number[][] = valleys.map((v) => [x0Px + v * step, sideRun(v, -1), sideRun(v, 1), Math.round(sm[v])]);
     const kept: number[] = [0, nCol - 1];
     const dropped: number[] = [];
     for (const v of valleys) {
+      if (contactRule && !twoSided(v)) {
+        dropped.push(v);
+        sides.push([x0Px + v * step, sideRun(v, -1), sideRun(v, 1)]);
+        continue;
+      }
       if (kept.every((k) => Math.abs(k - v) >= minSep)) kept.push(v);
       else dropped.push(v);
     }
     kept.sort((a, b) => a - b);
-    const x0Px = e0 * step;
     const x1Px = Math.min(width, e1 * step);
     const all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
     const bounds: number[] = [];
@@ -689,7 +721,7 @@ function detectCore(
       heightPx: crownH,
       note,
       maskSmall: { w: sw, h: sh, step, data: m2 },
-      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step) },
+      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys },
     };
   };
   const readBand = (): Detect | null => {

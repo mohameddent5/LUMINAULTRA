@@ -101,6 +101,11 @@ export function enumerateSubsets(candidates: readonly number[], frameWidthPx: nu
       if (k < kb[0] || k > kb[1]) return;
       const mm = w.map((v) => v / k);
       if (Math.min(...mm) < SMALLEST_MM) return;
+      // Structure constrains the search, it does not gate its output: an arrangement whose six widths cannot be six
+      // teeth - a lateral wider than its neighbours, a width far outside every published range for that position, two
+      // sides that cannot be one mouth - is never scored. The residual then ranks only arrangements that could be a front
+      // six, and a frame whose columns hold none fails as "no structurally valid front six in these columns".
+      if ((globalThis as any).__lumStructureInSearch !== 0 && !sixToothStructure(mm).ok) return;
       out.push({ boundaries: pick.map((i) => candidates[i]), k, mm, ...scoreMm(mm) });
       return;
     }
@@ -243,9 +248,17 @@ export function chooseCrownPartition(
 }
 
 export function bestSubset(subsets: readonly Subset[], criterion: Criterion): Subset | null {
+  // Structure filters, residual ranks. The arrangement this returns is the one that holds as six teeth and then sits
+  // closest to the published profile; only when no arrangement holds as six teeth does it fall back to the closest, and
+  // the page then refuses with the reason. Ranking on the residual alone picks a nonsense assignment whenever the mouth
+  // is unusual, which is what made the old gate reject the frames it should have measured.
   let best: Subset | null = null;
-  for (const s of subsets) if (!best || s[criterion] < best[criterion]) best = s;
-  return best;
+  let structural: Subset | null = null;
+  for (const s of subsets) {
+    if (!best || s[criterion] < best[criterion]) best = s;
+    if (sixToothStructure(s.mm).ok && (!structural || s[criterion] < structural[criterion])) structural = s;
+  }
+  return structural ?? best;
 }
 
 /**
@@ -323,7 +336,50 @@ export function withholdReason(
 }
 
 /**
- * The fit residual a frame has to clear before its width table is printed at all.
+ * Is this six intervals of teeth? A structural question, answered without reference to how well the patient matches the
+ * population.
+ *
+ * The fit residual used to answer it, and that was wrong: the residual is how far a mouth sits from the published
+ * profile, and no real patient matches a population mean to the frame's own noise floor. A patient whose centrals are
+ * 10 mm and canines 7 mm is unusual and healthy, and a test that refuses them is not measuring them. So the residual is
+ * reported as a deviation and the gate below asks only what anatomy can answer: an ordering no dentition produces, a
+ * width far outside every published range for the tooth in that position, or a left-right mismatch too large for one
+ * mouth.
+ *
+ * The two tolerances are loose on purpose and are not tuned per frame: the published range is widened by
+ * STRUCTURE_OUTSIDE_MM on each side, and the two sides of the same tooth may differ by up to STRUCTURE_ASYMMETRY_MM,
+ * which is about the disagreement our own frames show on one mouth (0.25 to 1.07 mm) with room for a real face.
+ */
+export const STRUCTURE_OUTSIDE_MM = 2.0;
+export const STRUCTURE_ASYMMETRY_MM = 2.0;
+
+export type Structure = { ok: boolean; reasons: string[] };
+
+export function sixToothStructure(mm: readonly number[]): Structure {
+  const reasons: string[] = [];
+  if (mm.length !== 6 || mm.some((v) => !Number.isFinite(v) || v <= 0)) {
+    return { ok: false, reasons: ["not six widths"] };
+  }
+  if (!(mm[1] < mm[0] && mm[1] < mm[2])) reasons.push("lateral L is not narrower than the canine and the central beside it");
+  if (!(mm[4] < mm[3] && mm[4] < mm[5])) reasons.push("lateral R is not narrower than the canine and the central beside it");
+  // No canine-versus-lateral rule. On a photograph the canine reads short because it curves away from the lens - 2.33 mm
+  // against an intraoral scan on the same patients - so requiring a canine wider than its lateral would refuse real
+  // mouths for the projection, which is the defect this gate exists to replace.
+  const names = ["canine", "lateral", "central", "central", "lateral", "canine"];
+  for (let i = 0; i < 6; i++) {
+    const [lo, hi] = RANGES[names[i]];
+    if (mm[i] < lo - STRUCTURE_OUTSIDE_MM || mm[i] > hi + STRUCTURE_OUTSIDE_MM) {
+      reasons.push(`${names[i]} ${i < 3 ? "L" : "R"} is ${mm[i].toFixed(2)} mm, more than ${STRUCTURE_OUTSIDE_MM} mm outside the published ${lo}-${hi} mm`);
+    }
+  }
+  if (Math.abs(mm[2] - mm[3]) > STRUCTURE_ASYMMETRY_MM) reasons.push(`the two centrals differ by ${Math.abs(mm[2] - mm[3]).toFixed(2)} mm`);
+  if (Math.abs(mm[0] - mm[5]) > STRUCTURE_ASYMMETRY_MM) reasons.push(`the two canines differ by ${Math.abs(mm[0] - mm[5]).toFixed(2)} mm`);
+  if (Math.abs(mm[1] - mm[4]) > STRUCTURE_ASYMMETRY_MM) reasons.push(`the two laterals differ by ${Math.abs(mm[1] - mm[4]).toFixed(2)} mm`);
+  return { ok: reasons.length === 0, reasons };
+}
+
+/**
+ * The fit residual, kept as the deviation it is.
  *
  * The residual is the rms distance of the six measured widths from the papers' profile, in millimetres: it says how far
  * the whole row sits from the published proportions at this frame's own scale. The finest thing a frame can resolve is
@@ -417,6 +473,11 @@ export function enumerateSubsetsPruned(candidates: readonly number[], frameWidth
       if (k < kb[0] || k > kb[1]) return;
       const mm = w.map((v) => v / k);
       if (Math.min(...mm) < SMALLEST_MM) return;
+      // Structure constrains the search, it does not gate its output: an arrangement whose six widths cannot be six
+      // teeth - a lateral wider than its neighbours, a width far outside every published range for that position, two
+      // sides that cannot be one mouth - is never scored. The residual then ranks only arrangements that could be a front
+      // six, and a frame whose columns hold none fails as "no structurally valid front six in these columns".
+      if ((globalThis as any).__lumStructureInSearch !== 0 && !sixToothStructure(mm).ok) return;
       out.push({ boundaries: pick.map((i) => candidates[i]), k, mm, ...scoreMm(mm) });
       return;
     }

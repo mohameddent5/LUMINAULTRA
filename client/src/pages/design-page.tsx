@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DETECT_STEP_PX, contactFractions, detectBoundaries, type Detect } from "../lib/detectEdges";
 import { measuredCrownHeight, paperBandFor } from "../lib/crownHeight";
-import { chooseCrownPartition, type CrownPartition } from "../lib/shapeSelect";
+import { chooseCrownPartition, sixToothStructure, type CrownPartition } from "../lib/shapeSelect";
 import { CLAMP_VERDICTS } from "../lib/clampVerdicts.data";
 import { findNeutralPatch, applyPatch, type Patch } from "../lib/neutralPatch";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
@@ -429,7 +429,13 @@ function FramePanel({
   // A row that misses the published profile by more than this frame can resolve is not a width table, it is a refusal:
   // the limit is the frame's own contact placement, so it moves with the photograph and is not a chosen constant.
   const fitLimitMm = best ? fitResidualLimitMm(best.k, DETECT_STEP_PX) : NaN;
-  const fitRefused = best ? best.rms > fitLimitMm : false;
+  // Two questions, two answers. Is this six teeth? That is structural and the gate: an ordering no dentition produces, a
+  // width far outside its published range, or two sides of one mouth that cannot be the same tooth. How far is this mouth
+  // from the published profile? That is a measurement, reported as a deviation, and never a reason to refuse: no real
+  // patient matches a population mean to the frame's own noise floor.
+  const structure = best ? sixToothStructure(best.mm) : null;
+  const fitRefused = structure ? !structure.ok : false;
+  const profileDeviationMm = best ? best.rms : NaN;
   /**
    * Per-tooth height, and where the cervical end came from. The cervical end is the enamel's own top in that tooth's
    * own columns; a tooth that did not measure borrows its partner across the midline and the row says so; when neither
@@ -579,6 +585,11 @@ function FramePanel({
   // reason: a tooth outside the band its own papers give is the one thing on the table that is a contradiction, not a
   // precision question.
   const outsideBandIdx = heights.map((r, i) => (r && r.outside ? i : -1)).filter((i) => i >= 0);
+  // Teeth whose own-column read inside their row's band came back empty. That is not a missing measurement to be left as
+  // a blank row: it means the crown is not in the arch the row is centred on, so the page says which ones and why.
+  const notInArchIdx = rowTeeth
+    ? rowTeeth.map((t: any, i: number) => (Number.isFinite(t?.y0r) && Number.isFinite(t?.y1r) ? -1 : i)).filter((i: number) => i >= 0)
+    : [];
   // Six independent bad reads do not all fail on the same side. When they do, the common factor is the scale the six
   // widths set, and the row has to say that instead of blaming the gum: a 15.9 mm "crown" from a 415 px run is a scale
   // error, and giving the read as the reason would be the wrong explanation of a right refusal.
@@ -1093,14 +1104,15 @@ function FramePanel({
           {fitRefused && !widthRowsPrint ? (
             <div className="mt-3 rounded border border-amber-400/40 p-3">
               <p className="text-lg font-semibold">
-                No widths printed from this frame: the six it found sit {best.rms.toFixed(2)} mm from the published
-                proportions, and this frame can resolve {fitLimitMm.toFixed(2)} mm.
+                These six are not a front six: {structure && structure.reasons.length ? structure.reasons.join("; ") : "the row does not hold as six teeth"}.
               </p>
               <p className="mt-1 text-sm text-white/70">
-                The contacts are real and the arrangement is one; what fails is the fit of the whole row to the papers&apos;
-                profile. A row that misses it by more than the frame&apos;s own contact placement cannot be read as six
-                widths, so nothing is printed and nothing is proposed. Take the frame again: the whole upper arch, both
-                canines inside, the camera square to the teeth.
+                This is a statement about the shape, not about how far the mouth sits from the published average: a mouth
+                that is merely unusual passes this test, and its deviation from the profile is printed beside the table.
+                What fails here is the ordering itself - a lateral wider than the tooth beside it, a width far outside
+                every published range for that position, or two sides that cannot be the same mouth. Nothing is printed
+                and nothing is proposed. If one of my lines is on the wrong edge, tap it to leave it out; if a contact is
+                missing between two teeth I merged, say which pair and I will split it.
               </p>
               {heights.some((r) => r.h.heightPx != null) ? (
                 <p className="mt-2 text-sm text-white/70">
@@ -1171,12 +1183,17 @@ function FramePanel({
             </p>
           ) : null}
           <p className="mt-2 text-xs text-white/50">
-            k {best.k.toFixed(2)} px/mm, fit residual {best.rms.toFixed(2)} mm, {search.reply?.subsets.toLocaleString()}{" "}
-            arrangements scored, {search.reply?.stats.branches.toLocaleString()} branches in{" "}
-            {search.reply?.ms.toFixed(0)} ms. A fit is refused, and its rows are then positions rather than named teeth
-            with nothing compared to the papers, when its residual exceeds{" "}
-            {Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm on this frame: twice the{" "}
-            {DETECT_STEP_PX} px contact grid at this frame&apos;s own scale.
+            k {best.k.toFixed(2)} px/mm, {search.reply?.subsets.toLocaleString()} arrangements scored,{" "}
+            {search.reply?.stats.branches.toLocaleString()} branches in {search.reply?.ms.toFixed(0)} ms.
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-white/60">
+            <span className="text-white/80">Deviation from the published profile: {profileDeviationMm.toFixed(2)} mm.</span>{" "}
+            That is the rms distance of these six widths from the papers&apos; mean proportions at this frame&apos;s own
+            scale, and it is a measurement of this mouth, not a fault in it: no patient matches a population mean. The
+            published profile is the one this page compares against - canine 8.0, lateral 7.0, central 9.0 mm. The six
+            rows are refused only when the ordering itself is not a front six, never for being unusual. This frame can
+            resolve {Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm (twice its {DETECT_STEP_PX} px contact
+            grid), so a deviation smaller than that is this picture&apos;s noise rather than the mouth&apos;s shape.
           </p>
           <div className="mt-2 rounded border border-white/15 p-2">
             <label className="flex flex-wrap items-center gap-2 text-xs text-white/70">
@@ -1257,7 +1274,6 @@ function FramePanel({
                         ) : (
                           <span>
                             {wPrint.toFixed(2)}
-                            {calPickSix !== i ? <span className="ml-1 text-xs text-white/45">{"\u00A0± 1.0"}</span> : null}
                           </span>
                         )
                       ) : (
@@ -1278,7 +1294,6 @@ function FramePanel({
                       {heights[i]?.ok ? (
                         <>
                           {heights[i].h.heightMm!.toFixed(2)}
-                          <span className="ml-1 text-xs text-white/45">{"\u00A0± 1.0"}</span>
                         </>
                       ) : (
                         <span className="text-amber-300/90">
@@ -1339,7 +1354,7 @@ function FramePanel({
                         unknownIdx.includes(i) && !widthsUntrusted ? (
                           <span className="text-white/40">unknown</span>
                         ) : (
-                          `${wPrint.toFixed(2)} mm${calPickSix !== i ? " ± 1.0" : ""}`
+                          `${wPrint.toFixed(2)} mm`
                         )
                       ) : (
                         <span className="text-amber-300/90">width refused</span>
@@ -1356,7 +1371,7 @@ function FramePanel({
                     <dd className="text-right tabular-nums">
                       {h?.ok ? (
                         <span className="text-white/80">
-                          {h.h.heightMm!.toFixed(2)} mm <span className="text-white/45">± 1.0</span>
+                          {h.h.heightMm!.toFixed(2)} mm
                         </span>
                       ) : (
                         <span className="text-amber-300/90">refused</span>
@@ -1487,10 +1502,21 @@ function FramePanel({
           {/* One accuracy statement, in his words, and nothing on a row that can be read as a finer claim. The
               picture's own contact-placement limit is a statement about the file, not about the tooth, so it is in the
               method note below and not beside a measurement. */}
+          {notInArchIdx.length ? (
+            <p className="mt-2 text-xs leading-relaxed text-white/70">
+              {notInArchIdx.length === 1 ? "One crown here is" : `${notInArchIdx.length} of the six crowns here are`} not
+              found in {notInArchIdx.length === 1 ? "its" : "their"} own arch: the read inside the row&apos;s own band came
+              back empty in {notInArchIdx.length === 1 ? "its" : "their"} columns, so {notInArchIdx.length === 1 ? "it carries" : "they carry"} no
+              height.{" "}
+              {notInArchIdx.length === 1 ? "It sits at" : "They sit at"}{" "}
+              {notInArchIdx.map((i) => `position ${i + 1}`).join(", ")}. A crown read off the other arch would be a
+              number from the wrong tooth, so none is printed.
+            </p>
+          ) : null}
+          {/* His sentence, once, and no per-row claim: a plus-or-minus on a row reads as an error bar for that measurement
+              and we do not have one. The Papers column stays, and this is what says what it is. */}
           <p className="mt-2 text-xs leading-relaxed text-white/70">
-            Every width and every height on this page is <span className="text-white/85">within the usual adult range,
-            about ± 1 mm</span>. That is the finest claim a photograph of a tooth supports here, and no number above is
-            finer than it.
+            Published adult reference ranges are shown for context. Photo estimates are not clinical measurements.
           </p>
           {Number.isFinite(contactUncMm) ? (
             <p className="mt-1 text-xs leading-relaxed text-white/45">
@@ -2036,7 +2062,8 @@ function widthVerdict(reply: ShapeReply | null): { untrusted: boolean; fitRefuse
   if (!best) return { untrusted: true, fitRefused: false, lateralWider: false };
   const w = best.boundaries.slice(1).map((b, i) => b - best.boundaries[i]);
   const lateralWider = w.length === 6 && (w[1] >= w[2] || w[4] >= w[3]);
-  const fitRefused = best.rms > fitResidualLimitMm(best.k, DETECT_STEP_PX);
+  const structure = sixToothStructure(best.mm);
+  const fitRefused = !structure.ok;
   return { untrusted: fitRefused || lateralWider, fitRefused, lateralWider };
 }
 
