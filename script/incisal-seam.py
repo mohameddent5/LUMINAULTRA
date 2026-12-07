@@ -50,7 +50,8 @@ def seam(tag):
             D[i,j]=best+cost[i,j]; B[i,j]=bi
     i=int(np.argmin(D[:,-1])); path=np.zeros(x1-x0,int)
     for j in range(x1-x0-1,-1,-1):
-        path[j]=i; i=i-B[i,j]
+        path[j]=i
+        if j>0: i=max(0,min(Hh-1,i+int(B[i,j])))
     X=np.arange(x0,x1,dtype=float); Y=(path+y0).astype(float)
     return X,Y,crown,[(k['cx']-k['w']/2+k['cx']+k['w']/2)/2 for k in t],V
 

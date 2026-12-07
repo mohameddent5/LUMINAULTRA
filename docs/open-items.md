@@ -2661,16 +2661,38 @@ as its luminance, so the remedy is illumination that does not produce specular v
 requirement and not a measurement problem. Until that exists the architecture is SINGLE SIGNAL, and the second signal is a
 stated intention rather than a present safeguard.
 
-The count, five of the seven frames that have drawn teeth (two failed in the trace stage and are counted neither way):
+## The count, on the corrected trace, and the trace-validity finding
 
-  frame   pitch  height SNR  adequacy  contacts  error vs drawn (% of pitch)  verdict
-  new1     270     3.59      pass        4      28 53 54 19                  refuse: only 4 contacts inside the row
-  p333      86     3.76      pass        4      39 72 37 16                  refuse: only 4 contacts inside the row
-  ob1       34     5.57      pass        4      29 31 84 199                 refuse: only 4 contacts inside the row
-  out1     106     1.67      FAIL        5      40 37 56 37 23               refuse: adequacy and SNR
-  face3b   134     1.95      FAIL        5      45 27 63 27 8                refuse: adequacy and SNR
+The first run of this table came from a sign error in the Viterbi backtrack: the recurrence stores the predecessor of row i
+at column j as i+d, and the backtrack walked with i-d. That is provably not the optimal path (path cost plus transition
+penalty fails to equal the DP optimum), and it is what ran off the band and crashed on lab5 and face2. With the backtrack
+fixed the identity holds exactly (residual 0.00e+00) and all seven frames run. The numbers below replace the earlier table;
+the earlier one is withdrawn rather than kept alongside.
 
-SINGLE-SIGNAL COUNT 0 of 5. TWO-SIGNAL COUNT 0 of 5, reason "second signal has no vote on any frame". Three frames pass the
-signal test outright and are refused for field of view - the drawn extent covers about four intervals, so the outermost
-contacts fall outside it, which a wider crop would fix and which is a third distinct refusal reason. The accuracy column is
-the honest headline: 16 to 72 per cent of a pitch, worst at the outer contacts.
+  frame   pitch  height SNR  adequacy  contacts  error vs drawn (% of pitch)   verdict
+  new1     270     2.14      FAIL        5      45, 41, 53, 40, 20            refuse: adequacy fails at half width; SNR below 2.65
+  out1     106     3.39      FAIL        5      45, 43, 56, 47, 28            refuse: adequacy fails at half width
+  p333      86     2.09      FAIL        5      38, 2, 72, 3, 43              refuse: adequacy fails at half width; SNR below 2.65
+  ob1       34     9.57      pass        4      26, 31, 81, 193               refuse: only 4 contacts inside the row
+  lab5      70     2.88      FAIL        4      85, 18, 86, 18                refuse: adequacy fails; inside the 1.2x margin; only 4 contacts
+  face2     28     1.61      FAIL        5      179, 101, 0, 101, 179         refuse: adequacy fails at half width; SNR below 2.65
+  face3b   134     1.42      FAIL        5      48, 30, 63, 30, 6             refuse: adequacy fails at half width; SNR below 2.65
+
+SINGLE-SIGNAL COUNT 0 of 7. TWO-SIGNAL COUNT 0 of 7, reason "second signal has no vote on any frame". Zero is unchanged
+by the fix; the per-frame reasons are not, and the earlier statement that three frames cleared the signal test and failed
+only on contact count is wrong on the corrected trace - only ob1 passes the signal test, and it is the frame with the 193
+per cent contact.
+
+The trace-validity finding, which is larger than the sign error. Visually checked against the frames, the seam does not sit
+on the incisal edge on three of the seven:
+
+  new1   seam runs about 80 px below the incisal edge, across the lower lip
+  p333   seam runs through dark texture, not on the crowns
+  ob1    seam starts on tissue and reaches the crown edge only at the far right
+  out1, lab5, face2, face3b   seam sits on the incisal edge
+
+The rule as pre-registered has no test that the trace is on the edge, so a frame can pass the signal test on a trace that is
+measuring the lip; ob1's 9.57 is exactly that. The count therefore rests on four frames where the input to the rule was
+correct, plus three where it was not, and those three are counted as unrunnable rather than as refusals. A trace-validity
+gate is proposed and awaiting a ruling: strip above the trace enamel-bright, strip below at least 25 levels darker, runnable
+only if that holds on at least 90 per cent of columns. It is not applied in this table.
