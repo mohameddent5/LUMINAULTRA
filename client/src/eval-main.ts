@@ -349,6 +349,56 @@ let lastCanvas: HTMLCanvasElement | null = null;
   return c.toDataURL("image/png");
 };
 
+/** The overlay check: the app's own outlines, edge curve and each contact it exported, drawn on the photograph. */
+(globalThis as { __contactsOverlay?: (c: HTMLCanvasElement, opts?: { commit?: string; config?: string }) => Promise<{ doc: unknown; png: string; polys: { fdi: number; poly: { x: number; y: number }[] }[] } | { error: string }> }).__contactsOverlay = async (canvas, opts = {}) => {
+  const g0 = await gradeFrame(canvas);
+  const g = await refineWithSam(g0);
+  if (!g.engine || !g.region) return { error: "the app found no design on this frame" };
+  const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
+  const d = autoDesign(inp, canvas, undefined);
+  if (!d) return { error: "the app found no design on this frame" };
+  const doc = await studioContactExport(canvas, d, {
+    commit: opts.commit ?? "unknown",
+    config: opts.config ?? "eval-harness",
+    name: "eval harness (gradeFrame + refineWithSam + autoDesign)",
+    gates: { traceValid: null, overlayChecked: null },
+  });
+  if (!doc) return { error: "the export returned no document for this frame" };
+  const c = document.createElement("canvas");
+  c.width = canvas.width;
+  c.height = canvas.height;
+  const x = c.getContext("2d")!;
+  x.drawImage(canvas, 0, 0);
+  const line = (pts: { x: number; y: number }[], color: string, close = false) => {
+    x.strokeStyle = color;
+    x.lineWidth = Math.max(1, c.width / 700);
+    x.beginPath();
+    pts.forEach((p, i) => (i ? x.lineTo(p.x, p.y) : x.moveTo(p.x, p.y)));
+    if (close) x.closePath();
+    x.stroke();
+  };
+  for (const t of d.teeth) line(t.poly, "rgba(255,255,255,0.95)", true);
+  if (d.edgeCurve.length > 1) line(d.edgeCurve, "rgba(0,255,130,0.95)");
+  if (d.midline.length > 1) line(d.midline, "rgba(255,214,0,0.95)");
+  x.lineWidth = Math.max(1, c.width / 700);
+  for (const k of doc.contacts) {
+    x.strokeStyle = "#ff2d55";
+    x.fillStyle = "#ff2d55";
+    x.beginPath();
+    x.arc(k.x, k.y, 5, 0, Math.PI * 2);
+    x.stroke();
+    x.beginPath();
+    x.moveTo(k.x - 10, k.y);
+    x.lineTo(k.x + 10, k.y);
+    x.moveTo(k.x, k.y - 10);
+    x.lineTo(k.x, k.y + 10);
+    x.stroke();
+    x.font = "600 13px system-ui, sans-serif";
+    x.fillText(`${k.a}/${k.b} gap ${k.gapPx}`, k.x + 9, k.y - 11);
+  }
+  return { doc, png: c.toDataURL("image/png"), polys: d.teeth.map((t) => ({ fdi: t.fdi, poly: t.poly })) };
+};
+
 /** The proposal's geometry on a plain background: outlines, midline, arc. No photo pixels, for judging alignment. */
 (globalThis as { __drawDesignOnly?: () => string | null }).__drawDesignOnly = () => {
   if (!lastInp || !lastCanvas) return null;
