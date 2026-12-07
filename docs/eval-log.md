@@ -41,3 +41,25 @@ gain.
 
 | Dec 7 | Coordinates export + scorer against landmark v1 (contactExport.ts, contactScore.ts) | none (no measured value moved) | out1 before and after the studio line | 5 contacts, pitch 114.0 px, identical contact rows and pitch before and after; scorer self-check on a known-offset copy reads back 4.0 px worst (3.5% of pitch), the closed contact separate, the deleted pair unmatched | SHIPPED, plumbing only - no accuracy number |
 | Dec 7 | face3b (image-c6c06891.jpg, 1280x636) rejected by the app's own photo check | none | one frame, app path | photo check acceptable false, reason "mouth is too small in frame - move closer", mouthVisibility 0 of frame width, teeth 0, so no design and no coordinates. Frame is PICTURE-ONLY, NOT SCORABLE; the dev set for coordinates is out1 plus the shoot | RECORDED as a capture criterion, added to the shot card |
+
+## 7 Dec 2026 17:20 - the apex wired into the export, out1 re-run three times
+
+What changed: `client/src/lib/contactExport.ts` now reads contacts from `rowApexes` (landmark v1, the incisal embrasure apex) instead
+of the old min-gap landmark, and carries `refusals` for pairs where no apex exists. `script/eval-coords.mjs --repeat N` runs the export
+N times and writes a document only when the contacts agree; a disagreement writes the runs and exits 5.
+
+out1 (image-b073d815.jpg, 1280x824, frame-ce48e2da7f4c, commit d3613e7, trace gate true), three runs, all three identical:
+
+| | old landmark (contact-min-gap) | apex (landmark v1) |
+| contacts | 5 | 5 |
+| pitch | 114.0 px | **109.5 px** |
+| consecutive spacings | - | 96, 119, 144, 100 px (median 109.5) |
+| gaps at the contacts | 6, 8, 6, 78, -2 px | 6, 8, 6, 78, 0 px (last one closed) |
+| contact positions | 360,390 / 455,412 / 575,415 / 683,377 / 823,364 | 363.5,408 / 459.5,424 / 578.5,432 / 722.5,389 / 822.5,402 |
+
+The number moved by 4.5 px, so every 114.0 px figure and every score computed against it is superseded. The five-gap count did not
+change. The 21/22 pair carries a 78 px notch - wide enough that it is not an embrasure between adjacent crowns, so the pitch of
+109.5 px is a median over four spacings, one of which is suspect; excluding that pair leaves three spacings and a median of 119 px.
+
+Three runs were needed because the pipeline is not run-stable (see the run-instability entry); the three runs here agreed exactly, so
+the document is the agreed draw and not one run's luck.

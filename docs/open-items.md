@@ -3397,3 +3397,19 @@ numbers with no provenance, and this is the mechanism that stops that repeating.
 If a second dentist is available, ten minutes on the same two blind frames. His own two passes measure his consistency; a
 second person measures whether the ground truth is real. It matters more now that the contacts are derived from the segmenter,
 because the question of what the ground truth is has stopped being theoretical.
+
+### Landmark v1, how the apex is computed - written 7 Dec 2026 17:20, before the out1 re-run at 17:20
+
+The definition above is fixed. These are the two things the implementation has to decide that the definition leaves open, written
+down before the numbers exist so they cannot be chosen to suit a frame:
+
+- Where the gap is narrowest over more than one row, the landmark is the horizontal midpoint of those rows. That is tie-break 1
+  ("V rounded or flat-bottomed: mark the horizontal midpoint of the flat part") applied to a raster edge, where a single notch
+  bottom is one or two rows wide. The narrowest row is used exactly - no tolerance band - so the landmark cannot drift off the
+  notch bottom by a pixel of slack.
+- A pair whose narrowest band covers 60 per cent or more of the shared crown height is refused: the two outlines run parallel and
+  there is no notch bottom, so an "apex" would be a line rather than a point. This rule can only refuse a pair, never admit one,
+  so it cannot make a frame pass; a high refusal rate is itself a finding about the outlines.
+
+Teeth that touch or overlap keep the pre-registered tie-break 2: the landmark is where the two edge lines meet, walked in from the
+incisal side, and the contact is flagged `closed` so it is scored as its own class.

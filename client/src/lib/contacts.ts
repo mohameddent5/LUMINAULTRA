@@ -227,23 +227,31 @@ export function incisalEmbrasureApex(a: Pt[], b: Pt[], opts: { closedGapPx?: num
     rows.push({ y, gap, mid: ((sa.right[i] as number) + (sb.left[j] as number)) / 2 });
   }
   if (rows.length < 3) return null;
-  const ordered = incisalDown ? [...rows].sort((p, q) => q.y - p.y) : [...rows].sort((p, q) => p.y - q.y);
-  const at = ordered.findIndex((r) => r.gap <= closedGapPx);
-  if (at < 0) return null; // they never meet inside the crown: no embrasure to mark
-  const apex = ordered[at];
-  const closed = at === 0 && ordered[0].gap <= closedGapPx;
-  const bandRows = rows.filter((r) => Math.abs(r.gap - apex.gap) <= 1).length;
   const ys = rows.map((r) => r.y);
   const yEdge = incisalDown ? Math.max(...ys) : Math.min(...ys);
   const span = Math.abs(yEdge - (incisalDown ? Math.min(...ys) : Math.max(...ys))) || 1;
-  return { x: apex.mid, y: apex.y, gapPx: apex.gap, bandRows, closed, heightShare: Math.abs(yEdge - apex.y) / span };
+  const ordered = incisalDown ? [...rows].sort((p, q) => q.y - p.y) : [...rows].sort((p, q) => p.y - q.y);
+  const minGap = Math.min(...rows.map((r) => r.gap));
+
+  // Teeth that overlap or touch: the V is closed, so the landmark is where the two edge lines meet, walked in from the
+  // incisal side. Flagged closed so it is scored as its own class.
+  if (minGap <= closedGapPx) {
+    const meet = ordered.find((r) => r.gap <= closedGapPx) as { y: number; gap: number; mid: number };
+    const bandRows = rows.filter((r) => Math.abs(r.gap - meet.gap) <= 1).length;
+    return { x: meet.mid, y: meet.y, gapPx: meet.gap, bandRows, closed: true, heightShare: Math.abs(yEdge - meet.y) / span };
+  }
+
+  // Open V: the apex is the lowest point of the notch, i.e. the row where the gap is narrowest. When that bottom is flat or
+  // rounded over several rows the landmark is the midpoint of the flat part, not its incisal-most row.
+  const flat = rows.filter((r) => r.gap === minGap);
+  // Outlines that run parallel down the whole crown have no notch bottom: the "apex" would be a line, not a point, so nothing
+  // is marked rather than a point being invented at one end of it.
+  if (flat.length >= 0.6 * rows.length) return null;
+  const midY = flat.reduce((s, r) => s + r.y, 0) / flat.length;
+  const midX = flat.reduce((s, r) => s + r.mid, 0) / flat.length;
+  return { x: midX, y: midY, gapPx: minGap, bandRows: flat.length, closed: false, heightShare: Math.abs(yEdge - midY) / span };
 }
 
-/**
- * Apexes between neighbours in the row, using the same neighbour rule as rowContacts (left to right by centroid, and only when
- * the vertical ranges overlap). A pair with no apex is returned in `refused` with its reason, so a refusal is visible rather
- * than showing up as a contact that simply is not there.
- */
 export function rowApexes(
   items: OutlineTooth[],
   opts: { closedGapPx?: number; incisalDown?: boolean } = {},
@@ -263,7 +271,7 @@ export function rowApexes(
     if (overlap <= 0.25 * Math.min(l.y1 - l.y0, r.y1 - r.y0)) continue; // not neighbours at all
     const apex = incisalEmbrasureApex(l.poly, r.poly, opts);
     if (apex) apexes.push({ a: l.fdi, b: r.fdi, apex });
-    else refused.push({ a: l.fdi, b: r.fdi, reason: "the two outlines never meet inside the crown, so there is no incisal embrasure to mark" });
+    else refused.push({ a: l.fdi, b: r.fdi, reason: "the two outlines share no notch bottom - too few rows, or running parallel down the crown - so no incisal embrasure apex exists to mark" });
   }
   return { apexes, refused };
 }

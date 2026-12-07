@@ -269,7 +269,7 @@ let lastCanvas: HTMLCanvasElement | null = null;
  * as pixels. Runs the same still-photo path as __metrics and __contacts and the same serialisation the studio uses, so the
  * two paths cannot drift apart: the frame id is a hash of the decoded pixels in both.
  *
- * The document says which landmark the pipeline actually emits (contact-min-gap) rather than calling it landmark v1. The gates
+ * The document says which landmark the pipeline actually emits (MODEL_LANDMARK, now incisal-embrasure-apex) rather than calling it landmark v1. The gates
  * default to null, meaning not evaluated; the scorer excludes anything that is not certified true.
  */
 (globalThis as {

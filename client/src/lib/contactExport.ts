@@ -16,7 +16,7 @@
  * scorer excludes anything that is not true, so a number never prints off an uncertified frame.
  */
 
-import { rowContacts, type Pt } from "./contacts";
+import { rowApexes, type Pt } from "./contacts";
 import type { AutoDesign } from "./autoDesign";
 
 /** The target definition. Printed on every document and every score. Never changed in place: a change is a new version. */
@@ -25,7 +25,7 @@ export const LANDMARK_V1 = { id: "incisal-embrasure-apex", version: "landmark v1
 export const CONTACT_EXPORT_SCHEMA = "lumina.contacts/1";
 
 /** What the app computes today, named as itself. */
-export const MODEL_LANDMARK = "contact-min-gap";
+export const MODEL_LANDMARK = "incisal-embrasure-apex";
 
 export type Tri = boolean | null;
 
@@ -70,6 +70,8 @@ export interface ContactExport {
   gates: { traceValid: Tri; overlayChecked: Tri };
   pitch: { px: number | null; basis: string };
   contacts: ExportContact[];
+  /** pairs where no landmark could be emitted, with the reason: a refusal is stated, never a point invented */
+  refusals: { a: number; b: number; reason: string }[];
 }
 
 export interface BuildInput {
@@ -105,18 +107,19 @@ export function buildContactExport(input: BuildInput): ContactExport {
   const outs = input.design.teeth
     .filter((t) => t.real && t.real.length >= 3)
     .map((t) => ({ fdi: t.fdi, poly: t.real as Pt[] }));
-  const pairs = rowContacts(outs).sort((p, q) => p.contact.x - q.contact.x);
+  const { apexes, refused } = rowApexes(outs);
+  const pairs = apexes.sort((p, q) => p.apex.x - q.apex.x);
   const contacts: ExportContact[] = pairs.map((r, i) => ({
     i,
     a: Math.min(r.a, r.b),
     b: Math.max(r.a, r.b),
-    x: Math.round(r.contact.x * 100) / 100,
-    y: Math.round(r.contact.y * 100) / 100,
-    gapPx: r.contact.gapPx,
-    bandRows: r.contact.bandRows,
-    heightSharePct: Math.round(r.contact.heightShare * 1000) / 10,
-    separated: r.contact.separated,
-    closed: false,
+    x: Math.round(r.apex.x * 100) / 100,
+    y: Math.round(r.apex.y * 100) / 100,
+    gapPx: r.apex.gapPx,
+    bandRows: r.apex.bandRows,
+    heightSharePct: Math.round(r.apex.heightShare * 1000) / 10,
+    separated: r.apex.gapPx > 0,
+    closed: r.apex.closed,
     visible: true,
     note: "",
   }));
@@ -130,6 +133,7 @@ export function buildContactExport(input: BuildInput): ContactExport {
     gates: input.gates,
     pitch: { px, basis: "median spacing of consecutive contacts in this document, left to right" },
     contacts,
+    refusals: refused,
   };
 }
 
@@ -165,6 +169,7 @@ export function buildMarkerExport(input: {
     gates: input.gates,
     pitch: { px: pitchOf(contacts.map((c) => c.x)), basis: "median spacing of consecutive contacts in this document, left to right" },
     contacts,
+    refusals: [],
   };
 }
 

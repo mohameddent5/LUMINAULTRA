@@ -31,6 +31,9 @@ const config = val("--config", "eval-harness, natural size, no resample");
 const commit = val("--commit", "unknown");
 const port = Number(val("--port", "5058"));
 const dir = val("--dir", "dist-eval");
+// A pipeline document is shipped only when the contacts agree across runs: the pipeline is not run-stable, so one draw is
+// not a value. This applies to the pipeline only, never to a marker's pass, which must stay an independent draw.
+const repeat = Number(val("--repeat", "1"));
 
 const srv = spawn("python3", ["-m", "http.server", String(port), "--directory", dir], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,6 +46,8 @@ try {
   await p.goto(`http://localhost:${port}/eval.html`, { waitUntil: "load" });
   const data = fs.readFileSync(photo).toString("base64");
   const mime = photo.endsWith(".png") ? "image/png" : "image/jpeg";
+  const runs = [];
+  for (let r = 0; r < Math.max(1, repeat); r++) {
   const doc = await p.evaluate(
     async ({ d, mime, opts }) => {
       for (let i = 0; i < 100 && !window.__contactsExport; i++) await new Promise((r) => setTimeout(r, 200));
@@ -63,7 +68,19 @@ try {
     console.error(doc.error);
     process.exit(4);
   }
-  const d = doc.doc;
+  runs.push(doc.doc);
+  }
+  const sig = (x) => JSON.stringify({ c: x.contacts.map((c) => [c.a, c.b, c.x, c.y]), p: x.pitch.px });
+  const first = sig(runs[0]);
+  const disagree = runs.findIndex((x) => sig(x) !== first);
+  if (disagree > 0) {
+    runs.forEach((x, i) => fs.writeFileSync(out.replace(/\.json$/, `.run${i + 1}.json`), JSON.stringify(x, null, 2)));
+    console.error(`${repeat} runs disagree at run ${disagree + 1}:`);
+    runs.forEach((x, i) => console.error(`  run ${i + 1}: ${x.contacts.length} contacts, pitch ${x.pitch.px}, ${x.contacts.map((c) => `${c.a}/${c.b}@${c.x},${c.y}`).join(" ")}`));
+    console.error("no document written: a pipeline document is shipped only when the runs agree");
+    process.exit(5);
+  }
+  const d = runs[0];
   fs.writeFileSync(out, JSON.stringify(d, null, 2));
   console.log(`${out}`);
   console.log(
