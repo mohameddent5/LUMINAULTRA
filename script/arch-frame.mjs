@@ -25,6 +25,10 @@ const KIND = ["canine L", "lateral L", "central L", "central R", "lateral R", "c
 const pyFile = "/tmp/_archpy.py";
 const py = (code, args) => { writeFileSync(pyFile, code); return execSync(`python3 ${pyFile} ${args}`, { maxBuffer: 1 << 28 }); };
 
+function nearMidMedian(cols, midX, d) {
+  const v = cols.filter((c) => Math.abs(c.x - midX) < 0.75 * d).map((c) => c.h).sort((a, b) => a - b);
+  return v.length ? v[Math.floor(v.length / 2)] : 0;
+}
 function rowFit(cols) {
   let keep = cols.map(() => true), coef = null;
   for (let pass = 0; pass < 6; pass++) {
@@ -196,19 +200,38 @@ print(rx+${RW}/2, ry+${RH}/2)`, `${f.file} ${x} ${y}`).toString().trim().split("
   const c1 = mapPt(f.centralXL, fit0.fit(f.centralXL)), c2 = mapPt(f.centralXR, fit0.fit(f.centralXR));
   const d = c2[0] - c1[0], midX = (c1[0] + c2[0]) / 2, midY = (c1[1] + c2[1]) / 2;
 
+  const TILE = process.argv.includes("--tile");
+  const TILE_SCALE = Number((process.argv.find((a) => a.startsWith("--tile-scale=")) || "--tile-scale=1").split("=")[1]);
   const rowCols = best.cols.filter((c) => Math.abs(c.y - midY) < 0.75 * Math.max(...best.cols.map((q) => q.h)));
+  // SUFFICIENCY GATE, before anything is seeded: a six-tooth row needs six crowns worth of column data. If the enamel
+  // row cannot supply that, refuse and name the stage instead of measuring off a partial row.
+  if (rowCols.length < 24) { console.log(`== ${f.tag}: REFUSE (band stage: ${rowCols.length} usable enamel columns, a row of six needs more)`); continue; }
   const rowFit2 = rowFit(rowCols);
   const circ = circleFit(rowCols);
+  // THE SCALE COMES FROM THE ENAMEL BAND, NOT FROM THE PAIR. The pair decides the midline and the order only. The
+  // central width is the median enamel column height across the middle third of the row, measured on this frame.
+  const nearMid = rowCols.filter((c) => Math.abs(c.x - midX) < 0.75 * d).map((c) => c.h).sort((a, b) => a - b);
+  const tallPool = (nearMid.length ? nearMid : rowCols.map((c) => c.h).sort((a, b) => a - b));
+  const bandScale = tallPool.length ? tallPool[Math.min(tallPool.length - 1, Math.floor(0.9 * tallPool.length))] : d;
+  console.log(`   visible enamel column height near the midline: median ${Math.round(nearMidMedian(rowCols, midX, d))} px, p90 ${Math.round(bandScale)} px, columns in row ${rowCols.length}`);
   // arc length from the midline along the fitted circle, each tooth consuming its predicted width
   const theta = (x) => Math.asin(Math.max(-0.999, Math.min(0.999, (x - circ.cx) / circ.R)));
   const xFromTheta = (t) => circ.cx + circ.R * Math.sin(t);
   const t0 = theta(midX);
-  const widths = WFRAC.map((r) => r * d);
-  const pos = []; // x along the arch for each tooth, built outward from the midline
-  let sL = 0, sR = 0;
-  for (let k = 0; k < 3; k++) {
-    sL += widths[2 - k] / 2; pos[2 - k] = xFromTheta(t0 - sL / circ.R); sL += widths[2 - k] / 2;
-    sR += widths[3 + k] / 2; pos[3 + k] = xFromTheta(t0 + sR / circ.R); sR += widths[3 + k] / 2;
+  // Even tiling: the row's own horizontal extent divided into one equal box per expected tooth. No per-tooth width is
+  // assumed, so the seed cannot bias a lateral-to-central ratio in either direction. The pair sets the order only.
+  const xs = rowCols.map((c) => c.x).sort((a, b) => a - b);
+  const rowX0 = xs[Math.floor(0.02 * xs.length)], rowX1 = xs[Math.min(xs.length - 1, Math.floor(0.98 * xs.length))];
+  const tw = ((rowX1 - rowX0) / 6) * TILE_SCALE;
+  const widths = TILE ? new Array(6).fill(tw) : WFRAC.map((r) => r * bandScale);
+  const pos = []; // x along the arch for each tooth
+  if (TILE) { for (let i = 0; i < 6; i++) pos[i] = rowX0 + (i + 0.5) * tw; }
+  else {
+    let sL = 0, sR = 0;
+    for (let k = 0; k < 3; k++) {
+      sL += widths[2 - k] / 2; pos[2 - k] = xFromTheta(t0 - sL / circ.R); sL += widths[2 - k] / 2;
+      sR += widths[3 + k] / 2; pos[3 + k] = xFromTheta(t0 + sR / circ.R); sR += widths[3 + k] / 2;
+    }
   }
   const teeth = [], planes = [];
   for (let i = 0; i < 6; i++) {
@@ -247,11 +270,11 @@ dx= rx*math.cos(-a)+ry*math.sin(-a)
 dy=-rx*math.sin(-a)+ry*math.cos(-a)
 print(dx+cx, dy+cy)`, `${f.file} ${x} ${y}`).toString().trim().split(" ").map(Number);
   for (const t of teeth) if (t.mask) { const b = back(t.mask.cx, t.mask.cy); t.mask.cxOrig = Math.round(b[0]); t.mask.cyOrig = Math.round(b[1]); }
-  const arch = { tag: f.tag, file: f.file, RW, RH, deg: +deg.toFixed(2), d: +d.toFixed(1), midX: +midX.toFixed(1), midY: +midY.toFixed(1), circle: { cx: Math.round(circ.cx), cy: Math.round(circ.cy), R: Math.round(circ.R) }, teeth, truth: f.teeth || null };
-  writeFileSync(`/tmp/arch-${f.tag}.json`, JSON.stringify(arch));
-  execSync(`cp /tmp/arch-frame.png /downloads/arch-${f.tag}-rot.png`);
+  const arch = { tag: TILE_SCALE === 1 ? f.tag : `${f.tag}-s${TILE_SCALE}`, bandScale: Math.round(bandScale), file: f.file, RW, RH, deg: +deg.toFixed(2), d: +d.toFixed(1), midX: +midX.toFixed(1), midY: +midY.toFixed(1), circle: { cx: Math.round(circ.cx), cy: Math.round(circ.cy), R: Math.round(circ.R) }, teeth, truth: f.teeth || null };
+  writeFileSync(`/tmp/arch-${arch.tag}.json`, JSON.stringify(arch));
+  execSync(`cp /tmp/arch-frame.png /downloads/arch-${arch.tag}-rot.png`);
   const bin = planes.map((p) => Buffer.from(p.buffer));
-  writeFileSync(`/tmp/arch-${f.tag}.bin`, Buffer.concat(bin));
+  writeFileSync(`/tmp/arch-${arch.tag}.bin`, Buffer.concat(bin));
   out[f.tag] = arch;
   console.log(`== ${f.tag}: rotated ${deg.toFixed(2)} deg, ${RW}x${RH}, d ${d.toFixed(1)}, mid ${midX.toFixed(1)}, circle R ${Math.round(circ.R)} at (${Math.round(circ.cx)},${Math.round(circ.cy)})`);
   console.log("   width  ", teeth.map((t) => `${t.kind.split(" ")[0]}${t.mask ? Math.round(t.mask.w) : "-"}`).join(" "));

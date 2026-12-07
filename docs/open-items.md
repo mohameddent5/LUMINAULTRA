@@ -2416,17 +2416,30 @@ tooth leaves the app at 0.92, so the stroke is not the explanation. The total-ve
 So the chain is not better than the app because its numbers look like the app's. It is better when it gets this ratio right
 on a face it has never seen, and if it reproduces 0.92 then we have rebuilt the same bug with more machinery.
 
-Measured on the frames where his own outlines are the truth, the arch frame's laterals over its own central mean:
+Measured on the frames where his own outlines are the truth, laterals over the mean central. THE STROKE CONVENTION:
+his drawn extents include the pen, so a crown span is the outer extent minus one stroke, and the stroke is measured per
+frame from the drawn loops themselves (loop area against boundary length), never assumed:
 
-  new1 0.81 / 0.64 | b073d815 0.71 / 0.59 | 333 0.76 / 0.81 | 0a130fe9 0.66 / 0.64 | e4b937c3 0.72 / 0.69
-  1becae63 0.73 / 0.66 | 6314925c 0.74 / 0.70
+  frame               stroke    crown spans (px)                lateral/central   canine/lateral
+  new1 (6bb20e31)     3.2 px    176 229 286 297 202 142         0.739             0.738
+  b073d815            4.0 px    70 94 118 115 75 56             0.725             0.746
+  333f1ae5            3.6 px    36 55 96 88 53 46               0.589             0.761
+  c6c06891            8.0 px    72 92 156 156 89 68             0.580             0.774
 
-Range 0.59 to 0.81, centred on the published 0.72 and nowhere near the app's 0.92. That is on his frames, which is the
-easy case; the test is whether it holds on image-1e006c25 and image-c6c06891, where nothing has been tuned.
+The earlier range of 0.59 to 0.81 is RETIRED. It was never six-loops-per-frame data: only the three frames above have all
+six loops separable, and the partial sets (four or five loops) widened the range rather than scatter. Uncorrected, those
+three frames read 0.604 to 0.742; corrected for the stroke, 0.589 to 0.739. The correction moves each frame down by 0.003
+to 0.015 and it moves very slightly away from the published 0.72, not toward it.
 
-Read that range honestly: it is no systematic bias, not agreement. The spread is about 0.11 either side of centre, wider
-than the paper's own SD of 0.06, so the chain is centred right and looser than the population it is compared to, and the
-spread still needs narrowing before any of these numbers is quoted as if it were the paper's.
+THE SCALE-ROBUSTNESS CLAIM IS WITHDRAWN and must not be repeated. An earlier version of this file argued that the ratio
+was robust to a 17 per cent error in the seed scale. It is not: on image-c6c06891 the left lateral moved from 0.497 to
+0.603 when the seed scale changed from 136 to 165 px, which is 0.09, about 1.5 of the paper's SD. The honest statement is
+that the ratio depends on the scale being right, and that at the right scale it agrees to about one hundredth, on one face.
+
+WIDTH AND POSITION ARE DIFFERENT CLAIMS and must be reported separately from here on. On image-c6c06891 an equal tiling
+with no per-tooth width assumed put the two central boxes within 1 px of the drawn central centres, while the mask widths
+came out 165 and 167 against drawn crown spans of 156, and the laterals came out 162 and 170 against 92 and 89. Position
+is measured on that frame; width is not measurable at all. A good position result must never carry a width claim with it.
 
 ## Where the app's millimetres come from (read from the code, not inferred)
 
@@ -2509,3 +2522,64 @@ Method, and it applies to every later comparison: on a single face the test is a
 face, plus the direction of the bias. A comparison against the published 0.72 is a population check that needs many faces.
 This face sits 1.8 and 2.2 SD below 0.72 at the paper's SD of 0.06, which is an ordinary narrow-lateral patient, not
 necessarily an error by anyone.
+
+
+## The seed-slope test: does a mask measure, or does it fill the box?
+
+A promptable segmenter given a box will fill the box when the boundary it is looking for is low contrast, which is exactly
+the case between two adjacent crowns. So the mask width has to be tested against the seed that produced it: seed the same
+row at two scales, fit mask width against seed width across the row, and report the slope. A real measurement has slope
+near zero; a box-filler has slope near one. Refuse above 0.5.
+
+Equal tiling at 0.75 and 1.33 of the row extent, six teeth per frame:
+
+  frame   seed px      mask px      slope
+  new1    157 -> 278   132 -> 163   0.26
+  lab5    120 -> 213   116 -> 172   0.60
+  m1       85 -> 150    72 -> 124   0.79
+  ob1      28 ->  50    19 ->  36   0.79
+  out1    100 -> 177    72 -> 144   0.95
+  p333     96 -> 170    79 -> 156   1.05
+  m3       75 -> 133    56 -> 117   1.06
+  m2       59 -> 105    40 -> 101   1.32
+  face3   101 -> 179   114 -> 160   ~1.4
+
+Only new1 passes the 0.5 threshold. On eight of nine frames the box-seeded mask width is refused, which means the widths
+behind every ratio quoted above were substantially the seed. The slope belongs in the acceptance table next to the ratio,
+not only in the gate: it is how we know whether a frame is being measured or filled.
+
+## The method change: embrasures on the incisal edge, not boxes in two dimensions
+
+Crown-to-crown boundaries are low contrast in two dimensions, so a box-seeded segmenter has no gradient to stop at. The
+cue that is present even when the lip covers the gingiva is the incisal embrasure: the dark wedge where two crowns meet
+at the biting edge, high contrast against the dark oral cavity. That turns the width problem into a 1-D one along the
+incisal edge.
+
+Cheap falsification, on the three frames with full outlines. Drawn contacts are the midpoint of each adjacent pair's drawn
+extents; notches are local minima of the incisal-edge trace, with a prominence and spacing filter:
+
+  frame  drawn contacts                  nearest notch to each (px)   notches found
+  new1   697 929 1218 1518 1723          1, 3, 16, 3, 129             9
+  p333   247 329 454 540 595             9, 10, 3, 2, 7               17
+  out1   364 460 578 692 765             16, 11, 22, 28, 14           12
+
+All five contacts recovered within 10 px on image-333f1ae5 (58 px median crown); four of five within 3 px on new1, the
+fifth being the canine contact where no notch is visible; image-b073d815 fails at 11 to 28 px against an 88 px crown.
+So the cue is real on two frames of three, and this detector is crude: 9 to 17 notches for five contacts is not a usable
+precision. The method is worth building with a proper embrasure model and a five-notch row constraint, and the app offers
+nothing to reuse - `client/src/lib/contacts.ts` derives contacts from per-tooth masks, so it depends on the same masks.
+
+Two rules the method must carry. Width at the incisal edge is narrower than the maximum crown width because crowns taper,
+so either report the visible width and say so, or apply a taper correction validated against his outlines, and state which.
+And two independent methods must agree within a stated tolerance before anything is printed; the embrasure widths and the
+mask widths fail in different ways, and no single method is trusted alone.
+
+## The capture standard, as a requirement
+
+The crowns must be fully visible, incisal edge to gingival margin, with the lip clear of them: retracted view, teeth
+apart, arch centred, flash-lit. This is a precondition of the method, not advice. The app has no such requirement and
+will fill boxes on a mouth it cannot see; that is the difference between an app that refuses a bad photo and measures a
+good one, and an app that prints millimetres off a guess. The gate must name which requirement a refused frame failed, so
+a retake is a specific instruction rather than "try again". Column heights are the visible enamel and are truncated by
+the lip: on image-c6c06891 the visible column height near the midline is 44 px median against crowns 156 px wide, so a
+column-height scale is not a crown width on a lip-truncated frame.
