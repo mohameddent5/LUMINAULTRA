@@ -1255,5 +1255,32 @@ export function detectBoundaries(
   const det = detectCore(data, width, height);
   if (!det.teeth.length) return det;
   const runs = fullResRunEdges(data, width, height, det.teeth);
-  return { ...det, teeth: det.teeth.map((t, i) => ({ ...t, y0r: runs[i].y0, y1r: runs[i].y1 })) };
+  // One arch, one row: every crown in a row of six upper teeth is read over the same band of rows, so a tooth whose
+  // bounds sit outside that band by more than a third of a crown's height has not found its own crown - it has found
+  // whatever bright structure is nearest, which on a retracted frame is the other arch. On the retracted clinical frame
+  // one lateral was read 175 px below the row and produced a ratio that looked healthy. Such a tooth refuses instead.
+  const valid = runs.filter((r) => Number.isFinite(r.y0) && Number.isFinite(r.y1) && r.y1 > r.y0);
+  let archOk: boolean[] = runs.map(() => true);
+  if (valid.length >= 3) {
+    const med = (v: number[]): number => {
+      const s2 = [...v].sort((x, y) => x - y);
+      return s2[Math.floor(s2.length / 2)];
+    };
+    const med0 = med(valid.map((r) => r.y0));
+    const med1 = med(valid.map((r) => r.y1));
+    const hMed = med(valid.map((r) => r.y1 - r.y0));
+    const reach = Math.max(8, hMed * 0.35);
+    archOk = runs.map((r) => {
+      if (!Number.isFinite(r.y0) || !Number.isFinite(r.y1) || r.y1 <= r.y0) return true;
+      return Math.abs(r.y0 - med0) <= reach && Math.abs(r.y1 - med1) <= reach;
+    });
+  }
+  return {
+    ...det,
+    teeth: det.teeth.map((t, i) => ({
+      ...t,
+      y0r: archOk[i] ? runs[i].y0 : NaN,
+      y1r: archOk[i] ? runs[i].y1 : NaN,
+    })),
+  };
 }
