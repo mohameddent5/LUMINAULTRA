@@ -2840,3 +2840,44 @@ assisted and is never reported as autonomous. The research-track fit is not give
 
 Supersession: the earlier face3b and p333 sensitivity figures (63 px and 33 px moves under a 3 px box shift) were measured
 with the defective half-pitch anchor and are superseded by the re-measured sensitivity table above.
+
+
+## The overlay check is a gate: trace invalid means refused, never scored
+
+Why this rule exists: the first count, and the second-signal table before it, were computed on seven frames of which three
+had a trace that was not on the incisal edge - new1's ran across the lower lip, p333's through beard hair so the crop
+contains no teeth, ob1's through gum. Nothing in the pipeline flagged it, and conclusions were drawn from numbers on frames
+nobody had looked at. A number measured on the wrong edge is not a weak measurement, it is a measurement of something else.
+
+The gate, in two parts, both required:
+
+1. Automated, pre-registered: the trace must sit where the vertical gradient magnitude is at least half that column's
+   maximum, and the gradient sign at the trace must agree on at least 90 per cent of columns. Ridge fraction and sign
+   fraction are printed per frame.
+2. Visual: the trace is rendered on the frame and looked at before any number from that frame is reported. An automated pass
+   does not override a visible failure.
+
+A frame that fails either part is refused as "trace invalid". It is never scored, never enters a table, and its numbers are
+not reported with a caveat - they are not reported. The two parts disagree on lab5: the automated test refuses it (ridge
+0.72, sign 0.81) while the trace is visibly on the incisal edge. Until that disagreement is resolved, lab5 is refused by the
+automated part and is not used for any second-signal or identifiability number.
+
+Current standing of the seven frames under this gate:
+
+  out1     valid, automated pass (ridge 0.97, sign 0.98), visually on the edge
+  face2    valid, automated pass (1.00, 0.99), but pitch 28 px is under the 50 px floor: checked, unable to certify
+  face3b   valid, automated pass (0.94, 1.00), visually on the edge
+  lab5     refused: automated fails (0.72, 0.81), visually on the edge - disagreement recorded, not resolved
+  new1     trace invalid: across the lower lip (ridge 0.64, sign 0.54)
+  p333     trace invalid: through beard hair, crop contains no teeth (0.72, 0.66)
+  ob1      trace invalid: in the gum (0.71, 0.78), and pitch 34 px is under the floor
+
+new1, p333 and ob1 are unusable until they are re-cropped on the actual teeth, and they are not re-cropped into the current
+count.
+
+Data split: out1 is a DEVELOPMENT frame. The anchor correction was made while looking at it, so it can never count toward a
+held-out result. The held-out set must be frames nobody has looked at, and out1 is not one of them.
+
+Margin disclosure, as requested: the 5 per cent period-identifiability margin was set after observing a 1.4 per cent rms
+difference between competing periods on the cleanest frame, so it is a design decision informed by data and not a strict
+pre-registration. The held-out set judges it.
