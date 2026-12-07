@@ -1982,3 +1982,46 @@ Crown ordering is in as a tested pure module (client/src/lib/crownOrder.ts, scri
 over the detections sorted by x finds the subsequence Canine, Lateral, Central, Central, Lateral, Canine with strictly
 increasing centres, maximising summed confidence, and refuses when the weakest member or the mean falls below a named
 floor. It measures nothing and sets no scale, and no code path in this repo loads the AGPL weights.
+
+## Crown ordering: one frame of four, and the two rules added after the sample frame failed
+
+The segmentation model plus the dynamic program was reported as solved and it is not. On the four frames measured it
+returns a correct six on one: the phone frame, where the six were checked by eye against the crowns. The other three
+refuse or pick a wrong six.
+
+| frame | detections | result |
+| --- | --- | --- |
+| 20261207_060817-6bb20e31.jpg (phone frame, new1) | 15 | six correct: 179, 240, 298, 306, 204, 159 px, weakest 0.78 |
+| clinical-sample.png (published case photograph, 1572x735) | 19 | six WRONG: 76, 135, 221, 223, 93, 159 px. Left canine on a sliver at the frame edge, right lateral a small blob low on the crown, right canine in the gingiva |
+| 20261207_053751-915883e4.jpg (new2) | 9 | six found (162, 257, 315, 332, 232, 176 px) but weakest 0.23, below the 0.30 floor, so refused |
+| smile3_annotated-067fb4df.jpg | 8 | refused: no left-to-right sequence of the six classes (ink over the crowns) |
+
+Why the sample frame broke it: the detections held the same physical region under two classes at almost the same place,
+a Lateral at cx 1074.5 confidence 0.56 beside a Canine at cx 1075.6 confidence 0.44, and a Central at 1124.5 confidence
+0.48 beside a Canine at 1124.8 confidence 0.50. Maximising summed confidence walks onto whichever duplicate is larger
+and more confident, and no confidence floor fires, because those boxes are confident.
+
+Three changes, all in `client/src/lib/crownOrder.ts`, none tuned to any frame:
+
+1. `collapseDuplicates` runs before the search, class-agnostically: two boxes overlapping by more than half the smaller
+   one are one region, and the more confident is kept. On the phone frame it removes six duplicates and leaves the six
+   crowns untouched.
+2. The search is now per side, each side against its own central, and a sequence that breaks the arch's proportions is
+   rejected rather than scored: no adjacent pair wider than two to one, each lateral and canine inside a band around its
+   own central's width (`ARCH_BANDS`, canine 0.40-0.85, lateral 0.45-1.00).
+3. The bands come from the papers' frontal means, PMC6797460 Table 1: canine/central 0.604, lateral/central 0.727, each
+   widened by about 0.2 before any frame was run against it. Provisional; not calibrated on a measured sample.
+
+What is NOT established, and must not be written as if it were:
+
+- The fix has not been run on the sample frame's own detections. The frame was measured in another environment and only
+  its resulting six was reported here, so the two rules are verified against that six's geometry (constructed boxes at
+  the reported widths and confidences, which now refuse on proportions) and against the phone frame, not against the
+  frame's real detection list. Until that list is run through the runner, "the sample frame now works" is unproven.
+- The collapse is class-agnostic and therefore blunt. On the sample frame the two duplicate pairs sit only 50 px apart,
+  so the rule may also merge a lateral with a central; that removes a tooth and the search then refuses for a missing
+  class. A refusal is the acceptable outcome there, a wrong six is not, but which one happens is unmeasured.
+- Four frames are not a test set. A rule that fits them is the same trap the six hand-written shapes fell into.
+
+The scale finding is unaffected and stands on the phone frame alone, where the six were checked by eye: a frontal
+photograph shows 37.9 mm of the six, not the cast's 48 mm.

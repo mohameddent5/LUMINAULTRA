@@ -56,6 +56,7 @@ for (const [name, list] of frames) {
   const dets = list.map(toBox).filter((d): d is CrownBox => d !== null);
   console.log(`\n== ${name} - ${list.length} detections (${dets.length} readable), widths from ${useBoxes ? "boxes" : "mask extents"}`);
   const out = orderFrontSix(dets);
+  if (out.collapsed) console.log(`   ${out.collapsed} overlapping duplicate(s) collapsed before the search`);
   if (!out.ok) {
     console.log(`   REFUSED: ${out.reason}`);
     continue;
