@@ -2183,3 +2183,25 @@ is not the renderer's own polygons, which is a research programme and not a trai
 This is the project's answer to "why not use the net we have": because on real photographs it is not a detector. It
 finds tooth-ish regions that run to the frame edge or shatter into specks, its landmark head is silent on two frames of
 three, and its best tooth on any frame is 6.24 mm wrong.
+
+## One MobileSAM prompt per tooth, on his own marks (2026-12-07)
+
+Three phone photographs (960x1280) with six yellow strokes each, his marks extracted as centres and boxes. Each centre
+was fed to the page's MobileSAM path as a single positive point, one tooth at a time, through a headless port of
+samTeeth's own preprocessing (script/sam-per-mark.mjs): 1024 on the long side, exposure guard, the page's encoder input,
+decoder inputs and half-size masks. No gates, no dedupe.
+
+Result: a mask for every prompt, six out of six on all three frames, predicted IoU 0.85 to 0.96. Boxes in frame pixels:
+frame 1 48x95, 95x98, 65x83, 203x130, 45x75, 23x78; frame 2 70x115, 70x78, 115x105, 43x83, 75x100, 53x118; frame 3
+65x103, 80x75, 105x95, 108x118, 68x98, 55x113.
+
+The masks are not clean crowns. Frame 1 prompt 4 (203 px) merges the right central with the tooth beside it; most others
+are slivers or wedges covering part of a crown; on frames 2 and 3 the masks run above the cervical margin into the pink
+gingiva. The one clean narrow crown on frame 2 is prompt 4, 43 px; on frame 3 it is prompt 4, 108 px.
+
+So per-tooth prompting answers every prompt but does not by itself produce six crown extents: the cervical bleed and the
+occasional two-tooth merge remain, which is what the page's gates and edge work exist to fight. His six marks are still a
+far better prompt set than the page's default 14x14 grid of up to 196 points, which is what it asks today before gating
+and deduping.
+
+Overlays: /downloads/his-marks-masks-image-0a130fe9.png, -image-e4b937c3.png, -image-1becae63.png.
