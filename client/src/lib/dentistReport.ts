@@ -129,7 +129,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     if (refusedSet.size) {
       y += 32; x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
       const names = Array.from(refusedSet).sort((a, b) => a - b).join(", ");
-      y = wrap(x, `Not verified, no measurement printed: ${names}. The outline of ${refusedSet.size === 1 ? "that tooth was" : "those teeth were"} not confirmed, so the width, W/H and axis tilt are withheld rather than estimated.`, M, y, W - 2 * M, 26);
+      y = wrap(x, `Not verified, no measurement printed: ${names}. The ${refusedSet.size === 1 ? "outline was" : "outlines were"} not confirmed, so the width, W/H and axis tilt are withheld rather than estimated.`, M, y, W - 2 * M, 26);
     }
     y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
     y = wrap(x, `${widthNote(i.resolved, i.calibrated)} The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). ${i.calibrated ? "The mm column is a measurement against the caliper width you entered." : "The mm column is NOT a measurement: it comes from assuming a central incisor is 8.5 mm wide, so it moves with that assumption (a 10% error in the real central width is a 10% error in every mm here). Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
@@ -247,15 +247,23 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     {
       const pairs: [number, number][] = [[11, 21], [12, 22], [13, 23]];
       const wide: string[] = [];
+      // Only verified pairs are compared. A percentage built from a width the table just refused would hand the reader the
+      // number the refusal withheld, so a refused side is named and no difference is computed for that pair.
+      const refusedPairs: string[] = [];
       for (const [a, b] of pairs) {
         const ta = d.traced.find((t) => t.fdi === a), tb = d.traced.find((t) => t.fdi === b);
         if (!ta || !tb) continue;
+        if (refusedCard.has(a) || refusedCard.has(b)) { refusedPairs.push(`${a}/${b}`); continue; }
         const mx = Math.max(ta.wMm, tb.wMm), mn = Math.min(ta.wMm, tb.wMm);
         if (mn > 0 && mx / mn > 1.2) wide.push(`${a} and ${b} differ by ${Math.round((mx / mn - 1) * 100)}% in width`);
       }
       if (wide.length) {
         x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
         y = wrap(x, `Left and right do not match: ${wide.join("; ")}. A 2D photo explains 5 to 15%, so this is beyond what the capture explains: check both outlines in Trace before using either width.`, M, y + 6, W - 2 * M, 26);
+      }
+      if (refusedPairs.length) {
+        x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
+        y = wrap(x, `No left-right comparison for ${refusedPairs.join(", ")}: the outline of at least one side was not verified, so no width difference is computed there.`, M, y + 6, W - 2 * M, 26);
       }
     }
     const c11 = d.traced.find((t) => t.fdi === 11), c21 = d.traced.find((t) => t.fdi === 21);
