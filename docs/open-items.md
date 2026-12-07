@@ -2729,3 +2729,37 @@ Central four contacts: a six-anterior row yields five contacts, so a central-fou
 frames. The inner three (all but the outermost on each side) are reported per frame above and are still 40 to 63 per cent of
 pitch on out1 and face3b, so restricting scope to the inner contacts does not rescue them: the error is not only at the
 outermost contact.
+
+
+## The anchor error, the structural trace rule, and the count after both
+
+The offset that dominated every contact error was an anchor definition error, not a localisation failure. The phase origin
+was set to the midpoint of the two contacts flanking the midline, (drawn[1] + drawn[2]) / 2. With five contacts the midline
+is the middle contact, drawn[2], so that midpoint sits half a pitch away from it and every contact was placed half a pitch
+from where it belongs. Setting the origin to the middle drawn contact collapses the error: out1 from 52.9 px mean to 9.0,
+new1 from 144.0 to 51.0, p333 from 55.4 to 13.2, face3b from 82.0 to 36.7. The offset was a constant fraction of pitch, about
+half, on every frame with a usable trace (0.47 on out1, 0.54 on new1, 0.63 on face3b), which is the pi degeneracy made
+concrete: the fit cannot choose between contacts and tooth centres, and the anchor is what chooses.
+
+Two caveats that travel with this number. The anchor is taken from the drawn midline, so this is the "dentist draws, system
+checks" premise and not autonomous localisation. And five contacts with a free shift and a free scale leaves three degrees
+of freedom, so an aligned residual is only mildly informative on its own; the raw per-contact error is the number that
+decides whether the method is close.
+
+Structural trace validity, pre-registered before application: the trace must sit where the vertical gradient magnitude is at
+least half that column's maximum, and the gradient sign at the trace must agree on at least 90 per cent of columns. It needs
+no colour reference and asserts no brightness polarity, so it is arch-agnostic. It rejects new1's lip trace, and also lab5,
+whose trace is on the edge but only 72 per cent of whose columns sit on a ridge.
+
+  frame   pitch  ridge  sign   SNR   adequacy  n  err px                  err % of pitch          verdict
+  new1     270   0.64   0.54   2.54    FAIL     5  68, 62, 0, 73, 52       25, 23, 0, 27, 19       refuse: trace not on a ridge; sign inconsistent; adequacy; SNR
+  out1     106   0.97   0.98   2.81    FAIL     5  12, 11, 0, 7, 15        12, 10, 0, 6, 14        refuse: adequacy; SNR inside the margin band
+  p333      86   0.72   0.66   3.23    FAIL     4  14, 28, 0, 11           16, 33, 0, 13           refuse: trace not on a ridge; sign inconsistent; adequacy; 4 contacts
+  ob1       34   0.71   0.78   8.88    pass     5  28, 34                  84, 101                 refuse: pitch below 50 px; trace not on a ridge; sign inconsistent
+  lab5      70   0.72   0.81   2.88    FAIL     4  11, 78, 120             16, 111, 171            refuse: trace not on a ridge; sign inconsistent; adequacy; margin; 4 contacts
+  face2     28   1.00   0.99   1.61    FAIL     5  50                      179                     refuse: pitch below 50 px; adequacy; SNR
+  face3b   134   0.94   1.00   2.13    FAIL     5  45, 54, 0, 50, 34       34, 40, 0, 37, 26       refuse: adequacy; SNR
+
+SINGLE-SIGNAL 0 of 7. TWO-SIGNAL 0 of 7. Two frames are runnable under every gate (out1, face3b) and both are refused on
+the signal, not on the input. Five are refused as unrunnable. The accuracy column is the honest headline: where the trace is
+valid the raw error is now 0 to 40 per cent of pitch, and it was 45 to 179 before the anchor fix.
