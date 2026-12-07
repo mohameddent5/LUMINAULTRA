@@ -2103,3 +2103,26 @@ was refused only because its weakest member was 0.16. A confident version of the
 and be drawn. Left open deliberately: closing it needs a rule about adjacent crowns not overlapping and about centrals
 being the widest of the six, and inventing that rule tonight, against four frames, is the same trap as the six
 hand-written shapes. The ordering stays a diagnostic and stays out of the page.
+
+## The frontal target was tried and reverted: what blocks it and what it draws
+
+Run on 2026-12-07, reverted the same hour. The page still fits mesiodistal and still prints what it printed.
+
+Target and frontal gate together (PROFILE 4.91/5.91/8.13/8.13/5.91/4.91, SIX_MM 37.9, gate default frontal): new1 and
+the bundled sample both refuse, no arrangement.
+
+The block is one constant. `SMALLEST_MM` 6.5 is the lateral's MESIODISTAL floor and the subset search hard-rejects any
+arrangement holding a tooth under it. A frontal lateral is 5.91 mm by the paper's mean, so no frontal arrangement can
+clear 6.5. Converted to 4.91 as well, new1 draws: boundaries 336, 614, 882, 1238, 1594, 1826, 2064; widths 6.169, 5.948,
+7.9, 7.9, 5.149, 5.282 mm; k 45.06; rms 0.63; one subset.
+
+That arrangement passes the published proportion bands and is not an arch: canine/lateral 1.04 left and 1.03 right, so
+the canines are wider than their own laterals (the paper's mean is 0.80) and sit on the top edge of the 0.54-1.06 band;
+the right side is about 13 per cent narrower than the left at both the lateral (5.15 against 5.95) and the canine (5.28
+against 6.17) while the centrals are equal at 7.9; and the boundaries still sit outside the crowns, 336 against 518 at the
+left end and 2064 against 1868 at the right.
+
+Conclusion recorded for the next attempt: the two published ratio bands are a population check, not an arch check. An
+arch test - canine narrower than its lateral, laterals between canine and central, centrals widest and close to equal,
+the two sides agreeing - is not in the search, and adding it is a new rule, not a conversion. And boundary placement is a
+separate defect: until the fit lands near the crowns, changing the profile only relocates the error.
