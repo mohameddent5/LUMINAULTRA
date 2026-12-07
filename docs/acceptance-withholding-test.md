@@ -154,3 +154,32 @@ complete.
 **Bound on the claim.** The app can say: the contours it drew agree with the proposed outlines, and every number printed is
 measured on a verified contour or withheld. It cannot say: every crown is drawn, the row is complete, or a skipped crown is
 detected. Those three are out of scope until the naming is decided and the fix is in.
+
+## Amendment 4, 2026-12-07T23:21+02:00: the render check replaces OCR, and this amendment follows a failed OCR attempt
+
+**Why this exists.** Clause 1 of the pass condition required the rendered surface to be read and matched against the data.
+The OCR half of that clause did not execute: tesseract returned noise on the out1 render at every page-segmentation
+setting tried, because the render is a photographic frame with overlaid text, not a document. As pre-registered, the
+condition was therefore unmet by its own terms on that run. This amendment is written after that failure and says so, so
+the record shows a clause amended following an attempt that failed, not a clause relaxed after a run that passed.
+
+**What replaces the OCR half.** The render is no longer read as text. Three checks take its place:
+1. **Every printed string is asserted in the data layer.** The overlay exposes each chip's FDI and text on the canvas
+   dataset; the acceptance run reads that against the per-tooth table and requires, per tooth: one chip, the chip's FDI
+   equal to the row's FDI, the chip's text equal to the row's value or its refusal wording, and no chip for a tooth with
+   no row. This is clause 18, unchanged.
+2. **The image must be reproducible.** Two independent renders of the same state must be pixel-identical: zero differing
+   pixels over the full canvas. A stale, half-drawn or nondeterministic render fails here. This is the part of "look at the
+   picture" that a machine can hold.
+3. **A named string list is fixed in advance.** The run asserts the presence of each of these in the data layer, and their
+   absence fails the clause: the refusal line naming the refused teeth, the grade's claim, the cap reason, the width
+   reference line, and the "not measured" wording wherever a value is withheld.
+
+**What this amendment does not cover, stated so it cannot be read as more.** It does not read the pixels for meaning. A
+chip drawn in the wrong place carrying the right text, a label overlapping its neighbour, or text too small to read passes
+all three checks. Those remain visual defects that only a person looking at the image finds, and the acceptance record must
+say a person looked, or say the render was not looked at. The pixel-identity check catches change, not correctness of
+placement.
+
+**Status.** With this amendment the condition has a version that can be met by its own terms. It has not been re-run yet
+on out1 at the time of writing.
