@@ -1749,16 +1749,22 @@ export default function Studio() {
       // What the table actually printed, kept for the archive and its export. A refused tooth contributes nothing here:
       // the same bad set that withholds its row withholds its numbers, so a saved case cannot carry a figure the page refused.
       const measured: Record<string, number> = {};
+      // rv.teeth carries Resolved fields ({value} or {withheld}), not plain numbers: read .value and nothing else, so a
+      // withheld cell stores nothing rather than a zero. widthPctMeasured is the measured column (traced mm over the
+      // reference's denominator), not the proposal's width ratio, which would store the outline's number as a measurement.
+      const val = (r: unknown) => (r && typeof r === "object" && "value" in r ? (r as { value: unknown }).value : undefined);
       for (const t of rv.teeth) {
         if (bad.has(t.fdi)) continue;
-        const wr = t.widthRel as number | undefined;
-        const wh = t.wh as number | undefined;
-        if (typeof wr === "number" && Number.isFinite(wr)) measured[`${t.fdi} width over reference`] = wr;
-        if (typeof wh === "number" && Number.isFinite(wh)) measured[`${t.fdi} width over height`] = wh;
+        const wp = val(t.widthPctMeasured);
+        const wh = val(t.wh);
+        if (typeof wp === "number" && Number.isFinite(wp)) measured[`${t.fdi} width vs reference (percent)`] = wp;
+        if (typeof wh === "number" && Number.isFinite(wh)) measured[`${t.fdi} width / crown height`] = wh;
       }
       return { reason: why.length ? why.join("; ") : null, refusedCx, measured };
     } catch {
-      return { reason: null as string | null, refusedCx: [] as number[], measured: {} as Record<string, number> };
+      // FAIL CLOSED: a resolver failure used to return no reason, which reads as "nothing wrong" and left the grade
+      // uncapped. It now carries a reason, so the tier is capped and the page says the check itself failed.
+      return { reason: "the grade check could not run on this photo", refusedCx: [] as number[], measured: {} as Record<string, number> };
     }
   }, [engine, region, analysis, photoVersion, lang]);
   const gradeCap = gradeInfo.reason;

@@ -23,11 +23,16 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("clean");
   // The refusal is decided once, in the resolved object, and the drawing reads that list: a tooth whose outline the width
   // check refused is not drawn as a finding on the canvas, in the saved image, or in the PDF that reuses this canvas.
-  const rv = useMemo(() => { try { return d ? resolveFromDesign({ design: d }) : null; } catch { return null; } }, [d]);
+  // FAIL CLOSED. A resolver that throws used to return null, and null spread into an empty withheld set, which is
+  // indistinguishable from "nothing was refused": every surface downstream then drew every tooth and declared nothing.
+  // Now a failure refuses every tooth the design carries, so the failure is visible instead of silent.
+  const rvFailed = useRef(false);
+  const rv = useMemo(() => { try { const r = d ? resolveFromDesign({ design: d }) : null; rvFailed.current = !!d && !r; return r; } catch { rvFailed.current = true; return null; } }, [d]);
+  const failedAll = useMemo(() => (rvFailed.current && d ? d.teeth.map((t) => t.fdi) : []), [d, rv]);
   // The refusal is decided once for the whole flow and passed in: this component used to recompute it from its own design
   // object, which disagreed with the Trace table on the same frame and exported an SVG that drew the two teeth the table
   // refused. The set below is the union of both, so no surface can withhold less than the table does.
-  const refusedList = useMemo(() => Array.from(new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? []), ...withheld])).sort((a, b) => a - b), [rv, withheld]);
+  const refusedList = useMemo(() => Array.from(new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? []), ...withheld, ...failedAll])).sort((a, b) => a - b), [rv, withheld, failedAll]);
   const withheldKey = refusedList.join(",");
   const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);
   // A correction tells a dentist what to do to enamel, so a refused tooth gets no row at all: no number, no direction, no
