@@ -2969,3 +2969,33 @@ curvature rather than a noise floor. On out1 the picture is mixed rather than cl
 in the 0.35 to 0.7 pitch band, against 17.1 per cent on face3b, so a real half-pitch component does survive on out1.
 
 Nothing changed: no rule, window, threshold or margin touched, and no smoothing introduced.
+
+
+## Half-pitch band check and the synthetic control (both pre-registered, both reported in full)
+
+Band check, residual autocorrelation across plus or minus 10 columns around the half-pitch lag. The single-lag reading was
+not stable and the earlier "all four land on the same side" does not hold as stated.
+
+  frame   half-pitch lag  band range        outcome
+  out1          53         -0.012 to +0.238   enters 0.20-0.50 -> INCONCLUSIVE
+  face3b        67         -0.277 to +0.047   entirely under 0.20 -> FIRM
+  lab5          35         +0.119 to +0.216   enters 0.20-0.50 -> INCONCLUSIVE
+  face2         14         -0.168 to +0.514   crosses 0.50 at lag 4 -> INCONCLUSIVE
+
+Synthetic control, pre-registered: synthetic chirp plus white noise at sigma matched to each frame's residual rms (5.70, 4.58),
+five realisations, growth on and off, same pipeline and same fit.
+
+  out1    growth ON  g=0.30   AC at lag 53 +0.022 (spread -0.06 to +0.08)   band power  2.6% (0.5 to 4.0)
+  out1    growth OFF g=0.00   AC at lag 53 +0.019 (spread -0.07 to +0.08)   band power  2.7% (0.5 to 4.2)
+  face3b  growth ON  g=0.30   AC at lag 67 -0.008 (spread -0.08 to +0.06)   band power  2.2% (1.0 to 3.1)
+  face3b  growth OFF g=0.00   AC at lag 67 -0.008 (spread -0.08 to +0.06)   band power  2.2% (0.9 to 3.1)
+
+The control is clean on every condition: no half-pitch band survives a synthetic fit, with or without the growth term. So the
+growth term is not generating half-pitch structure by itself, and the real frames' extra band power is not the model's own
+flexibility. Real out1 carries 38.6 per cent of residual power in the 0.35 to 0.7 pitch band where its matched synthetic has
+2.6 per cent; face3b carries 17.1 against 2.2. The real frames therefore carry structure in that band that the fit does not
+absorb, and the synthetic says that is not the fit being flexible.
+
+This contradicts the reading sent at 4:27, which called the long-wavelength misfit the fit's own flexibility. Both readings
+agree the height SNRs are provisional; they disagree about whether the model is failing. The control is the one that tested
+it, and it says the structure is real and unexplained.

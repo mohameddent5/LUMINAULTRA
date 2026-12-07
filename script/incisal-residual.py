@@ -2,11 +2,22 @@ import numpy as np, json, glob
 src=open('/tmp/count2.py').read()
 exec(src[:src.index("fr.update(frames)")])
 fr.update(frames)
+print("""PRE-REGISTERED INTERPRETATION, written before the run:
+  test statistic: autocorrelation of the residual after the chirp fit at the lag nearest half a pitch
+                  (half-pitch lag = round(pitch/2) columns; out1 53, face3b 67, lab5 35, face2 14)
+  residual AC at that lag >= 0.50  -> the half-pitch variation SURVIVES the fit: the model is wrong, the trace is fine
+  residual AC at that lag <= 0.20  -> the half-pitch variation is EXPLAINED: the filter was removing signal, the adequacy
+                                      rule was mislabelling structure as noise
+  between 0.20 and 0.50            -> inconclusive, and reported as inconclusive rather than rounded to a side
+  long-lag caveat, fixed now: any lag beyond 40 per cent of the frame's span is reported but marked unreliable; face2's span
+  is 139 columns, so its lags past 56 are unreliable and its half-pitch lag of 14 is not affected.
+  Nothing is smoothed and no rule moves on this result.
+""")
 def ac(x,k):
     x=x-x.mean()
     if len(x)<=k+5: return float('nan')
     return float(np.corrcoef(x[:-k],x[k:])[0,1])
-for tag in ['out1','face3b']:
+for tag in ['out1','face3b','lab5','face2']:
     t=fr[tag]['teeth']
     X,Y,crown,cxs,V=seam(tag)
     drawn=np.array([(t[i]['cx']+t[i]['w']/2+t[i+1]['cx']-t[i+1]['w']/2)/2 for i in range(len(t)-1)])
@@ -15,12 +26,13 @@ for tag in ['out1','face3b']:
     ph=phase_of(X,p0,g,mid,W)
     A=np.column_stack([np.ones_like(X),X,X**2,np.cos(ph)])
     r=Y-A@coef
-    d=np.diff(Y)
-    print(f'\n{tag}  pitch {pitch:.0f}  rms residual {rms:.2f}  residual std {r.std():.2f}')
-    print(f"  lag   residual AC   displacement AC")
-    for k in (1,2,5,10,15,20,30,40,50,60):
-        print(f'  {k:3d}   {ac(r,k):+8.3f}     {ac(d,k):+8.3f}')
-    F=np.abs(np.fft.rfft(r-r.mean()))**2; fr_=np.fft.rfftfreq(len(r))
-    per=np.where(fr_>0,1/np.maximum(fr_,1e-9),1e9)
-    band=(per>pitch*0.35)&(per<pitch*0.7)
-    print(f'  residual power in the 0.35-0.7 pitch band: {F[band].sum()/F.sum()*100:.1f}% of residual power')
+    h=int(round(pitch/2)); span=len(Y)
+    v=ac(r,h)
+    if v>=0.50: verdict='MODEL WRONG (half-pitch survives)'
+    elif v<=0.20: verdict='RULE MISLABELLING (half-pitch explained)'
+    else: verdict='INCONCLUSIVE'
+    lags=[1,5,10,15,20,30,40,50,60]
+    row=' '.join(f'{k}:{ac(r,k):+.2f}' for k in lags if k<span-5)
+    print(f'{tag:7s} span {span:4d} cols  pitch {pitch:5.1f}  half-pitch lag {h:2d}  AC there {v:+.3f}  -> {verdict}')
+    print(f'        residual AC at lags {row}')
+    print(f'        unreliable beyond lag {int(0.4*span)} (40 per cent of span)')
