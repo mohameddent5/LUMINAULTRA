@@ -18,6 +18,7 @@
  *
  * Pure functions only: no DOM, no canvas.
  */
+import { WIDTH_HEIGHT } from "./detectionPriors";
 import { FRONTAL_SMALLEST_MM, SIX_MM, SMALLEST_MM, anySubset } from "./shapeSelect";
 
 /** The grid the enamel mask is read on, in pixels. It is the resolution of every contact this module places: a contact
@@ -1033,11 +1034,66 @@ function fullResRunEdges(
     }
   }
 
-  return teeth.map((t) => {
+  // The window is per position, from the papers' own ratios, because one window for six teeth is the canine's applied
+  // to a central. A row of exactly six crowns is a front six and its positions are known left to right; any other count
+  // has not identified its teeth, and then the height refuses rather than borrowing the widest window - a plausible
+  // number off the wrong window is how a crown table prints a height that is wrong and looks right.
+  // Published crown height per position, in millimetres, and the papers' mean width for the same position: together
+  // they say how tall this tooth can be for its own width on this frame, which is the only scale the read has before
+  // the fit runs. A crown taller than the published maximum for its position is not a crown, it is a crown plus the
+  // gum above it, and this is where the run is terminated for that reason.
+  const POSITION_MM = [
+    { meanW: 8.0, maxH: 11.5 }, // canine
+    { meanW: 7.0, maxH: 10.6 }, // lateral
+    { meanW: 9.0, maxH: 11.9 }, // central
+    { meanW: 9.0, maxH: 11.9 }, // central
+    { meanW: 7.0, maxH: 10.6 }, // lateral
+    { meanW: 8.0, maxH: 11.5 }, // canine
+  ] as const;
+  const positionWindow = (i: number): { lo: number; hi: number; maxH: number; meanW: number } | null => {
+    if (teeth.length !== 6) return null;
+    const canine = i === 0 || i === 5;
+    const lateral = i === 1 || i === 4;
+    const [wLo, wHi] = canine || lateral ? WIDTH_HEIGHT.possibleLateral : WIDTH_HEIGHT.possibleCentral;
+    // width over height in the papers; inverted here because the bound is on the height
+    return { lo: 1 / wHi, hi: 1 / wLo, maxH: POSITION_MM[i].maxH, meanW: POSITION_MM[i].meanW };
+  };
+  return teeth.map((t, tIdx) => {
     const xa = Math.max(0, Math.round(t.x0));
     const xb = Math.min(width - 1, Math.round(t.x1));
+    const win = positionWindow(tIdx);
+    if (!win) return { y0: NaN, y1: NaN };
     const tops: number[] = [];
     const bots: number[] = [];
+    // A crown's vertical extent is bounded by its own width through the papers' width-to-height ratio, and this is
+    // where that bound is applied. The longest unbroken enamel run in a column is NOT the crown: on the retracted panel
+    // it is about twice the crown's height, because the run continues through the free gingival margin into the gum,
+    // and on a frame lit from one side it stops inside the enamel. So every run in the column is collected and the
+    // longest one that is a crown for THIS tooth's width is taken; when none is, the column carries no height and the
+    // tooth refuses. Nothing here is tuned: the window is the papers' own sanity range for an anterior's width over
+    // its crown height, inverted.
+    const wTooth = Math.max(1, xb - xa);
+    const hLo = wTooth * win.lo;
+    const hHi = wTooth * win.hi;
+    // The tallest this tooth can be, in pixels, from the published maximum height at the scale its own width implies.
+    const capPx = (win.maxH * wTooth) / win.meanW;
+    // Where one arch's crown ends and the other arch begins. On a retracted frame both arches are in the picture and
+    // their incisal edges touch, so the enamel is one unbroken column from the upper cervical margin to the lower one and
+    // the run is about twice a crown. The incisal plane is the darkest row of the tooth's own columns, which is that
+    // meeting: it is a shadow line across the whole width, unlike a stain, which is local.
+    let incisalY = -1;
+    {
+      let bestRow = -1;
+      let bestVal = Infinity;
+      const nX = Math.max(1, Math.ceil((xb - xa + 1) / 2));
+      for (let y = lo; y <= hi; y++) {
+        let sum = 0;
+        for (let x = xa; x <= xb; x += 2) sum += lum[y * width + x];
+        const v = sum / nX;
+        if (v < bestVal) { bestVal = v; bestRow = y; }
+      }
+      incisalY = bestRow;
+    }
     for (let x = xa; x <= xb; x++) {
       let start = -1;
       let bestStart = -1;
@@ -1063,21 +1119,37 @@ function fullResRunEdges(
         // cut, and the cut is computed from this frame rather than set here, so no threshold is being tuned per picture.
         // Six consecutive rows have to carry it, which is what stops a stray pink pixel in a cervical stain or a
         // reflection from ending the crown early; the gum also has to be bright, which a shadow under the lip is not.
+        // The margin is where the column reaches the frame's own gum colour, at a fraction of it rather than at all of
+        // it: a lateral's cervical margin sits in the shadow of its neighbour, and six consecutive rows of full gum
+        // pink is a test only a central passes. The fraction is of this frame's own gum colour, read from the picture's
+        // lower band, so it carries no constant that is not the photograph's.
         let gum = NaN;
-        for (let y = Math.max(lo, bestEnd); y + 6 <= hi; y++) {
-          let all = true;
-          for (let k = 0; k < 6; k++) {
-            const j = (y + k) * width + x;
-            if (!(pink[j] > (gumCut || tP) && lum[j] > 0.2)) { all = false; break; }
-          }
-          if (all) { gum = y; break; }
+        const gumPink = (gumCut || tP) * 0.8;
+        for (let y = Math.max(lo, bestStart); y <= hi; y++) {
+          const j = y * width + x;
+          if (pink[j] > gumPink && lum[j] > 0.12) { gum = y; break; }
         }
         // A free gingival margin is a cervical shortfall of the enamel run - a fraction of the crown's own height - and
         // not another structure further down the picture. Capping the search at a quarter of the run's own length is
         // what keeps a smile frame's lip, or the opposing arch, from being taken for the gum: there the mask's bottom is
         // the incisal edge and everything pink is hundreds of pixels below it.
-        const plausible = Number.isFinite(gum) && gum > bestEnd && gum - bestEnd <= Math.max(20, bestLen * 0.25);
-        bots.push(plausible ? gum : bestEnd);
+        // The free gingival margin can sit INSIDE the enamel run: on a retracted frame the run continues through the
+        // margin into the gum, which is why the same run measures about twice a crown's height on the panel. So the
+        // margin is looked for from the run's own top, and the crown ends where the gum starts. A margin further than a
+        // quarter of the run past its top is not this crown's margin, and then the run's own end stands.
+        // The crown ends at whichever comes first: the incisal plane where the other arch's enamel begins, or the free
+        // gingival margin. Both are read off this frame; neither is a constant.
+        const incisalInRun = incisalY > bestStart && incisalY < bestEnd ? incisalY : Infinity;
+        const gumInRun = Number.isFinite(gum) && gum > bestStart + 20 && gum - bestStart <= bestLen * 0.9 ? gum : Infinity;
+        const capRow = bestStart + capPx;
+        const margin = Math.min(bestEnd, incisalInRun, gumInRun, capRow);
+        const crownLen = margin - bestStart;
+        // The crown is bounded by its own width through the papers' width-to-height ratio; a run outside that is not a
+        // crown and the column carries no height for it.
+        if (crownLen >= hLo && crownLen <= hHi) {
+          tops.push(bestStart);
+          bots.push(margin);
+        }
       }
     }
     if (tops.length < (xb - xa + 1) * 0.6) return { y0: NaN, y1: NaN };

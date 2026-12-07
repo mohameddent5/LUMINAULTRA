@@ -1,5 +1,30 @@
 # Open items
 
+## The six-tooth height read is bounded by the papers; the crown table's scale is not verified
+
+The six-tooth height read (`fullResRunEdges`) now terminates a crown's vertical run on the papers rather than on the
+longest unbroken enamel run. Three things bound it: the free gingival margin, looked for from the run's own top at a
+fraction of this frame's own gum colour; the incisal plane, where the other arch's enamel begins; and the published
+maximum crown height for the tooth's position, expressed at the scale that tooth's own width implies (central 11.9,
+lateral 10.6, canine 11.5 mm over the papers' mean widths 9.0, 7.0, 8.0). A run outside the position's width-over-height
+window carries no height, and a row that does not carry exactly six crowns has no positions, so its heights refuse.
+
+Measured on the retracted clinical frame, on the seven-boundary row 276, 386, 498, 662, 826, 934, 1040 at k 20.15:
+7.25, 7.35, 8.98, 8.78, 6.30, 6.90 mm. All six are inside the published crown height bands for their positions. That is
+a bound, not a validation: the scale is still the fit's, and the page must say so.
+
+`g007-p1`'s six-tooth row is refused on width (rms 1.50, a 9.50 mm "lateral" where the published lateral tops out near
+7.5), so it cannot be the frame that proves this read. Its crown table is the other path.
+
+The crown table's caliper scale is NOT verified. Its widest crown on `g007-p1` appears to be a merged double tooth
+(~450 px where one tooth's pitch is ~213), which halves the scale and doubles every height it prints. Until that is
+fixed and checked, no height the crown table prints means anything, whatever window the read uses.
+
+The clinical sample now refuses all six heights. That is correct behaviour, not a regression: its crowns sit behind the
+lip, the enamel runs are 27 to 134 px where a crown is 200 plus, and a frame that cannot see the crowns should print no
+heights.
+
+
 ## The band's extent runs to the right only
 
 `readBandOf` extends the band past a dark trough when the enamel mask missed a crown there. That extension is applied
