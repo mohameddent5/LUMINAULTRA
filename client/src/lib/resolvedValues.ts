@@ -8,12 +8,15 @@ export type WithheldCode = "unverified" | "not_detected";
 export type ReferenceKind = "central_average" | "smile_width_fallback";
 export type Resolved<T> = { value: T } | { withheld: WithheldCode; reason: string };
 
-export type ToothInput = { fdi: number; real?: Pt[]; poly?: Pt[]; widthRel?: number; wh?: number; tiltDeg?: number };
+export type ToothInput = { fdi: number; real?: Pt[]; poly?: Pt[]; /** the proposal's ratio against the app's anchor */ widthRel?: number; /** the traced width in millimetres, the measured column */ wMm?: number; wh?: number; tiltDeg?: number };
 
 export type ResolvedTooth = {
   fdi: number;
   identity: Resolved<{ iou: number }>;
+  /** the PROPOSAL's width ratio (widthRel): what the drawn outline is, not what the traced tooth measures */
   widthPct: Resolved<number>;
+  /** the MEASURED width ratio (traced millimetres over the reference's own denominator): what the PDF's width column prints */
+  widthPctMeasured: Resolved<number>;
   wh: Resolved<number>;
   tiltDeg: Resolved<number>;
 };
@@ -28,6 +31,8 @@ export type ResolvedValues = {
   /** The width reference the identity check selected, with its code, its inputs and its footer wording. */
   reference: ResolvedReference;
   identitySpread: IdentitySpread;
+  /** the measured denominator every width ratio is taken against, and which reference supplied it */
+  widthDenominatorMm: Resolved<{ mm: number; from: ReferenceState; n: number }>;
   centralDisagreement: CentralDisagreement;
   /** The geometry's own width basis string, kept for provenance only. The footer prints `reference.label`, not this. */
   widthBasis: string;
@@ -152,6 +157,8 @@ export function resolveValues(input: {
   designAnchor?: ReferenceKind;
   /** The two outermost teeth the smile-width fallback depends on. Derived from the design set when not given. */
   outermost?: [number, number];
+  /** The traced smile width in millimetres, which is the fallback's denominator. Without it the fallback prints no measured ratio. */
+  smileWidthMm?: number;
   doc: Pick<ContactExport, "contacts" | "pitch">;
   cantDeg?: number;
   edgeHeightPct?: number;
@@ -185,6 +192,21 @@ export function resolveValues(input: {
     input.outermost ?? (Number.isFinite(derived[0]) && Number.isFinite(derived[1]) ? derived : ([...CENTRALS] as [number, number]));
   const reference = resolveReference({ verified, outermost, designAnchor: input.designAnchor });
 
+  const wMmOf = (fdi: number) => input.teeth.find((t) => t.fdi === fdi)?.wMm;
+  let denomMm: number | null = null;
+  let denomN = 0;
+  if (reference.state === "central_average") {
+    const a = wMmOf(11), b = wMmOf(21);
+    if (a !== undefined && b !== undefined) { denomMm = (a + b) / 2; denomN = 2; }
+  } else if (reference.state === "smile_width_fallback") {
+    if (input.smileWidthMm !== undefined) { denomMm = input.smileWidthMm; denomN = outermost.length; }
+  }
+  const widthDenominatorMm: Resolved<{ mm: number; from: ReferenceState; n: number }> = reference.withheld
+    ? { withheld: "unverified", reason: reference.reason }
+    : denomMm === null
+      ? { withheld: "unverified", reason: `the ${reference.state} denominator was not supplied, so no measured width can print` }
+      : { value: { mm: denomMm, from: reference.state, n: denomN } };
+
   const teeth: ResolvedTooth[] = input.teeth
     .slice()
     .sort((a, b) => a.fdi - b.fdi)
@@ -203,6 +225,10 @@ export function resolveValues(input: {
         fdi: t.fdi,
         identity,
         widthPct: ok && !reference.withheld && t.widthRel !== undefined ? { value: t.widthRel * 100 } : reference.withheld ? { withheld: "unverified" as const, reason: reference.reason } : blank,
+        widthPctMeasured:
+          ok && !reference.withheld && denomMm !== null && denomMm > 0 && t.wMm !== undefined
+            ? { value: (t.wMm / denomMm) * 100 }
+            : ("value" in widthDenominatorMm ? blank : { withheld: "unverified" as const, reason: ("withheld" in widthDenominatorMm ? widthDenominatorMm.reason : "") }),
         wh: ok && t.wh !== undefined ? { value: t.wh } : blank,
         tiltDeg: ok && t.tiltDeg !== undefined ? { value: t.tiltDeg } : blank,
       };
@@ -251,5 +277,5 @@ export function resolveValues(input: {
     ? { withheld: "unverified", reason: "the edge height is measured on the two centrals and at least one is unverified" }
     : { value: input.edgeHeightPct ?? 0 };
 
-  return { teeth, unverified, notDetected, namedMessage, widthColumnWithheld, reference, identitySpread, centralDisagreement, widthBasis: input.widthBasis ?? "", contacts, pitch, symmetry, cant, edgeHeightPct };
+  return { teeth, unverified, notDetected, namedMessage, widthColumnWithheld, reference, identitySpread, widthDenominatorMm, centralDisagreement, widthBasis: input.widthBasis ?? "", contacts, pitch, symmetry, cant, edgeHeightPct };
 }

@@ -206,3 +206,23 @@ What actually prints a width ratio:
 dentistReport is imported by `client/src/pages/studio.tsx`. It computes the reference on `wMm` (traced millimetres) rather than
 `widthRel`, so wiring it to the resolver needs the reference, not just a swap of one expression. The editor component is not
 touched, per his standing instruction.
+
+### Two width quantities, and which one the PDF prints (7 Dec 2026 17:58)
+
+Reading `client/src/lib/dentistReport.ts` to wire it turned up a distinction that the resolver did not carry, and it is load
+bearing: the PDF's "Width vs central" column is a MEASUREMENT, the traced tooth's width in millimetres over the traced central mean
+(`t.wMm / cw`, lines 92 and 189). `widthRel` on the design tooth is a different quantity: the PROPOSAL's ratio against the app's
+ideal anchor `cW`. They share a per cent sign and nothing else. Wiring the PDF to `widthRel` would have replaced a measurement with
+the proposal's own ratio and made the column agree with itself for the wrong reason.
+
+So the resolver now carries both, named for what they are:
+
+| field | quantity | denominator |
+|---|---|---|
+| `widthPct` | the proposal's ratio (`widthRel`) | the app's anchor `cW` |
+| `widthPctMeasured` | the traced tooth's width in millimetres | the reference's own denominator: the centrals' mean under `central_average`, the traced smile width under `smile_width_fallback` |
+
+`widthDenominatorMm` states which denominator was used, how many teeth it came from, and its value, so the PDF footer can print the
+reference and the sample it came from. Under the fallback the smile width in millimetres has to be supplied by the caller
+(`smileWidthMm`); when it is missing the measured column prints nothing and says the denominator was not supplied, rather than
+falling back to the central mean.

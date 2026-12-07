@@ -85,5 +85,26 @@ ok("the measured identity spread is reported", frame687.identitySpread !== null 
 ok("the central split is measured", frame687.centralDisagreement.pctDiff !== null && Math.abs(frame687.centralDisagreement.pctDiff! - 10) < 0.05, JSON.stringify(frame687.centralDisagreement));
 ok("no warning level is invented from one frame", frame687.centralDisagreement.levelPct === null && frame687.centralDisagreement.warned === null);
 ok("a large split does not withhold a width", !resolveValues({ teeth: [{ ...good, widthRel: 1.2 }, { ...good21, widthRel: 0.8 }], doc: doc(3, 100) as never }).widthColumnWithheld);
+
+// The PDF's width column is a MEASUREMENT (traced millimetres over the reference's own denominator), not the proposal's ratio,
+// so the resolver carries both and the reference decides the denominator.
+const measured = resolveValues({
+  teeth: [{ ...good, wMm: 8.5 }, { ...good21, wMm: 8.1 }, { ...good12, wMm: 6.2 }],
+  doc: doc(3, 100) as never,
+});
+const m12 = measured.teeth.find((t) => t.fdi === 12)!.widthPctMeasured;
+ok("the measured width column is taken against the centrals' mean", "value" in m12 && Math.abs((m12 as { value: number }).value - (6.2 / 8.3) * 100) < 0.01, JSON.stringify(m12));
+ok("the denominator names its reference and its sample", ("value" in measured.widthDenominatorMm) && (measured.widthDenominatorMm as { value: { from: string; n: number } }).value.from === "central_average" && (measured.widthDenominatorMm as { value: { n: number } }).value.n === 2, JSON.stringify(measured.widthDenominatorMm));
+ok("the proposal ratio is still its own field", "value" in measured.teeth.find((t) => t.fdi === 12)!.widthPct);
+
+const fbNoSpan = resolveValues({ teeth: [{ ...good, real: rect(900, 930, 0, 40), wMm: 8.5 }, good21, good12, good13, { ...bad23, real: rect(500, 530, 0, 40), poly: rect(500, 530, 0, 40) }], doc: doc(5, 100) as never });
+ok("a fallback without the smile width prints no measured ratio", "withheld" in fbNoSpan.widthDenominatorMm && /denominator was not supplied/.test((fbNoSpan.widthDenominatorMm as { reason: string }).reason), JSON.stringify(fbNoSpan.widthDenominatorMm));
+ok("and no tooth carries one either", fbNoSpan.teeth.every((t) => "withheld" in t.widthPctMeasured));
+
+const fbSpan = resolveValues({ teeth: [{ ...good, real: rect(900, 930, 0, 40), wMm: 8.5 }, { ...good21, wMm: 8.1 }, { ...good12, wMm: 6.2 }, { ...good13, wMm: 7.0 }, { ...bad23, real: rect(500, 530, 0, 40), poly: rect(500, 530, 0, 40) }], smileWidthMm: 42, doc: doc(5, 100) as never });
+ok("a fallback with the smile width measures against it", ("value" in fbSpan.widthDenominatorMm) && (fbSpan.widthDenominatorMm as { value: { from: string } }).value.from === "smile_width_fallback");
+ok("and the measured ratio prints", "value" in fbSpan.teeth.find((t) => t.fdi === 13)!.widthPctMeasured);
+
+ok("a refused reference prints no measured ratio anywhere", threeStates.teeth.every((t) => "withheld" in t.widthPctMeasured) && "withheld" in threeStates.widthDenominatorMm);
 console.log(fail ? `${fail} checks failed` : `all resolved-value checks passed (${pass})`);
 process.exit(fail ? 1 : 0);
