@@ -53,6 +53,10 @@ export interface AutoDesign {
   arch: { fdi: number; side: "R" | "L"; name: string; widthPx: number; widthRel: number; angleDeg: number; centerPx: number; edgeB: number; poly: P2[]; drawn: boolean; detectedPx?: number; detectedCenterPx?: number; nearestDetPx?: number }[];
   /** how many outlines are detected teeth and how many are inferred from the arch model */
   counts: { detected: number; inferred: number };
+  /** the span of the six detected front teeth, the smile width, in pixels and in millimetres: the fallback reference's denominator */
+  spanPx: number; spanMm: number;
+  /** which reference anchored the central width: the two detected centrals, or the smile width when the 0.85u-1.2u band rejected them */
+  widthAnchor: "central_average" | "smile_width_fallback";
 }
 
 /** The tooth's filled mask minus any pixel that a neighbour owns outright: neighbours then share an edge instead of overlapping (the convex fill is what ran into the next tooth). */
@@ -697,7 +701,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     }
   }
   return {
-    extra: extraContours,
+    extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",
     teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],

@@ -159,7 +159,8 @@ export function resolveValues(input: {
   outermost?: [number, number];
   /** The traced smile width in millimetres, which is the fallback's denominator. Without it the fallback prints no measured ratio. */
   smileWidthMm?: number;
-  doc: Pick<ContactExport, "contacts" | "pitch">;
+  /** the contact document; when absent the pitch is withheld and says no contacts were supplied rather than reading zero */
+  doc?: Pick<ContactExport, "contacts" | "pitch">;
   cantDeg?: number;
   edgeHeightPct?: number;
 }): ResolvedValues {
@@ -256,10 +257,11 @@ export function resolveValues(input: {
     ? `${[...unverified, ...notDetected].sort((a, b) => a - b).join(" and ")} unverified: traced outline doesn't match the proposal`
     : "";
 
-  const contacts = input.doc.contacts;
+  const contacts = input.doc?.contacts ?? [];
   const surviving = contacts.length;
-  const pitch: Resolved<{ px: number; basis: string }> =
-    surviving >= MIN_SURVIVING_CONTACTS && input.doc.pitch.px !== null
+  const pitch: Resolved<{ px: number; basis: string }> = !input.doc
+    ? { withheld: "unverified", reason: "no contact document was supplied, so there is no pitch to report" }
+    : surviving >= MIN_SURVIVING_CONTACTS && input.doc.pitch.px !== null
       ? { value: { px: input.doc.pitch.px, basis: `from ${surviving} surviving contacts` } }
       : { withheld: "unverified", reason: `the pitch needs at least ${MIN_SURVIVING_CONTACTS} surviving contacts and ${surviving} did` };
 
@@ -276,4 +278,36 @@ export function resolveValues(input: {
     : { value: input.edgeHeightPct ?? 0 };
 
   return { teeth, unverified, notDetected, namedMessage, widthColumnWithheld, reference, identitySpread, widthDenominatorMm, centralDisagreement, widthBasis: input.widthBasis ?? "", contacts, pitch, symmetry, cant, edgeHeightPct };
+}
+
+/**
+ * The one adapter a renderer needs: a design in, the resolved object out. The PDF, the dialog and Share all call this rather than
+ * reading `traced`, `widthRel` or their own copy of the central mean. Traced millimetres and axis tilt come from the design's own
+ * traced rows, because those are measurements; the proposal's ratio stays in `widthPct` and is not what a width column prints.
+ */
+export function resolveFromDesign(input: {
+  design: {
+    teeth: { fdi: number; real?: Pt[]; poly?: Pt[]; widthRel?: number; wh?: number }[];
+    traced?: { fdi: number; wMm: number; wh: number | null; axisDeg: number | null }[];
+    spanPx?: number;
+    spanMm?: number;
+    widthAnchor?: ReferenceKind;
+  };
+  doc?: Pick<ContactExport, "contacts" | "pitch">;
+  cantDeg?: number;
+  edgeHeightPct?: number;
+}): ResolvedValues {
+  const traced = new Map((input.design.traced ?? []).map((t) => [t.fdi, t]));
+  const teeth: ToothInput[] = input.design.teeth.map((t) => {
+    const tr = traced.get(t.fdi);
+    return { fdi: t.fdi, real: t.real, poly: t.poly, widthRel: t.widthRel, wMm: tr?.wMm, wh: tr?.wh ?? t.wh, tiltDeg: tr?.axisDeg ?? undefined };
+  });
+  return resolveValues({
+    teeth,
+    doc: input.doc,
+    smileWidthMm: input.design.spanMm,
+    designAnchor: input.design.widthAnchor,
+    cantDeg: input.cantDeg,
+    edgeHeightPct: input.edgeHeightPct,
+  });
 }

@@ -1,6 +1,6 @@
 // The one data path: every withholding rule in docs/value-dependencies.md, exercised through resolveValues rather than through a
 // renderer, so the dialog, the PDF and Share cannot each decide differently.
-import { compareReferences, REFERENCE_WORDING, resolveValues } from "../client/src/lib/resolvedValues";
+import { compareReferences, REFERENCE_WORDING, resolveFromDesign, resolveValues } from "../client/src/lib/resolvedValues";
 
 let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean, detail = "") => {
@@ -106,5 +106,19 @@ ok("a fallback with the smile width measures against it", ("value" in fbSpan.wid
 ok("and the measured ratio prints", "value" in fbSpan.teeth.find((t) => t.fdi === 13)!.widthPctMeasured);
 
 ok("a refused reference prints no measured ratio anywhere", threeStates.teeth.every((t) => "withheld" in t.widthPctMeasured) && "withheld" in threeStates.widthDenominatorMm);
+
+// The one adapter a renderer calls: a design in, the resolved object out.
+const fromDesign = resolveFromDesign({
+  design: {
+    teeth: [{ ...good, wMm: 8.5 }, { ...good21, wMm: 8.1 }, { ...good12, wMm: 6.2 }],
+    traced: [{ fdi: 11, wMm: 8.5, wh: 0.81, axisDeg: 2.5 }, { fdi: 21, wMm: 8.1, wh: 0.79, axisDeg: -1.5 }, { fdi: 12, wMm: 6.2, wh: 0.84, axisDeg: 4 }],
+    spanPx: 700, spanMm: 42, widthAnchor: "central_average",
+  },
+});
+ok("the adapter resolves from a design", fromDesign.reference.state === "central_average" && !fromDesign.widthColumnWithheld, fromDesign.reference.state);
+ok("the adapter takes the measured width from the traced millimetres", "value" in fromDesign.teeth.find((t) => t.fdi === 12)!.widthPctMeasured);
+ok("the adapter takes the W/H and the tilt from the traced rows", (fromDesign.teeth.find((t) => t.fdi === 12)!.wh as { value: number }).value === 0.84 && (fromDesign.teeth.find((t) => t.fdi === 12)!.tiltDeg as { value: number }).value === 4);
+ok("without a contact document the pitch says so instead of reading zero", "withheld" in fromDesign.pitch && /no contact document/.test((fromDesign.pitch as { reason: string }).reason), JSON.stringify(fromDesign.pitch));
+ok("the adapter carries the design's own anchor through", resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5 }, { ...good21, wMm: 8.1 }], widthAnchor: "smile_width_fallback" } }).reference.mismatchCode === "reference_mismatch");
 console.log(fail ? `${fail} checks failed` : `all resolved-value checks passed (${pass})`);
 process.exit(fail ? 1 : 0);
