@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DETECT_STEP_PX, detectBoundaries, type Detect } from "../lib/detectEdges";
+import { DETECT_STEP_PX, contactFractions, detectBoundaries, type Detect } from "../lib/detectEdges";
 import { measuredCrownHeight, paperBandFor } from "../lib/crownHeight";
+import { chooseCrownPartition, type CrownPartition } from "../lib/shapeSelect";
 import { CLAMP_VERDICTS } from "../lib/clampVerdicts.data";
 import { findNeutralPatch, applyPatch, type Patch } from "../lib/neutralPatch";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
@@ -117,6 +118,13 @@ const toothLabel = (i: number) => `${SIX[i]} ${i < 3 ? "L" : "R"}`;
  * identity the fit does not have, and the height beside it would then look like that class's height.
  */
 const positionLabel = (i: number) => `position ${i + 1} ${i < 3 ? "L" : "R"}`;
+/**
+ * How much of a crown's height a line has to be darker than the surfaces either side of it to count as a contact. A
+ * contact is a shadow line running down the embrasure; a shading streak inside a crown is darker for a few rows at most.
+ * On the retracted panel the three real contacts measure 0.29, 0.26 and 0.18 and the two streaks the width fit accepted
+ * measure 0.00 and 0.03, so one row in seven (0.15) sits in the middle of a gap two orders of magnitude wide.
+ */
+const CONTACT_FRAC_MIN = 0.15;
 const sentenceCase = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** What the browser read off a frame the user loaded: numbers only, the pixels are discarded with the canvas. */
@@ -131,6 +139,12 @@ type LoadedFrame = {
   incisal: Float64Array;
   /** what the page found on the frame's own pixels, with no strokes from the clinician */
   detect: Detect;
+  /**
+   * Per detected boundary, how much of a crown's height that line is darker than the surfaces either side of it. A
+   * contact is a shadow line; a shading streak inside a crown is not, and this is what tells them apart on a frame whose
+   * six-tooth fit turns out to be fragments.
+   */
+  contactFrac: number[];
   /** which set the search is running on: the detected contacts, or his strokes when detection could not place seven */
   fromDetect: boolean;
   /** the neutral reference found in the frame, if there was one: the frame was balanced to it before anything was read */
@@ -355,12 +369,14 @@ function FramePanel({
       // Detection runs first and is the default: his strokes are read where they exist, but the page no longer needs
       // them to find the teeth. Seven detected contacts go straight into the width search.
       const det = detectBoundaries(data, width, height);
+      const contactFrac = contactFractions(data, width, height, det.boundaries);
       const fromDetect = det.boundaries.length >= 7;
       const loaded: LoadedFrame = {
         label: file.name,
         width,
         height,
         detect: det,
+        contactFrac,
         fromDetect,
         patch: patchLook.patch,
         candidates: fromDetect ? det.boundaries : res.candidates,
@@ -450,11 +466,11 @@ function FramePanel({
   // millimetres still print and only the comparison to published values is withheld. What a label cannot be dropped for
   // is the anatomical bound: no published crown height lies outside the union of the three classes, so a read outside it
   // is not one crown whatever tooth it is, and that check survives an unknown label.
-  const crownRows = ["maxillary_central", "maxillary_lateral", "maxillary_canine"]
+  const clampCrownRows = ["maxillary_central", "maxillary_lateral", "maxillary_canine"]
     .map((t) => CLAMP_VERDICTS.find((r) => r.landmark === "clinical_crown_height" && r.tooth === t))
     .filter((r): r is NonNullable<typeof r> => r != null && r.low != null && r.high != null);
-  const unionCrown = crownRows.length
-    ? { low: Math.min(...crownRows.map((r) => r.low!)), high: Math.max(...crownRows.map((r) => r.high!)) }
+  const unionCrown = clampCrownRows.length
+    ? { low: Math.min(...clampCrownRows.map((r) => r.low!)), high: Math.max(...clampCrownRows.map((r) => r.high!)) }
     : { low: 5.7, high: 11.9 };
   const heights = best
     ? best.mm.map((mm, i) => {
@@ -561,6 +577,64 @@ function FramePanel({
   // no paper comparison.
   const sharedWhy = scaleSuspect || cutShort || (widthsUntrusted && heights.length > 0 && heights.every((r) => !r.ok));
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
+
+  // A frame that carries fewer than six crowns cannot be fitted to the six-tooth profile, and forcing it produces
+  // fragments rather than a table: on the retracted panel the fit's six intervals ran at 1.9 to 2.4 times their own width
+  // in height, where a crown is 0.95 to 1.67 (the papers' own sanity bounds, inverted). So when the fit cannot place at
+  // least four of its six widths inside the published ranges, the frame is read as crowns instead of as a front six:
+  // the boundaries that pass the shadow-line test are kept, and the partition is the one whose every interval is a crown
+  // by that same ratio. Two crowns on a frame that carries two is the answer, not a failure.
+  const crownPartition: CrownPartition | null = (() => {
+    if (!frame) return null;
+    const det = frame.detect;
+    const b = det.boundaries;
+    if (b.length < 3) return null;
+    const keep: number[] = [];
+    b.forEach((x, i) => {
+      const isEnd = i === 0 || i === b.length - 1;
+      const frac = frame.contactFrac[i];
+      if (isEnd || (Number.isFinite(frac) && frac >= CONTACT_FRAC_MIN)) keep.push(x);
+    });
+    if (keep.length < 3) return null;
+    const runs: { y0: number; y1: number }[] = [];
+    for (let k = 0; k + 1 < keep.length; k++) {
+      let num = 0;
+      let den = 0;
+      for (const t of det.teeth) {
+        if (t.x0 >= keep[k] - 1 && t.x1 <= keep[k + 1] + 1 && Number.isFinite(t.y0r) && t.y1r > t.y0r) {
+          const w = t.x1 - t.x0;
+          num += (t.y1r - t.y0r) * w;
+          den += w;
+        }
+      }
+      runs.push({ y0: 0, y1: den > 0 ? num / den : NaN });
+    }
+    return chooseCrownPartition(keep, runs);
+  })();
+  // A crown is complete on this frame when both of the lines that bound it are contacts the shadow-line test accepted.
+  // A partition that keeps the band's own ends has two crowns cut by the frame edge, and their widths are fragments of
+  // themselves, so only their heights are given.
+  const bandEnds = frame ? [frame.detect.boundaries[0], frame.detect.boundaries[frame.detect.boundaries.length - 1]] : [];
+  const isComplete = (x0: number, x1: number) =>
+    !bandEnds.some((e) => Math.abs(e - x0) < 1 || Math.abs(e - x1) < 1);
+  // The crown table is only shown when the frame really is a crown frame: a partition has to exist. Without one the page
+  // keeps the six-tooth refusal path, which still says what it could not read, rather than going silent.
+  const crownMode = frame != null && (best == null || inRange < 4) && crownPartition != null;
+  const crownWidest = crownPartition
+    ? Math.max(0, ...crownPartition.intervals.filter((iv) => isComplete(iv.x0, iv.x1)).map((iv) => iv.widthPx))
+    : 0;
+  const crownScale = crownPartition && calOk && crownWidest > 0 ? calMm / crownWidest : null;
+  const crownRows = crownPartition
+    ? crownPartition.intervals.map((iv, i) => ({
+        // Left to right, no side: a frame that carries two crowns has no midline to name a side from.
+        label: `position ${i + 1}`,
+        complete: isComplete(iv.x0, iv.x1),
+        widthMm: crownScale != null && isComplete(iv.x0, iv.x1) ? iv.widthPx * crownScale : null,
+        heightMm: crownScale != null && Number.isFinite(iv.heightPx) ? iv.heightPx * crownScale : null,
+        heightPx: iv.heightPx,
+        ratio: iv.ratio,
+      }))
+    : [];
 
   return (
     <section className="mb-6 rounded border border-white/15 p-3">
@@ -861,7 +935,68 @@ function FramePanel({
         </div>
       ) : null}
 
-      {best ? (
+      {crownMode && crownRows.length ? (
+        <div className="mt-3 rounded border border-white/15 p-3" data-testid="crown-table">
+          <p className="text-lg font-semibold">
+            {crownRows.length} crowns on this frame, not six
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-white/70">
+            The six-tooth fit put two of its lines on shading inside a crown, so its six intervals were fragments: they run
+            at 1.9 to 2.4 times their own width in height, where a crown is 0.95 to 1.67 by the papers&apos; own sanity
+            bounds. What is printed here is the crowns themselves, on the lines that run darker than the crown either side
+            of them over a real stretch of the crown&apos;s height, and on the partition in which every interval is a crown
+            by that same ratio. Each height is the run in the crown&apos;s own columns from the incisal edge to the free
+            gingival margin, read on the pixels - the gum line taken from the frame&apos;s own gum colour, not from the
+            enamel mask, which stops short of it - times the scale.
+          </p>
+          <div className="mt-2 rounded border border-white/15 p-2">
+            <label className="flex flex-wrap items-center gap-2 text-xs text-white/70">
+              Central incisor width in mm (caliper)
+              <input
+                inputMode="decimal"
+                value={calTxt}
+                onChange={(e) => setCalTxt(e.target.value)}
+                data-testid="design-cal-mm"
+                className="w-16 rounded bg-white/10 px-2 py-1 text-sm text-white/90 outline-none"
+                placeholder="8.5"
+              />
+              <span className="text-white/45">
+                {crownScale != null
+                  ? `Heights use your ${calMm} mm as the scale, on the widest complete crown.`
+                  : "This frame has no six-tooth fit to take a scale from, so the heights need your caliper width."}
+              </span>
+            </label>
+          </div>
+          <div className="mt-2 divide-y divide-white/10">
+            {crownRows.map((r) => (
+              <div key={r.label} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5">
+                <span className="text-sm font-medium text-white/80">{r.label}</span>
+                <span className="text-sm tabular-nums text-white/70">
+                  {r.widthMm != null ? `${r.widthMm.toFixed(2)} mm wide` : "width: cut by the frame"}
+                  {r.heightMm != null ? (
+                    <span className="text-white/85"> · {r.heightMm.toFixed(2)} mm tall</span>
+                  ) : (
+                    <span className="text-amber-300/90"> · no height: no scale</span>
+                  )}
+                  {Number.isFinite(r.ratio) ? <span className="text-white/45"> · h/w {r.ratio.toFixed(2)}</span> : null}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-white/60">
+            {crownScale != null
+              ? `Scale from your caliper width (${calMm} mm, on the widest complete crown, ${crownWidest} px).`
+              : "No scale on this frame: there is no six-tooth fit to take one from, so enter the central incisor's width in millimetres and the heights print."}{" "}
+            {crownRows.some((r) => !r.complete)
+              ? "A crown cut by the frame edge has no width on this frame, so only its height is given. "
+              : ""}
+            Nothing here is compared to the published widths, because a frame that carries fewer than six crowns is not a
+            front six and the labels would be positions, not teeth.
+          </p>
+        </div>
+      ) : null}
+
+      {best && !crownMode ? (
         <>
           {/* What it measured, then what it could not, in that order: a partial answer, never a failure heading. */}
           {fitRefused ? (

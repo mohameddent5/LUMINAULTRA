@@ -10,6 +10,8 @@
  * Pure functions only: no DOM, no canvas, no image. Callers pass candidate boundary x positions in pixels.
  */
 
+import { WIDTH_HEIGHT } from "./detectionPriors";
+
 export const PROFILE: readonly number[] = [8.0, 7.0, 9.0, 9.0, 7.0, 8.0];
 export const SMALLEST_MM = 6.5; // the lateral, the smallest tooth in the papers' table
 export const SYM_W = 0.5; // weight on the mirror-symmetry term
@@ -132,6 +134,104 @@ export function anySubset(candidates: readonly number[], frameWidthPx: number): 
 }
 
 export type Criterion = "plain" | "trim1" | "loo";
+
+/**
+ * Which lines on a frame are crown boundaries, and which are not.
+ *
+ * The width fit above needs seven lines and six teeth, and on a frame that carries fewer crowns it will still find seven
+ * - by placing some of them inside a crown, along a shading streak - and every width it then reports is a fragment. The
+ * papers say what a fragment is without any threshold of ours: a crown is 0.65 to 1.05 times as wide as it is tall
+ * (WIDTH_HEIGHT.possibleCentral and its lateral and canine siblings, the sanity bounds), so a crown is 0.95 to 1.67 times
+ * as tall as it is wide, and an interval running at twice its own width is not one crown.
+ *
+ * So the partition is chosen on the papers' ratio, not on how many teeth we hoped to find: take the largest set of
+ * boundaries whose every interval is a crown by that ratio, merging a fragment with its neighbour and dropping an
+ * interval that no merge can rescue (the two ends of a retracted frame, where the crown is cut by the frame edge and its
+ * width is a fragment of itself). Nothing here is tuned to a frame; the ratio window is the papers' own.
+ *
+ * The test only speaks where a crown is readable. On a smile frame the crowns are under the lip, every height is a
+ * visible sliver, every ratio comes out far below the window, and the honest answer is that this reading cannot speak -
+ * so it returns null and the width route stands exactly as it was.
+ */
+export const CROWN_RATIO: readonly [number, number] = [
+  1 / WIDTH_HEIGHT.possibleCentral[1],
+  1 / Math.min(WIDTH_HEIGHT.possibleLateral[0], WIDTH_HEIGHT.possibleCanine[0]),
+];
+
+export type CrownPartition = {
+  /** boundary positions in pixels, left to right */
+  boundaries: number[];
+  /** one entry per interval between them */
+  intervals: { x0: number; x1: number; widthPx: number; heightPx: number; ratio: number; complete: boolean }[];
+  /** intervals the papers can carry, as indices */
+  plausible: number[];
+};
+
+export function chooseCrownPartition(
+  boundaries: readonly number[],
+  runs: readonly { y0: number; y1: number }[],
+): CrownPartition | null {
+  const n = boundaries.length;
+  if (n < 3) return null;
+  const heightOf = (i: number, j: number): number => {
+    // A merged interval's height is the width-weighted mean of its parts' runs: the parts are columns of the same crown,
+    // so their runs are the same two edges read over a narrower stretch.
+    let num = 0;
+    let den = 0;
+    for (let t = i; t < j; t++) {
+      const r = runs[t];
+      if (!r || !Number.isFinite(r.y0) || !Number.isFinite(r.y1) || r.y1 <= r.y0) continue;
+      const w = boundaries[t + 1] - boundaries[t];
+      num += (r.y1 - r.y0) * w;
+      den += w;
+    }
+    return den > 0 ? num / den : NaN;
+  };
+  const ratioOf = (i: number, j: number): { widthPx: number; heightPx: number; ratio: number } => {
+    const widthPx = boundaries[j] - boundaries[i];
+    const heightPx = heightOf(i, j);
+    return { widthPx, heightPx, ratio: Number.isFinite(heightPx) && widthPx > 0 ? heightPx / widthPx : NaN };
+  };
+  const inWindow = (r: number): boolean => Number.isFinite(r) && r >= CROWN_RATIO[0] && r <= CROWN_RATIO[1];
+  // Every interval of the chosen partition has to be a crown by the papers' ratio. The largest such partition wins; ties
+  // go to the one whose intervals are most uniform, which is a frame carrying evenly sized crowns.
+  const state: { best: CrownPartition | null; count: number; spread: number } = { best: null, count: 0, spread: Infinity };
+  let bestCount = 0;
+  let bestSpread = Infinity;
+  const chosen: number[] = [];
+  const walk = (start: number, depth: number): void => {
+    if (depth >= 2) {
+      const intervals = [];
+      const plausible: number[] = [];
+      for (let t = 0; t + 1 < chosen.length; t++) {
+        const { widthPx, heightPx, ratio } = ratioOf(chosen[t], chosen[t + 1]);
+        const complete = t > 0 && t + 2 < chosen.length;
+        intervals.push({ x0: boundaries[chosen[t]], x1: boundaries[chosen[t + 1]], widthPx, heightPx, ratio, complete });
+        if (inWindow(ratio)) plausible.push(t);
+      }
+      const all = plausible.length === intervals.length && intervals.length > 0;
+      if (all && intervals.length >= bestCount) {
+        const rs = intervals.map((v) => v.ratio);
+        const spread = Math.max(...rs) - Math.min(...rs);
+        if (intervals.length > bestCount || spread < bestSpread) {
+          bestCount = intervals.length;
+          bestSpread = spread;
+          state.best = { boundaries: chosen.map((i) => boundaries[i]), intervals, plausible };
+        }
+      }
+      if (all && intervals.length >= 6) return;
+    }
+    for (let k = start; k < n; k++) {
+      chosen.push(k);
+      walk(k + 1, depth + 1);
+      chosen.pop();
+    }
+  };
+  walk(0, 0);
+  const found: CrownPartition | null = state.best;
+  if (!found || found.intervals.length < 2) return null;
+  return found;
+}
 
 export function bestSubset(subsets: readonly Subset[], criterion: Criterion): Subset | null {
   let best: Subset | null = null;

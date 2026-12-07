@@ -851,8 +851,29 @@ function fullResRunEdges(
   for (let i = 0; i < n; i++) if (pink[i] <= tP && lum[i] > 0.02) keptLum[kept++] = lum[i];
   if (kept < 100) return teeth.map(() => ({ y0: NaN, y1: NaN }));
   const tL = otsuCut(keptLum.subarray(0, kept));
+  if (process.env.DBG_GUM) console.error(`[gum] tP ${tP.toFixed(3)} tL ${tL.toFixed(3)}`);
   const lo = Math.round(height * 0.05);
   const hi = height - 1 - Math.round(height * 0.05);
+  // The gum's own pink, read from this frame rather than set here. On a retracted frame the lower part of the picture is
+  // gum, so the median pink down there is the gum's colour; the free gingival margin is where a column reaches it, and
+  // the cut is 85 per cent of that median. On the panel that is 0.25 against enamel at 0.09 and exposed root at 0.18, so
+  // the run passes through a root exposure and stops at the gum, which is what a clinical crown does.
+  let gumCut = 0;
+  {
+    const yA = Math.round(height * 0.82);
+    const yB = Math.round(height * 0.97);
+    const vals: number[] = [];
+    for (let y = yA; y < yB; y += 2) {
+      for (let x = 0; x < width; x += 2) {
+        const i = y * width + x;
+        if (lum[i] > 0.2 && pink[i] > 0.15) vals.push(pink[i]);
+      }
+    }
+    if (vals.length > 50) {
+      vals.sort((a, b) => a - b);
+      gumCut = vals[Math.floor(vals.length / 2)] * 0.85;
+    }
+  }
 
   return teeth.map((t) => {
     const xa = Math.max(0, Math.round(t.x0));
@@ -877,13 +898,76 @@ function fullResRunEdges(
       }
       if (bestLen > 0) {
         tops.push(bestStart);
-        bots.push(bestEnd);
+        // The cervical end, read off the picture instead of off the enamel mask. The mask's run ends where the enamel
+        // stops passing the frame's own brightness and pink cuts, and on the retracted panel that is 39 px short of the
+        // free gingival margin on a 517 px crown - a systematic 7.5 per cent, which is the dangerous kind because it
+        // scales every height together and looks like a clean read. The gum is the pink side of the frame's own pink
+        // cut, and the cut is computed from this frame rather than set here, so no threshold is being tuned per picture.
+        // Six consecutive rows have to carry it, which is what stops a stray pink pixel in a cervical stain or a
+        // reflection from ending the crown early; the gum also has to be bright, which a shadow under the lip is not.
+        let gum = NaN;
+        for (let y = Math.max(lo, bestEnd); y + 6 <= hi; y++) {
+          let all = true;
+          for (let k = 0; k < 6; k++) {
+            const j = (y + k) * width + x;
+            if (!(pink[j] > (gumCut || tP) && lum[j] > 0.2)) { all = false; break; }
+          }
+          if (all) { gum = y; break; }
+        }
+        // A free gingival margin is a cervical shortfall of the enamel run - a fraction of the crown's own height - and
+        // not another structure further down the picture. Capping the search at a quarter of the run's own length is
+        // what keeps a smile frame's lip, or the opposing arch, from being taken for the gum: there the mask's bottom is
+        // the incisal edge and everything pink is hundreds of pixels below it.
+        const plausible = Number.isFinite(gum) && gum > bestEnd && gum - bestEnd <= Math.max(20, bestLen * 0.25);
+        bots.push(plausible ? gum : bestEnd);
       }
     }
     if (tops.length < (xb - xa + 1) * 0.6) return { y0: NaN, y1: NaN };
     tops.sort((a, b) => a - b);
     bots.sort((a, b) => a - b);
     return { y0: tops[Math.floor(tops.length / 2)], y1: bots[Math.floor(bots.length / 2)] };
+  });
+}
+
+/**
+ * How much of a crown's own height a candidate boundary is darker than the surfaces either side of it.
+ *
+ * A contact is a shadow line: the enamel turns away from the camera into the embrasure there, so that column is darker
+ * than the crown on its left AND on its right, over a real stretch of the crown's height. A shading streak inside a crown
+ * is darker than its neighbours over a few rows at most, because the surface comes back to the same brightness on the
+ * other side of it. This reads that difference on the pixels rather than on a column average, which is what the width
+ * fit's own profile cannot do: on the retracted panel it separates the three real contacts (0.29, 0.26 and 0.18 of the
+ * height) from the two streaks the fit accepted (0.00 and 0.03), and the separation is two orders of magnitude wide, so
+ * the cut below is a statement about what a shadow line is, not a number tuned to a frame.
+ */
+export function contactFractions(
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  boundaries: readonly number[],
+  opts?: { reach?: number; darker?: number; yFrom?: number; yTo?: number },
+): number[] {
+  const reach = opts?.reach ?? Math.max(24, Math.round(height * 0.045));
+  const darker = opts?.darker ?? 0.8;
+  const yFrom = opts?.yFrom ?? Math.round(height * 0.17);
+  const yTo = opts?.yTo ?? Math.round(height * 0.8);
+  const lum = (x: number, y: number): number => {
+    const i = (y * width + x) * 4;
+    return (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+  };
+  return boundaries.map((bx) => {
+    const x = Math.max(0, Math.min(width - 1, Math.round(bx)));
+    const xl = Math.max(0, x - reach);
+    const xr = Math.min(width - 1, x + reach);
+    let seen = 0;
+    let dark = 0;
+    for (let y = yFrom; y < yTo; y++) {
+      const ref = Math.max(lum(xl, y), lum(xr, y));
+      if (ref <= 0.25) continue;
+      seen++;
+      if (lum(x, y) < darker * ref) dark++;
+    }
+    return seen > 50 ? dark / seen : NaN;
   });
 }
 
