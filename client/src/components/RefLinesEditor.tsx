@@ -89,7 +89,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
   const L2: RefLines = { ...lines, pxPerMm, cantWithheld };
   const findings: Finding[] = [...measureLines(L2)];
   if (!auto.enough) findings.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so no dental lines were drawn." });
-  else if (!auto.trusted) findings.push({ id: "midline-unreliable", label: "Dental midline", value: "n/a", level: "note", note: "The row found is not symmetric enough (a missing, broken or merged tooth), so no dental midline was placed. Mark it by eye." });
+  // When a central is refused the withheld midline row above already says why and names the tooth; the generic "not symmetric"
+  // row would be a second, different reason for the same silence on the same screen.
+  else if (!auto.trusted && !auto.lines.centralRefusedFdi?.length) findings.push({ id: "midline-unreliable", label: "Dental midline", value: "n/a", level: "note", note: "The row found is not symmetric enough (a missing, broken or merged tooth), so no dental midline was placed. Mark it by eye." });
   if (auto.asym) findings.push(auto.asym);
 
   useEffect(() => {

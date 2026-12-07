@@ -52,3 +52,23 @@ recorded rather than assumed:
   convention: hot-pink ink on the right side of the arch, which we initially misread as a magenta polygon drawn by the app.
 - **What we had already seen when it was drawn:** the app's traced contours on that frame. The ink is therefore independent of
   our code path but not blind to our output, and it is treated as a check on placement, not as a blind label.
+
+## The noise-bar frame: the pool is exhausted
+
+No permissively licensed, unannotated, retracted frontal frame of an ordinary adult maxillary anterior segment at 1200 px or
+more exists in the sources searched (Wikimedia Commons and its Creative Commons filters, Openverse, Zenodo, Figshare, Europe
+PMC figure captions across about 120 CC BY papers, Cureus, Open-i, and the MDPI, Frontiers and PLOS full-resolution sweep). The
+constraint is structural: open clinical photography shows conditions being treated, and the archives holding normal mouths are
+personal collections whose anterior frames are two-tooth close-ups. **The fixture therefore becomes a frame he shoots.**
+
+Two pipeline facts travel with that finding: MDPI serves the publisher's original figure (a 3456 px PNG was verified) while the
+PMC CDN serves downscaled copies, so PMC must not be used to judge resolution; and it is the roughly 100 px-per-central floor
+that kills the small-figure pool, not the licence.
+
+## 20261207_134811 is an annotated export, not a clean capture
+
+The file in hand (`20261207_134811-14764469.jpg`, 2544x3392) carries the contour overlay burned into its pixels: thousands of
+saturated yellow and cyan pixels confined to the tooth region, bounding box roughly 828,1736 to 1678,1990. The millimetre
+finding on it was therefore produced from an annotated export, and the overlay is an input the finder saw. The clean original of
+the same shot is not in my files; it is asked for. Any repeat of that run wants the clean capture, and the fixture note must not
+present the annotated file as the capture.
