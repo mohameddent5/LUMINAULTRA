@@ -3413,3 +3413,17 @@ down before the numbers exist so they cannot be chosen to suit a frame:
 
 Teeth that touch or overlap keep the pre-registered tie-break 2: the landmark is where the two edge lines meet, walked in from the
 incisal side, and the contact is flagged `closed` so it is scored as its own class.
+
+### Gap guard: refusal-only, pre-registered 7 Dec 2026 17:31, before the run
+
+A contact whose interproximal gap exceeds a quarter of the frame's own pitch is refused and named, never dropped and never
+scored. It is refusal-only, so it cannot manufacture a number.
+
+Why a quarter of a pitch: on the frames measured so far, genuine interproximal gaps in the traced contours run 0 to 8 px at a
+pitch of about 110 px, i.e. up to 7 per cent of a pitch. A quarter of a pitch is therefore three to four times the widest
+genuine gap seen, and it is well below the one case that motivated the rule: out1's 21/22 pair at 78 px, which is 0.71 of a
+pitch. The guard is set from the separation between those two populations, not from any one frame, and the gap in pixels and
+the fraction of pitch are printed with the refusal so the value can be checked against a frame it refuses.
+
+What it does not do: it does not decide which of two crowns a wide gap belongs to, and it does not replace fixing the trace.
+A frame whose lateral is skipped is still a frame the trace got wrong; the guard only stops the wrong pair being scored.

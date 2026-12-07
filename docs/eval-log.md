@@ -90,3 +90,23 @@ and the 22/23 contact at 822.5 is the canine-premolar boundary rather than the l
 Consequence: out1's 109.5 px is a correct statistic of a defective trace. It stays refused for reporting, and the fix is either a
 rule that refuses a pair whose gap exceeds a stated fraction of the pitch (a rule change, needs a ruling) or a trace that finds
 the lateral (the real fix).
+
+## 7 Dec 2026 17:32 - the band-power proposal, first run
+
+`script/incisal-band.py` computes the observed half of the proposal in open-items: residual after the chirp fit, power in 0.35
+to 0.7 of a pitch as a fraction of total residual power. The synthetic half is `script/incisal-synthetic.py`, five noise
+realisations per condition, unchanged from its pre-registration.
+
+| frame | pitch used | cols | observed band | synthetic band (mean, range) | AC at half pitch |
+| out1 | 106.0 px | 531 | 38.6% | 2.6% (0.5 to 4.0) | +0.138 |
+| face3b | 133.8 px | 670 | 17.1% | 2.2% (1.0 to 3.1) | -0.134 |
+
+Both observed values reproduce the predictions recorded in open-items (38.6 and 17.1) exactly. Under the proposal's rule - the
+observed fraction exceeds the synthetic mean by at least three synthetic spreads - both frames clear the bar on either reading
+of "spread": three times the observed range gives 13.1% for out1 and 8.5% for face3b, and three times an SD of about 1.2 gives
+6.2% and 4.3%. Both frames are admissible under the proposal.
+
+This is the proposal's first run. The rule has never been applied to a frame and is not accepted; nothing in the export or the
+scorer reads it. Note the pitch basis differs from the export's: the band statistic uses the traced row extent divided by five
+(106.0 px on out1) while the exported pitch is the median spacing of the contacts (109.5 px). The two are quoted with their own
+basis and are not interchangeable.
