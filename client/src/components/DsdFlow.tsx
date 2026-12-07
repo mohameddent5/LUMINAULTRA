@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { resolveFromDesign } from "@/lib/resolvedValues";
 import { ContourEditor } from "@/components/ContourEditor";
 import { tracedContours } from "@/lib/designDraw";
 import { suggestCaptureType, lipEdgeClearanceCrowns, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
@@ -96,6 +97,10 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     if (!a.enough) f.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so tooth-based numbers are not available." });
     else if (!a.trusted) f.push({ id: "midline-unreliable", label: "Dental midline", value: "n/a", level: "note", note: "The row found is not symmetric enough (missing, broken or merged tooth): mark by eye." });
     if (a.centrals && a.lines.marks?.upperLip && a.lines.cw) {
+      // Gum show is expressed as a share of the central incisor's width, so it depends on 11 and 21 through the same denominator
+      // a width does. The reference decides whether that ruler was verified.
+      const rvGum = (() => { try { const dd = autoDesign(input, src, calMm); return dd ? resolveFromDesign({ design: dd }) : null; } catch { return null; } })();
+      const refState = rvGum?.reference.state ?? "widths_refused";
       try {
         const tops = a.centrals.map((t) => gingivalTop(src, input.region.x0 + t.bx, t.bw, input.region.y0 + t.by, t.bh)).filter((v): v is number => v !== null);
         if (tops.length === 2) {
@@ -120,6 +125,16 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
             if (diff !== null && tooBig(diff) && box.level === "ok") box.level = "note";
           } else {
             f.push({ id: "gum-colour", label: "Gum show, colour-step estimate (cross-check)", value: show(g2), level: lvl(g2), note: "The colour step fell outside the tooth box range, so the box-top figure stays as the headline." });
+          }
+          // Withheld, not printed: the share is taken against the central incisor's width, so an unverified central makes it a
+          // number against a ruler the trace did not find.
+          if (refState !== "central_average") {
+            const reason = rvGum ? rvGum.reference.reason || "the central incisor's width is the ruler and it was not verified" : "no traced outline was available to verify the central incisor's width";
+            for (const x of f) if (x.id === "gum-colour" || x.id === "gum-box") {
+              x.value = "withheld";
+              x.level = "note";
+              x.note = `Withheld: ${reason}. Gum show is a share of the central incisor's width, so it is not printed against a ruler that was not verified.`;
+            }
           }
         }
       } catch { /* pixel read failed: cross-check skipped */ }
