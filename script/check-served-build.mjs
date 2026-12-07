@@ -4,10 +4,22 @@
  *
  * Usage: node script/check-served-build.mjs http://localhost:PORT <expected-id>
  */
+import { execSync } from "node:child_process";
+
 const [url, expected] = process.argv.slice(2);
 if (!url || !expected) {
   console.error("usage: node script/check-served-build.mjs <base-url> <expected-build-id>");
   process.exit(64);
+}
+// A build made from a dirty tree is not the commit it is stamped with, so the stamp alone would be a lie.
+try {
+  const dirty = execSync("git status --porcelain", { cwd: new URL(".", import.meta.url).pathname + ".." }).toString().trim();
+  if (dirty) {
+    console.error("BUILD-STAMP: the working tree has uncommitted changes, so a build stamped with this commit is not this commit - aborting");
+    process.exit(4);
+  }
+} catch {
+  /* not a git checkout: the stamp comparison still runs */
 }
 const res = await fetch(new URL("/build.json", url), { cache: "no-store" }).catch((e) => ({ ok: false, status: String(e) }));
 if (!res.ok) {

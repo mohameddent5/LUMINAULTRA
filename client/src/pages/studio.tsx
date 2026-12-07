@@ -1813,10 +1813,17 @@ export default function Studio() {
     x.font = "22px sans-serif";
     x.fillStyle = "#cbd5e1";
     const clinic = clinicName();
-    x.fillText(`${clinic ? clinic + "  |  " : ""}${pv.disclaimer}`, 18, h + 40);
+    // Arabic canvas text needs its own direction and anchor, or the sentence wraps with its full stop on the wrong side.
+    const rtl = lang === "ar";
+    x.direction = rtl ? "rtl" : "ltr";
+    x.textAlign = rtl ? "right" : "left";
+    const fx = rtl ? c.width - 18 : 18;
+    x.fillText(`${clinic ? clinic + "  |  " : ""}${pv.disclaimer}`, fx, h + 40);
     // This footer is what the patient receives, so it carries the cap reason and names the teeth with no measurement.
     // Every word of the patient's footer comes from the shared string list, so an Arabic card cannot name a refused tooth in English.
-    x.fillText(shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, lang: lang === "ar" ? "ar" : "en" }), 18, h + 72);
+    x.fillText(shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, lang: rtl ? "ar" : "en" }), fx, h + 72);
+    x.direction = "ltr";
+    x.textAlign = "left";
     return c;
   };
 
