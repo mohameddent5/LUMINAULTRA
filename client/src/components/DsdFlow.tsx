@@ -9,8 +9,7 @@ import { gingivalTop } from "@/lib/gingival";
 import type { Consensus } from "@/lib/consensus";
 import { smileArcFindings, endSideFindings, inventoryOf } from "@/lib/screening";
 import { inventoryFinding } from "@/lib/fdiInventory";
-import { type RatioSetId } from "@/lib/autoDesign";
-import { autoDesign } from "@/lib/autoDesign";
+import { autoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { metricCoverage, metricStates } from "@/lib/metricStates";
 import { RefLinesEditor } from "./RefLinesEditor";
 import { ProposedDesign } from "./ProposedDesign";
@@ -58,8 +57,20 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean, scal
 const FLAG = { ok: ["Right", "bg-emerald-400"], note: ["Uncertain / borderline", "bg-amber-300"], check: ["Wrong (outside goal)", "bg-red-400"] } as const;
 
 export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined, capOverride?: CaptureTypeId): Finding[] {
-    const a = autoLines(input);
+    // The cant may not print unless the resolved table allows it, and the edge line and plane are fitted through verified
+    // teeth only. The design is built from the plain input: the refusal is downstream of the proposal, so feeding it back
+    // into autoDesign would move the proposal and change which teeth are refused in the first place.
+    let dd: ReturnType<typeof autoDesign> = null;
+    let rv: ReturnType<typeof resolveFromDesign> | null = null;
+    try { dd = autoDesign(input, src, calMm); rv = dd ? resolveFromDesign({ design: dd }) : null; } catch { dd = null; rv = null; }
+    const refusedCx = dd && rv ? (() => {
+      const bad = new Set([...rv.unverified, ...rv.notDetected]);
+      return tracedContours(dd).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((acc, q) => acc + q.x, 0) / t.pts.length);
+    })() : [];
+    const a = autoLines({ ...input, refusedCx });
     if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
+    if (rv && "withheld" in rv.cant) a.lines.cantWithheld = rv.cant.reason;
+    if (!rv) a.lines.cantWithheld = "the outline check did not run on this case, so no cant is printed";
     const f: Finding[] = [...measureLines(a.lines)];
     if (a.asym) f.push(a.asym);
     {
@@ -258,7 +269,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
             className={`min-h-[44px] px-4 rounded-full border text-base flex-1 ${step === k ? "lu-btn text-white border-transparent" : "border-transparent"}`}>{l}</button>
         ))}
       </div>
-      <div hidden={step !== "trace"} className="space-y-3">{guided && <p className={`text-sm ${muted}`} data-testid="trace-optional">A guided capture does not need any tracing: the design and the measurements are automatic. Open this only to change an outline by hand. Every change is logged and can be undone.</p>}<RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} caseKey={caseKey} muted={muted} card={card} mouth={mouth || null} />}</div>
+      <div hidden={step !== "trace"} className="space-y-3">{guided && <p className={`text-sm ${muted}`} data-testid="trace-optional">A guided capture does not need any tracing: the design and the measurements are automatic. Open this only to change an outline by hand. Every change is logged and can be undone.</p>}<RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} caseKey={caseKey} muted={muted} card={card} mouth={mouth || null} refusedCx={input.refusedCx} />}</div>
       <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} /></div>
       <div hidden={step !== "report"}><details className={`${card} rounded-2xl p-3`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Calibrate mm (optional)</summary>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Central incisor width in mm (caliper)

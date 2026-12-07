@@ -10,6 +10,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign } from "@/lib/resolvedValues";
+import { gradeCapLine, gradeCapReason } from "@/lib/withholdText";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -51,7 +52,7 @@ import { DesignGuard } from "@/components/DesignGuard";
 import { perfLog, getPerf } from "@/lib/samTeeth";
 import { getSamMode, setSamMode, samRead, preloadSam, resetSam, samReportText, samReport } from "@/lib/samClient";
 import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
-import { designExport } from "@/lib/designDraw";
+import { designExport, tracedContours } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
 import { warmFace } from "@/lib/liveFace";
 import { LiveCam } from "@/components/LiveCam";
@@ -1729,22 +1730,27 @@ export default function Studio() {
   // The grade is a function of the same resolved table the per-tooth widths come from. A refused tooth or a withheld width
   // reference caps it below "usable with care", and the reason is printed beside it. Without this the page graded a case
   // "Reliable preview, usable with care" while two of six teeth were refused directly above it.
-  const gradeCap = useMemo(() => {
+  const gradeInfo = useMemo(() => {
     const src = originalRef.current;
-    if (!engine || !region || !src) return null;
+    if (!engine || !region || !src) return { reason: null as string | null, refusedCx: [] as number[] };
     try {
       const dd = autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, src);
-      if (!dd) return null;
+      if (!dd) return { reason: null as string | null, refusedCx: [] as number[] };
       const rv = resolveFromDesign({ design: dd });
       const refused = rv.teeth.filter((t) => "withheld" in t.identity).map((t) => t.fdi);
+      // The same refusal travels to the screening rows as the centre of each refused tooth, so the edge line and the cant are
+      // fitted through verified teeth only instead of through a box the table has already disowned.
+      const bad = new Set([...rv.unverified, ...rv.notDetected]);
+      const refusedCx = tracedContours(dd).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((a, q) => a + q.x, 0) / t.pts.length);
       const why: string[] = [];
-      if (refused.length) why.push(`${refused.length} of ${rv.teeth.length} teeth not verified: ${refused.join(", ")}`);
+      if (refused.length) why.push(gradeCapReason(refused.length, rv.teeth.length, refused, lang));
       if (rv.widthColumnWithheld) why.push("no width reference");
-      return why.length ? why.join("; ") : null;
+      return { reason: why.length ? why.join("; ") : null, refusedCx };
     } catch {
-      return null;
+      return { reason: null as string | null, refusedCx: [] as number[] };
     }
-  }, [engine, region, analysis, photoVersion]);
+  }, [engine, region, analysis, photoVersion, lang]);
+  const gradeCap = gradeInfo.reason;
   const tier = gradeCap ? ("C" as const) : tierOf(quality, engine, !!analysis?.close);
   const levelWord = t.levelOf[Math.min(4, Math.floor(level * 5))];
 
@@ -2427,7 +2433,7 @@ export default function Studio() {
                     </p>
                     {gradeCap && (
                       <p className="text-sm text-amber-700" data-testid="grade-cap">
-                        {gradeCap}. The grade is capped below "usable with care" until these are verified.
+                        {gradeCapLine(gradeCap, lang)}
                       </p>
                     )}
                     <details className="mt-1" open={!quality.acceptable} data-testid="photo-notes"><summary className="cursor-pointer min-h-[44px] flex items-center text-sm underline">Photo notes</summary>

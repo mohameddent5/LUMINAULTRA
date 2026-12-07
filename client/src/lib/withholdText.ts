@@ -1,0 +1,59 @@
+/**
+ * ONE source for every refusal string the dentist can read, in both locales.
+ *
+ * Why this file exists: the app has a language toggle, so a hardcoded English "not verified" made Arabic mode a way
+ * around the guard - the number was withheld in English and the screen simply said nothing in Arabic. Every surface that
+ * prints a refusal (the photo chip, the per-tooth table, the report, the PDF, the grade line) reads this table, so the
+ * same tooth cannot be "not verified" in one language and unlabelled in the other.
+ *
+ * The language comes from the same localStorage key the toggle writes, so a canvas draw or a report build gets the
+ * current locale without threading a prop through every component.
+ */
+
+export type UiLang = "en" | "ar";
+
+/** The withholding codes the resolved object uses, plus the two table-only words. */
+export type RefusalState = "not_verified" | "not_found" | "not_read" | "no_reference";
+
+const TEXT: Record<RefusalState, Record<UiLang, string>> = {
+  not_verified: { en: "not verified", ar: "غير مُتحقَّق منه" },
+  not_found: { en: "not found", ar: "لم يُعثر عليه" },
+  not_read: { en: "not read", ar: "لم يُقرأ" },
+  no_reference: { en: "no reference", ar: "لا يوجد مرجع" },
+};
+
+/** The current UI language: the key the studio's toggle writes, English when nothing is stored. */
+export function uiLang(): UiLang {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem("studioLang") === "ar" ? "ar" : "en";
+  } catch {
+    return "en";
+  }
+}
+
+export function refusalText(state: RefusalState, lang: UiLang = uiLang()): string {
+  return TEXT[state][lang];
+}
+
+/** The state behind one resolved tooth, or null when it printed a value. */
+export function refusalOfIdentity(identity: unknown): RefusalState | null {
+  if (identity && typeof identity === "object" && "withheld" in identity) {
+    return (identity as { withheld: string }).withheld === "not_detected" ? "not_found" : "not_verified";
+  }
+  return null;
+}
+
+/** Why the grade is capped: the count and the teeth, so the reason always travels with the letter. */
+export function gradeCapReason(count: number, total: number, fdis: number[], lang: UiLang = uiLang()): string {
+  const list = fdis.join(lang === "ar" ? "، " : ", ");
+  return lang === "ar"
+    ? `${count} من ${total} أسنان غير مُتحقَّق منها: ${list}`
+    : `${count} of ${total} teeth not verified: ${list}`;
+}
+
+/** The sentence that sits next to the grade. The reason is always the first half of it, in both locales. */
+export function gradeCapLine(reason: string, lang: UiLang = uiLang()): string {
+  return lang === "ar"
+    ? `${reason}. التقييم محدود دون "صالحة مع الحذر" حتى يتم التحقق منها.`
+    : `${reason}. The grade is capped below "usable with care" until these are verified.`;
+}

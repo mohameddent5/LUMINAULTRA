@@ -13,6 +13,21 @@ type G = CanvasRenderingContext2D;
 export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: number; sy: number; sw: number; sh: number } | null } = { canvas: null, crop: null };
 
 /**
+ * Teeth whose outline the width check refused. NO OUTLINE OF AN UNVERIFIED TOOTH IS DRAWN AS A FINDING ON ANY SURFACE:
+ * not on the design canvas, not in the saved image, not in the PDF, not in Share. The list comes from the resolved object
+ * (resolveFromDesign), which is the one place the refusal is decided, and the caller sets it before drawing.
+ */
+let withheldFdi: Set<number> = new Set();
+const isWithheld = (fdi: number) => withheldFdi.has(fdi);
+export function setWithheldFdi(s: Set<number> | null): void {
+  withheldFdi = s ?? new Set();
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-withheld"));
+}
+export function getWithheldFdi(): Set<number> {
+  return withheldFdi;
+}
+
+/**
  * Designer-style overlay for the proposed design: thin consistent strokes with a soft dark halo so they read on any photo,
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
@@ -53,8 +68,8 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     chip("inferred", top.x, top.y - fs * 0.9);
   }
   // tooth fills (very faint) and outlines
-  for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
-  const sorted = [...d.teeth].sort((a, b) => a.zenith.x - b.zenith.x);
+  for (const t of d.teeth) { if (isWithheld(t.fdi)) continue; toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
+  const sorted = [...d.teeth].filter((t) => !isWithheld(t.fdi)).sort((a, b) => a.zenith.x - b.zenith.x);
   const topY = bb.y0 - bh * 0.18;
   // incisal plane (design) across the smile
   const far = bw * 0.85, cx = (bb.x0 + bb.x1) / 2;
@@ -75,6 +90,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   const arc = sorted.map((t) => t.edge);
   // tooth outlines on top. Real mask contours only when the gum margin is hidden by the lip (the full-height ideal arch would float over the lip); with the gum visible the ideal outline is kept, as before.
   for (const t of d.teeth) {
+    if (isWithheld(t.fdi)) continue;
     if (!d.gumShown && t.real) {
       // as photographed: thin dashed contour of the real tooth; proposal: solid thin outline on the real incisal edge and measured widths
       if (showReal) halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
@@ -100,15 +116,15 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     halo(() => { const pp = rg.map((t) => t.gumReal!); g.beginPath(); g.moveTo(pp[0].x, pp[0].y); for (const s of openSegments(pp)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); }, "rgba(251,146,60,0.95)", lw * 0.7, [lw * 3, lw * 2]);
   }
   // per-tooth axis (middle of the incisal edge to the zenith), thin and dashed
-  for (const t of d.teeth) halo(line(t.edge, t.zenith), "rgba(255,255,255,0.55)", lw * 0.4, [lw * 2, lw * 2.2]);
+  for (const t of d.teeth) if (!isWithheld(t.fdi)) halo(line(t.edge, t.zenith), "rgba(255,255,255,0.55)", lw * 0.4, [lw * 2, lw * 2.2]);
   // per-tooth width labels: sized to the teeth (never larger than a third of a tooth width), nudged up or down when two would touch, dropped when there is no free spot
   {
-    const tw = d.teeth.map((t) => { const xs = t.poly.map((q) => q.x); return Math.max(...xs) - Math.min(...xs); }).sort((p, q) => p - q);
+    const tw = d.teeth.filter((t) => !isWithheld(t.fdi)).map((t) => { const xs = t.poly.map((q) => q.x); return Math.max(...xs) - Math.min(...xs); }).sort((p, q) => p - q);
     const medW = tw[Math.floor(tw.length / 2)] || fs * 4;
     const lf = Math.max(4.5, Math.min(fs * 0.95, medW * 0.3));
     g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
     const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
-    const order = [...d.teeth].sort((p, q) => p.zenith.x - q.zenith.x);
+    const order = [...d.teeth].filter((t) => !isWithheld(t.fdi)).sort((p, q) => p.zenith.x - q.zenith.x);
     for (const t of order) {
       const cr = !d.gumShown && t.real ? { x: t.real.reduce((a2, q) => a2 + q.x, 0) / t.real.length, y: t.real.reduce((a2, q) => a2 + q.y, 0) / t.real.length } : null;
       const x = cr ? cr.x : t.zenith.x, y0 = cr ? cr.y : t.zenith.y - lf * 1.1, txt = d.scaleTag === "calibrated" ? t.wMm.toFixed(1) : `${Math.round(t.wMm / d.mmPerPx)}`;
@@ -126,7 +142,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     g.restore();
   }
   // one compact callout for the central proportion, left of the smile
-  const c = d.teeth.find((t) => t.name.startsWith("Central"));
+  const c = d.teeth.find((t) => t.name.startsWith("Central") && !isWithheld(t.fdi));
   if (c) chip(`W/H ${(c.wh * 100).toFixed(0)}%`, bb.x0, c.zenith.y - fs * 3.2, "left");
   void ux; void uy; void topY; void cx; void arc;
 }
@@ -158,7 +174,7 @@ export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; 
 
 type Pt = { x: number; y: number };
 function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void, toothPath: (poly: Pt[]) => () => void, line: (a: Pt, b: Pt) => () => void, markers: boolean, imgSize?: { w: number; h: number }) {
-  const tc = tracedContours(d);
+  const tc = tracedContours(d).filter((t) => !isWithheld(t.fdi));
   // a tooth cut by the frame edge has no real width: draw it dashed, with no width or axis
   const clipped = (pts: Pt[]) => !!imgSize && pts.some((q) => q.x <= 2 || q.y <= 2 || q.x >= imgSize.w - 2 || q.y >= imgSize.h - 2);
   for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.97)", lw * 0.7, clipped(t.pts) ? [lw * 2, lw * 1.6] : []);
@@ -166,7 +182,7 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
   halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
   if (markers) {
     // measured gum margin point at each tooth's centre, where the gum edge was found (pink); none is drawn where it was not
-    for (const t of d.teeth) if (t.gumReal) { g.save(); g.fillStyle = "rgba(244,114,182,1)"; g.strokeStyle = "rgba(15,23,42,0.9)"; g.lineWidth = lw * 0.5; g.beginPath(); g.arc(t.gumReal.x, t.gumReal.y, lw * 1.3, 0, 6.3); g.stroke(); g.fill(); g.restore(); }
+    for (const t of d.teeth) if (t.gumReal && !isWithheld(t.fdi)) { g.save(); g.fillStyle = "rgba(244,114,182,1)"; g.strokeStyle = "rgba(15,23,42,0.9)"; g.lineWidth = lw * 0.5; g.beginPath(); g.arc(t.gumReal.x, t.gumReal.y, lw * 1.3, 0, 6.3); g.stroke(); g.fill(); g.restore(); }
     // contact points: where two neighbouring contours face each other, at the height of their most facing points (measured from the contours, not a rule)
     const ord = [...tc].sort((a, b) => Math.min(...a.pts.map((q) => q.x)) - Math.min(...b.pts.map((q) => q.x)));
     for (let i = 0; i + 1 < ord.length; i++) {
@@ -258,7 +274,7 @@ function polyPath(g: G, poly: Pt[]): () => void {
 
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
-  const tr0 = tracedContours(d);
+  const tr0 = tracedContours(d).filter((t) => !isWithheld(t.fdi));
   // two centrals that differ by more than 15% in width usually mean one mask is merged with a neighbour or clipped: the wider outline is drawn dashed (uncertain), nothing else changes
   const c1 = tr0.find((t) => t.fdi === 11), c2 = tr0.find((t) => t.fdi === 21);
   const uncertain = c1 && c2 && Math.max(c1.wPx, c2.wPx) / Math.max(1, Math.min(c1.wPx, c2.wPx)) > 1.15 ? (c1.wPx > c2.wPx ? c1 : c2) : null;

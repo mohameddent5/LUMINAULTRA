@@ -19,6 +19,12 @@ export interface ScreenInput {
   region: { x0: number; y0: number };
   /** M16: how far the SAM refinement moved the classical tooth outlines, when both reads ran */
   refineShift?: import("./refineShift").RefineShift;
+  /**
+   * Canvas x of the teeth the width check refused, when the caller knows them. The incisal edge line and the incisal plane
+   * are fitted through the verified teeth only: a tooth whose outline the table refuses cannot contribute an edge point or
+   * a cant, and it cannot be named as the worst tooth in a row a reader will take as a measurement of that tooth.
+   */
+  refusedCx?: number[];
 }
 export type Level = "ok" | "note" | "check";
 export interface Finding {
@@ -68,7 +74,11 @@ export interface RefLines {
    * Per-tooth fit of the incisal edge line through the front upper teeth: how far the worst edge sits from a fitted
    * quadratic, as a share of a central width, and how many of the teeth sit within the read's own error.
    */
-  incEdge?: { n: number; worstRank: number; worstPct: number; rmsPct: number; within: number; tolPct: number; fromMask: boolean };
+  incEdge?: { n: number; worstRank: number; worstPct: number; rmsPct: number; within: number; tolPct: number; fromMask: boolean; refusedOut?: number };
+  /** set when the cant may not print: the resolved table withheld it, or too few verified teeth were left to fit it */
+  cantWithheld?: string;
+  /** how many teeth the plane fit left out because their outline was refused */
+  planeRefusedOut?: number;
   /** width of a central incisor in pixels, the scale for percent and mm values */
   cw?: number;
   /** image y of the top of the two central tooth boxes (about the gingival margin) */
@@ -195,10 +205,23 @@ export function measureLines(L: RefLines): Finding[] {
       label: "Incisal edge line (fitted through the front teeth)",
       value: `${e.within} of ${e.n} biting edges within ${e.tolPct}% of a central width of the fitted curve; the furthest is the ${e.worstRank === 1 ? "first" : e.worstRank === 2 ? "second" : e.worstRank === 3 ? "third" : `${e.worstRank}th`} tooth from the left of the row, at ${r1(Math.abs(e.worstPct))}% ${dir} (fit residual ${e.rmsPct}%)`,
       level,
-      note: `A quadratic fitted through the biting edge of each front tooth. The edge is the bottom of the tooth's own mask where the finder kept one${e.fromMask ? " (used here)" : " (none was kept on this photo, so the bottom of each box was used, which is rough to about 5% of a central width)"}, so a difference smaller than ${e.tolPct}% of a central width is inside the read's own error and is not a real step. This describes the photo, not the bite: an edge that sits high in the photo can be a short crown, wear, or a tilted head, and the same tooth can look different at another angle.`,
+      note: `A quadratic fitted through the biting edge of each front tooth. The edge is the bottom of the tooth's own mask where the finder kept one${e.fromMask ? " (used here)" : " (none was kept on this photo, so the bottom of each box was used, which is rough to about 5% of a central width)"}, so a difference smaller than ${e.tolPct}% of a central width is inside the read's own error and is not a real step.${e.refusedOut ? ` ${e.refusedOut} ${e.refusedOut === 1 ? "tooth" : "teeth"} whose outline the width check refused ${e.refusedOut === 1 ? "is" : "are"} not in this fit and not counted in the ${e.n}; the row counts verified teeth only.` : ""} This describes the photo, not the bite: an edge that sits high in the photo can be a short crown, wear, or a tilted head, and the same tooth can look different at another angle.`,
+    });
+  } else if (L.planeRefusedOut) {
+    out.push({ id: "incisal-edge-fit", label: "Incisal edge line (fitted through the front teeth)", value: "not measured: too few verified teeth", level: "note", note: `The fit needs at least 4 verified biting edges. ${L.planeRefusedOut} of the front teeth had their outline refused by the width check, and what was left was not enough, so nothing is fitted and no tooth is named.` });
+  }
+  if (L.cantWithheld || !L.inc) {
+    out.push({
+      id: "incisal-plane",
+      label: ipl === null ? "Incisal plane vs image horizontal" : "Incisal plane cant vs eye line",
+      value: "not measured",
+      level: "note",
+      note: L.cantWithheld
+        ? `No cant is printed: ${L.cantWithheld}. The line on the photo is drawn dashed because it is provisional, and it is not a measurement until the outlines it rests on are verified.`
+        : `No cant is printed: the fit needs at least 4 verified biting edges and ${L.planeRefusedOut ?? 0} of the front teeth had their outline refused, so nothing was fitted.`,
     });
   }
-  if (L.inc) {
+  if (L.inc && !L.cantWithheld) {
     const rel = wrap90(ang(L.inc[0], L.inc[1]) - (ipl ?? 0));
     const a = Math.abs(rel);
     out.push({
@@ -284,7 +307,14 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
   const trusted = nl >= 3 && nr >= 3 && Math.abs(spanL - spanR) / Math.max(spanL, spanR) <= 0.3;
   if (trusted) L.dmid = [{ x: midX, y: top }, { x: midX, y: bot }];
   const lo = Math.max(0, best - 2), hi = Math.min(up.length - 1, best + 3);
-  const pts = up.slice(lo, hi + 1).map((t) => ({ x: inp.region.x0 + t.bx + t.bw / 2, y: inp.region.y0 + t.by + t.bh }));
+  // A refused tooth contributes no edge point and no cant. Its centre comes from the resolved table, so this test is the
+  // table's own verdict rather than a second opinion about the box.
+  const refusedCx = inp.refusedCx ?? [];
+  const isRefused = (t: ScreenTooth) => refusedCx.some((x) => Math.abs(inp.region.x0 + t.bx + t.bw / 2 - x) < t.bw * 0.6);
+  const rowAll = up.slice(lo, hi + 1);
+  const rowKept = rowAll.filter((t) => !isRefused(t));
+  L.planeRefusedOut = rowAll.length - rowKept.length;
+  const pts = rowKept.map((t) => ({ x: inp.region.x0 + t.bx + t.bw / 2, y: inp.region.y0 + t.by + t.bh }));
   if (pts.length >= 4) {
     const mx = pts.reduce((s, q) => s + q.x, 0) / pts.length, my = pts.reduce((s, q) => s + q.y, 0) / pts.length;
     let sxx = 0, sxy = 0;
@@ -312,7 +342,7 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
       }
       return { x: inp.region.x0 + t.bx + t.bw / 2, y: inp.region.y0 + t.by + t.bh, fromMask: false };
     };
-    const row = up.slice(lo, hi + 1);
+    const row = rowKept;
     const e = row.map(edgeOf);
     const n = e.length;
     const mx = e.reduce((s2, q) => s2 + q.x, 0) / n;
@@ -336,6 +366,7 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
         within: dev.filter((d) => Math.abs(d / cwPx) * 100 <= tolPct).length,
         tolPct,
         fromMask: e.some((q) => q.fromMask),
+        refusedOut: L.planeRefusedOut,
       };
     }
   }

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getCleanFullness, setCleanFullness, getCleanIdeal, setCleanIdeal } from "@/lib/designDraw";
 import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
 import type { ScreenInput } from "@/lib/screening";
-import { drawDesignOverlay, designExport } from "@/lib/designDraw";
+import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
+import { resolveFromDesign } from "@/lib/resolvedValues";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
@@ -19,6 +20,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [manualTick, setManualTick] = useState(0);
   useEffect(() => { const f = () => setManualTick((n) => n + 1); window.addEventListener("lumina-manual", f); return () => window.removeEventListener("lumina-manual", f); }, []);
   const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("clean");
+  // The refusal is decided once, in the resolved object, and the drawing reads that list: a tooth whose outline the width
+  // check refused is not drawn as a finding on the canvas, in the saved image, or in the PDF that reuses this canvas.
+  const rv = useMemo(() => { try { return d ? resolveFromDesign({ design: d }) : null; } catch { return null; } }, [d]);
+  const withheldKey = rv ? `${rv.unverified.join(",")}|${rv.notDetected.join(",")}` : "";
+  useEffect(() => {
+    setWithheldFdi(rv ? new Set([...rv.unverified, ...rv.notDetected]) : null);
+  }, [withheldKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
     const bb = d.bbox, w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
@@ -51,7 +59,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
     drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
-  }, [d, src, showReal, layer, markers, full, ideal, manualTick]);
+  }, [d, src, showReal, layer, markers, full, ideal, manualTick, withheldKey]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (

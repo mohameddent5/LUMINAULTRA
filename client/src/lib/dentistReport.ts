@@ -1,4 +1,5 @@
 import type { Finding } from "./screening";
+import { refusalText } from "./withholdText";
 import type { ResolvedValues } from "./resolvedValues";
 import type { AutoDesign } from "./autoDesign";
 
@@ -24,12 +25,12 @@ const widthTitle = (r: ResolvedValues, calibrated: boolean) =>
 
 const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }, calibrated: boolean) => {
   const rt = r.teeth.find((x) => x.fdi === t.fdi);
-  if (!rt) return "not read";
-  if ("withheld" in rt.identity) return rt.identity.withheld === "not_detected" ? "not found" : "not verified";
+  if (!rt) return refusalText("not_read", "en");
+  if ("withheld" in rt.identity) return refusalText(rt.identity.withheld === "not_detected" ? "not_found" : "not_verified", "en");
   if (calibrated) return `${t.wMm.toFixed(1)} mm`;
   const v = rt.widthPctMeasured;
   if ("value" in v) return `${Math.round(v.value)} %`;
-  return r.widthColumnWithheld ? "no reference" : v.withheld === "not_detected" ? "not found" : "not verified";
+  return r.widthColumnWithheld ? refusalText("no_reference", "en") : refusalText(v.withheld === "not_detected" ? "not_found" : "not_verified", "en");
 };
 
 /** Why the column says what it says: the reference, how many teeth are in its denominator, and millimetres only when calibrated. */

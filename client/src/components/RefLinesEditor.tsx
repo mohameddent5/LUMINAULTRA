@@ -3,6 +3,7 @@ import { resolveFromDesign } from "@/lib/resolvedValues";
 import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput } from "@/lib/screening";
+import { refusalOfIdentity, refusalText, uiLang, type RefusalState } from "@/lib/withholdText";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -13,7 +14,20 @@ const COL: Record<Key, string> = { ipl: "#e2e8f0", mid: "#e2e8f0", com: "#fcd34d
 const NAME: Record<Key, string> = { ipl: "Eye line", mid: "Facial midline", com: "Mouth corners", dmid: "Dental midline", inc: "Incisal plane" };
 
 export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { calMm?: number; src: HTMLCanvasElement; input: ScreenInput; caseKey: string; muted: string; card: string }) {
-  const auto = useMemo(() => autoLines(input), [input.teeth, input.face, input.region.x0, input.region.y0]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One resolved object for this panel: the width chips, the table, the cant and the refusal wording all read it, so a tooth
+  // the table refuses cannot print a number or a cant up here. The language comes from the same table the toggle writes.
+  const lang = uiLang();
+  // The design is built from the plain input. The refusal is downstream of the proposal, so feeding it back in would move the
+  // proposal and change which teeth are refused - the same two-sources defect this file already carried once.
+  const design = useMemo(() => { try { return autoDesign({ ...input, refusedCx: undefined }, src, calMm); } catch { return null; } }, [input, src, calMm]);
+  const rv = useMemo(() => (design ? resolveFromDesign({ design }) : null), [design]);
+  const refusedCx = useMemo(() => {
+    if (!rv || !design) return input.refusedCx ?? [];
+    const bad = new Set([...rv.unverified, ...rv.notDetected]);
+    return tracedContours(design).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((a, q) => a + q.x, 0) / t.pts.length);
+  }, [rv, design, input.refusedCx]);
+  const cantWithheld = rv && "withheld" in rv.cant ? rv.cant.reason : undefined;
+  const auto = useMemo(() => autoLines({ ...input, refusedCx }), [input, refusedCx]); // eslint-disable-line react-hooks/exhaustive-deps
   const [lines, setLines] = useState<RefLines>(auto.lines);
     const [showW, setShowW] = useState(true);
   const cv = useRef<HTMLCanvasElement>(null);
@@ -43,7 +57,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
   useEffect(() => { setLines(auto.lines); undoStack.current = []; redoStack.current = []; audit.current = []; setAdjusted(null); }, [auto, caseKey]);
   const mm = calMm ?? NaN;
   const pxPerMm = lines.cw && mm > 3 && mm < 15 ? lines.cw / mm : undefined;
-  const L2: RefLines = { ...lines, pxPerMm };
+  const L2: RefLines = { ...lines, pxPerMm, cantWithheld };
   const findings: Finding[] = [...measureLines(L2)];
   if (!auto.enough) findings.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so no dental lines were drawn." });
   else if (!auto.trusted) findings.push({ id: "midline-unreliable", label: "Dental midline", value: "n/a", level: "note", note: "The row found is not symmetric enough (a missing, broken or merged tooth), so no dental midline was placed. Mark it by eye." });
@@ -75,9 +89,13 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
       const l = lines[k];
       if (!l) return;
       const [a, b] = k === "dmid" || k === "inc" ? ext(l[0], l[1], 0.15) : ext(l[0], l[1], k === "mid" ? 0.25 : 0.35);
-      g.strokeStyle = COL[k]; g.lineWidth = lw; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+      g.strokeStyle = COL[k]; g.lineWidth = lw;
+      // A provisional cant is drawn as provisional: dashed, and the label says so. Drawing it solid is the page claiming a
+      // confidence the resolved table does not have, which is the defect he named.
+      if (k === "inc" && cantWithheld) { g.setLineDash([lw * 5, lw * 4]); } else { g.setLineDash([]); }
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
       g.font = `600 ${Math.max(11, Math.round(src.width / 70))}px sans-serif`; g.fillStyle = COL[k]; g.textAlign = "left";
-      if (k === "dmid") g.fillText(NAME[k], a.x + hr, a.y - hr); else g.fillText(NAME[k], b.x + hr, b.y);
+      if (k === "dmid") g.fillText(NAME[k], a.x + hr, a.y - hr); else g.fillText(k === "inc" && cantWithheld ? `${NAME[k]} (provisional)` : NAME[k], b.x + hr, b.y);
       for (const p of l) { g.fillStyle = COL[k]; g.strokeStyle = "#0f172a"; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, hr, 0, Math.PI * 2); g.fill(); g.stroke(); }
       if (k === "dmid") { const m = { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2 }; g.fillStyle = COL[k]; g.beginPath(); g.rect(m.x - hr, m.y - hr, 2 * hr, 2 * hr); g.fill(); g.stroke(); }
     });
@@ -86,11 +104,12 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
       // The width chip on the photo is fed from the same resolved object as the table under it, so a tooth whose identity was
       // withheld cannot print a number up here while the table says "not verified". Before this, the chip read the engine's raw
       // box width directly - a different source - and printed 50% and 59% on the two refused teeth.
-      const dd0 = autoDesign(input, src, calMm);
-      const rv0 = dd0 ? resolveFromDesign({ design: dd0 }) : null;
-      const withheldFdi = new Map<number, string>();
+      const dd0 = design;
+      const rv0 = rv;
+      const withheldFdi = new Map<number, RefusalState>();
       if (rv0) for (const t of rv0.teeth) {
-        if ("withheld" in t.identity) withheldFdi.set(t.fdi, t.identity.withheld === "not_detected" ? "not found" : "not verified");
+        const st = refusalOfIdentity(t.identity);
+        if (st) withheldFdi.set(t.fdi, st);
       }
       const fdiAt = (cxImg: number): number | null => {
         let best: { fdi: number; d: number } | null = null;
@@ -108,12 +127,16 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
       const mid0 = lines.dmid ? (lines.dmid[0].x + lines.dmid[1].x) / 2 : upT.reduce((a, t) => a + t.cx, 0) / Math.max(1, upT.length);
       const six = [...upT].sort((a, b) => Math.abs(a.cx - mid0) - Math.abs(b.cx - mid0)).slice(0, 6);
       const base = Math.max(10, Math.round(src.width / 90));
+      // The overlay's own data, exposed for the acceptance test: a chip's text and the FDI it was drawn for, so the test can
+      // compare the render against the data source instead of reading the picture alone.
+      const chips: { fdi: number | null; x: number; text: string }[] = [];
       for (const t of six) {
         const cxp = input.region.x0 + t.bx + t.bw / 2, yb = input.region.y0 + t.by + t.bh;
         const fs = Math.min(base, t.bw / 4.8);
         const wh = t.bw / Math.max(1, t.bh);
         const fdi = fdiAt(cxp);
-        const word = fdi !== null ? withheldFdi.get(fdi) : undefined;
+        const st = fdi !== null ? withheldFdi.get(fdi) : undefined;
+        const word = st ? refusalText(st, lang) : undefined;
         const w1 = word ?? (ppm ? `${(t.bw / ppm).toFixed(1)}mm` : cwPx ? `${Math.round((t.bw / cwPx) * 100)}%` : "");
         const f2 = Math.max(6, Math.min(base, fs));
         g.font = `600 ${f2}px sans-serif`;
@@ -121,16 +144,29 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         // every tooth, which put two stacked numbers under each of six teeth on top of a clinical photo. It is not lost:
         // the same ratio, per tooth, is in the "Per-tooth widths and heights" table right under this picture, and the
         // colour of the width still flags a ratio outside the normal band.
-        g.fillStyle = "rgba(15,23,42,0.75)";
-        g.fillRect(cxp - t.bw / 2 + 1, yb + 3, t.bw - 2, f2 + 4);
-        g.fillStyle = word ? "#cbd5e1" : Math.abs(wh - 0.75) > 0.12 ? "#fcd34d" : "#e2e8f0";
-        g.fillText(w1, cxp, yb + 3 + f2);
+        //
+        // The chip is sized to its own text and kept inside the photo, and it sits below the incisal plane line. It used to be
+        // the width of the tooth, so a refusal longer than a narrow tooth was cut in half ("ot verified" on the export) and the
+        // text sat on the line. A label a reader cannot parse is a failed check, not a cosmetic defect.
+        const tw = g.measureText(w1).width;
+        const bw2 = Math.max(t.bw - 2, tw + f2 * 0.9);
+        const bx = Math.min(Math.max(cxp - bw2 / 2, 2), Math.max(2, src.width - bw2 - 2));
+        const by = yb + lw * 2.4;
+        g.fillStyle = "rgba(15,23,42,0.78)";
+        g.fillRect(bx, by, bw2, f2 + 6);
+        g.fillStyle = word ? "#e2e8f0" : Math.abs(wh - 0.75) > 0.12 ? "#fcd34d" : "#e2e8f0";
+        g.fillText(w1, bx + bw2 / 2, by + f2 + 1);
         // No ratio flag on a withheld tooth: there is no number to judge, and the red note was the other half of the same leak.
         const odd = !word && (wh < 0.5 || wh > 1.15); // box is probably merged, split or includes gum: not a usable ratio
-        if (odd) { g.fillStyle = "#f87171"; g.fillText("check by eye", cxp, yb + 3 + 2 * f2 + 2); }
+        if (odd) { g.fillStyle = "#f87171"; g.fillText("check by eye", bx + bw2 / 2, by + f2 * 2 + 8); }
+        chips.push({ fdi, x: Math.round(bx + bw2 / 2), text: w1 });
+      }
+      if (cv.current) {
+        cv.current.dataset.chips = JSON.stringify(chips);
+        cv.current.dataset.rv = JSON.stringify(rv0 ? rv0.teeth.map((t) => ({ fdi: t.fdi, withheld: "withheld" in t.identity ? t.identity.withheld : null })) : []);
       }
     }
-  }, [lines, src, showW, mm, input, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lines, src, showW, mm, input, calMm, cantWithheld, design, rv, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toCanvas = (e: React.PointerEvent) => {
     const c = cv.current!, r = c.getBoundingClientRect();
@@ -246,8 +282,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         const rv = resolveFromDesign({ design: dd! });
         const why = (fdi: number) => {
           const t = rv.teeth.find((x) => x.fdi === fdi);
-          if (!t) return "not read";
-          return "withheld" in t.identity ? (t.identity.withheld === "not_detected" ? "not found" : "not verified") : "";
+          if (!t) return refusalText("not_read", lang);
+          const st = refusalOfIdentity(t.identity);
+          return st ? refusalText(st, lang) : "";
         };
         const den = rv.widthDenominatorMm;
         const refLine = rv.widthColumnWithheld

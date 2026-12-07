@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setManualContours, setManualAdds } from "@/lib/designDraw";
+import { refusalText } from "@/lib/withholdText";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, polyArea, type Pt, type EditLogEntry } from "@/lib/contourEdit";
 import { samFit } from "@/lib/samClient";
 
@@ -33,7 +34,7 @@ function exportEdits(): void {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch { /* nothing to export */ }
 }
-export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null }) {
+export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[] }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
@@ -77,15 +78,32 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     c.width = crop.w; c.height = crop.h;
     const g = c.getContext("2d")!; g.translate(-crop.x, -crop.y); g.drawImage(src, 0, 0);
     const lw = Math.max(1.5, crop.w / 600), hr = Math.max(4, crop.w / 190);
-    auto.forEach((a) => { g.setLineDash([lw * 3, lw * 3]); g.strokeStyle = "rgba(148,163,184,0.7)"; g.lineWidth = lw; g.beginPath(); toPolygon(controlPoints(a, K)).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); });
+    // A tooth whose outline the width check refused is not drawn as a finding here: no handles, no automatic shape in the
+    // normal style, a muted outline and the refusal written next to it. To use that tooth the dentist places it with Add tooth.
+    const refused = refusedCx ?? [];
+    const centreX = (p: Pt[]) => { const xs = p.map((q) => q.x); return (Math.min(...xs) + Math.max(...xs)) / 2; };
+    const isRefused = (p: Pt[]) => refused.some((x) => Math.abs(centreX(p) - x) < (Math.max(...p.map((q) => q.x)) - Math.min(...p.map((q) => q.x))) * 0.6);
+    auto.forEach((a) => { if (isRefused(a)) return; g.setLineDash([lw * 3, lw * 3]); g.strokeStyle = "rgba(148,163,184,0.7)"; g.lineWidth = lw; g.beginPath(); toPolygon(controlPoints(a, K)).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); });
     g.setLineDash([]);
     polys.forEach((poly, t) => {
+      if (isRefused(poly)) {
+        g.save(); g.setLineDash([lw * 2, lw * 2.4]); g.strokeStyle = "rgba(148,163,184,0.6)"; g.lineWidth = lw;
+        g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); g.setLineDash([]);
+        const top = poly.reduce((m, q) => (q.y < m.y ? q : m), poly[0]);
+        g.font = `600 ${Math.max(10, Math.round(crop.w / 60))}px sans-serif`; g.textAlign = "center";
+        const txt = refusalText("not_verified");
+        const tw = g.measureText(txt).width + 8, th = Math.max(14, crop.w / 46);
+        g.fillStyle = "rgba(15,23,42,0.8)"; g.fillRect(top.x - tw / 2, top.y - th - 6, tw, th);
+        g.fillStyle = "#e2e8f0"; g.fillText(txt, top.x, top.y - 6 - th / 2 + th * 0.32);
+        g.restore();
+        return;
+      }
       const hot = flags.some((f) => (f.a === t || f.b === t) && f.fraction > 0.15); // neighbours touching a little at a contact is normal: orange only for a real overlap
       g.strokeStyle = hot ? "#fb923c" : "#ffffff"; g.lineWidth = lw * 1.4; g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke();
       cps[t].forEach((p) => { g.fillStyle = "#38bdf8"; g.strokeStyle = "#0f172a"; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x, p.y, hr, 0, Math.PI * 2); g.fill(); g.stroke(); });
     });
     c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
-  }, [src, auto, polys, cps, flags, cur.length, log.length, crop]);
+  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx]);
   const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y }; };
   const down = (e: React.PointerEvent) => {
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
@@ -233,7 +251,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
   return (
     <div className={`rounded-2xl p-5 space-y-3 ${card}`} data-testid="contour-editor">
       <h3 className="font-semibold">Tooth outlines</h3>
-      <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. An added tooth is drawn dashed: it is your estimate, not a finding. Drag a blue point to correct an outline. The dashed grey line is the automatic outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
+      <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. A tooth you add is drawn dashed white: that one is your estimate, not a finding. The dashed grey line is the finder's own outline of the tooth, not your estimate. A tooth whose outline the width check refused is shown muted and labelled not verified, with no handles: to use that tooth, place it yourself with Add tooth. Drag a blue point to correct an outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
       <canvas ref={cv} className="w-full h-auto rounded-xl touch-none" data-testid="contour-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       <div className="flex flex-wrap gap-2 items-center text-sm">
         <button type="button" className="underline min-h-[44px]" onClick={undoOne} data-testid="contour-undo">Undo</button>
