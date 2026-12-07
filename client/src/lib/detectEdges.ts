@@ -444,52 +444,113 @@ function detectCore(
     // profile exists - the enamel in that column is short, because the contact is dark at the top - so the edge is
     // decided here, on the enamel's own column heights, and the profile and the floor are then measured from the band
     // that is left. A band that does end on a crown (the panel's) has no such column inside the window and is untouched.
-    const edgeCells = Math.max(2, Math.round((FRONTAL_SMALLEST_MM * (cx1 - cx0)) / SIX_MM));
-    const bandHeights = colH.slice(cx0, cx1).filter((h) => h > 0);
-    if (bandHeights.length >= 4) {
-      const hMed = median(bandHeights);
-      // An embrasure is two things at once: the enamel in that column is short, AND the column is dark against the band.
-      // Either one alone fires on a crown's own cervical slope or on a shadow inside a tooth, which is what moved two
-      // frames that were already right.
-      const win: number[] = [];
-      for (let c = cx0; c < cx1; c++) {
-        const t = tops[c];
-        if (t < 0) continue;
-        const b = Math.min(bots[c], t + Math.round(crownH / step) - 1);
-        const vals: number[] = [];
-        for (let x = c * step; x < Math.min(width, (c + 1) * step); x++) {
-          for (let y = t * step; y < Math.min(height, (b + 1) * step); y += 2) vals.push(lum[y * width + x]);
-        }
-        win.push(vals.length ? median(vals) : 255);
+    // The band has two widths and they are not the same number. The CORE is what the enamel mask already accepts, and it
+    // is what the spacing floor is measured from. The EXTENT is the core plus any crown past a dark trough whose enamel
+    // the mask missed because it is dimmer, and it is what the columns are taken from. Keeping the floor on the core is
+    // what stops the extent from moving everything downstream: widening the band used to widen the floor, the floor then
+    // changed which valleys survived, and the columns moved on frames that were already right.
+    const core0 = cx0;
+    const core1 = cx1;
+    const coreW = core1 - core0;
+    const lumOf = (c: number): number => {
+      const vals: number[] = [];
+      for (let x = c * step; x < Math.min(width, (c + 1) * step); x++) {
+        for (let y = rLo * step; y < Math.min(height, (rHi + 1) * step); y += 2) vals.push(lum[y * width + x]);
       }
-      const winCut = win.length ? otsuCut(new Float32Array(win)) : 0;
-      let a2 = cx0;
-      for (let c = cx0 + 1; c <= Math.min(cx0 + edgeCells, cx1 - 2); c++) {
-        if (colH[c] > 0 && colH[c] < hMed * 0.5 && win[c - cx0] < winCut) {
+      return vals.length ? median(vals) : 1;
+    };
+    let e0 = core0;
+    let e1 = core1;
+    const bandHeights = colH.slice(core0, core1).filter((h) => h > 0);
+    if (bandHeights.length >= 4) {
+      const win: number[] = [];
+      for (let c = core0; c < core1; c++) win.push(lumOf(c));
+      const winCut = otsuCut(new Float32Array(win));
+      const peak = Math.max(...win);
+      // The extent: a crown past the core's edge whose enamel the mask missed. It has to resume past a dark trough, end
+      // at its own dark trough, and be no longer than one and a third of the band's narrowest tooth, or the bright lip
+      // past a band's edge reads as enamel and the band walks off into the face.
+      const extendOut = (from: number, dir: number): number => {
+        const cap = Math.round(coreW * 0.16);
+        const maxRun = Math.max(4, Math.round((1.33 * SMALLEST_MM * coreW) / SIX_MM));
+        let troughL = 1;
+        let seen = false;
+        for (let i = 1; i <= cap; i++) {
+          const c = from + dir * i;
+          if (c <= 1 || c >= sw - 2) break;
+          const l = lumOf(c);
+          if (!seen) {
+            if (l < winCut) {
+              seen = true;
+              troughL = l;
+            }
+            continue;
+          }
+          if (l < troughL) {
+            troughL = l;
+            continue;
+          }
+          const resume = troughL + Math.max(0.05, (peak - troughL) * 0.25);
+          if (l < resume) continue;
+          let far = c;
+          for (let j = i + 1; j <= cap * 2; j++) {
+            const c2 = from + dir * j;
+            if (c2 <= 1 || c2 >= sw - 2) break;
+            if (lumOf(c2) >= resume) far = c2;
+            else break;
+          }
+          const nextC = far + dir;
+          const endsAtTrough = nextC > 1 && nextC < sw - 2 && lumOf(nextC) < winCut;
+          if (endsAtTrough && Math.abs(far - c) + 1 <= maxRun) return far;
+        }
+        return from;
+      };
+      e1 = Math.max(e1, extendOut(core1 - 1, 1) + 1);
+      // KNOWN LIMITATION, not a diagnosis. The extent runs outward on the RIGHT only. On the retracted clinical
+      // frame the right-hand mask cut falls inside the canine and the crown resumes past the trough as a dimmer enamel
+      // run (columns 1048-1080 at 135-146 of 255 against enamel at 154-173), so the extent is real there. The same
+      // frame's left-hand cut is followed by background, not enamel, and the extent walked to 204 with the edge rule
+      // unable to bring it back, because the mask's column at the contact carries a full crown height. What separates
+      // the two cases is not yet measured in code: a frame whose mask cuts the left crown the way this one cuts the
+      // right will be missed. See docs/open-items.md.
+
+      // The edge rule, on the extent: an embrasure is two things at once - the enamel in that column is short AND the
+      // column is dark against the band. Either alone fires on a crown's cervical slope or on a shadow inside a tooth.
+      // A segment under four cells is not a crown on this grid, so the edge does not move for it.
+      const hMed = median(bandHeights);
+      const edgeCells = Math.max(2, Math.round((FRONTAL_SMALLEST_MM * (e1 - e0)) / SIX_MM));
+      // In the extended region the mask carries no enamel at all, so "short enamel" is satisfied there by definition
+      // and the darkness is what says it is a contact rather than the middle of a crown.
+      let a2 = e0;
+      for (let c = e0 + 1; c <= Math.min(e0 + edgeCells, e1 - 2); c++) {
+        if ((colH[c] === 0 || colH[c] < hMed * 0.5) && lumOf(c) < winCut) {
           a2 = c;
           break;
         }
       }
-      let b2 = cx1;
-      for (let c = cx1 - 2; c >= Math.max(cx1 - 1 - edgeCells, cx0 + 1); c--) {
-        if (colH[c] > 0 && colH[c] < hMed * 0.5 && win[c - cx0] < winCut) {
+      let b2 = e1;
+      for (let c = e1 - 2; c >= Math.max(e1 - 1 - edgeCells, e0 + 1); c--) {
+        if ((colH[c] === 0 || colH[c] < hMed * 0.5) && lumOf(c) < winCut) {
           b2 = c + 1;
           break;
         }
       }
-      // A segment under four cells is not a crown on this grid at all: a contact cannot be placed more finely than one
-      // cell, so a one- to three-cell edge is noise and moving the band's edge for it changes a frame that was already
-      // right. Only a segment wide enough to be a crown is re-read as a partial one.
-      if (a2 - cx0 >= 4) cx0 = a2;
-      if (cx1 - b2 >= 4) cx1 = b2;
+      if (a2 - e0 >= 4) e0 = a2;
+      if (e1 - b2 >= 4) e1 = b2;
     }
     // the profile: the median luminance of each column over that column's own enamel, cut at one crown height so that a
     // lower row of teeth cannot stretch the band. A contact is a dark column running most of the crown's height.
     const prof: number[] = [];
     let y0Px = Infinity;
     let y1Px = -Infinity;
-    for (let gx = cx0; gx < cx1; gx++) {
+    for (let gx = e0; gx < e1; gx++) {
       const t = tops[gx];
+      if (t < 0) {
+        // a column the mask did not accept, kept because the extent reaches it: its luminance is read over the crown's
+        // own rows, the same rows every other column is read over
+        prof.push(lumOf(gx));
+        continue;
+      }
       const b = Math.min(bots[gx], t + Math.round(crownH / step) - 1);
       const ya = t * step;
       const yb = Math.min(height, (b + 1) * step);
@@ -506,7 +567,7 @@ function detectCore(
     if (nCol < 8) return null;
     // The floor is the papers' narrowest tooth at the largest scale the band allows: six anteriors are 48 mm across and
     // cannot be wider than the band, so k <= band width / 48 mm and 6.5 mm at that k is the closest two contacts can be.
-    const minSep = (SMALLEST_MM * (cx1 - cx0)) / SIX_MM;
+    const minSep = (((globalThis as any).__lumFloorMM ?? SMALLEST_MM) * coreW) / SIX_MM; // the CORE's width, never the extent's
     const valleys: number[] = [];
     for (let i = 1; i + 1 < nCol; i++) {
       if (sm[i] <= sm[i - 1] && sm[i] <= sm[i + 1] && (sm[i] < sm[i - 1] || sm[i] < sm[i + 1])) valleys.push(i);
@@ -522,8 +583,8 @@ function detectCore(
       else dropped.push(v);
     }
     kept.sort((a, b) => a - b);
-    const x0Px = cx0 * step;
-    const x1Px = Math.min(width, cx1 * step);
+    const x0Px = e0 * step;
+    const x1Px = Math.min(width, e1 * step);
     const all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
     const bounds: number[] = [];
     for (const x of all) if (!bounds.length || x - bounds[bounds.length - 1] >= 3) bounds.push(x);

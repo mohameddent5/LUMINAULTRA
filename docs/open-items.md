@@ -1,5 +1,42 @@
 # Open items
 
+## The band's extent runs to the right only
+
+`readBandOf` extends the band past a dark trough when the enamel mask missed a crown there. That extension is applied
+on the right-hand side only.
+
+This is a known limitation, not a diagnosis. On the retracted clinical frame the right-hand mask cut falls inside the
+canine and the crown resumes past the trough as a dimmer enamel run (columns 1048-1080, luminance 135-146 of 255,
+against enamel at 154-173), so the extension is real. The left-hand cut on the same frame is followed by background,
+and the extension walked out to 204 px with the edge rule unable to bring it back, because the mask's column at the
+contact carries a full crown height.
+
+What separates the two cases has not been measured in code. A frame whose mask cuts the left crown the way this one
+cuts the right will be missed. The measurement the real rule needs is the luminance and column-height profile of the
+resumed run itself: enamel on the right, background on the left.
+
+## Two passes, in this order
+
+Pass A is the mesiodistal floor (6.5 mm) and the mesiodistal table, accepted only inside the frame's own residual
+limit (2 x 4 px / k). If pass A accepts, nothing else runs.
+
+Pass B runs only when pass A refuses: the frontal table's own narrowest tooth as the floor (4.91 mm) and the frontal
+table. If pass B lands inside the limit, take it; if neither does, refuse.
+
+The ordering is the no-regression property: a frame that pass A accepts never reaches pass B, so pass B can only turn
+a refusal into an acceptance.
+
+Pass B is not wired into the page yet. Measured on the retracted clinical frame (seven boundaries
+276, 386, 498, 662, 826, 934, 1040): mesiodistal rms 1.02 against a 0.49 limit (refused), frontal rms 0.38 against a
+0.40 limit at k 20.15 (accepted), widths 5.46, 5.56, 8.14, 8.14, 5.36, 5.26 mm.
+
+## Heights on that frame are not printable
+
+The same read gives tooth heights of 72, 120, 136, 184, 176 px for the five measurable intervals and no enamel at all
+for the first, which at k 20.15 is 3.57 to 9.13 mm. A 3.57 mm crown is not a crown. The tooth top and bottom read is
+truncated on this frame and must be fixed before any height prints, and the first tooth's height is refused.
+
+
 ## Batch 23 (Dec 3, builds e12eab6, e9db445, df77b0f): the photo step
 
 - Two equal 140 px blocks asked the user to choose between the guided camera and an import, with the camera's rules in a
