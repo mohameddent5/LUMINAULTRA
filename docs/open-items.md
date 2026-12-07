@@ -1956,3 +1956,29 @@ frame the same comparison runs the other way (the central interval is the highes
 What that says about the frame: at this resolution the beard hair against shadow has the same local texture as enamel, and
 the band's rows span the whole picture so every column mixes teeth, beard and shirt. A texture test would need the band
 to be the crowns' rows first, which is the same ordering problem in another form.
+
+## The profile is mesiodistal and the photograph is frontal: that is the scale defect
+
+A per-crown segmentation checkpoint (Ultralytics yolo26n-seg, 8 classes by tooth type, AGPL-3.0, imgsz 640) was run on
+the phone frame outside this repo. Its mask extents for the six crowns, left to right, are 179, 240, 298, 306, 204, 159
+px, spanning 1350 px. Two consequences, both measured, neither of them a change to the code:
+
+- At this page's own k (35.82 px/mm) those masks read 5.00, 6.70, 8.32, 8.54, 5.70, 4.44 mm. The papers' FRONTAL widths
+  (PMC6797460 Table 1, cited in shapeSelect.ts) are canine 4.91, lateral 5.91, central 8.13. Mean absolute deviation
+  0.36 mm, and the span 1350 px = 37.69 mm against the frontal sum 37.90 mm - 0.5 per cent apart. So k is not arbitrary:
+  an independent measurement of the same six crowns agrees with it.
+- The page's own six intervals span 1728 px (336 to 2064), which at the same k is 48.24 mm - and SIX_MM is 48.0, the sum
+  of the MESIODISTAL means 8, 7, 9, 9, 7, 8. A frontal photograph cannot show 48 mm across six anteriors; the frontal sum
+  is 37.9 mm. Forcing the fit's span onto the mesiodistal sum is what puts the outer boundaries 189 px outside the crowns
+  on each side (1728 - 1350 = 378 px), and that is the extent-edge defect the six end tests kept running into.
+
+So the ordering of the causes is: the outer boundaries are wrong because the profile is mesiodistal and the measurement is
+frontal; the narrow laterals are a consequence of the same thing, because the fit compresses the interior to keep the
+48 mm total. The papers give both numbers - mesiodistal for a cast, frontal for a photograph - and the page compares
+against the cast's. Nothing here changes k or a printed millimetre: this is the measurement that says what the next
+change is.
+
+Crown ordering is in as a tested pure module (client/src/lib/crownOrder.ts, script/test-crown-order.ts): a dynamic program
+over the detections sorted by x finds the subsequence Canine, Lateral, Central, Central, Lateral, Canine with strictly
+increasing centres, maximising summed confidence, and refuses when the weakest member or the mean falls below a named
+floor. It measures nothing and sets no scale, and no code path in this repo loads the AGPL weights.
