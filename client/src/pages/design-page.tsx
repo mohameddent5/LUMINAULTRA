@@ -417,12 +417,15 @@ function FramePanel({
         const cls = ROW_CLASS[i] as Parameters<typeof measuredCrownHeight>[0]["toothClass"];
         const own = rowTeeth?.[i];
         const partner = rowTeeth?.[5 - i];
-        let cervicalY: number | null = own && Number.isFinite(own.y0) ? own.y0 : null;
-        let incisalY: number | null = own && Number.isFinite(own.y1) ? own.y1 : null;
+        // The run read: the tooth's longest unbroken enamel run in its own columns, at the picture's own resolution. On a
+        // retracted frame that is the incisal edge to the free gingival margin, so the height comes off gum that is in
+        // the pixels. The band's first-to-last extent is not a crown on either kind of frame.
+        let cervicalY: number | null = own && Number.isFinite(own.y0r) ? own.y0r : null;
+        let incisalY: number | null = own && Number.isFinite(own.y1r) ? own.y1r : null;
         let source = "read in this tooth's own columns";
-        if (cervicalY == null && partner && Number.isFinite(partner.y0)) {
-          cervicalY = partner.y0;
-          if (incisalY == null && Number.isFinite(partner.y1)) incisalY = partner.y1;
+        if (cervicalY == null && partner && Number.isFinite(partner.y0r)) {
+          cervicalY = partner.y0r;
+          if (incisalY == null && Number.isFinite(partner.y1r)) incisalY = partner.y1r;
           source = "mirrored from the partner across the midline";
         }
         if (!rowTeeth) source = "no per-tooth read: the seven were chosen from more than seven candidates";
@@ -449,6 +452,7 @@ function FramePanel({
         const clamp = clampRow && clampRow.low != null && clampRow.high != null ? { low: clampRow.low, high: clampRow.high } : null;
         const outsideClamp = clamp != null && h.heightMm != null && (h.heightMm < clamp.low || h.heightMm > clamp.high);
         const ok = h.heightMm != null && h.state !== "flag" && !outsideClamp;
+        const outside = outsideClamp && h.heightMm != null && clamp ? (h.heightMm > clamp.high ? "high" : "low") : null;
         // The module's own reason says the ratio was "printed and flagged"; here the row refuses instead, so the row
         // carries the numbers that made it refuse and nothing else.
         const why = outsideClamp && clamp
@@ -456,9 +460,31 @@ function FramePanel({
           : h.heightMm != null && h.state === "flag" && h.window && h.ratio != null && h.widthMm != null
             ? `the read spans ${h.heightMm.toFixed(1)} mm on a ${h.widthMm.toFixed(2)} mm width, a width/height of ${h.ratio.toFixed(2)}; twice the paper band is ${h.window[0].toFixed(2)}-${h.window[1].toFixed(2)}, so that span is not one crown and no height is printed`
             : h.reason;
-        return { h, source, paperH, ok, why, diff: ok && paperH != null ? h.heightMm! - paperH : null };
+        return { h, source, paperH, ok, why, outside, diff: ok && paperH != null ? h.heightMm! - paperH : null };
       })
     : [];
+  // Six independent bad reads do not all fail on the same side. When they do, the common factor is the scale the six
+  // widths set, and the row has to say that instead of blaming the gum: a 15.9 mm "crown" from a 415 px run is a scale
+  // error, and giving the read as the reason would be the wrong explanation of a right refusal.
+  const outsideDirs = heights.map((r) => r.outside).filter((d): d is "high" | "low" => d != null);
+  // Too tall on every tooth is one scale that is too small; too short on every tooth is a visible crown cut short by the
+  // lip or by the cervical third, which is a different fault with a different sentence.
+  const allOutside = heights.length >= 4 && outsideDirs.length === heights.length && new Set(outsideDirs).size === 1;
+  const scaleSuspect = allOutside && outsideDirs[0] === "high";
+  const cutShort = allOutside && outsideDirs[0] === "low";
+  const spanMm = (() => {
+    const v = heights.map((r) => r.h.heightMm).filter((x): x is number => x != null);
+    return v.length ? `${Math.min(...v).toFixed(1)}-${Math.max(...v).toFixed(1)} mm` : "";
+  })();
+  if (scaleSuspect || cutShort) {
+    for (const r of heights) {
+      r.ok = false;
+      r.diff = null;
+      r.why = scaleSuspect
+        ? `the read is one crown's two ends, but at this frame's scale it comes out ${r.h.heightMm!.toFixed(1)} mm; all six come out ${spanMm}, which is one scale error rather than six reads, and the six-tooth fit that sets the scale is what is wrong here`
+        : `the read is ${r.h.heightMm!.toFixed(1)} mm; all six come out ${spanMm}, shorter than a published crown, so what is read here is the crown that is visible and not the whole crown: the lip or the gum is over it`;
+    }
+  }
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
 
   return (
@@ -771,6 +797,17 @@ function FramePanel({
                 widths, so nothing is printed and nothing is proposed. Take the frame again: the whole upper arch, both
                 canines inside, the camera square to the teeth.
               </p>
+              {heights.some((r) => r.h.heightPx != null) ? (
+                <p className="mt-2 text-sm text-white/70">
+                  The crowns&apos; own two ends are read on this frame, incisal edge to free gingival margin:{" "}
+                  <span className="text-white/85">
+                    {heights.map((r) => (r.h.heightPx != null ? Math.round(r.h.heightPx) : "-")).join(", ")} px
+                  </span>{" "}
+                  across the six. No millimetre height is printed, because the scale on this frame is not trustworthy:
+                  the six-tooth fit is what turns pixels into millimetres here, and it is refused. A number taken off a
+                  refused scale is not a crown height, it is arithmetic.
+                </p>
+              ) : null}
             </div>
           ) : null}
           {fitRefused ? null : (
@@ -955,7 +992,22 @@ function FramePanel({
           </div>
           {heights.length ? (
             <p className="mt-2 text-xs leading-relaxed text-white/60">
-              {heights.filter((r) => r.ok).length === 0 ? (
+              {scaleSuspect ? (
+                <>
+                  No height is printed on this frame, and the scale is the reason, not the read: the crowns&apos; own two
+                  ends are read on it (incisal edge to free gingival margin), but at the scale this frame&apos;s six
+                  widths set, all six come out {spanMm} against a published crown height of 7.4-11.9 mm (central),
+                  5.7-10.6 (lateral) and 6.8-11.5 (canine). Six reads do not fail on the same side; one scale does.
+                </>
+              ) : cutShort ? (
+                <>
+                  No height is printed on this frame, and it is not the gum that is missing: the crowns&apos; visible
+                  height is read on it (incisal edge to the edge of the enamel), but all six come out {spanMm} against a
+                  published crown height of 7.4-11.9 mm (central), 5.7-10.6 (lateral) and 6.8-11.5 (canine). A visible
+                  crown that short means the lip or the gum is over it, so what is measured is a visible height and not a
+                  crown height, and that is what the row says.
+                </>
+              ) : heights.filter((r) => r.ok).length === 0 ? (
                 <>
                   No height is printed on this frame: the vertical read spans {(() => {
                     const spans = heights.map((r) => r.h.heightMm).filter((v): v is number => v != null);
