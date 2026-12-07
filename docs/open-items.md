@@ -2796,25 +2796,39 @@ period to beat the next-best by a stated margin and refuse the frame when it doe
 and fits the gate philosophy. The first changes what the fit is allowed to do.
 
 
-## Period identifiability: a refusal margin, applied before any frame was looked at
+## Period identifiability: a refusal margin, and a withdrawn first application
 
 Rule, fixed before application and not moved afterwards: the chosen period must beat every distinct alternative by at least
 5 per cent in rms, where distinct means differing by one contact count or by 15 per cent or more in period, whichever is
 looser. If it does not, the frame is refused as unidentifiable and says so.
 
-  frame   pitch  best p0   rms   cycles  best distinct alt p0  alt rms  alt cycles  margin  verdict
-  new1     270    226.6   15.34     5          223.9            15.36       6        1.00    REFUSE: period not identifiable
-  out1     106    114.5    5.70     4          106.0             5.75       5        1.01    REFUSE: period not identifiable
-  p333      86     96.7    8.46     4           51.4             8.63       8        1.02    REFUSE: period not identifiable
-  ob1       34     33.6    4.94     5           33.9             4.94       4        1.00    REFUSE: period not identifiable
-  lab5      70     79.8    7.66     4           69.3             8.08       5        1.05    identified, at the boundary
-  face2     28     31.7    1.08     4           27.8             1.12       5        1.04    REFUSE: period not identifiable
-  face3b   134    121.8    4.58     5          109.7             4.62       6        1.01    REFUSE: period not identifiable
+WITHDRAWN: the first application of this rule (commit f29fd8f) counted cycles as span/p0. That is wrong, because the period
+is a chirp, p(x) = p0 (1 - g|x-mid|/W), so the cycles across the trace are N = integral of dx/p, computed from the phase
+function as (ph[-1] - ph[0]) / (2 pi). The wrong count admitted near-duplicates as if they were one contact count apart - on
+new1 an alternative period 1.2 per cent away was let in because span/p0 rounded differently - so that table compared two
+hypotheses about different numbers of intervals and its margins meant nothing. It is withdrawn as evidence and replaced by
+the table below.
 
-Six of seven frames are refused. The competing period differs by one contact count on every frame, and the rms difference
-between them is 0.4 to 2 per cent - so the trace does not choose between five and six contacts, or between four and five, on
-this data. That is the same ambiguity that produced the branch flips under a 3 to 5 px box shift, now stated as a refusal
-rather than left as an instability.
+Corrected application. Every candidate is evaluated on the same X, the trace span of the frame, so all candidates cover the
+same pixels; they differ only in phase rate. Distinct now means the phase function differs by at least one whole cycle,
+|dN| >= 1. Trace spans: new1 1349 px, out1 530, p333 428, ob1 168, lab5 350, face2 139, face3b 669.
+
+  frame   span  best p0   g     N     rms   alt p0   g     N     rms   dN     margin  verdict
+  new1    1349   226.6  0.00   5.95  15.34   256.3  0.60   8.05  15.40  +2.10   1.004   REFUSE: period not identifiable
+  out1     530   114.5  0.30   5.51   5.70    79.5  0.00   6.67   5.97  +1.15   1.048   REFUSE: period not identifiable
+  p333     428    96.7  0.00   4.42   8.46    51.4  0.15   9.04   8.63  +4.62   1.021   REFUSE: period not identifiable
+  ob1      168    33.6  0.00   5.00   4.94    27.9  0.00   6.02   5.06  +1.02   1.024   REFUSE: period not identifiable
+  lab5     350    79.8  0.10   4.63   7.66    42.0  0.10   8.79   8.12  +4.16   1.060   identified
+  face2    139    31.7  0.55   6.37   1.08    31.7  0.00   4.39   1.10  -1.98   1.017   REFUSE: period not identifiable
+  face3b   669   121.8  0.30   6.53   4.58    88.3  0.00   7.58   4.80  +1.04   1.048   REFUSE: period not identifiable
+
+Six of seven are refused, with margins 1.004 to 1.048 against a required 1.05, and lab5 clears at 1.060. The refusals survive
+the correction; the earlier margins do not.
+
+Two qualifications. The candidate set differs in growth as well as in period - face2's alternative has g 0.00 against the
+best 0.55, new1's has 0.60 against 0.00 - so "one contact count apart" is not a pure count comparison, because g is free in
+every candidate. And the best candidates' N values run 4.4 to 6.5, not a consistent five intervals for a six-tooth row,
+which is the same ambiguity appearing as a number.
 
 A refusal margin is not a tuned threshold. It decides whether the period was IDENTIFIED, not whether a measurement passes;
 it sits before the gate and cannot turn a refusal into a certification. It is kept in its own paragraph, and in its own
@@ -2825,4 +2839,4 @@ there, and the period becomes span/5 with only the growth term free. Every numbe
 assisted and is never reported as autonomous. The research-track fit is not given the count.
 
 Supersession: the earlier face3b and p333 sensitivity figures (63 px and 33 px moves under a 3 px box shift) were measured
-with the defective half-pitch anchor and are superseded by the re-measured table above, taken with the corrected anchor.
+with the defective half-pitch anchor and are superseded by the re-measured sensitivity table above.
