@@ -2063,6 +2063,16 @@ export default function Studio() {
             : null,
           guide: cond,
           tier,
+          // The letter is never stored alone. The claim the page printed is stored with it, plus why the tier was
+          // capped and whether the reading itself was refused, so a saved case cannot be read later as a grade whose
+          // reason was lost. Empty claim means the tier was not capped and nothing was withheld.
+          grade: {
+            tier,
+            claim: gradeLine,
+            capped: !!gradeCap,
+            capReason: gradeCap,
+            readingRefused: readRefused,
+          },
           option: preset,
           edits: { smooth, straighten, balance, enamel, tooth: edits },
         },
