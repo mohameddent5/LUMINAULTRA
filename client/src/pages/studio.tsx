@@ -9,6 +9,7 @@ import { studioContactExport, type ContactExport } from "@/lib/contactExport";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
+import { resolveFromDesign } from "@/lib/resolvedValues";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1867,6 +1868,8 @@ export default function Studio() {
     else if (engine && lesionFlags(engine).length) flags.push(`Possible decay colour cue on ${lesionFlags(engine).length} tooth/teeth: possible, needs clinical exam (colour only, not a diagnosis; ~29% of non-decay dev photos also carry a flag). ${INVESTIGATIONAL.en}`);
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
+      // One resolved object for the whole report: the width column, its reference and the named message all read from it.
+      resolved: resolveFromDesign({ design: d3 ?? { teeth: [] } }),
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
       captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}.${cond && typeof cond.sharpness === "number" && cond.sharpness < 3 ? ` Focus reading is low (${cond.sharpness}); the photo may be soft, and only the edge-energy test passed.` : ""} Overall confidence ${tier}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
       scaleLine: sc, consentRecorded: !!consentAt.current, calibrated: !!d3 && d3.scaleTag === "calibrated", compact,

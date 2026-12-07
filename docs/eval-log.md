@@ -167,3 +167,19 @@ Read this as one frame, not a set: it is the only stored frame whose per-tooth i
 the expected result, because 11 and 21 both pass and the previous rule and the new one agree there. The frames this diff is meant to
 catch are the ones where the band forced the fallback while the centrals verify, and none of them has a recorded identity yet, so
 the diff cannot speak for them. That gap is the honest state of this check, not a pass on the set.
+
+## The PDF reads the resolved object, 7 Dec 2026 18:02 (build ca4a0c0 + this commit)
+
+`client/src/lib/dentistReport.ts` no longer computes its own central mean. Both of its tables (the main "Teeth as traced" table and
+the full-details table) take their column title, their cells and their reference line from one `ResolvedValues` built by
+`resolveFromDesign` at the `studio.tsx` call site:
+
+- the width cell is `widthPctMeasured` (traced millimetres over the reference's denominator), rounded, or the reason it is blank:
+  "not verified", "not found", or "no reference" when the column has no denominator at all;
+- the column title names the reference ("Width vs central" or "Width vs smile width"), and millimetres are printed only when the case
+  is caliper-calibrated;
+- the reference line under the header and again in the footer names the reference, the denominator and how many teeth are in it,
+  which is the `widthDenominatorMm` field.
+
+Not verified this run: the printed layout. The change moves text in two tables, and a PDF has to be rendered and looked at. That is
+part of the f687dfecca extraction, not a claim made here.
