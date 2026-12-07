@@ -13,7 +13,7 @@ if (!url || !expected) {
 }
 // A build made from a dirty tree is not the commit it is stamped with, so the stamp alone would be a lie.
 try {
-  const dirty = execSync("git status --porcelain", { cwd: new URL(".", import.meta.url).pathname + ".." }).toString().trim();
+  const dirty = execSync("git status --porcelain -- . ':(exclude)client/dist-static'", { cwd: new URL(".", import.meta.url).pathname + ".." }).toString().trim();
   if (dirty) {
     console.error("BUILD-STAMP: the working tree has uncommitted changes, so a build stamped with this commit is not this commit - aborting");
     process.exit(4);
