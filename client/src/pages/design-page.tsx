@@ -835,7 +835,7 @@ function FramePanel({
             {Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm on this frame: twice the{" "}
             {DETECT_STEP_PX} px contact grid at this frame&apos;s own scale.
           </p>
-          <div className="mt-2 overflow-x-auto">
+          <div className="mt-2 hidden md:block">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="text-left text-white/50">
@@ -867,17 +867,8 @@ function FramePanel({
                       ) : null}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
-                    <td className="border-b border-white/10 py-1 pr-2 align-top tabular-nums">
-                      {heights[i]?.ok ? (
-                        heights[i].h.heightMm!.toFixed(2)
-                      ) : (
-                        <>
-                          <span className="text-amber-300/90">refused</span>
-                          <span className="block max-w-[11rem] text-[11px] leading-snug text-white/45">
-                            {heights[i]?.why ?? "no vertical read on this tooth"}
-                          </span>
-                        </>
-                      )}
+                    <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
+                      {heights[i]?.ok ? heights[i].h.heightMm!.toFixed(2) : <span className="text-amber-300/90">refused</span>}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 text-[11px] leading-snug text-white/60">
                       {heights[i]?.source ?? "-"}
@@ -908,16 +899,80 @@ function FramePanel({
             </tbody>
           </table>
           </div>
+          {/* A phone gets one block per tooth. A six-column table at 430 px is a squeezed row, and the provenance is
+              the column that collapses first, which is the column this table exists for. */}
+          <div className="mt-2 md:hidden">
+            {best.mm.map((mm, i) => {
+              const lb = lower[i];
+              const margin = marginMm(SIX[i], mm);
+              const h = heights[i];
+              return (
+                <div key={`card-${SIX[i]}-${i}`} className="border-b border-white/10 py-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-medium text-white/80">{toothLabel(i)}</span>
+                    <span className="text-sm tabular-nums">
+                      {unknownIdx.includes(i) ? <span className="text-white/40">unknown</span> : `${mm.toFixed(2)} mm`}
+                      {lb && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+                    </span>
+                  </div>
+                  <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px] leading-snug">
+                    <dt className="text-white/45">Papers</dt>
+                    <dd className="text-right tabular-nums text-white/60">{PROFILE[i].toFixed(2)} mm</dd>
+                    <dt className="text-white/45">Height</dt>
+                    <dd className="text-right tabular-nums">
+                      {h?.ok ? (
+                        <span className="text-white/80">{h.h.heightMm!.toFixed(2)} mm</span>
+                      ) : (
+                        <span className="text-amber-300/90">refused</span>
+                      )}
+                    </dd>
+                    <dt className="text-white/45">Where from</dt>
+                    <dd className="text-right text-white/60">{h?.source ?? "-"}</dd>
+                    <dt className="text-white/45">Paper H</dt>
+                    <dd className="text-right tabular-nums text-white/60">
+                      {h?.paperH != null ? `${h.paperH!.toFixed(2)} mm` : "-"}
+                    </dd>
+                    <dt className="text-white/45">Diff</dt>
+                    <dd className="text-right tabular-nums">
+                      {h?.diff != null ? `${h.diff! > 0 ? "+" : ""}${h.diff!.toFixed(2)} mm` : "-"}
+                    </dd>
+                    <dt className="text-white/45">Margin</dt>
+                    <dd className="text-right tabular-nums">
+                      {unknownIdx.includes(i) ? (
+                        <span className="text-white/40">under the lip</span>
+                      ) : lb || margin === null ? (
+                        <span className="text-white/40">none</span>
+                      ) : (
+                        <span className={Math.abs(margin) < contactUncMm ? "text-white/30" : undefined}>
+                          {`${margin > 0 ? "+" : margin < 0 ? "-" : ""}${Math.abs(margin).toFixed(2)} mm`}
+                        </span>
+                      )}
+                    </dd>
+                  </dl>
+                </div>
+              );
+            })}
+          </div>
           {heights.length ? (
-            <p className="mt-2 text-xs text-white/60">
-              <span className="text-white/80">
-                {heights.filter((r) => r.ok).length} of {heights.length} heights printed.
-              </span>{" "}
-              A height is printed only when the vertical read on this frame is one crown: the enamel band is read from its
-              top to its bottom in each tooth&apos;s own columns, and where that span gives a width/height outside twice
-              the published band the row refuses instead of printing a number that looks possible. Paper H is the height
-              the paper&apos;s width/height implies at the measured width, so it is a paper value printed to compare
-              against, and it is never the measured height.
+            <p className="mt-2 text-xs leading-relaxed text-white/60">
+              {heights.filter((r) => r.ok).length === 0 ? (
+                <>
+                  No height is printed on this frame: the vertical read spans {(() => {
+                    const spans = heights.map((r) => r.h.heightMm).filter((v): v is number => v != null);
+                    return spans.length ? `${Math.min(...spans).toFixed(1)}-${Math.max(...spans).toFixed(1)} mm` : "more than one crown";
+                  })()}{" "}
+                  because a smile frame carries both arches, against a published crown height of 7.4-11.9 mm (central),
+                  5.7-10.6 (lateral) and 6.8-11.5 (canine), so it is not one crown.
+                </>
+              ) : (
+                <>
+                  {heights.filter((r) => r.ok).length} of {heights.length} heights printed; the rest refuse because the
+                  vertical read on them spans more than one crown.
+                </>
+              )}{" "}
+              Where from is the vertical read that was used: that tooth&apos;s own columns, or its partner across the
+              midline. Paper H is the height the paper&apos;s width/height implies at the measured width, printed to
+              compare against and never the measured height.
             </p>
           ) : null}
           {Number.isFinite(contactUncMm) ? (
