@@ -117,3 +117,49 @@ whose reference codes differ, because a ratio against the central average and a 
 quantities wearing the same per cent sign.
 
 Test case required: the fallback firing with one end tooth unverified must print no widths at all and name the reason.
+
+### What the 0.85 to 1.2 band costs now that identity governs the reference (7 Dec 2026 17:45)
+
+First, the thing the band is not: it is not only the proposal anchor. `cAnch` (autoDesign.ts line 188) feeds line 189
+`W = [GOLD[0] * cAnch, GOLD[1] * cAnch, GOLD[2] * cAnch]`, line 190 `cW = W[2]`, and from there the scale (line 200,
+`scaleOf({ ...lines, cw: cW })`), the central height (line 203, `Hc = cW / 0.78`) and every width ratio (lines 403, 569 and 621,
+`widthRel: w / cW`). So today one number is both the denominator and the anchor of the drawn geometry, and a page cannot disagree
+with itself.
+
+After this change the reference is chosen by identity while the geometry keeps the band, so the two can disagree on one page: a
+frame whose central mean falls outside 0.85u to 1.2u while 11 and 21 both verify draws on the smile width and reports against the
+central average. That case now carries `reference_mismatch` rather than passing silently. It is coded, not refused, because the
+numbers on it are each correct and only their denominators differ; if it should be refused instead, that is his call.
+
+The band's two costs, written down as asked:
+
+- **too narrow (fires on a good frame).** The proposal stops following the detected centrals and is laid out from the smile width,
+  so the drawing and the printed percentages come from different denominators (`reference_mismatch`), and every width is labelled
+  not comparable with other photos even though nothing was withheld. Identity does not repair the geometry; it only governs what
+  prints. A frame like this is worse than it was before the change, because it used to draw and report from the same number.
+- **too wide (accepts a wrong central mean).** A wrong central anchors the proposal and every ratio on the page. Identity is not
+  blind to it, because the polygon it compares a trace against is drawn from that same anchor, so an anchor wrong by enough moves
+  the IoU of the teeth it moves, 11 and 21 first and the ladder teeth by ratio. How much a given anchor error moves a given IoU
+  has not been measured, so this is an open item and not a pass.
+
+So the band keeps its vote on the geometry and loses its vote on whether a width prints. No threshold was changed to reach this,
+and the geometry is not governed by identity. If it should be, that is a code change and a re-measure of the frames.
+
+### The renderer surface, corrected again (7 Dec 2026 17:45)
+
+The map written at 5fb15a3 named `client/src/lib/dsdBridge.ts` and `client/src/components/DsdFlow.tsx`. Both are wrong. Grepping
+either file for `widthRel`, `.wh`, `widthBasis` or `pitch` returns nothing: dsdBridge is 83 lines and DsdFlow 258, and neither
+prints a measurement.
+
+What actually prints a width ratio:
+
+| surface | file | what it does |
+|---|---|---|
+| PDF (leaves the building) | `client/src/lib/dentistReport.ts` 83, 92, 182, 189 | picks the centrals itself with `d.traced.filter((t) => t.fdi % 10 === 1)` and prints `Math.round((t.wMm / cw) * 100) + " %"` |
+| dialog table | `client/src/components/RefLinesEditor.tsx` 226 | prints mm, W/H and the "check by eye" flag |
+| canvas chip | `client/src/lib/designDraw.ts` 130 | prints `W/H` |
+| aggregate | `client/src/lib/metricStates.ts` 65 | collects W/H for the state flags |
+
+dentistReport is imported by `client/src/pages/studio.tsx`. It computes the reference on `wMm` (traced millimetres) rather than
+`widthRel`, so wiring it to the resolver needs the reference, not just a swap of one expression. The editor component is not
+touched, per his standing instruction.
