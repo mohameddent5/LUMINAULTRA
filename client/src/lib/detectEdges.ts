@@ -72,7 +72,7 @@ export type Detect = {
   /** what it took for enamel, at quarter resolution, so the page can show its work */
   maskSmall: { w: number; h: number; step: number; data: Uint8Array };
   /** what the read was made of: thresholds and block counts, for checking the read rather than showing it */
-  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[]; endsOutside?: number[] };
+  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[]; endsOutside?: number[]; colOn?: number[] };
 };
 
 function emptyDetect(note: string): Detect {
@@ -803,6 +803,9 @@ function detectCore(
       }
       return n ? sum / n : 0;
     };
+    // Per band column, whether any enamel is in it at all, over the band's rows. Exposed so an interval can be judged as
+    // an interval: a tooth fills its interval with enamel, and an interval running from a lip corner to a tooth does not.
+    const colOn: number[] = Array.from({ length: sw }, (_, x) => (tops[x] >= 0 ? 1 : 0));
     const endsOutside: number[] = all.length
       ? [outsidePink(all[0], -1), outsidePink(all[all.length - 1], 1)]
       : [];
@@ -913,7 +916,7 @@ function detectCore(
       heightPx: crownH,
       note,
       maskSmall: { w: sw, h: sh, step, data: m2 },
-      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded, endsPink, endsRefused, endsH, endsOutside },
+      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded, endsPink, endsRefused, endsH, endsOutside, colOn },
     };
   };
   const readBand = (): Detect | null => {

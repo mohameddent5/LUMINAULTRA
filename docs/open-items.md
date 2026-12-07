@@ -1905,3 +1905,26 @@ the gate (sample, smile3, new1) and all four fail; do not retry them without a n
 What the page does instead, and it is honest rather than a fix: when the fit's outer boundary is the extent edge, the
 headline says the outer two widths are bounded on the outside by where the enamel reading stops, not by a contact the
 fit found. True on the panel frame as well, so it is a statement about the method, not a workaround for one photograph.
+
+## The interval test: measured, and it does not separate either
+
+Fifth shape, and a different one: stop testing the edge and test the interval. Every one of the six intervals must be a
+tooth, and a tooth fills its interval with enamel, so for each interval count the fraction of its band columns that carry
+an enamel run at all (debug.colOn, band rows, 4 px grid). Per frame, the six intervals left to right:
+
+| frame | reading | the six intervals, per cent of columns carrying enamel |
+| sample | contrast | 22, 100, 100, 100, 100, 100 |
+| smile3 | contrast | 100, 100, 100, 100, 100, 100 |
+| new1 | contrast | 15, 100, 100, 100, 100, 100 |
+| hisbig | hue | 22, 100, 100, 100, 100, 100 |
+| new2 | otsu | 100, 100, 100, 100, 100, 100 |
+| retr1, g007p1, g008p1, his2 | - | no arrangement, so no six intervals to measure |
+
+Two things follow, and neither is the test:
+
+- It does not separate the frames. Only the outer-LEFT interval is ever partly enamel, and the panel frame (22 per cent)
+  is worse by this measure than the phone frame (15 per cent). Every other interval, on every frame that renders, is 100
+  per cent.
+- The outer-RIGHT interval on the phone frame is 100 per cent enamel while it sits on the beard. So the enamel mask is
+  reading the beard as enamel, which is the finding that matters: the defect is in the mask, not in where the fit puts
+  its boundaries. That is a different problem from the one the last four tests were aimed at.
