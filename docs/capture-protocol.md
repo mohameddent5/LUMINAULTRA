@@ -86,3 +86,16 @@ The app's own photo check is a capture criterion, not a scoring artefact. A fram
 the frame to pass that check: the `mouthVisibility` signal must pass. On face3b it read 0 of frame width, the app answered
 "mouth is too small in frame - move closer" and the tooth finder returned nothing, so that frame is not exportable and cannot be
 scored against coordinates. Screen for it while shooting, on the device, instead of rejecting the frame afterwards.
+
+## One person, their own mouth
+
+The shooting card the owner follows on the day is `docs/shot-card.md`: one page, five steps, written for a dentist photographing
+his own mouth with no assistant. It covers holding the phone still, what to do about light when there is no polarising filter,
+retraction single-handed, the acceptance check on the device before moving on, and what to do with a frame that fails. A copy of
+that page is placed in the blind pack so nothing has to be assembled on the morning.
+
+The detail behind each step, for whoever runs the set rather than shoots it: fixed distance is the one thing a hand-held phone
+cannot give, so the phone is fixed and the person's position is marked; cross-polarisation needs a filter on the lens turned to
+minimum sheen and a polarising sheet over the light, and without either the frames are shot anyway and labelled unpolarised,
+never pooled with polarised ones; a front camera or a mirror mirrors the frame, which swaps left and right, so such a frame is
+named `-mirror` and kept out of the pooled set.

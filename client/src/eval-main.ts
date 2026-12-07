@@ -292,6 +292,39 @@ let lastCanvas: HTMLCanvasElement | null = null;
   });
 };
 
+/**
+ * One pass over a frame, for the video route: the photo check and the coordinates document from the same run, so a clip is
+ * not refined twice per frame. Same functions as __quality and __contactsExport, in the same order.
+ */
+(globalThis as {
+  __frameReport?: (
+    c: HTMLCanvasElement,
+    opts?: { commit?: string; config?: string },
+  ) => Promise<{ quality: { acceptable: boolean; score: number; reasons: string[]; teeth: number; signals: { id: string; ok: boolean; value: number; unit: string }[] }; doc: unknown } | null>;
+}).__frameReport = async (canvas, opts = {}) => {
+  const g0 = await gradeFrame(canvas);
+  const g = await refineWithSam(g0);
+  const quality = {
+    acceptable: g.quality.acceptable,
+    score: g.quality.score,
+    reasons: g.quality.reasons,
+    teeth: g.engine ? g.engine.teeth.length : 0,
+    signals: g.quality.signals.map((s) => ({ id: s.id, ok: s.ok, value: s.value, unit: s.unit })),
+  };
+  if (!g.engine || !g.region) return { quality, doc: null };
+  const inp = { face: g.analysis.face || null, teeth: g.engine.teeth, region: g.region };
+  const d = autoDesign(inp, canvas, undefined);
+  const doc = d
+    ? await studioContactExport(canvas, d, {
+        commit: opts.commit ?? "unknown",
+        config: opts.config ?? "eval-harness",
+        name: "eval harness (gradeFrame + refineWithSam + autoDesign)",
+        gates: { traceValid: null, overlayChecked: null },
+      })
+    : null;
+  return { quality, doc };
+};
+
 /** Design harness: the raw PROPOSAL polygons drawn on the photo, so the shapes can be looked at, not just measured. */
 (globalThis as { __drawProposal?: () => string | null }).__drawProposal = () => {
   if (!lastInp || !lastCanvas) return null;

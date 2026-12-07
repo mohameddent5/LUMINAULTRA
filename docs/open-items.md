@@ -3229,6 +3229,25 @@ today is the horizontal midpoint between adjacent crown boxes at a single row - 
 contact point. So the old error column was measured against a different target, and it is not comparable with anything measured
 under v1: it is re-labelled, not reused.
 
+### The trace, pre-registered before the re-run (7 Dec 2026, written before the run)
+
+Step one of the plan is housekeeping, and housekeeping means the parameters are written down before the numbers exist. These are
+the values the frozen prototype already carries; writing them here changes nothing except that they can no longer be moved
+without it being visible.
+
+- Search band (the crop): vertically `y0 = yc - 0.55 * crown` to `y1 = yc + 0.75 * crown`, where `crown` is the median traced
+  crown width on that frame and `yc` the median traced crown centre. Horizontally, the span of the traced crown boxes, so the
+  seam runs across the row and no further.
+- Brightness windows at each column: enamel above taken from 7 px to 1 px above the candidate row, the strip below from 2 px to
+  8 px below it, with the same 100-level above-floor and 25-level below-drop as the prototype. These are absolute pixels and that
+  is a known scale weakness, recorded rather than fixed tonight: changing them would be tuning the trace against the frames it
+  is measured on.
+- Gate, pre-registered earlier and unchanged: the trace sits on a ridge when the vertical gradient magnitude at the trace is at
+  least half that column's maximum, and the gradient sign at the trace agrees on at least 90 per cent of columns. A frame is
+  certifiable only when both hold; anything else is refused as unrunnable, not scored.
+- Frames: the seven of the dev table - new1, out1, p333, ob1, lab5, face2, face3b. Sample size is stated with every number.
+- Verdict rule: the values printed by the run are recorded as they come out. No threshold moves after this line.
+
 ### Whose gate the trace-validity gate is (clarified 7 Dec 2026)
 
 The gate is a property of a trace, and only the pipeline produces one. The scorer therefore checks it on documents whose producer

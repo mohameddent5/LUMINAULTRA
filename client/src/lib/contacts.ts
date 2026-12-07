@@ -184,3 +184,86 @@ export function rowContacts(items: OutlineTooth[]): { a: number; b: number; cont
   }
   return out;
 }
+
+
+/* ---- the landmark the product is asked to emit: the incisal embrasure apex (landmark v1, 7 Dec 2026) ---- */
+
+export interface Apex {
+  /** the point where the two incisal edges meet, in photo pixels */
+  x: number;
+  y: number;
+  /** horizontal gap at that row; negative when the two outlines overlap there */
+  gapPx: number;
+  /** rows within 1 px of the closing gap: a narrow band is a sharper embrasure */
+  bandRows: number;
+  /** true when the outlines are already touching at the incisal edge, so there is no open V at all */
+  closed: boolean;
+  /** height of the apex above the incisal edge, as a share of the crown height */
+  heightShare: number;
+}
+
+/**
+ * The incisal embrasure apex, found on the outlines we already trace.
+ *
+ * The V between two crowns opens toward the incisal edge, so the apex is the point where the two outlines first meet walking up
+ * from the edge: the deepest point of the V. That is a different landmark from the row of closest approach over the whole crown,
+ * which can sit at the contact point higher up the tooth, and from the midpoint between two crown boxes.
+ *
+ * A pair whose outlines never meet inside the crown (a diastema, or a tooth that was not traced) has no apex. This returns null
+ * for it: nothing is emitted rather than a point invented at the closest approach.
+ */
+export function incisalEmbrasureApex(a: Pt[], b: Pt[], opts: { closedGapPx?: number; incisalDown?: boolean } = {}): Apex | null {
+  const closedGapPx = opts.closedGapPx ?? 0;
+  const incisalDown = opts.incisalDown ?? true; // upper teeth: the incisal edge is the lower edge, larger y
+  const sa = polySpans(a), sb = polySpans(b);
+  if (!sa.left.length || !sb.left.length) return null;
+  const rows: { y: number; gap: number; mid: number }[] = [];
+  for (let i = 0; i < sa.left.length; i++) {
+    if (sa.right[i] === null || sa.left[i] === null) continue;
+    const y = sa.y0 + i;
+    const j = y - sb.y0;
+    if (j < 0 || j >= sb.left.length || sb.left[j] === null || sb.right[j] === null) continue;
+    const gap = (sb.left[j] as number) - (sa.right[i] as number) - 1;
+    rows.push({ y, gap, mid: ((sa.right[i] as number) + (sb.left[j] as number)) / 2 });
+  }
+  if (rows.length < 3) return null;
+  const ordered = incisalDown ? [...rows].sort((p, q) => q.y - p.y) : [...rows].sort((p, q) => p.y - q.y);
+  const at = ordered.findIndex((r) => r.gap <= closedGapPx);
+  if (at < 0) return null; // they never meet inside the crown: no embrasure to mark
+  const apex = ordered[at];
+  const closed = at === 0 && ordered[0].gap <= closedGapPx;
+  const bandRows = rows.filter((r) => Math.abs(r.gap - apex.gap) <= 1).length;
+  const ys = rows.map((r) => r.y);
+  const yEdge = incisalDown ? Math.max(...ys) : Math.min(...ys);
+  const span = Math.abs(yEdge - (incisalDown ? Math.min(...ys) : Math.max(...ys))) || 1;
+  return { x: apex.mid, y: apex.y, gapPx: apex.gap, bandRows, closed, heightShare: Math.abs(yEdge - apex.y) / span };
+}
+
+/**
+ * Apexes between neighbours in the row, using the same neighbour rule as rowContacts (left to right by centroid, and only when
+ * the vertical ranges overlap). A pair with no apex is returned in `refused` with its reason, so a refusal is visible rather
+ * than showing up as a contact that simply is not there.
+ */
+export function rowApexes(
+  items: OutlineTooth[],
+  opts: { closedGapPx?: number; incisalDown?: boolean } = {},
+): { apexes: { a: number; b: number; apex: Apex }[]; refused: { a: number; b: number; reason: string }[] } {
+  const withC = items
+    .map((t) => {
+      const xs = t.poly.map((p) => p.x), ys = t.poly.map((p) => p.y);
+      return { fdi: t.fdi, poly: t.poly, cx: xs.reduce((s, v) => s + v, 0) / (xs.length || 1), y0: Math.min(...ys), y1: Math.max(...ys) };
+    })
+    .filter((t) => t.poly.length >= 3 && Number.isFinite(t.cx))
+    .sort((p, q) => p.cx - q.cx);
+  const apexes: { a: number; b: number; apex: Apex }[] = [];
+  const refused: { a: number; b: number; reason: string }[] = [];
+  for (let i = 0; i + 1 < withC.length; i++) {
+    const l = withC[i], r = withC[i + 1];
+    const overlap = Math.min(l.y1, r.y1) - Math.max(l.y0, r.y0);
+    if (overlap <= 0.25 * Math.min(l.y1 - l.y0, r.y1 - r.y0)) continue; // not neighbours at all
+    const apex = incisalEmbrasureApex(l.poly, r.poly, opts);
+    if (apex) apexes.push({ a: l.fdi, b: r.fdi, apex });
+    else refused.push({ a: l.fdi, b: r.fdi, reason: "the two outlines never meet inside the crown, so there is no incisal embrasure to mark" });
+  }
+  return { apexes, refused };
+}
