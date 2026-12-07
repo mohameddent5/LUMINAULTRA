@@ -183,3 +183,22 @@ placement.
 
 **Status.** With this amendment the condition has a version that can be met by its own terms. It has not been re-run yet
 on out1 at the time of writing.
+
+### Amendment 4, first run on out1, 2026-12-07T23:22+02:00: two of three checks run, one cannot
+
+Run on build ba55b79, out1, design step.
+- **Check 2, reproducibility: PASS.** Two independent renders of the same state, with a step change and return in
+  between, are byte-identical (same data URL, 675686 bytes). The render is deterministic.
+- **Check 3, named strings: PARTIAL.** Present and correct: the grade claim ("2 of 6 teeth not verified: 22, 23. The grade
+  is capped below usable with care until these are verified."), the width reference line, and the "not verified" wording in
+  the table's cells for 22 and 23. Absent on this step: the refusal line, because the corrections-refused element exists
+  only on the Trace step. The same frame therefore refuses in one step and is silent in another, which is the two-surface
+  divergence already recorded in open-items.md.
+- **Check 1, chip-versus-table in the data layer: CANNOT RUN AS WRITTEN.** No canvas on the design step exposes a chips
+  dataset. The canvases carry only testid, lines and state. Clause 18 assumed an exposure that is not there in this build,
+  so the clause as written cannot be met. Either the chip data is exposed on the canvas that draws the chips, or the clause
+  is rewritten to compare the drawn chip set by another machine-readable route. Not decided here.
+
+Also observed on the design step, same frame: the cant row reads "Incisal plane vs image horizontal: -5 degrees (check)",
+measured, while the Trace step withholds the cant because 22 and 23 are unverified. Two steps, opposite answers on one
+frame, same class as the refusal divergence. Not fixed.
