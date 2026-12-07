@@ -100,3 +100,36 @@ the count gate: resolver and grade line say 7, the per-tooth table says 6, and t
 Two frames, two failure routes on the right side. That says the right side is fragile. It does not say how often, and it is not
 a rate. The double-claim rule stops one route to a wrong number; it does not fix identification. Repairing the finder so the
 lateral gets a contour of its own is the next piece of work, after the two must-haves pass.
+
+## Baselines and statements of fact, recorded so they cannot be re-read as improvements
+
+**The four correct contours on out1 sit 6 to 2 px left of the hand ink, mean -3.8 px.** That is the baseline. It is most
+likely a stroke or boundary convention rather than error, and it is written down so that a later shift of the same size is not
+read as an improvement.
+
+**The placement mechanism is likely, not proven.** "The finder names detections by slot rather than by crown" fits the numbers,
+but nothing yet shows why the lateral got no box of its own on out1. It is on the record as a likely mechanism with that gap
+named, and nothing is tuned to it.
+
+**The click path is a normal-session path by code, and it is not driven end to end.** `setDesignFit` has two callers, both
+buttons in `ProposedDesign.tsx:111-112`, rendered when the layer is not "clean"; the default layer is "clean". So a dentist on
+the Design tab can store a fit in two clicks. My harness never reached the button, so the app's own write is unproven. The
+fixes do not depend on the answer: identity cannot read the fit, the three-fit property test, and the fit keyed to the photo
+hash all stand either way.
+
+**The SVG export is not dead code, and it is not in the report menu.** It is a button on the design step,
+`ProposedDesign.tsx:147`, `data-testid="export-svg"`, "Save outline (SVG)", and it already withholds refused teeth
+(`refusedFdi`). The report menu offers four items and none of them is a vector export. So an artefact-level SVG diff between a
+clean-profile run and a stored-fit run is possible after all, from the design step; my earlier statement that no SVG exists on
+this build was wrong and is corrected here.
+
+**Two surfaces nobody has swept, and one of them can print a number for a refused tooth.** The report menu's "Optional: mm from
+a ruler" takes two tapped marks and a distance in millimetres, which can turn a width into millimetres at the ruler's depth;
+"Save reading data (mouth only)" writes the reading. Both go into the output-level test alongside the 48% sweep, with the ruler
+one checked for a millimetre value on a tooth whose width is refused.
+
+**The midline number, with its basis.** On clinical-sample the midline offset is 4 px, about 3% of a 136 px width and about 2%
+of 183.5 px, so the verdict passes under either denominator and does not flip. The band is about **35% wider than it should
+be**, and that figure rests on an **assumed 0.80 lateral-to-central ratio**; it replaces the earlier 60% because the
+denominator changed, not because the frame changed. The state stays `pass_tolerance_unverified`: it is the honest label even
+though the verdict would not flip.
