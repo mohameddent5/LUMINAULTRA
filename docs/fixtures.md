@@ -20,16 +20,15 @@ place one.
 
 ## clinical-sample.png: the count disagreement
 
-**clinical-sample.png is an annotated export, not a clean capture.** It carries 38,654 saturated yellow pixels (0.177% of the
-frame is yellow+cyan on 134811; this frame measures 38,654 yellow alone), which is the app's own outline colour. Every record
-that cites this frame must label it as annotated. It is not a negative control for the annotated-input guard, and the count
-gate's driven evidence on it is **driven on an annotated frame**, not on a clean photo.
-
-The resolver and the grade line report 7 teeth, the per-tooth table reports 6, and the resolver names a phantom 14. The case
-pins the count gate: the count is computed once, before naming, as one object that the table, the resolver, the grade line and
-the chips all read, and any disagreement between surfaces refuses the case instead of being reconciled. The central boxes are
-181 and 186 px against a 109 px lateral, which most likely span two teeth each, and crown height is "not found" for 11, 21 and
-22, so the dependent values must refuse rather than print around the gap.
+**clinical-sample.png is the annotated-input fixture, not a clean capture and no longer the count-disagreement fixture.** It
+carries 38,654 saturated yellow pixels, the app's own outline colour, against 0 on each of the four clean frames: that makes it
+the guard's best positive control. `image-b073d815.jpg` (out1) is inked too - eight drawn outlines in the full palette, 1,652
+saturated yellow and cyan pixels by the audit's measurement, 2,140 by the app's own detector, the difference being the colour
+definition each uses. Every finding that has been demonstrated on either frame is therefore **observed on inked input**: the
+7-versus-6 count disagreement, the double claim with anchors 44 px apart on one crown, 22 printing 4.1 mm on the wrong crown, and
+the 35% midline band. They stay recorded as bugs in the app; their cause and frequency are unknown because the ink may have
+created them. The two frames that cleared 100 px per central were these two, so the px-per-central distribution has no clean
+evidence and must be re-measured from clean originals when they exist.
 
 ## Frames that are not independent
 
