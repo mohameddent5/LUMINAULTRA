@@ -620,6 +620,13 @@ function FramePanel({
   // The crown table is only shown when the frame really is a crown frame: a partition has to exist. Without one the page
   // keeps the six-tooth refusal path, which still says what it could not read, rather than going silent.
   const crownMode = frame != null && (best == null || inRange < 4) && crownPartition != null;
+  // Structures the frame carries but the table cannot: the ones the frame edge cuts, outside the partition's own span.
+  const crownDropped = (() => {
+    if (!crownPartition || !frame) return 0;
+    const a = crownPartition.boundaries[0];
+    const b = crownPartition.boundaries[crownPartition.boundaries.length - 1];
+    return frame.detect.teeth.filter((t) => t.x1 <= a + 1 || t.x0 >= b - 1).length;
+  })();
   const crownWidest = crownPartition
     ? Math.max(0, ...crownPartition.intervals.filter((iv) => isComplete(iv.x0, iv.x1)).map((iv) => iv.widthPx))
     : 0;
@@ -963,7 +970,7 @@ function FramePanel({
               <span className="text-white/45">
                 {crownScale != null
                   ? `Heights use your ${calMm} mm as the scale, on the widest complete crown.`
-                  : "This frame has no six-tooth fit to take a scale from, so the heights need your caliper width."}
+                  : "The app needs one real measurement from you to turn pixels into millimetres: measure the width of the widest front tooth with a caliper, in millimetres, and type it here."}
               </span>
             </label>
           </div>
@@ -989,6 +996,9 @@ function FramePanel({
               : "No scale on this frame: there is no six-tooth fit to take one from, so enter the central incisor's width in millimetres and the heights print."}{" "}
             {crownRows.some((r) => !r.complete)
               ? "A crown cut by the frame edge has no width on this frame, so only its height is given. "
+              : ""}
+            {crownDropped > 0
+              ? `${crownDropped} further ${crownDropped === 1 ? "structure was" : "structures were"} dropped from this table: the frame edge cuts ${crownDropped === 1 ? "it" : "them"}, so ${crownDropped === 1 ? "its" : "their"} width on this picture is a fragment of ${crownDropped === 1 ? "itself" : "themselves"} and no height is printed from ${crownDropped === 1 ? "it" : "them"}. This frame carries ${crownRows.length + crownDropped} structures, of which ${crownRows.length} ${crownRows.length === 1 ? "is a crown" : "are crowns"} it can measure. `
               : ""}
             Nothing here is compared to the published widths, because a frame that carries fewer than six crowns is not a
             front six and the labels would be positions, not teeth.
