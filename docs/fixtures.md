@@ -5,6 +5,11 @@ all. Each case names the behaviour it pins, so a change that breaks it fails rat
 
 ## out1: refuses 22 and 23
 
+**out1 is the identity fixture only.** It has no whole face in the frame, so it produces no millimetre value at all, withheld or
+otherwise, and it cannot exercise the millimetre rules: on this frame the facial rows read "n/a, no whole face in the frame"
+and the two rows that print millimetres never render. Nobody may later read out1 as having passed an mm check. The mm sweep runs
+on a face frame, and the one that shows the leak is `20261207_134811` (2544x3392).
+
 `image-b073d815.jpg`, 1280x824. The case pins the refusal: 22 and 23 must come back "not verified" in the per-tooth table, on
 the photo chips, and in the grade cap, on a clean profile and with any stored design fit. It is recorded as **refused
 correctly, placement still wrong**, and not as an identification pass: the contour named 22 sits on the canine (its anchor 797

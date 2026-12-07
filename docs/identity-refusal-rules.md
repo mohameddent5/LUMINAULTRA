@@ -148,17 +148,32 @@ these three rules exist:
    stays withheld and is not relabelled. The tag describes the ruler's depth, not the trustworthiness of the tooth it is
    applied to.
 
-Where the exposure is, from a code read at 6a2f3d1 and not yet from a run: exactly two rows print millimetres off a
-ruler-derived scale, "Dental midline vs facial midline" and "Gum show at this smile", and both derive them from the two central
-boxes without consulting the refusal set. On out1 both centrals are verified, so nothing leaks on that frame today; refuse 11
-or 21 and both rows would print millimetres from that tooth's box with a "calibrated" tag and a claimed 5% error. That is a
-read, not a run, and the driven test below is what settles it.
+**Where the exposure is, driven at 202c0a3: one row, not two.** The live control is not a ruler modal. On the report step the
+"Calibrate mm (optional)" details block holds `cal-mm` and `cal-state`, and a caliper width entered there is what puts a scale
+into every later row. `ruler-open` and `save-reading-data` are in `studio.tsx` but are not rendered by the flow, so no route to
+them exists on this build's screen. The test ran on four frames. `out1` (1280x824) and `clinical-sample.png` (1572x735) have no
+whole face, so they mount no millimetre row at all: the facial rows read "n/a, no whole face in the frame" and the millimetre
+rows do not exist. Neither frame can exercise these rules, and out1 cannot carry an mm result of any kind.
+`20261207_161929` (a face frame) mounts eleven rows and prints millimetres on two of them, but nothing on that frame is refused,
+so those numbers are legitimate there. `20261207_134811` (2544x3392) is the frame that shows the leak: after a 9.5 mm caliper
+the per-tooth table reads 12, 21, 22 and 23 "not verified" and the grade line reads "4 of 6 teeth not verified: 12, 21, 22,
+23", while **"Gum show at this smile" prints 1.8 mm with the tag (ok) and the line "calibrated on the entered central
+width"**, built from the top of two central boxes one of which, 21, is not verified. Rules 2 and 3 are both broken on that row.
+The other predicted row does not leak: "Dental midline vs facial midline" is replaced on that frame by `midline-unreliable`,
+"n/a, the row found is not symmetric enough, so no dental midline was placed", so it withholds because it needs a symmetric
+find rather than because it consults the refusal set. On the same frame the cant row and the incisal-edge fit both withhold and
+name the refused teeth, so the refusal travels everywhere except that one row.
 
-## The driven ruler test, which runs before the fix
+## The driven ruler test, as it was run
 
-Set a ruler scale on out1 and on clinical-sample, then read every row that prints millimetres. **A millimetre value anywhere for
-22 or 23 fails the test.** It is output-level, and it runs before the fix so the leak is seen on the artefact rather than argued
-from the code.
+Set a caliper width on a frame that has a whole face, then read every row that prints millimetres. **A millimetre value on a row
+the refusal should have stopped fails the test.** It is output-level, and it runs before the fix so the leak is seen on the
+artefact rather than argued from the code.
+
+The sequence, from the run at 202c0a3 with the served build asserted against the commit before anything was measured: page load
+0.2 s; frame processed 25.7 s on `20261207_134811` (49.0 s on `clinical-sample.png`); trace step 1.4 s; report step 1.2 s;
+caliper entered 1.4 s; back to the trace step 1.8 s; whole run 38.9 s. Every step fits in one command, so the earlier 120 s
+timeout was the harness, not the app.
 
 Two mechanics, because the first attempt at this test produced a false pass: the sweep found no millimetre rows because no rows
 were mounted at all, which reads as "no leak" and is worth nothing.
