@@ -1928,3 +1928,31 @@ Two things follow, and neither is the test:
 - The outer-RIGHT interval on the phone frame is 100 per cent enamel while it sits on the beard. So the enamel mask is
   reading the beard as enamel, which is the finding that matters: the defect is in the mask, not in where the fit puts
   its boundaries. That is a different problem from the one the last four tests were aimed at.
+
+## The texture test: measured, and the beard has the teeth's texture
+
+Sixth shape: brightness cannot separate beard from enamel, so try texture - enamel is smooth over several pixels, beard
+hair and shirt weave are not. Measured as the median local gradient per column (|dL/dx| + |dL/dy| at 1 px, luma), taken
+over the band's own rows, then the median over each interval's columns. Intervals and band rows from the page's own
+pipeline; the pixel read from a node decode of the same file, which is a different JPEG decode from Chrome's, so treat
+these as frame-level numbers and not as page numbers.
+
+new1, band rows 168-3156 (the band covers the whole 3392 px height), intervals 336-630-882-1150-1478-1746-2064:
+
+| rows | i1 | i2 | i3 | i4 | i5 | i6 |
+| whole band | 8.0 | 7.3 | 7.3 | 7.0 | 7.3 | 8.0 |
+| upper third | 10.0 | 7.2 | 6.0 | 5.0 | 6.0 | 8.0 |
+| middle third | 6.0 | 5.4 | 5.2 | 6.0 | 6.0 | 7.0 |
+| lower third | 8.0 | 11.0 | 14.7 | 15.0 | 13.0 | 10.0 |
+
+sample, band rows 100-696, intervals 156-350-526-750-974-1138-1340: whole band 3.3, 4.0, 5.1, 4.2, 3.7, 3.8; upper
+third 3.4, 4.3, 6.0, 4.3, 3.6, 3.1; lower third 3.1, 4.6, 6.8, 6.9, 3.8, 4.2.
+
+It does not separate. The beard interval is never several times the enamel intervals: on the whole band they are all 7-8,
+and in the upper third the outer intervals are 8-10 against 5-7 for the inner four, about 1.5 times, while on the panel
+frame the same comparison runs the other way (the central interval is the highest). The frame levels differ too - new1 at
+5-15, the panel at 3-7 - so no threshold transfers between frames either.
+
+What that says about the frame: at this resolution the beard hair against shadow has the same local texture as enamel, and
+the band's rows span the whole picture so every column mixes teeth, beard and shirt. A texture test would need the band
+to be the crowns' rows first, which is the same ordering problem in another form.
