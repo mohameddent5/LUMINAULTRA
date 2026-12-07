@@ -68,7 +68,7 @@ export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; trace
     orphanRows,
     disagree: parts.length > 0,
     reason: parts.length
-      ? `This case does not agree on its own tooth count: ${parts.join("; ")}. Nothing is measured or named until the count agrees.`
+      ? `This case does not agree on its own tooth count: ${parts.join("; ")}. Nothing is measured or named until the count agrees`
       : "",
   };
 }
