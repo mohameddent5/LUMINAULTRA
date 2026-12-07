@@ -2696,3 +2696,36 @@ measuring the lip; ob1's 9.57 is exactly that. The count therefore rests on four
 correct, plus three where it was not, and those three are counted as unrunnable rather than as refusals. A trace-validity
 gate is proposed and awaiting a ruling: strip above the trace enamel-bright, strip below at least 25 levels darker, runnable
 only if that holds on at least 90 per cent of columns. It is not applied in this table.
+
+
+## The two pre-registered gates applied, error in pixels and per cent
+
+Trace validity (pre-registered, not tuned): strip above the trace enamel-bright (V >= 120) and strip below at least 25 levels
+darker, runnable only if that holds on 90 per cent of columns. Minimum eligible pitch 50 px, derived rather than picked: the
+localisation target is 6 per cent of pitch, a target below about 3 px is below annotation precision, so 6 per cent of pitch
+must be at least 3 px. Errors are reported in pixels and in per cent of pitch, and every frame's pitch is printed whether or
+not it is eligible, so the exclusion is visible.
+
+  frame   pitch  trace valid  SNR   adequacy  n  err px                    err % pitch              verdict
+  new1     270       0.01     2.14    FAIL     5  123, 110, 144, 109, 54    45, 41, 53, 40, 20      refuse: trace not on the edge; adequacy; SNR
+  out1     106       0.97     3.39    FAIL     5  47, 46, 59, 50, 29        45, 43, 56, 47, 28      refuse: adequacy fails at half width
+  p333      86       0.39     2.09    FAIL     5  32, 2, 62, 3, 37          38, 2, 72, 3, 43        refuse: trace not on the edge; adequacy; SNR
+  ob1       34       0.00     9.57    pass     4  9, 10, 27, 65             26, 31, 81, 193         refuse: pitch below 50 px; trace not on the edge; 4 contacts
+  lab5      70       0.16     2.88    FAIL     4  59, 13, 60, 13            85, 18, 86, 18          refuse: trace not on the edge; adequacy; margin band; 4 contacts
+  face2     28       0.92     1.61    FAIL     5  50, 28, 0, 28, 50         179, 101, 0, 101, 179   refuse: pitch below 50 px; adequacy; SNR
+  face3b   134       0.97     1.42    FAIL     5  64, 41, 84, 40, 8         48, 30, 63, 30, 6       refuse: adequacy fails at half width
+
+SINGLE-SIGNAL 0 of 7. TWO-SIGNAL 0 of 7. Runnable under both new gates: out1 and face3b only. Four frames are refused as
+unrunnable on the trace, two of those also on pitch.
+
+Two things the table shows that the count alone did not. ob1's 193 per cent is 65 px at a 34 px pitch, and its trace validity
+is 0.00, so it is not an annotation wobble - the trace is on the lip and the contact is measured off it. And the validity gate
+as pre-registered rejects lab5 at 0.16 although its seam does sit on the incisal edge: on a lower arch the tissue below the
+edge is lip, not dark space, so "at least 25 levels darker below" is false for a correct trace. That is a false-negative
+mode of the rule, recorded here and not tuned away, because the rule was pre-registered and Main ruled it may not be tuned
+afterwards. It means the gate is not yet a usable instrument on lower-arch frames; it is counted as refusing them.
+
+Central four contacts: a six-anterior row yields five contacts, so a central-four subset does not exist on any of these
+frames. The inner three (all but the outermost on each side) are reported per frame above and are still 40 to 63 per cent of
+pitch on out1 and face3b, so restricting scope to the inner contacts does not rescue them: the error is not only at the
+outermost contact.
