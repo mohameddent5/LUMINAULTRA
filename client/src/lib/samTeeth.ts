@@ -395,6 +395,11 @@ export async function samTeeth(
   }
   perfLog(`grid decode ${((performance.now() - tEnc0) / 1000).toFixed(1)} s after the encoder started, ${cands.length} candidates, ${decCalls} decoder calls`);
   console.info(`[sam] decode done at ${Math.round(performance.now() - t0)} ms, ${cands.length} candidates`);
+  // The backstop: refuse with the count named rather than let a runaway pass take the page down. See MAX_CANDIDATES.
+  if (cands.length > MAX_CANDIDATES) {
+    perfLog(`pass ${sw}x${sh}: refused, ${cands.length} candidates exceeds the limit of ${MAX_CANDIDATES}`);
+    return null;
+  }
   // drop duplicates
   cands.sort((a, b) => b.iou - a.iou);
   const keep: Cand[] = [];
@@ -956,6 +961,20 @@ function autoToothRoi(canvas: Cvs): SamBox | null {
  * samTeeth with fallbacks for a refused frame: (1) retry at 0.8x and 1.25x (the finder is size-sensitive),
  * (2) with no face ROI, retry inside an automatic tooth-colour ROI, at those scales too.
  */
+/**
+ * BACKSTOP ON THE CANDIDATE COUNT, chosen and stated, not derived.
+ *
+ * Candidate counts measured on the frames in hand, from the app's own decode line: clinical-sample.png 35 then 15, image-f0805b96
+ * 27, image-27fdc893 95, image-3b8772ff 82 then 80. The highest on a frame that completes is 95, so the bound is set at 150: a
+ * frame in hand would have to grow by more than half again to reach it.
+ *
+ * WHAT IT DOES NOT DO, stated here so nobody reads it as the crash fix: image-3b8772ff dies at 80 to 82 candidates, below this
+ * bound, so this does not address that crash. It is a guard against unbounded candidate growth - a renderer that dies gives the
+ * dentist nothing, a refusal that names the cause tells them what to fix - and the crash needs its own fix in the second-pass
+ * path (whether the first pass's masks are released, and whether a second pass should be skipped when the first is large).
+ */
+export const MAX_CANDIDATES = 150;
+
 export function perfLog(s: string): void { const g = globalThis as { __samPerf?: string[] }; (g.__samPerf ||= []).push(s); }
 export function getPerf(): string[] { return (globalThis as { __samPerf?: string[] }).__samPerf || []; }
 
