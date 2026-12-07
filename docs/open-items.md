@@ -2302,3 +2302,41 @@ outline and arm 2 puts it 1 px right.
 His own canines read narrow against the published ratios (0.61 and 0.50 of a central, against 0.58 expected from
 0.72 x 0.80), so a pipeline that also reads them narrow is agreeing with the annotation, not failing.
 
+## Central pair from the page's candidate intervals, and the arch height measured (2026-12-07)
+
+Two rules for picking the central pair out of the page's 12 to 15 candidate intervals (script/anchor-chain2.mjs), scored
+on five frames where the true pair is known (new1 and image-b073d815 from annotations, the three marked phone frames from
+his stroke centres):
+
+| frame | truth d / mid | RULE A widest adjacent pair | RULE B midline first | best adjacent pair that exists at all |
+| --- | --- | --- | --- | --- |
+| new1 | 294.5 / 1220.8 | 336-614 and 630-882, d 281 (-4.6 per cent), mid 615.5 (-605 px) | 1238-1342 and 1342-1386, d 74 (-74.9), mid 1327 (+106) | 1150-1238 and 1238-1342, d 96 (-67.4), mid 1242 (+21) |
+| image-b073d815 | 115.5 / 577.8 | 713-760 and 760-806, d 46.5 (-59.7), mid 759.8 (+182) | 339-366 and 366-428, d 44.5 (-61.5), mid 374.8 (-203) | 543-576 and 576-647, d 52 (-55), mid 585.5 (+8) |
+| image-0a130fe9 | 127.9 / 532.4 | 222-290 and 290-366, d 72 (-43.7), mid 292 (-240) | 96-222 and 222-290, d 97 (-24.2), mid 207.5 (-325) | 470-534 and 558-590, d 72 (-43.7), mid 538 (+5.6) |
+| image-e4b937c3 | 117.9 / 456.0 | 116-230 and 230-310, d 97 (-17.7), mid 221.5 (-234) | 466-514 and 514-534, d 34 (-71.2), mid 507 (+51) | 426-466 and 466-514, d 44 (-62.7), mid 468 (+12) |
+| image-1becae63 | 107.6 / 462.6 | 96-250 and 262-370, d 143 (+32.9), mid 244.5 (-218) | 554-614 and 614-622, d 34 (-68.4), mid 601 (+138) | 370-450 and 450-514, d 72 (-33.1), mid 446 (-16.6) |
+
+Both rules pick the right pair on 0 of 5 frames. The last column is why: even the adjacent pair of candidate intervals that
+lands closest to the truth is 33 to 67 per cent wrong in intercentral distance on every frame. The page's intervals are
+not the crowns: on image-b073d815 none of the 14 intervals is within 20 per cent of a true central's width, and on
+image-0a130fe9 the best pair straddles the true midline to within 6 px while each interval is about half a crown wide,
+so the page is splitting crowns down the middle there. On new1 its contacts sit 20 to 118 px from the annotated contacts.
+A rule over these intervals cannot recover the central pair; the product needs its own detector for it.
+
+The arch height is recoverable without his template. Six enamel anchors, one per predicted column, read from the page's
+own quarter-resolution enamel mask, then a robust quadratic through them with outlier rejection. On new1 the anchors are
+1368, 1422, 1422, 1404, 1356, 1298 px and the fit 1375, 1409, 1427, 1407, 1356, 1297; no point was rejected (residuals
+13 px or less), and the fit's contribution is the arch rise the flat arm did not have: with the published ratios and this
+fitted height the seven boundaries are 550, 699, 925, 1216, 1514, 1716, 1862, errors +32, +2, -4, -2, -4, -7, -6, mean
+absolute 8.1 px (0.22 mm). That is the same 8.1 px the arm using his template's arch height gave, with no template in the
+chain.
+
+On image-b073d815, the same chain: widths 60, 88, 115, 108, 65, 38 px against his outlines' 74, 98, 122, 119, 79, 60, and
+mask centres 333, 411, 520, 636, 730, 841 against his 328, 412, 520, 635.5, 728.5, 792. The four middle teeth are within
+1.5 px of his centres and 7 to 14 px narrow; both canines are the failure, the left 14 px narrow and the right 22 px
+narrow and 49 px right of his outline.
+
+Pen: no correction was applied. Against his outlines the four middle teeth read 7 to 14 px narrow, and his pen is a
+median 3.2 px wide (2.5 to 4.9), so on those teeth the model is within a few px of his crowns. The canines' 14 and 22 px
+are not explained by the pen.
+
