@@ -2642,3 +2642,35 @@ document: it needs no mask, no segmenter and no chirp, only contact positions.
 
 A caution recorded with it: constant pitch (growth 0.00) was the model's preferred fit on all three frames, which with
 four intervals and pixel noise is the absence of a curvature finding, not evidence that the pitch is constant.
+
+
+## Four attempts at a second signal, and the count under the pre-registered rule
+
+The architecture wants two signals that fail differently, and nothing prints unless two agree. Four candidates were tried
+against the same pre-registered rule (pixel noise, window 0.25 of the local pitch, adequacy one-sided at half the window,
+SNR threshold 2.65 derived from 6 per cent of pitch, certify needs a 1.2x margin):
+
+  signal                        new1   p333   out1   note
+  grey level in the strip       1.45   0.73   1.61   enamel appearance varies 5 to 6 levels against a 7 to 9 level signature
+  sub-pixel resampling           -      -      -     does not reduce the scatter (ratios 1.15, 0.96, 0.90), so not sampling
+  colour, red minus green       2.53   1.38   1.15   real amplitude (11 units on out1) swamped by 9.6 of noise
+  wedge width (dark run)        1.33   0.74   0.33   geometric extent, but the run length is noisy
+
+Every failure is in the noise term, not the amplitude. Specular highlight and translucency move the enamel's chroma as well
+as its luminance, so the remedy is illumination that does not produce specular variation, which makes it a capture-standard
+requirement and not a measurement problem. Until that exists the architecture is SINGLE SIGNAL, and the second signal is a
+stated intention rather than a present safeguard.
+
+The count, five of the seven frames that have drawn teeth (two failed in the trace stage and are counted neither way):
+
+  frame   pitch  height SNR  adequacy  contacts  error vs drawn (% of pitch)  verdict
+  new1     270     3.59      pass        4      28 53 54 19                  refuse: only 4 contacts inside the row
+  p333      86     3.76      pass        4      39 72 37 16                  refuse: only 4 contacts inside the row
+  ob1       34     5.57      pass        4      29 31 84 199                 refuse: only 4 contacts inside the row
+  out1     106     1.67      FAIL        5      40 37 56 37 23               refuse: adequacy and SNR
+  face3b   134     1.95      FAIL        5      45 27 63 27 8                refuse: adequacy and SNR
+
+SINGLE-SIGNAL COUNT 0 of 5. TWO-SIGNAL COUNT 0 of 5, reason "second signal has no vote on any frame". Three frames pass the
+signal test outright and are refused for field of view - the drawn extent covers about four intervals, so the outermost
+contacts fall outside it, which a wider crop would fix and which is a third distinct refusal reason. The accuracy column is
+the honest headline: 16 to 72 per cent of a pitch, worst at the outer contacts.
