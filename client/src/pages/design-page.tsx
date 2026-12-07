@@ -264,6 +264,9 @@ function FramePanel({
   const [copied, setCopied] = useState(false);
   // The user's own scale, in millimetres, when the frame cannot supply one: the caliper width of the central incisor.
   const [calTxt, setCalTxt] = useState("");
+  // Which crown the caliper width belongs to, by position in the crown partition. The scale is that crown's width in
+  // millimetres over its own pixels, so a merged pair anywhere else on the frame cannot move it. Null until he picks.
+  const [calTooth, setCalTooth] = useState<number | null>(null);
   const setField = useRef<HTMLInputElement | null>(null);
   // one source for the two panels: the protocol panel reads the same frame and the same worker reply
   useEffect(() => {
@@ -441,18 +444,30 @@ function FramePanel({
   // which no projection does. A frame with five crowns fails the second (9.50 lateral against a 7.66 central), and then
   // its widths refuse too: a plausible-looking row of six labels is worse than no row.
   const widthPxOf = best ? best.boundaries.slice(1).map((b, i) => b - best.boundaries[i]) : [];
+  // The same merge guard on the assumed-average path: the six-tooth row's widths come from the table's proportions
+  // rather than a caliper, so a merged interval there divides an assumed average across two teeth just as silently.
+  const rowMerged = (() => {
+    if (!best || best.mm.length < 2) return false;
+    const ws = [...best.mm].sort((x, y) => y - x);
+    return ws[0] > ws[1] * 1.35;
+  })();
   const verdict = widthVerdict(search.reply);
   const lateralWiderThanCentral = verdict.lateralWider;
-  const widthsUntrusted = verdict.untrusted;
+  const widthsUntrusted = verdict.untrusted || rowMerged;
   const widestPx = widthPxOf.length ? Math.max(...widthPxOf) : NaN;
   // A width in millimetres is the interval in pixels times the scale, and neither the fit nor a tooth's identity enters
   // that multiplication. So with the caliper set, the widths print even when the six-tooth fit is refused, and only the
   // comparison to published values is withheld: same two gates as the heights, one column over.
-  const widthRowsPrint = widthsUntrusted && calOk && Number.isFinite(widestPx) && widestPx > 0;
+  // The caliper is bound to a NAMED tooth, not to the widest interval: the widest interval is the caliper by
+  // construction, so it can never be wrong and every other width inherits its error. Position 3 is the default because
+  // on a front six that is a central incisor, which is the tooth a clinician measures.
+  const calPickSix = calTooth != null && calTooth >= 0 && calTooth < widthPxOf.length ? calTooth : widthPxOf.length >= 3 ? 2 : null;
+  const calToothPx = calPickSix != null ? widthPxOf[calPickSix] : NaN;
+  const widthRowsPrint = widthsUntrusted && calOk && Number.isFinite(calToothPx) && calToothPx > 0;
   // The scale: the user's caliper width first, because it is a measurement they made; the six-tooth fit only when it
   // identified six teeth. With neither there is no scale, and the row says exactly that.
-  const mmPerPx = calOk && Number.isFinite(widestPx) && widestPx > 0
-    ? calMm / widestPx
+  const mmPerPx = calOk && Number.isFinite(calToothPx) && calToothPx > 0
+    ? calMm / calToothPx
     : !widthsUntrusted && best
       ? 1 / best.k
       : null;
@@ -461,7 +476,7 @@ function FramePanel({
   // margins are residuals of that fit, not validation of the measurement. Only a caliper width, measured by a person on
   // the tooth, is an outside scale. The page must never read the six-tooth route's margins as agreement with the papers.
   const scaleSource = calOk && mmPerPx != null
-    ? `scale from your caliper width (${calMm} mm, on the widest measured tooth)`
+    ? `scale from your caliper width (${calMm} mm, on position ${(calPickSix ?? 0) + 1})`
     : mmPerPx != null
       ? "scale from the six-tooth fit"
       : null;
@@ -624,7 +639,17 @@ function FramePanel({
     !bandEnds.some((e) => Math.abs(e - x0) < 1 || Math.abs(e - x1) < 1);
   // The crown table is only shown when the frame really is a crown frame: a partition has to exist. Without one the page
   // keeps the six-tooth refusal path, which still says what it could not read, rather than going silent.
-  const crownMode = frame != null && (best == null || inRange < 4) && crownPartition != null;
+  // A partition that calls one interval much wider than the next has merged two teeth: the split rule elsewhere on the
+  // frame treats 1.35 of a neighbour as two teeth in one block, so the same ratio is what makes a partition unusable.
+  // A merged interval is not just a wrong row - it is a wrong SCALE, and the scale is what every other width inherits.
+  const crownMergeGuard = (() => {
+    if (!crownPartition) return false;
+    const ws = crownPartition.intervals.map((iv) => iv.widthPx).sort((x, y) => y - x);
+    return ws.length >= 2 && ws[0] > ws[1] * 1.35;
+  })();
+  const crownShown = crownMergeGuard ? null : crownPartition;
+
+  const crownMode = frame != null && (best == null || inRange < 4) && crownShown != null;
   // Structures the frame carries but the table cannot: the ones the frame edge cuts, outside the partition's own span.
   const crownDropped = (() => {
     if (!crownPartition || !frame) return 0;
@@ -635,9 +660,22 @@ function FramePanel({
   const crownWidest = crownPartition
     ? Math.max(0, ...crownPartition.intervals.filter((iv) => isComplete(iv.x0, iv.x1)).map((iv) => iv.widthPx))
     : 0;
-  const crownScale = crownPartition && calOk && crownWidest > 0 ? calMm / crownWidest : null;
-  const crownRows = crownPartition
-    ? crownPartition.intervals.map((iv, i) => ({
+  // Default to the third position, which on a partition of five or six is a central incisor - the tooth a clinician
+  // measures. He can move it with the picker; without a default the page would print nothing until he found the picker,
+  // and a page that prints nothing is not a measurement either.
+  const calPick =
+    crownShown && calTooth != null && calTooth >= 0 && calTooth < crownShown.intervals.length
+      ? calTooth
+      : crownShown && crownShown.intervals.length >= 3
+        ? 2
+        : null;
+  const calToothIv = calPick != null && crownShown ? crownShown.intervals[calPick] : null;
+  const crownScale =
+    calToothIv && calOk && isComplete(calToothIv.x0, calToothIv.x1) && calToothIv.widthPx > 0
+      ? calMm / calToothIv.widthPx
+      : null;
+  const crownRows = crownShown
+    ? crownShown.intervals.map((iv, i) => ({
         // Left to right, no side: a frame that carries two crowns has no midline to name a side from.
         label: `position ${i + 1}`,
         complete: isComplete(iv.x0, iv.x1),
@@ -974,9 +1012,28 @@ function FramePanel({
               />
               <span className="text-white/45">
                 {crownScale != null
-                  ? `Heights use your ${calMm} mm as the scale, on the widest complete crown.`
-                  : "The app needs one real measurement from you to turn pixels into millimetres: measure the width of the widest front tooth with a caliper, in millimetres, and type it here."}
+                  ? `Widths and heights use your ${calMm} mm as the scale, on position ${(calPick ?? 0) + 1}${calTooth == null ? " (the default: a central incisor - change it below if you measured a different tooth)" : ""}.`
+                  : "The app needs one real measurement from you to turn pixels into millimetres: measure one front tooth's width with a caliper and type it here, then pick which crown you measured."}
               </span>
+              {calOk && crownShown ? (
+                <span className="flex flex-wrap items-center gap-1">
+                  <span className="text-white/45">I measured</span>
+                  {crownShown.intervals.map((iv, i) => (
+                    <button
+                      key={`cal-${i}`}
+                      type="button"
+                      onClick={() => setCalTooth(i)}
+                      disabled={!isComplete(iv.x0, iv.x1)}
+                      className={
+                        "rounded px-1.5 py-0.5 text-xs " +
+                        (calTooth === i ? "bg-white/25 text-white" : "bg-white/10 text-white/70")
+                      }
+                    >
+                      position {i + 1}
+                    </button>
+                  ))}
+                </span>
+              ) : null}
             </label>
           </div>
           <div className="mt-2 divide-y divide-white/10">
