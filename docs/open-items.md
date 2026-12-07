@@ -1789,3 +1789,17 @@ So the existing weights are not a crown segmenter and cannot be made into one by
 sextant is about 6,000 px, roughly a quarter of the frame, and the network puts one label over all of it. The route to
 segmented crowns is a model trained or adapted on real photographs, not this graph. That is the decision this
 measurement was for.
+
+## A frame-level limit that is not a search failure: the retracted panel
+
+`/downloads/image-6a3328bb.jpg` (1280x1024) offers nine candidate contacts through the current generator and produces
+80 arrangements, none of them structurally valid. Read as a failure of the search, that invites loosening a threshold,
+which is the wrong fix. The honest reading is geometric: every one of the 36 seven-column combinations died on the scale
+bounds - `kBounds` and the 6.5 mm floor - before any structural rule ran, so the columns this frame offers cannot make a
+48 mm front six at any scale the frame allows. Two consequences worth keeping:
+
+- The seven columns the frame gave an hour earlier (276, 386, 498, 662, 826, 934, 1040) included a column the spacing
+  floor removed at 108 px against a floor of 108 px - a rounding-level call, not a clinical one. It is back as separate
+  candidates now that the floor is applied three ways and the union is offered.
+- Do not read "no valid arrangement" as "the photograph is wrong". On this frame the columns and the scale disagree,
+  and neither a smaller threshold nor a wider band changes that.
