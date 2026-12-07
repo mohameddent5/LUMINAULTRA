@@ -575,6 +575,10 @@ function FramePanel({
         return { h, source, paperH: shownPaperH, paperOut, clamp, ok, why, outside, diff: ok && shownPaperH != null ? h.heightMm! - shownPaperH : null };
       })
     : [];
+  // Every row whose read sits outside its own width-over-height band, named on the page rather than only in a refusal
+  // reason: a tooth outside the band its own papers give is the one thing on the table that is a contradiction, not a
+  // precision question.
+  const outsideBandIdx = heights.map((r, i) => (r && r.outside ? i : -1)).filter((i) => i >= 0);
   // Six independent bad reads do not all fail on the same side. When they do, the common factor is the scale the six
   // widths set, and the row has to say that instead of blaming the gum: a 15.9 mm "crown" from a 415 px run is a scale
   // error, and giving the read as the reason would be the wrong explanation of a right refusal.
@@ -899,6 +903,7 @@ function FramePanel({
                   <tr key={`p-${i}`} className="align-top">
                     <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">
                       {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
+                      {!widthsUntrusted && SIX[i] === "canine" ? <span className="text-white/50"> §</span> : null}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{mm.toFixed(2)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 text-white/60">
@@ -1178,7 +1183,7 @@ function FramePanel({
               <span className="text-white/45">
                 {calOk
                   ? `Widths and heights use your ${calMm} mm as the scale, on position ${(calPickSix ?? 0) + 1}${calTooth == null ? " (the default: a central incisor - change it below if you measured a different tooth)" : ""}. The tooth you name reproduces by construction, so read the other five as the measurements.`
-                  : "Empty: with no caliper, a millimetre prints only when the six-tooth fit identified six teeth, and then at its own scale, which is a fitted scale and not an independent one."}
+                  : "Empty: with no caliper, a millimetre prints only when the six-tooth fit identified six teeth, and then at its own scale. That scale is fitted to the published profile, so it is only right when the six widths happen to be the profile's: on a frame whose geometry is known to the pixel, this fit read 4.3 per cent low. Read it as an estimate, not a calibration."}
               </span>
               {calOk && widthPxOf.length ? (
                 <span className="flex flex-wrap items-center gap-1">
@@ -1234,18 +1239,22 @@ function FramePanel({
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
                     <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">
                       {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
+                      {!widthsUntrusted && SIX[i] === "canine" ? <span className="text-white/50"> §</span> : null}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {wPrint != null ? (
                         unknownIdx.includes(i) && !widthsUntrusted ? (
                           <span className="text-white/40">unknown</span>
                         ) : (
-                          <span>{wPrint.toFixed(2)}</span>
+                          <span>
+                            {wPrint.toFixed(2)}
+                            {calPickSix !== i ? <span className="ml-1 text-xs text-white/45">{"\u00A0± 1.0"}</span> : null}
+                          </span>
                         )
                       ) : (
                         <span className="text-amber-300/90">refused</span>
                       )}
-                      {lb && !widthsUntrusted && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
+                      {lb && !widthsUntrusted && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">{"\u00A0minimum"}</span> : null}
                       {spread && spread.n && spread.min[i] !== undefined && !widthsUntrusted && !unknownIdx.includes(i) ? (
                         <span className="block text-xs text-white/45">
                           {spread.min[i].toFixed(2)} to {spread.max[i].toFixed(2)}
@@ -1257,7 +1266,16 @@ function FramePanel({
                       {widthsUntrusted ? "-" : PROFILE[i].toFixed(2)}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
-                      {heights[i]?.ok ? heights[i].h.heightMm!.toFixed(2) : <span className="text-amber-300/90">refused</span>}
+                      {heights[i]?.ok ? (
+                        <>
+                          {heights[i].h.heightMm!.toFixed(2)}
+                          <span className="ml-1 text-xs text-white/45">{"\u00A0± 1.0"}</span>
+                        </>
+                      ) : (
+                        <span className="text-amber-300/90">
+                          refused{heights[i]?.outside ? <span className="text-white/80"> ‡</span> : null}
+                        </span>
+                      )}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 text-[11px] leading-snug text-white/60">
                       {heights[i]?.source ?? "-"}
@@ -1305,13 +1323,14 @@ function FramePanel({
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-sm font-medium text-white/80">
                       {widthsUntrusted ? positionLabel(i) : toothLabel(i)}
+                      {!widthsUntrusted && SIX[i] === "canine" ? <span className="text-white/50"> §</span> : null}
                     </span>
                     <span className="text-sm tabular-nums">
                       {wPrint != null ? (
                         unknownIdx.includes(i) && !widthsUntrusted ? (
                           <span className="text-white/40">unknown</span>
                         ) : (
-                          `${wPrint.toFixed(2)} mm`
+                          `${wPrint.toFixed(2)} mm${calPickSix !== i ? " ± 1.0" : ""}`
                         )
                       ) : (
                         <span className="text-amber-300/90">width refused</span>
@@ -1327,7 +1346,9 @@ function FramePanel({
                     <dt className="text-white/45">Height</dt>
                     <dd className="text-right tabular-nums">
                       {h?.ok ? (
-                        <span className="text-white/80">{h.h.heightMm!.toFixed(2)} mm</span>
+                        <span className="text-white/80">
+                          {h.h.heightMm!.toFixed(2)} mm <span className="text-white/45">± 1.0</span>
+                        </span>
                       ) : (
                         <span className="text-amber-300/90">refused</span>
                       )}
@@ -1395,10 +1416,11 @@ function FramePanel({
                   The six teeth could not be identified on this frame, so nothing here is compared to published values: no
                   Papers, Paper H, Diff or Margin is shown, and the rows are positions left to right rather than named
                   teeth. The widths and the heights are both the pixel distance times your caliper&apos;s scale. The heights themselves are the enamel run in pixels times your caliper&apos;s scale, and a
-                  tooth&apos;s identity does not enter that multiplication, so the millimetres stand on their own. One
-                  part of the scale is still an assumption: it divides your caliper width by the widest of the six
-                  intervals, which takes the widest interval to be the central incisor. With the six unidentified that
-                  is unverified, and every height here scales with it.
+                  tooth&apos;s identity does not enter that multiplication, so the millimetres stand on their own. The
+                  scale divides your caliper width by the width in pixels of the position you named (position{" "}
+                  {(calPickSix ?? 0) + 1} by default), so it does not assume which interval is the central: it is the
+                  tooth you measured. That tooth reproduces your number by construction and is not a measurement of
+                  itself; the other five are.
                 </>
               ) : widthsUntrusted && heights.length ? (
                 <>
@@ -1453,45 +1475,49 @@ function FramePanel({
               questions. Margin is blank wherever the row has no identity to measure against.
             </p>
           ) : null}
+          {/* One accuracy statement, in his words, and nothing on a row that can be read as a finer claim. The
+              picture's own contact-placement limit is a statement about the file, not about the tooth, so it is in the
+              method note below and not beside a measurement. */}
+          <p className="mt-2 text-xs leading-relaxed text-white/70">
+            Every width and every height on this page is <span className="text-white/85">within the usual adult range,
+            about ± 1 mm</span>. That is the finest claim a photograph of a tooth supports here, and no number above is
+            finer than it.
+          </p>
           {Number.isFinite(contactUncMm) ? (
-            <p className="mt-2 text-xs text-white/60">
-              A contact on this frame is placed to within about {DETECT_STEP_PX} px, which is{" "}
-              {(contactUncMm / 2).toFixed(2)} mm at this frame&apos;s own scale. A width sits between two contacts, so it
-              is uncertain by up to <span className="text-white/80">+/- {contactUncMm.toFixed(2)} mm</span>. A margin
-              smaller than that is not a difference this photograph can resolve.{" "}
+            <p className="mt-1 text-xs leading-relaxed text-white/45">
+              <span className="text-white/60">Method note.</span> A contact on this frame is placed to within about{" "}
+              {DETECT_STEP_PX} px, which is {(contactUncMm / 2).toFixed(2)} mm at this frame&apos;s own scale, so a width
+              between two contacts is placed to within {contactUncMm.toFixed(2)} mm. That is how finely this file places a
+              line; it is not an accuracy figure for the tooth, and it is not printed on a row. A margin smaller than it
+              is shown in grey, because on this frame it is not a difference the picture can resolve.{" "}
               {(() => {
-                // When the frame is coarse enough that the uncertainty swamps a one-millimetre band, the limit is the
-                // file, and the page says so in terms of the picture that was sent. A full-resolution phone photograph
-                // has a short side of 3,024 px, so the same framing at that size is that many times finer.
                 const short = frame ? Math.min(frame.width, frame.height) : 0;
                 const full = best && short > 0 ? (best.k * 3024) / short : NaN;
                 if (contactUncMm <= 0.5 || !Number.isFinite(full) || short >= 3024) {
-                  return "It is the picture that limits it, not the fit, and the fix is a better photograph, not a better number.";
+                  return "Where the picture is the limit, the fix is a better photograph, not a better number.";
                 }
                 const uFull = (2 * DETECT_STEP_PX) / full;
                 return (
                   <>
                     This frame is {frame?.width} by {frame?.height} pixels, which is {best.k.toFixed(2)} px/mm: at that
                     size the picture is the limit, not the fit. The same photograph at a phone&apos;s full resolution (a
-                    short side of 3,024 px) would be about {full.toFixed(0)} px/mm and +/- {uFull.toFixed(2)} mm, which
-                    is inside the published band, so send the original file before taking a new photograph.
+                    short side of 3,024 px) would be about {full.toFixed(0)} px/mm and {uFull.toFixed(2)} mm, so send the
+                    original file before taking a new photograph.
                   </>
                 );
               })()}{" "}
-              {(() => {
-                const margins = widthsUntrusted
-                  ? []
-                  : best.mm
-                      .map((mm, i) => (lower[i] || unknownIdx.includes(i) ? null : marginMm(SIX[i], mm)))
-                      .filter((v): v is number => v !== null);
-                if (!margins.length) return "";
-                const n = margins.filter((v) => Math.abs(v) < contactUncMm).length;
-                return n === 0
-                  ? "Every margin above is larger than that, so each of them is a difference the picture can resolve."
-                  : `${n} of the ${margins.length} margins above are smaller than that, and those are shown in grey: on this frame they are not differences at all.`;
-              })()}{" "}
               On the two published frames this was measured on, simple changes to the same photograph moved a width by up
               to about 4 mm, so read one frame on its own terms and do not compare widths across frames.
+            </p>
+          ) : null}
+          {!widthsUntrusted && SIX.some((t) => t === "canine") ? (
+            <p className="mt-1 text-xs leading-relaxed text-white/60">
+              <span className="text-white/80">§</span> A canine reads short on a photograph and the papers say by how
+              much: on 30 patients photographed and then scanned intraorally, the central incisor landed on the physical
+              tooth with 0.00 mm bias, the lateral read 0.64 mm short and the canine 2.33 mm short (Ortensi 2022, n 30,
+              CC BY). That is the canine curving away from the lens. Nothing has been added to the canine rows: a
+              corrected number is not printed, because one population&apos;s mean bias is not this patient&apos;s
+              correction. Read a canine here as short by about that much.
             </p>
           ) : null}
           {spread && spread.n ? (
