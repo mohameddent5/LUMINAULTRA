@@ -20,13 +20,33 @@ code `not_detected`). They are never shown as the same blank.
 | incisal plane cant | the incisal edge curve over every contributing crown | any contributing tooth unverified | `unverified` |
 | central edge height % | the two central contours only | either central unverified | `unverified` |
 
-## The central reference for width %
+## The central reference for width %, answered from the code (7 Dec 2026 17:35)
 
-The report shows 11 at 105 per cent and 21 at 95 per cent, which is what a reference set to the mean of the two centrals
-produces. That is a reading of the screen, not of the code: the line that computes the width percentage has not been located
-yet, and nothing may be withheld on this basis until it is. When it is found, this section quotes the line, and if the
-reference is the mean of the two centrals then one unverified central shifts every ratio on the page, so the whole width column
-is withheld when either central is unverified and the footer states the reference.
+`client/src/lib/autoDesign.ts`, lines 184 to 190:
+
+```
+  const cenDet = [...sel].sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX)).slice(0, 2);
+  const cMeas = cenDet.length === 2 ? (cenDet[0].bw + cenDet[1].bw) / 2 : 0;
+  const cAnch = cMeas >= 0.85 * u && cMeas <= 1.2 * u ? cMeas : u;
+  const W = [GOLD[0] * cAnch, GOLD[1] * cAnch, GOLD[2] * cAnch]; // canine, lateral, central
+  const cW = W[2];
+```
+
+and every width ratio is `widthRel: w / cW` (same file, lines 403, 569 and 621).
+
+So the denominator is the mean of the two most central detected boxes, `(bw_left + bw_right) / 2`, and only while that mean
+sits between 0.85 and 1.2 of `u`, where `u = S / (2 * (GOLD[0] + GOLD[1] + GOLD[2]))` and `S` is the span of the six detected
+front teeth. Outside that band the reference switches to `u`, the smile-width estimate, which moves every ratio on the page at
+once. Two consequences that are worse than the one he expected:
+
+- his reading is confirmed for this frame: a reference set to the mean of the two centrals puts one central above 100 per cent
+  and the other below it, which is what 105 and 95 are;
+- and the reference can silently change kind between frames - mean of two boxes on one frame, smile-width estimate on the next -
+  so the percentages are not comparable across frames even when no tooth is withheld. The footer must state which basis was
+  used, from `widthBasis` (autoDesign.ts line 191: "central width from the two detected centrals" or "central width from the
+  smile width").
+
+Therefore: the width column is withheld when either central is unverified, as he asked, and the footer names the basis.
 
 ## Consequences, from the rule rather than as separate decisions
 
