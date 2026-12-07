@@ -2059,3 +2059,38 @@ neighbouring crown would also produce, so it is not evidence of anatomy either w
 Limits, stated: one frame; the model's mask extents are the reference, and they carry their own edge error, especially
 where two adjacent masks meet; the profile is the paper's mean, not this person's teeth; and the frontal means are a
 population average, so a per-boundary error of 0.3-1.0 mm on one frame says nothing about the next.
+
+## What the collapse does, exactly, and the six it let through
+
+`collapseDuplicates` is one rule and it contains no class filter, no size filter and no ordering assumption:
+
+- it sorts the detections by confidence, highest first;
+- it keeps the first, then walks the rest in that order and drops any detection whose intersection with an already-kept
+  box exceeds half the area of the smaller of the two;
+- it returns what it kept, re-sorted by centre x for the search.
+
+Class is never read. So on the phone frame 15 detections become 9 kept and 6 removed, which is the same 9 the same rule
+gives on paper: the six crowns plus three premolars that do not overlap anything by half a box. On clinical-sample 19
+become 14.
+
+Everything that is a filter lives in the search, and is named there: only the three classes in `FRONT_SIX_ORDER` are
+candidates, the six must run left to right with strictly increasing centres, no adjacent pair wider than two to one, each
+lateral and canine inside its band around its own central, and then the confidence floors.
+
+The consequence has to be written down, because it is the difference between "the proportions protect that frame" and the
+truth. On clinical-sample the search does find a six that satisfies every proportion check: 76, 135, 139, 123, 93, 80 px
+at x 207-283, 395-530, 496-635, 629-752, 929-1022, 1203-1283, with ratios canine/central 0.55 and 0.65, lateral/central
+0.97 and 0.76. All inside the bands. It is refused only because its weakest member is 0.16, under the 0.30 floor. Two of
+its boxes also overlap each other by 34 px, and its centrals are narrower than its laterals, which is not an arch.
+
+So on that frame the bands alone do not make it safe; the confidence floor does. A frame whose boxes are confident and
+wrongly placed would pass the bands and be drawn. That is a limit of the component, not a bug to patch tonight, and it is
+why the ordering stays a diagnostic and out of the page.
+
+Runner note: `script/order-detections.ts` now prints the kept count explicitly (`19 raw -> 14 kept (5 removed)`) and, when
+a refusal comes from the floors, prints the six the proportions admitted with its ratios, so the stated reason can be
+checked instead of trusted.
+
+Frame dimensions: the phone frame's file stores 3392x2544 with EXIF orientation 8, so the image the pipeline decodes and
+the model sees is 2544 wide by 3392 tall. The export's width 2544 and height 3392 are correct for that decoded frame;
+an earlier note in this file calling them swapped was wrong.

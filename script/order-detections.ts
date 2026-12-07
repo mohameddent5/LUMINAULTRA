@@ -56,9 +56,22 @@ for (const [name, list] of frames) {
   const dets = list.map(toBox).filter((d): d is CrownBox => d !== null);
   console.log(`\n== ${name} - ${list.length} detections (${dets.length} readable), widths from ${useBoxes ? "boxes" : "mask extents"}`);
   const out = orderFrontSix(dets);
-  if (out.collapsed) console.log(`   ${out.collapsed} overlapping duplicate(s) collapsed before the search`);
+  console.log(`   collapse: ${list.length} raw -> ${list.length - out.collapsed} kept (${out.collapsed} overlapping duplicate(s) removed)`);
   if (!out.ok) {
     console.log(`   REFUSED: ${out.reason}`);
+    // A refusal on the confidence floors means a six did satisfy the arch proportions and was thrown out for its
+    // confidence. Print that six, so the reason on the page is auditable rather than asserted.
+    if (/floor/.test(out.reason)) {
+      const loose = orderFrontSix(dets, { minWeakest: 0, minMean: 0 });
+      if (loose.ok) {
+        const w = loose.widthsPx;
+        console.log(`   the six the proportions admitted, then the floor rejected: ${w.join(", ")} px, weakest ${loose.weakest}`);
+        loose.six.forEach((d, i) => console.log(`     ${i + 1}  ${d.label.padEnd(16)} conf ${d.confidence.toFixed(2)}  x ${Math.round(d.x0)}-${Math.round(d.x1)}`));
+        console.log(
+          `     ratios: canine/central ${(w[0] / w[2]).toFixed(2)} and ${(w[5] / w[3]).toFixed(2)}, lateral/central ${(w[1] / w[2]).toFixed(2)} and ${(w[4] / w[3]).toFixed(2)}`,
+        );
+      }
+    }
     continue;
   }
   out.six.forEach((d, i) => {
