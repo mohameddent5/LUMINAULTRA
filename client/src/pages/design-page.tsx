@@ -476,18 +476,28 @@ function FramePanel({
         const clampRow = CLAMP_VERDICTS.find((r) => r.landmark === "clinical_crown_height" && r.tooth === clampTooth);
         const clamp = clampRow && clampRow.low != null && clampRow.high != null ? { low: clampRow.low, high: clampRow.high } : null;
         const outsideClamp = clamp != null && h.heightMm != null && (h.heightMm < clamp.low || h.heightMm > clamp.high);
-        const ok = h.heightMm != null && h.state !== "flag" && !outsideClamp && mmPerPx != null;
+        const ok = h.heightMm != null && h.state !== "flag" && !outsideClamp && mmPerPx != null && !widthsUntrusted;
         const outside = outsideClamp && h.heightMm != null && clamp ? (h.heightMm > clamp.high ? "high" : "low") : null;
         // The module's own reason says the ratio was "printed and flagged"; here the row refuses instead, so the row
         // carries the numbers that made it refuse and nothing else.
-        const why = mmPerPx == null
+        const why = widthsUntrusted
+          ? "the width check refused this frame's six teeth, so no height comes off that assignment either: a height is not printed on a tooth the width fit has disowned"
+          : mmPerPx == null
           ? "no six-tooth fit on this frame and no calibration, so there is no scale: enter the central incisor's width in millimetres and this height prints"
           : outsideClamp && clamp
           ? `the read spans ${h.heightMm!.toFixed(1)} mm; the published crown height for a ${cls} is ${clamp.low}-${clamp.high} mm, so this span is not one crown and no height is printed`
           : h.heightMm != null && h.state === "flag" && h.window && h.ratio != null && h.widthMm != null
             ? `the read spans ${h.heightMm.toFixed(1)} mm on a ${h.widthMm.toFixed(2)} mm width, a width/height of ${h.ratio.toFixed(2)}; twice the paper band is ${h.window[0].toFixed(2)}-${h.window[1].toFixed(2)}, so that span is not one crown and no height is printed`
             : h.reason;
-        return { h, source, paperH, ok, why, outside, diff: ok && paperH != null ? h.heightMm! - paperH : null };
+        // Paper H is the height the paper's width/height implies at the measured width, so with the width refused it is
+        // arithmetic on a disowned number and is not printed.
+        const shownPaperH = widthsUntrusted ? null : paperH;
+        // Paper H is arithmetic on this row's measured width, not a published crown height: it is the height the paper's
+        // width/height implies at that width. So it can only be as good as the width's identity, and when it lands outside
+        // the published crown height for this row's label the width in the row is not that tooth's width. The value is
+        // kept and daggered, because that contradiction is the useful thing on the row.
+        const paperOut = clamp != null && shownPaperH != null && (shownPaperH < clamp.low || shownPaperH > clamp.high);
+        return { h, source, paperH: shownPaperH, paperOut, clamp, ok, why, outside, diff: ok && shownPaperH != null ? h.heightMm! - shownPaperH : null };
       })
     : [];
   // Six independent bad reads do not all fail on the same side. When they do, the common factor is the scale the six
@@ -512,7 +522,7 @@ function FramePanel({
         : `the read is ${r.h.heightMm!.toFixed(1)} mm; all six come out ${spanMm}, shorter than a published crown, so what is read here is the crown that is visible and not the whole crown: the lip or the gum is over it`;
     }
   }
-  const sharedWhy = scaleSuspect || cutShort;
+  const sharedWhy = scaleSuspect || cutShort || widthsUntrusted;
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
 
   return (
@@ -968,6 +978,7 @@ function FramePanel({
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">
                       {heights[i]?.paperH != null ? heights[i].paperH!.toFixed(2) : "-"}
+                      {heights[i]?.paperOut ? <span className="text-amber-300"> †</span> : null}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {heights[i]?.diff != null ? `${heights[i].diff! > 0 ? "+" : ""}${heights[i].diff!.toFixed(2)}` : "-"}
@@ -1025,16 +1036,11 @@ function FramePanel({
                         <span className="text-amber-300/90">refused</span>
                       )}
                     </dd>
-                    {/* A row that refuses for its own reason carries it here, so the phone says why and not only that it
-                        refused. When all six share one fault, the sentence under the list says it once instead. */}
-                    {!h?.ok && !sharedWhy && h?.why ? (
-                      <dd className="col-span-2 -mt-0.5 text-[11px] leading-snug text-white/45">{h.why}</dd>
-                    ) : null}
-                    <dt className="text-white/45">Where from</dt>
-                    <dd className="text-right text-white/60">{h?.source ?? "-"}</dd>
+
                     <dt className="text-white/45">Paper H</dt>
                     <dd className="text-right tabular-nums text-white/60">
                       {h?.paperH != null ? `${h.paperH!.toFixed(2)} mm` : "-"}
+                      {h?.paperOut ? <span className="text-amber-300"> †</span> : null}
                     </dd>
                     <dt className="text-white/45">Diff</dt>
                     <dd className="text-right tabular-nums">
@@ -1053,13 +1059,35 @@ function FramePanel({
                       )}
                     </dd>
                   </dl>
+                  <p className="mt-1 break-words text-[11px] leading-snug text-white/50">
+                    <span className="text-white/40">Where from: </span>
+                    {h?.source ?? "-"}
+                  </p>
+                  {!h?.ok && !sharedWhy && h?.why ? (
+                    <p className="mt-0.5 break-words text-[11px] leading-snug text-amber-300/80">{h.why}</p>
+                  ) : null}
                 </div>
               );
             })}
           </div>
+          {heights.some((r) => r.paperOut) ? (
+            <p className="mt-1 text-xs leading-relaxed text-white/60">
+              <span className="text-amber-300">†</span> Paper H is the height the paper&apos;s width/height implies at that
+              row&apos;s measured width, not a published crown height. A dagger marks a row where that implied height falls
+              outside the published crown height for the tooth the row is labelled (central 7.4-11.9, lateral 5.7-10.6,
+              canine 6.8-11.5 mm), so the width in that row is not that tooth&apos;s width.
+            </p>
+          ) : null}
           {heights.length ? (
             <p className="mt-2 text-xs leading-relaxed text-white/60">
-              {scaleSuspect ? (
+              {widthsUntrusted && heights.length ? (
+                <>
+                  No height is printed on this frame either: the width check refused the six teeth it was given, so the
+                  assignment is not the front six, and a height is not printed on a tooth the width fit has disowned. The
+                  crown&apos;s own two ends are read on every one of them (incisal edge to free gingival margin); what is
+                  missing is the scale and the identity, not the gum.
+                </>
+              ) : scaleSuspect ? (
                 <>
                   No height is printed on this frame, and the scale is the reason, not the read: the crowns&apos; own two
                   ends are read on it (incisal edge to free gingival margin), but at the scale this frame&apos;s six
@@ -1089,7 +1117,11 @@ function FramePanel({
                   refuse because at that scale the read on them is outside the published crown height for the tooth, so
                   the read or the scale is wrong on those and neither number is printed.
                 </>
-              )}{" "}
+              )}
+            </p>
+          ) : null}
+          {heights.length ? (
+            <p className="mt-1 text-xs leading-relaxed text-white/45">
               Where from is the vertical read that was used: that tooth&apos;s own columns, or its partner across the
               midline. Paper H is the height the paper&apos;s width/height implies at the measured width, printed to
               compare against and never the measured height.
