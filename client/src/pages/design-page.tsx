@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DETECT_STEP_PX, detectBoundaries, type Detect } from "../lib/detectEdges";
+import { measuredCrownHeight, paperBandFor } from "../lib/crownHeight";
+import { CLAMP_VERDICTS } from "../lib/clampVerdicts.data";
 import { findNeutralPatch, applyPatch, type Patch } from "../lib/neutralPatch";
 import specRaw from "../../../shared/design-page-wide-frame.json?raw";
 import supportRaw from "../../../shared/fixtures/silhouette-support.json?raw";
@@ -402,6 +404,61 @@ function FramePanel({
   // the limit is the frame's own contact placement, so it moves with the photograph and is not a chosen constant.
   const fitLimitMm = best ? fitResidualLimitMm(best.k, DETECT_STEP_PX) : NaN;
   const fitRefused = best ? best.rms > fitLimitMm : false;
+  /**
+   * Per-tooth height, and where the cervical end came from. The cervical end is the enamel's own top in that tooth's
+   * own columns; a tooth that did not measure borrows its partner across the midline and the row says so; when neither
+   * measured, or the seven contacts were chosen out of more than seven candidates so the teeth are not identified, the
+   * height is refused in the row with the reason. No height is ever filled from the paper value.
+   */
+  const ROW_CLASS = ["canine", "lateral", "central", "central", "lateral", "canine"] as const;
+  const rowTeeth = frame && frame.fromDetect && frame.detect.boundaries.length === 7 && frame.detect.teeth.length === 6 ? frame.detect.teeth : null;
+  const heights = best
+    ? best.mm.map((mm, i) => {
+        const cls = ROW_CLASS[i] as Parameters<typeof measuredCrownHeight>[0]["toothClass"];
+        const own = rowTeeth?.[i];
+        const partner = rowTeeth?.[5 - i];
+        let cervicalY: number | null = own && Number.isFinite(own.y0) ? own.y0 : null;
+        let incisalY: number | null = own && Number.isFinite(own.y1) ? own.y1 : null;
+        let source = "read in this tooth's own columns";
+        if (cervicalY == null && partner && Number.isFinite(partner.y0)) {
+          cervicalY = partner.y0;
+          if (incisalY == null && Number.isFinite(partner.y1)) incisalY = partner.y1;
+          source = "mirrored from the partner across the midline";
+        }
+        if (!rowTeeth) source = "no per-tooth read: the seven were chosen from more than seven candidates";
+        const h = measuredCrownHeight({
+          cervicalY,
+          incisalY,
+          widthPx: best.boundaries[i + 1] - best.boundaries[i],
+          toothClass: cls,
+          mmPerPx: 1 / best.k,
+        });
+        const band = paperBandFor(cls);
+        const paperRatio = (band.low + band.high) / 2;
+        const paperH = paperRatio > 0 ? mm / paperRatio : null;
+        // A height is printed only when the vertical read is one crown. The enamel band is read from the top of the
+        // enamel to the bottom of it in the tooth's own columns, and on a smile frame that span crosses both arches:
+        // 20 mm on the sample frame, which is two crowns and not a measurement of either. The paper band is the gate -
+        // a width/height outside twice the published band means this read is not a crown - and the row refuses with
+        // that reason instead of printing a number that looks possible.
+        // The published clinical crown height is the gate a ratio cannot be: the canine and lateral ratio bands are wide
+        // enough to admit a 20 mm span, and 20 mm is two arches. So a height must also sit inside the literature's own
+        // crown-height clamp for that tooth, which is the one hard anatomical bound in the clamp layer.
+        const clampTooth = cls === "central" ? "maxillary_central" : cls === "lateral" ? "maxillary_lateral" : "maxillary_canine";
+        const clampRow = CLAMP_VERDICTS.find((r) => r.landmark === "clinical_crown_height" && r.tooth === clampTooth);
+        const clamp = clampRow && clampRow.low != null && clampRow.high != null ? { low: clampRow.low, high: clampRow.high } : null;
+        const outsideClamp = clamp != null && h.heightMm != null && (h.heightMm < clamp.low || h.heightMm > clamp.high);
+        const ok = h.heightMm != null && h.state !== "flag" && !outsideClamp;
+        // The module's own reason says the ratio was "printed and flagged"; here the row refuses instead, so the row
+        // carries the numbers that made it refuse and nothing else.
+        const why = outsideClamp && clamp
+          ? `the read spans ${h.heightMm!.toFixed(1)} mm; the published crown height for a ${cls} is ${clamp.low}-${clamp.high} mm, so this span is not one crown and no height is printed`
+          : h.heightMm != null && h.state === "flag" && h.window && h.ratio != null && h.widthMm != null
+            ? `the read spans ${h.heightMm.toFixed(1)} mm on a ${h.widthMm.toFixed(2)} mm width, a width/height of ${h.ratio.toFixed(2)}; twice the paper band is ${h.window[0].toFixed(2)}-${h.window[1].toFixed(2)}, so that span is not one crown and no height is printed`
+            : h.reason;
+        return { h, source, paperH, ok, why, diff: ok && paperH != null ? h.heightMm! - paperH : null };
+      })
+    : [];
   const inRange = best ? measurableIdx.filter((i) => inPublishedRange(SIX[i], best.mm[i])).length : 0;
 
   return (
@@ -610,7 +667,7 @@ function FramePanel({
                 const margin = marginMm(SIX[i], mm);
                 return (
                   <tr key={`p-${i}`} className="align-top">
-                    <td className="border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
+                    <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">{mm.toFixed(2)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
                     <td className="border-b border-white/10 py-1 tabular-nums">
@@ -778,12 +835,17 @@ function FramePanel({
             {Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm on this frame: twice the{" "}
             {DETECT_STEP_PX} px contact grid at this frame&apos;s own scale.
           </p>
-          <table className="mt-2 w-full border-collapse text-sm">
+          <div className="mt-2 overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="text-left text-white/50">
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Tooth</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Measured</th>
                 <th className="border-b border-white/15 py-1 pr-2 font-medium">Papers</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Height</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Where the height came from</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Paper H</th>
+                <th className="border-b border-white/15 py-1 pr-2 font-medium">Diff</th>
                 <th className="border-b border-white/15 py-1 font-medium">Margin</th>
               </tr>
             </thead>
@@ -793,7 +855,7 @@ function FramePanel({
                 const margin = marginMm(SIX[i], mm);
                 return (
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
-                    <td className="border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
+                    <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">{toothLabel(i)}</td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {unknownIdx.includes(i) ? <span className="text-white/40">unknown</span> : mm.toFixed(2)}
                       {lb && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
@@ -805,6 +867,27 @@ function FramePanel({
                       ) : null}
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 text-white/60">{PROFILE[i].toFixed(2)}</td>
+                    <td className="border-b border-white/10 py-1 pr-2 align-top tabular-nums">
+                      {heights[i]?.ok ? (
+                        heights[i].h.heightMm!.toFixed(2)
+                      ) : (
+                        <>
+                          <span className="text-amber-300/90">refused</span>
+                          <span className="block max-w-[11rem] text-[11px] leading-snug text-white/45">
+                            {heights[i]?.why ?? "no vertical read on this tooth"}
+                          </span>
+                        </>
+                      )}
+                    </td>
+                    <td className="border-b border-white/10 py-1 pr-2 text-[11px] leading-snug text-white/60">
+                      {heights[i]?.source ?? "-"}
+                    </td>
+                    <td className="border-b border-white/10 py-1 pr-2 tabular-nums text-white/60">
+                      {heights[i]?.paperH != null ? heights[i].paperH!.toFixed(2) : "-"}
+                    </td>
+                    <td className="border-b border-white/10 py-1 tabular-nums">
+                      {heights[i]?.diff != null ? `${heights[i].diff! > 0 ? "+" : ""}${heights[i].diff!.toFixed(2)}` : "-"}
+                    </td>
                     <td className="border-b border-white/10 py-1 tabular-nums">
                       {unknownIdx.includes(i) ? (
                         <span className="text-white/40">under the lip</span>
@@ -824,6 +907,19 @@ function FramePanel({
               })}
             </tbody>
           </table>
+          </div>
+          {heights.length ? (
+            <p className="mt-2 text-xs text-white/60">
+              <span className="text-white/80">
+                {heights.filter((r) => r.ok).length} of {heights.length} heights printed.
+              </span>{" "}
+              A height is printed only when the vertical read on this frame is one crown: the enamel band is read from its
+              top to its bottom in each tooth&apos;s own columns, and where that span gives a width/height outside twice
+              the published band the row refuses instead of printing a number that looks possible. Paper H is the height
+              the paper&apos;s width/height implies at the measured width, so it is a paper value printed to compare
+              against, and it is never the measured height.
+            </p>
+          ) : null}
           {Number.isFinite(contactUncMm) ? (
             <p className="mt-2 text-xs text-white/60">
               A contact on this frame is placed to within about {DETECT_STEP_PX} px, which is{" "}

@@ -421,8 +421,31 @@ export function detectBoundaries(
     const all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
     const bounds: number[] = [];
     for (const x of all) if (!bounds.length || x - bounds[bounds.length - 1] >= 3) bounds.push(x);
+    // Each tooth's own top and bottom, from the enamel in its own columns: the cervical end of the enamel and the
+    // incisal end. A tooth whose columns mostly carry no enamel gets NaN, which the page prints as a refused height
+    // rather than borrowing the band's edge for every tooth on the frame.
+    const edgeOf = (xa: number, xb: number): { y0: number; y1: number } => {
+      const ca = Math.max(0, Math.round((xa - x0Px) / step));
+      const cb = Math.min(sw - 1, Math.round((xb - x0Px) / step));
+      const ts: number[] = [];
+      const bs: number[] = [];
+      for (let c = ca; c <= cb; c++) {
+        if (tops[c] >= 0 && bots[c] >= tops[c]) {
+          ts.push(tops[c] * step);
+          bs.push((bots[c] + 1) * step);
+        }
+      }
+      const span = cb - ca + 1;
+      if (!ts.length || ts.length < span * 0.6) return { y0: NaN, y1: NaN };
+      ts.sort((p, q) => p - q);
+      bs.sort((p, q) => p - q);
+      return { y0: ts[Math.floor(ts.length / 2)], y1: bs[Math.floor(bs.length / 2)] };
+    };
     const teeth: DetectTooth[] = [];
-    for (let i = 0; i + 1 < bounds.length; i++) teeth.push({ x0: bounds[i], x1: bounds[i + 1], y0: y0Px, y1: y1Px });
+    for (let i = 0; i + 1 < bounds.length; i++) {
+      const e = edgeOf(bounds[i], bounds[i + 1]);
+      teeth.push({ x0: bounds[i], x1: bounds[i + 1], y0: e.y0, y1: e.y1 });
+    }
     const note =
       (bounds.length < 7
         ? `I found ${bounds.length} candidate contacts on this frame, and a front six needs seven.`
