@@ -2583,3 +2583,35 @@ good one, and an app that prints millimetres off a guess. The gate must name whi
 a retake is a specific instruction rather than "try again". Column heights are the visible enamel and are truncated by
 the lip: on image-c6c06891 the visible column height near the midline is 44 px median against crowns 156 px wide, so a
 column-height scale is not a crown width on a lip-truncated frame.
+
+
+## Why symmetry cannot supply a width
+
+Left and right sides of the same mouth, drawn outlines only, crown spans in px:
+
+  frame   left              right
+  new1    179 232 289       300 205 145
+  out1     74  98 122       119  79  60
+  p333     40  59 100        92  57  50
+
+Side-to-side differences of 5 to 25 per cent on the same tooth pair. So symmetry is a real constraint on a mouth but a
+weak estimator of a tooth: using it to supply a width would print an averaged tooth as if it had been measured, which is
+the failure we are removing from the app. It belongs as a consistency check and as a midline refiner - the midline that
+makes the two sides agree best is a better midline than the midpoint of two boxes - and nowhere else.
+
+## The incisal edge must come from the image, not from the enamel mask
+
+A trace built from the enamel mask inherits the mask's failure: on image-b073d815 the mask merges with the retractor and
+the lip, and the per-column longest-run trace wanders off the biting edge. The test that shows it is the notch depth at
+the drawn contacts, which changes sign along the row (three of five negative on b073d815), and the chirped-fit amplitude
+on new1, which comes out at 0.7 px on crowns 218 px wide where the scalloping is plainly visible by eye.
+
+Replacing it with a Viterbi seam through the image gradient - strong vertical gradient, bright above, dark below, plus
+smoothness - raises new1's fitted amplitude from 0.7 px to 24.7 px on a trace range of 113 px. The trace carries signal
+now. The contact extraction from the fitted phase and the five-contact selection are still wrong on it, so neither model
+is proven; both are re-run unchanged next.
+
+Frame contrast for the gate, measured as enamel against the region 10 px below the incisal edge: image-333f1ae5 enamel
+143 against 55 below (contrast 88); image-b073d815 enamel 158 against 97 (contrast 61), where the space below the crowns
+is mid-grey tissue rather than the dark oral cavity. The gate should refuse on a measured contrast, and the threshold
+should come from frames either side of that gap rather than from judgement.
