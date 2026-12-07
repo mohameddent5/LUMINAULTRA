@@ -441,8 +441,9 @@ function FramePanel({
   // which no projection does. A frame with five crowns fails the second (9.50 lateral against a 7.66 central), and then
   // its widths refuse too: a plausible-looking row of six labels is worse than no row.
   const widthPxOf = best ? best.boundaries.slice(1).map((b, i) => b - best.boundaries[i]) : [];
-  const lateralWiderThanCentral = widthPxOf.length === 6 && (widthPxOf[1] >= widthPxOf[2] || widthPxOf[4] >= widthPxOf[3]);
-  const widthsUntrusted = !best || fitRefused || lateralWiderThanCentral;
+  const verdict = widthVerdict(search.reply);
+  const lateralWiderThanCentral = verdict.lateralWider;
+  const widthsUntrusted = verdict.untrusted;
   const widestPx = widthPxOf.length ? Math.max(...widthPxOf) : NaN;
   // A width in millimetres is the interval in pixels times the scale, and neither the fit nor a tooth's identity enters
   // that multiplication. So with the caliper set, the widths print even when the six-tooth fit is refused, and only the
@@ -1448,17 +1449,23 @@ function FramePanel({
  * of the profile it matched. Neither state is a measurement of the whole smile.
  */
 type Coverage = {
-  state: "none" | "complete" | "partial" | "failed";
+  state: "none" | "complete" | "partial" | "failed" | "refused";
   present: number[];
   columns: number | null;
   frameWidth: number | null;
   candidates: number;
 };
 
-function coverageOf(frame: LoadedFrame | null, reply: ShapeReply | null): Coverage {
+function coverageOf(frame: LoadedFrame | null, reply: ShapeReply | null, widthsTrusted: boolean): Coverage {
   if (!frame) return { state: "none", present: [], columns: null, frameWidth: null, candidates: 0 };
   const candidates = frame.candidates.length;
   if (reply?.best) {
+    // One decision, not two: the same gate that refuses the widths refuses the names. A frame cannot be called
+    // "canine L, lateral L, central L, central R, lateral R, canine R" and have the widths computed from those same
+    // columns refused as anatomically impossible in the same breath.
+    if (!widthsTrusted) {
+      return { state: "refused", present: [], columns: reply.best.boundaries.length, frameWidth: frame.width, candidates };
+    }
     return { state: "complete", present: [0, 1, 2, 3, 4, 5], columns: reply.best.boundaries.length, frameWidth: frame.width, candidates };
   }
   const part = reply?.partial;
@@ -1500,12 +1507,14 @@ function CaptureProtocol({
   frame,
   search,
   removed,
+  widthsTrusted,
 }: {
   frame: LoadedFrame | null;
   search: Search;
   removed: number[];
+  widthsTrusted: boolean;
 }) {
-  const cov = coverageOf(frame, search.reply);
+  const cov = coverageOf(frame, search.reply, widthsTrusted);
   const searched = cov.candidates - removed.length;
   const complete = cov.state === "complete";
   const missing = [0, 1, 2, 3, 4, 5].filter((i) => !cov.present.includes(i));
@@ -1535,6 +1544,19 @@ function CaptureProtocol({
             {(search.reply?.subsets ?? 0).toLocaleString()}{" "}
             {(search.reply?.subsets ?? 0) === 1 ? "arrangement" : "arrangements"} on this frame
             {(search.reply?.subsets ?? 0) === 1 ? ", and one is not a choice." : "."}
+          </p>
+        </div>
+      ) : null}
+
+      {cov.state === "refused" ? (
+        <div className="mt-1">
+          <p className="text-sm font-semibold text-amber-300">Coverage: {cov.columns} columns, no six-tooth assignment</p>
+          <p className="mt-1 text-xs text-white/70">
+            {cov.columns} boundary columns are in the frame, which is what a front six needs, but the widths computed
+            from them do not hold as six teeth: the row misses the published proportions by more than this frame can
+            resolve. So these columns are positions left to right, not canine, lateral and central, and nothing on this
+            page names them as teeth until a row fits. Coverage is a question about the photograph; this is a question
+            about the columns, and the photograph can be perfect while the columns are not.
           </p>
         </div>
       ) : null}
@@ -1670,8 +1692,16 @@ const NO_BASIS: readonly { rule: string; why: string }[] = [
  * only where a published range exists. A rule with no published numeric basis is listed as not proposed, never
  * printed as a number, and golden proportion is not a target anywhere on this page.
  */
-function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: Search }) {
-  const cov = coverageOf(frame, search.reply);
+function DesignProposal({
+  frame,
+  search,
+  widthsTrusted,
+}: {
+  frame: LoadedFrame | null;
+  search: Search;
+  widthsTrusted: boolean;
+}) {
+  const cov = coverageOf(frame, search.reply, widthsTrusted);
   const best = search.reply?.best ?? null;
   // the seven the width fit chose, so the panel can show the rejected candidates as rejected
   const chosen = best?.boundaries ?? [];
@@ -1878,6 +1908,21 @@ function DesignProposal({ frame, search }: { frame: LoadedFrame | null; search: 
   );
 }
 
+/**
+ * One decision about the six widths, read by everything that needs it: the width table, the heights, the coverage claim
+ * and the design proposal. The fit is refused when its residual is larger than this frame's own contact placement can
+ * resolve, and the row is not a front six when it puts a lateral wider than the central on the same side. Either way the
+ * columns are positions, not teeth, and every panel says the same thing about them.
+ */
+function widthVerdict(reply: ShapeReply | null): { untrusted: boolean; fitRefused: boolean; lateralWider: boolean } {
+  const best = reply?.best ?? null;
+  if (!best) return { untrusted: true, fitRefused: false, lateralWider: false };
+  const w = best.boundaries.slice(1).map((b, i) => b - best.boundaries[i]);
+  const lateralWider = w.length === 6 && (w[1] >= w[2] || w[4] >= w[3]);
+  const fitRefused = best.rms > fitResidualLimitMm(best.k, DETECT_STEP_PX);
+  return { untrusted: fitRefused || lateralWider, fitRefused, lateralWider };
+}
+
 function sign(v: number): string {
   return `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(2)}`;
 }
@@ -1922,8 +1967,13 @@ export default function DesignPage() {
       {CURATED_ONLY ? null : (
         <>
           <FramePanel onState={onFrameState} />
-          <CaptureProtocol frame={liveFrame} search={liveSearch} removed={liveRemoved} />
-          <DesignProposal frame={liveFrame} search={liveSearch} />
+          <CaptureProtocol
+            frame={liveFrame}
+            search={liveSearch}
+            removed={liveRemoved}
+            widthsTrusted={!widthVerdict(liveSearch.reply).untrusted}
+          />
+          <DesignProposal frame={liveFrame} search={liveSearch} widthsTrusted={!widthVerdict(liveSearch.reply).untrusted} />
         </>
       )}
       <header className="mb-4">
