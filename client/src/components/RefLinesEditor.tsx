@@ -1,5 +1,6 @@
 import { autoDesign } from "@/lib/autoDesign";
 import { resolveFromDesign } from "@/lib/resolvedValues";
+import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput } from "@/lib/screening";
 
@@ -82,6 +83,24 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
     });
     if (showW && auto.enough) {
       const upT = input.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
+      // The width chip on the photo is fed from the same resolved object as the table under it, so a tooth whose identity was
+      // withheld cannot print a number up here while the table says "not verified". Before this, the chip read the engine's raw
+      // box width directly - a different source - and printed 50% and 59% on the two refused teeth.
+      const dd0 = autoDesign(input, src, calMm);
+      const rv0 = dd0 ? resolveFromDesign({ design: dd0 }) : null;
+      const withheldFdi = new Map<number, string>();
+      if (rv0) for (const t of rv0.teeth) {
+        if ("withheld" in t.identity) withheldFdi.set(t.fdi, t.identity.withheld === "not_detected" ? "not found" : "not verified");
+      }
+      const fdiAt = (cxImg: number): number | null => {
+        let best: { fdi: number; d: number } | null = null;
+        for (const tr of dd0 ? tracedContours(dd0) : []) {
+          const mx = tr.pts.reduce((a, q) => a + q.x, 0) / tr.pts.length;
+          const d = Math.abs(mx - cxImg);
+          if (!best || d < best.d) best = { fdi: tr.fdi, d };
+        }
+        return best ? best.fdi : null;
+      };
       const cwPx = lines.cw || 0;
       const ppm = lines.cw && mm > 3 && mm < 15 ? lines.cw / mm : 0;
       g.textAlign = "center";
@@ -93,7 +112,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         const cxp = input.region.x0 + t.bx + t.bw / 2, yb = input.region.y0 + t.by + t.bh;
         const fs = Math.min(base, t.bw / 4.8);
         const wh = t.bw / Math.max(1, t.bh);
-        const w1 = ppm ? `${(t.bw / ppm).toFixed(1)}mm` : cwPx ? `${Math.round((t.bw / cwPx) * 100)}%` : "";
+        const fdi = fdiAt(cxp);
+        const word = fdi !== null ? withheldFdi.get(fdi) : undefined;
+        const w1 = word ?? (ppm ? `${(t.bw / ppm).toFixed(1)}mm` : cwPx ? `${Math.round((t.bw / cwPx) * 100)}%` : "");
         const f2 = Math.max(6, Math.min(base, fs));
         g.font = `600 ${f2}px sans-serif`;
         // One number per tooth on the photo: the width. The width/height ratio used to be printed as a second line under
@@ -102,13 +123,14 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         // colour of the width still flags a ratio outside the normal band.
         g.fillStyle = "rgba(15,23,42,0.75)";
         g.fillRect(cxp - t.bw / 2 + 1, yb + 3, t.bw - 2, f2 + 4);
-        g.fillStyle = Math.abs(wh - 0.75) > 0.12 ? "#fcd34d" : "#e2e8f0";
+        g.fillStyle = word ? "#cbd5e1" : Math.abs(wh - 0.75) > 0.12 ? "#fcd34d" : "#e2e8f0";
         g.fillText(w1, cxp, yb + 3 + f2);
-        const odd = wh < 0.5 || wh > 1.15; // box is probably merged, split or includes gum: not a usable ratio
+        // No ratio flag on a withheld tooth: there is no number to judge, and the red note was the other half of the same leak.
+        const odd = !word && (wh < 0.5 || wh > 1.15); // box is probably merged, split or includes gum: not a usable ratio
         if (odd) { g.fillStyle = "#f87171"; g.fillText("check by eye", cxp, yb + 3 + 2 * f2 + 2); }
       }
     }
-  }, [lines, src, showW, mm]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lines, src, showW, mm, input, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toCanvas = (e: React.PointerEvent) => {
     const c = cv.current!, r = c.getBoundingClientRect();

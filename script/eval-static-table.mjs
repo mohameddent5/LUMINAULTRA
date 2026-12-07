@@ -36,6 +36,14 @@ if (await disc.count()) { await disc.click().catch(() => {}); await new Promise(
 await p.screenshot({ path: out + "/widths-table.png", fullPage: true });
 const t = await p.evaluate(() => document.body.innerText);
 fs.writeFileSync(out + "/widths.txt", t);
+const editor = await p.evaluate(() => ({
+  buttons: Array.from(document.querySelectorAll("button")).map((b) => ({ t: (b.textContent || "").trim().slice(0, 32), disabled: b.disabled })).filter((b) => /undo|redo|reset|automatic|add tooth|insert/i.test(b.t)),
+  grade: (document.querySelector('[role="status"]')?.innerText || "").split("\n").slice(0, 6),
+  capLine: document.querySelector('[data-testid="grade-cap"]')?.textContent || null,
+}));
+console.log("editor buttons:", JSON.stringify(editor.buttons));
+console.log("grade:", JSON.stringify(editor.grade));
+console.log("cap line:", JSON.stringify(editor.capLine));
 console.log("---- table area ----");
 console.log(t.split("\n").filter((l) => /FDI|width|Width|central|reference|Reference|not |unverified|ideal/i.test(l)).slice(0, 40).join("\n"));
 console.log("DONE");

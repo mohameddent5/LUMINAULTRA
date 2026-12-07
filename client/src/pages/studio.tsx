@@ -1726,7 +1726,26 @@ export default function Studio() {
     return out;
   }, [analysis, region, t]);
 
-  const tier = tierOf(quality, engine, !!analysis?.close);
+  // The grade is a function of the same resolved table the per-tooth widths come from. A refused tooth or a withheld width
+  // reference caps it below "usable with care", and the reason is printed beside it. Without this the page graded a case
+  // "Reliable preview, usable with care" while two of six teeth were refused directly above it.
+  const gradeCap = useMemo(() => {
+    const src = originalRef.current;
+    if (!engine || !region || !src) return null;
+    try {
+      const dd = autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, src);
+      if (!dd) return null;
+      const rv = resolveFromDesign({ design: dd });
+      const refused = rv.teeth.filter((t) => "withheld" in t.identity).map((t) => t.fdi);
+      const why: string[] = [];
+      if (refused.length) why.push(`${refused.length} of ${rv.teeth.length} teeth not verified: ${refused.join(", ")}`);
+      if (rv.widthColumnWithheld) why.push("no width reference");
+      return why.length ? why.join("; ") : null;
+    } catch {
+      return null;
+    }
+  }, [engine, region, analysis, photoVersion]);
+  const tier = gradeCap ? ("C" as const) : tierOf(quality, engine, !!analysis?.close);
   const levelWord = t.levelOf[Math.min(4, Math.floor(level * 5))];
 
   /* compare slider */
@@ -2406,6 +2425,11 @@ export default function Studio() {
                       <span className="font-semibold">{tier !== "C" ? t.relGood : t.relLow}</span>
                       <span className={`text-sm ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
                     </p>
+                    {gradeCap && (
+                      <p className="text-sm text-amber-700" data-testid="grade-cap">
+                        {gradeCap}. The grade is capped below "usable with care" until these are verified.
+                      </p>
+                    )}
                     <details className="mt-1" open={!quality.acceptable} data-testid="photo-notes"><summary className="cursor-pointer min-h-[44px] flex items-center text-sm underline">Photo notes</summary>
                     <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted} onResult={setStability}
                       read={async (cv) => { const gg = await refineWithSam(await gradeFrame(cv)); if (!gg.engine) return null; const nn = gg.engine.teeth.filter((x) => x.incisalDown).length; const rr = gg.region ? measureLines(autoLines({ face: gg.analysis.face || null, teeth: gg.engine.teeth, region: gg.region }).lines).find((x) => x.id === "incisal-plane")?.num : undefined; return { n: nn, cant: rr ?? null }; }} originalCant={(() => { try { const rr = measureLines(autoLines({ face: analysis?.face || null, teeth: engine!.teeth, region: region! }).lines).find((x) => x.id === "incisal-plane")?.num; return rr ?? null; } catch { return null; } })()} />
