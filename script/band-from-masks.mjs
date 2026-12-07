@@ -21,7 +21,7 @@ const spec = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const enc = await ort.InferenceSession.create("client/public/models/mobilesam_encoder.onnx");
 const dec = await ort.InferenceSession.create("client/public/models/mobilesam_decoder.onnx");
 const SIDE = 1024, Q = 0.5;
-const SCALES = [0.075, 0.095, 0.115, 0.135, 0.155];
+const SCALES = [0.055, 0.07, 0.085, 0.10, 0.115, 0.13, 0.145, 0.16, 0.175];
 
 function loadRGB(file, sw, sh) {
   return execSync(`python3 -c "from PIL import Image,ImageOps;import sys;im=ImageOps.exif_transpose(Image.open(sys.argv[1])).convert('RGB').resize((int(sys.argv[2]),int(sys.argv[3])),Image.BILINEAR);sys.stdout.buffer.write(im.tobytes())" "${file}" ${sw} ${sh}`, { maxBuffer: 1 << 28 });
@@ -68,7 +68,7 @@ for (const f of spec.frames) {
   const masks = [];
   let proposals = 0;
   for (const s of SCALES) {
-    const w = s * W, step = 0.4 * w;
+    const w = s * W, step = 0.18 * w;
     for (let x = xMin + w / 2; x <= xMax - w / 2; x += step) {
       const X0 = x - w / 2, X1 = x + w / 2, Y0 = yMid - w / 2, Y1 = yMid + w / 2;
       const negs = [];

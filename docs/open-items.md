@@ -2377,3 +2377,23 @@ Unit correction, do not skip: the canine's offset from the midline was reported 
 neither. Measured in intercentral distances across frames with his outlines, laterals read 1.30 to 1.46 (published 1.36)
 and canines 1.79 to 2.29, left wide and right narrow on the same face. The canine is the one tooth with that much spread,
 and a fixed ratio cannot carry it.
+
+## Measurement convention: crown or drawn boundary, and never sum the widths
+
+image-32cbf8df.jpg is a measurement overlay, not an outline annotation: per-tooth widths in mm across the top
+(7.6, 8.3, 9.1, 9.0, 8.1, 7.5), per-tooth heights (10.7, 9.8, 10.5, 10.6, 9.7, 10.4), a five-segment row underneath
+(8.3, 9.1, 9.0, 8.1, 7.5) and a total of 48.3 mm. It is the same face as image-1e006c25. Whether these numbers are the
+app's own output or his measurement is not yet known, so this frame is a reference for what the app claims and is not a
+truth to score against.
+
+The arithmetic on that overlay, from his own measurement of it: the outlined row spans 436 px, 48.3 mm over 436 px is
+9.03 px/mm, and the six per-tooth widths sum to 49.6 mm against a stated total of 48.3. The 1.3 mm difference is the five
+contacts: the boxes overlap at each one by about 2.4 px, the thickness of the drawn line, 12 px in total, 1.3 mm. So every
+tooth reads about 0.3 mm wide because its box includes the stroke, and the total is the only number that is right.
+
+Two rules follow, and they must be chosen deliberately rather than by accident:
+
+- A reported width must say whether it measures the crown or the drawn boundary, and be consistent about it. The pen is a
+  median 3.2 px wide on these frames, which at 9.03 px/mm is 0.35 mm per boundary, 0.7 mm per tooth.
+- A total is never the sum of per-tooth widths. Summing double-counts every contact. The total is the span from the first
+  tooth's outer edge to the last tooth's outer edge, or the per-tooth widths have to be exclusive at the contacts.
