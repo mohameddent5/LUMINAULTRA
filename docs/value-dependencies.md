@@ -67,3 +67,53 @@ PDF path is `client/src/lib/dsdBridge.ts` with the flow in `client/src/component
 (`steps: ["Patient", "Photo", "Design", "Share"]`, labels at studio.tsx lines 143 and 193). So the wiring lands in dsdBridge and
 DsdFlow, and the check that a renderer has no rule of its own is that neither file computes a width ratio, a height ratio, an
 angle or a pitch after the resolver exists - they read `ResolvedValues` and print either the value or its code's wording.
+
+## The width reference as an input (7 Dec 2026 17:36)
+
+### What condition the app uses today to distrust the central average
+
+Not a threshold on the 11 against 21 difference. `autoDesign.ts` lines 184-187:
+
+```
+  const cenDet = [...sel].sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX)).slice(0, 2);
+  const cMeas = cenDet.length === 2 ? (cenDet[0].bw + cenDet[1].bw) / 2 : 0;
+  const cAnch = cMeas >= 0.85 * u && cMeas <= 1.2 * u ? cMeas : u;
+```
+
+The fallback fires in exactly two cases: fewer than two central detections (`cenDet.length !== 2`, so `cMeas` is 0 and fails the
+band), or the mean of the two central box widths outside 0.85u to 1.2u, where `u = S / (2 * (GOLD[0] + GOLD[1] + GOLD[2]))` and
+`S` is the span of the six detected front teeth.
+
+So an asymmetric pair of centrals does not trigger it. 11 at 105 per cent and 21 at 95 per cent average to 100 and sit inside the
+band; the fallback never fires, and nothing on the screen says the two disagree. That is the hole: the band compares the central
+mean with the smile width, so a central that is wrong in a way that keeps the mean plausible passes unnoticed, and every ratio on
+the page moves with it.
+
+### What the 0.85 to 1.2 band is worth, and what replaces it
+
+It is inherited from the existing code. Nothing in this repository derives it, no frame set was used to choose it, and its cost is
+asymmetric in a way that was never written down:
+
+- too narrow: the fallback fires on good frames, every width then depends on the outermost teeth - on this frame the mis-traced
+  canine among them - and the output stops being comparable with other photos;
+- too wide: a grossly wrong central is accepted as the reference and every ratio on the page is silently shifted.
+
+Its only job is to catch a mis-detected central, and identity now does that job with a measured separation (0.08 and 0.13 against
+0.56 to 0.81) instead of an inherited band. So, pre-registered here before the code: the reference is chosen by identity, not by
+the band. Use the central average when 11 and 21 both verify; otherwise use the smile-width fallback and label it; and refuse the
+whole width column when the reference's own inputs fail - the two centrals for the central average, the two end teeth for the
+fallback. The 0.85 to 1.2 band is not removed from the geometry (it still decides the anchor used to lay out the proposal), but it
+no longer decides whether a width is printed.
+
+### Reference as a table input
+
+| reference | code | depends on | withheld when | footer |
+|---|---|---|---|---|
+| central average | `central_average` | 11 and 21 | either fails identity | "Widths relative to the average of 11 and 21" |
+| smile width | `smile_width_fallback` | the two outermost detected teeth | either fails identity | "Widths relative to total smile width (fallback) - not comparable with other photos" |
+
+The reference code goes into the export, the PDF footer and the dialog from this one table. The scorer refuses a pair of documents
+whose reference codes differ, because a ratio against the central average and a ratio against the smile width are different
+quantities wearing the same per cent sign.
+
+Test case required: the fallback firing with one end tooth unverified must print no widths at all and name the reason.
