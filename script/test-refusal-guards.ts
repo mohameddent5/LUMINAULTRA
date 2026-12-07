@@ -11,6 +11,7 @@ import { compareHomologousPairs } from "../client/src/lib/refusedPairs";
 import { shareFooterText } from "../client/src/lib/withholdText";
 import { countTeeth } from "../client/src/lib/toothCount";
 import { measureLines } from "../client/src/lib/screening";
+import { detectAnnotationInk } from "../client/src/lib/annotatedInput";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
   { x, y },
@@ -156,6 +157,28 @@ const design = (refuse: number[]) => ({
   assert.match(String(gum!.note), /21 is not verified/, "the row names the tooth it is waiting on");
   assert.match(String(mid!.note), /21 is not verified/, "and so does the midline row");
   assert.ok(!/\d\s?mm/.test(String(gum!.value) + String(gum!.note)), "no millimetre value survives anywhere on the row");
+}
+
+
+// 6. ANNOTATED-INPUT GUARD: a frame carrying this app's own outline colours is flagged, a clean mouth is not
+{
+  const W = 200, H = 200, n = W * H;
+  const clean = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) { clean[i * 4] = 214; clean[i * 4 + 1] = 205; clean[i * 4 + 2] = 196; clean[i * 4 + 3] = 255; }
+  const cleanEv = detectAnnotationInk({ data: clean, width: W, height: H });
+  assert.equal(cleanEv.flagged, false, "enamel, lip and skin tones do not read as ink");
+  assert.ok(cleanEv.sampled > 0, "the share carries its sample size");
+
+  const inked = new Uint8ClampedArray(clean);
+  const ink = Math.round(n * 0.01); // 1% of the frame in the app's own yellow
+  for (let i = 0; i < ink; i++) { inked[i * 4] = 250; inked[i * 4 + 1] = 240; inked[i * 4 + 2] = 20; inked[i * 4 + 3] = 255; }
+  const inkedEv = detectAnnotationInk({ data: inked, width: W, height: H });
+  assert.equal(inkedEv.flagged, true, "a frame with drawn-on outline colour is flagged, not passed");
+  assert.ok(inkedEv.yellowShare > 0.005, `the yellow share is measured: ${inkedEv.yellowShare}`);
+
+  const cyan = new Uint8ClampedArray(clean);
+  for (let i = 0; i < ink; i++) { cyan[i * 4] = 40; cyan[i * 4 + 1] = 220; cyan[i * 4 + 2] = 230; cyan[i * 4 + 3] = 255; }
+  assert.equal(detectAnnotationInk({ data: cyan, width: W, height: H }).flagged, true, "cyan outlines are caught too");
 }
 
 console.log("refusal guards: OK");

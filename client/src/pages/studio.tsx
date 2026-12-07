@@ -60,6 +60,7 @@ import { geometryChecks, geometrySummary } from "@/lib/geometryChecks";
 import { openCamera, describeCameraError, watchStreamEnded } from "@/lib/camera";
 import { proposeOutline, PROPOSAL_LABEL, type Proposal } from "@/lib/proposedOutline";
 import { segmentTeeth, renderTeeth, whitenInPlace, type TeethEngine, type ToothEdit, type ShapeOptions } from "@/lib/smileEngine";
+import { detectAnnotationInk, annotatedInputText } from "../lib/annotatedInput";
 import { measureRefineShift } from "@/lib/refineShift";
 import { jpegToPdf } from "@/lib/pdf";
 import { conditionsLine, type CaptureConditions } from "@/lib/captureGuide";
@@ -1429,7 +1430,14 @@ export default function Studio() {
     const url = URL.createObjectURL(f);
     try {
       const im = await loadImage(url);
-      await process(toCanvas(im, im.naturalWidth, im.naturalHeight, 1280));
+      const c0 = toCanvas(im, im.naturalWidth, im.naturalHeight, 1280);
+      // ANNOTATED-INPUT GUARD (heuristic): a frame that already carries this app's outline colours is somebody's export, and it
+      // must not pass as a fresh photo. It flags visibly; it does not silently pass and it does not claim certainty.
+      try {
+        const ink = detectAnnotationInk(c0.getContext("2d")!.getImageData(0, 0, c0.width, c0.height));
+        setMsg(ink.flagged ? annotatedInputText(ink) : "");
+      } catch { /* a canvas that cannot be read is not evidence of ink */ }
+      await process(c0);
     } catch {
       setMsg("This file could not be opened as a photo. Choose a JPG or PNG photo, or use the camera.");
       setBusy(false);
