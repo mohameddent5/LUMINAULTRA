@@ -110,3 +110,26 @@ This is the proposal's first run. The rule has never been applied to a frame and
 scorer reads it. Note the pitch basis differs from the export's: the band statistic uses the traced row extent divided by five
 (106.0 px on out1) while the exported pitch is the median spacing of the contacts (109.5 px). The two are quoted with their own
 basis and are not interchangeable.
+
+## 7 Dec 2026 17:33 - where the trace loses the lateral: the measured shift, per tooth
+
+The export reads the traced contour (`real`); the design's proposal polygon (`poly`) is where the app thinks the crown
+is. On out1 the two agree at the midline and diverge to the right of it, by half a crown:
+
+| tooth | poly x | real x | real left edge minus poly left edge | width poly / real |
+|---|---|---|---|---|
+| 13 | 307-369 | 292-360 | -15 px | 62 / 68 px |
+| 12 | 374-458 | 367-455 | -7 px | 84 / 88 px |
+| 11 | 464-576 | 464-575 | -0 px | 112 / 111 px |
+| 21 | 577-689 | 582-683 | +5 px | 111 / 101 px |
+| 22 | 705-788 | 762-823 | +57 px | 83 / 61 px |
+| 23 | 784-849 | 822-873 | +38 px | 65 / 51 px |
+
+The shift is not a constant offset and not a scale: it is small and leftwards on the right side of the arch's left
+half (-15, -7, 0 px), small on the first tooth past the midline (+5 px), and then jumps to +57 px at the lateral, with
+the lateral's traced contour narrower than its crown (61 px against 83 px). So the lateral is not traced where its crown
+is, and everything distal to it inherits the error. That is a label-to-contour assignment defect, not a smoothing
+difference: `refineWithSam` in client/src/pages/studio.tsx builds an instance map by sampling the label image at
+(x + region.x0) * k into a region-sized array and `regrade` reads contours out of it, so an off-by-one in that mapping
+or a label ordered differently from the crowns shows up exactly like this. Not fixed: the fix belongs in that mapping
+and must be diagnosed against the label ids, not by moving contours to match the proposal shapes.
