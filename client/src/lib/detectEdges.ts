@@ -334,12 +334,63 @@ function detectCore(
     // The crown's own vertical extent, column by column. A row projection lands on the brightest rows - the incisal edge
     // on a bright photograph - and collapses the band to a strip, which put 9 px gaps into the candidates on the first
     // attempt. The top and the bottom of the enamel in each column are what the frame itself says a crown's height is.
+    // The frame's own rows, before anything is measured off them. A retracted view shows both arches, and on one the
+    // enamel rows form two groups with a dark break between them. Read as one run, a column's "crown height" is the two
+    // arches added together (932 px on the retracted frame, on a 1024 px picture), which stretches the profile over the
+    // gum and the lower teeth and leaves the interproximal shadows flattened out of the valley list. So when a second
+    // group of enamel rows carrying at least 40 % of the first one's enamel sits below it, the band is the upper group:
+    // that is the arch a smile design reads, and the rows are the crowns' own rows.
+    const rowOn: boolean[] = [];
+    const rowMin = Math.max(3, Math.round(sw * 0.03));
+    const mRow = Math.round(sh * 0.05);
+    for (let y = 0; y < sh; y++) {
+      let cnt = 0;
+      for (let x = 0; x < sw; x++) if (m2[y * sw + x]) cnt++;
+      rowOn.push(y >= mRow && y <= sh - 1 - mRow && cnt >= rowMin);
+    }
+    const rowGroups: { a: number; b: number; mass: number }[] = [];
+    for (let y = 0; y < sh; ) {
+      if (!rowOn[y]) {
+        y++;
+        continue;
+      }
+      const a = y;
+      let mass = 0;
+      while (y < sh && rowOn[y]) {
+        for (let x = 0; x < sw; x++) if (m2[y * sw + x]) mass++;
+        y++;
+      }
+      rowGroups.push({ a, b: y - 1, mass });
+    }
+    let rLo = 0;
+    let rHi = sh - 1;
+    if (rowGroups.length >= 2) {
+      const best = rowGroups.reduce((p, q) => (q.mass > p.mass ? q : p));
+      const below = rowGroups.filter((g) => g.a > best.b).reduce((t, g) => t + g.mass, 0);
+      // Two arches, not one arch and a reflection: the second group has to carry most of the first one's enamel, the
+      // first has to be a band of its own rather than a stray line, and the cut has to leave the picture's teeth mostly
+      // intact. A selfie's skin and shirt make row groups too, and without those three the cut fires on them.
+      const span = best.b - best.a + 1;
+      let inWin = 0;
+      let allCells = 0;
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          if (!m2[y * sw + x]) continue;
+          allCells++;
+          if (y >= best.a && y <= best.b) inWin++;
+        }
+      }
+      if (below >= best.mass * 0.4 && span >= sh * 0.12 && inWin >= allCells * 0.35) {
+        rLo = best.a;
+        rHi = best.b;
+      }
+    }
     const tops: number[] = [];
     const bots: number[] = [];
     for (let x = 0; x < sw; x++) {
       let t = -1;
       let b = -1;
-      for (let y = 0; y < sh; y++) {
+      for (let y = rLo; y <= rHi; y++) {
         if (!m2[y * sw + x]) continue;
         if (t < 0) t = y;
         b = y;
@@ -424,7 +475,6 @@ function detectCore(
       else dropped.push(v);
     }
     kept.sort((a, b) => a - b);
-    kept.sort((a, b) => a - b);
     const x0Px = cx0 * step;
     const x1Px = Math.min(width, cx1 * step);
     const all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
@@ -457,8 +507,8 @@ function detectCore(
     // the very read this one replaces, and on the retracted panel it is 64 px on three of five crowns, so clamping to it
     // would cap the height at 64 px. What has to be excluded is the bright border of the picture, which is a solid block
     // of enamel-coloured cells across every column.
-    const loRow = Math.round(sh * 0.05);
-    const hiRow = sh - 1 - Math.round(sh * 0.05);
+    const loRow = Math.max(rLo, Math.round(sh * 0.05));
+    const hiRow = Math.min(rHi, sh - 1 - Math.round(sh * 0.05));
     // The mask is built on a grid whose cells are means, so a cell straddling a crown's edge or a highlight drops out and
     // the run breaks where the enamel does not. Two empty cells (8 px) are closed inside a run for that reason; three are
     // a real break - the incisal plane of the other arch, a shadow under the lip - and end it.
