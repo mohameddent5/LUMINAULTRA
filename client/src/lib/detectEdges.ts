@@ -334,6 +334,26 @@ function detectCore(
     return m2;
   };
   /**
+   * A third reading, for the shadowed side of an arch. The mouth-contrast mask is a brightness test against a local
+   * window, so where a whole side of a face is in shadow the enamel there has nothing to stand out from and the mask
+   * loses it - on the phone frame that started this, nineteen consecutive candidate columns with no enamel at all across
+   * the left third. Red-minus-green does not need brightness: gingiva, lip and skin carry pink, enamel does not. This is
+   * that property on its own, as a whole-frame reading, and it is offered beside the other two rather than unioned into
+   * them: a union moves the band (measured: 336-2064 became 720-1988 on that frame), while a separate reading is chosen
+   * only when the papers can fit it and the others cannot.
+   */
+  const hueMask = (): Uint8Array => {
+    const tP = otsuCut(gP);
+    const m = new Uint8Array(sw * sh);
+    for (let y = marginY; y < sh - marginY; y++) {
+      for (let x = marginX; x < sw - marginX; x++) {
+        const i = y * sw + x;
+        if (gP[i] <= tP && gY[i] > 0.02) m[i] = 1;
+      }
+    }
+    return m;
+  };
+  /**
    * One reading of one mask, as a band of teeth. The band is found by projection, not by connected blocks: a row of
    * crowns that touch each other is not a set of separate islands, but it is still a horizontal band of enamel, so the
    * rows that carry enamel are split from the rows that do not by Otsu's cut of the row counts. That is the frame's own
@@ -744,7 +764,7 @@ function detectCore(
     };
   };
   const readBand = (): Detect | null => {
-    const cands = [readBandOf(mask), readBandOf(otsuMask())].filter((d): d is Detect => d !== null);
+    const cands = [readBandOf(mask), readBandOf(otsuMask()), readBandOf(hueMask())].filter((d): d is Detect => d !== null);
     if (!cands.length) return null;
     const fit = cands.find((d) => anySubset(d.boundaries, width));
     if (fit) return fit;
