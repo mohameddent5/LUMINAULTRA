@@ -47,12 +47,23 @@ Nothing here is closed by omission. Each line names what would close it.
 | --- | --- | --- |
 | The design fit is stored from the app's own button | Normal-session path by code, not driven end to end | A run that clicks Design tab, Proposed, "Fitted to each tooth" and reads the key back |
 | Placement cause on out1 (slot-based naming) | Likely, not proven. The per-tooth offsets rule out a single shift and a single scale, which is not the same as explaining the frame | Someone showing why the lateral got no box of its own. Nothing is tuned to the guess meanwhile |
-| Calibrate mm control | **Driven, and one row leaks: proven, not fixed.** Both routes are reachable: the "Calibrate mm (optional)" block on the report step (`cal-mm`) and the ruler under More on the last studio step (`more-actions`). The audit has driven both. **Driven at 202c0a3, and one row leaks: proven, not fixed.** On `20261207_134811` (2544x3392), after a 9.5 mm caliper, the per-tooth table reads 12, 21, 22 and 23 "not verified" while "Gum show at this smile" prints 1.8 mm tagged (ok) and "calibrated on the entered central width", off a central box that is not verified. The cant row and the incisal-edge fit withhold and name the refused teeth on the same frame. `out1` and `clinical-sample.png` have no whole face and mount no millimetre row, so neither can exercise the rule | The fix to that row under the three ruler rules, then the same run showing the row withheld and naming 21 |
+| Calibrate mm control | **Driven, and the row is fixed at the mechanism.** The row now withholds and names the tooth when a central is refused, proven by an injected refusal set in `npm run test:refusal` with the finder out of the loop. The 1.8 mm observation is retired (below) | A driven millimetre run on a frame with a whole face and a verified central pair, which no frame in hand provides yet; the protocol frames are where that lands |
 | Saved-data export: reachable at the last step under More | Reachable, and the control driven by the audit (`save-reading-data`, under More on the last studio step). The replay itself is not driven by me: no save, reload and refusal-set comparison has been run | The replay run: save with 22 and 23 refused, reload under a changed build, the loaded file asserted by its build stamp before anything is read out of it, refusal set identical |
+| Count gate refuses a detected tooth with no traced row | **Open question, my own change, blocking.** At 1e00e70 a frame whose design lists a detected front tooth with no traced row is refused outright ("one tooth has no outline (13)"), which happens on `20261207_134811` and on the clean frame `image-f0805b96`. Detected-but-untraced is a normal finder state, so the gate may be refusing frames that used to be measurable | A ruling: is detected-but-untraced a disagreement (refuse, as now) or is the count the teeth the case can measure, with the untraced detected ones listed beside it as detected and not measured? Nothing is changed either way until that is settled |
 | A fresh frame for the noise bar | Pending, with the sourcing agent | A frame of a different case, never through the app, six anteriors, with its licence and source |
 | Placement mechanism on out1 | Likely, not proven | An explanation of why the lateral got no box of its own; nothing is tuned to the guess meanwhile |
 
 Closed, with the reason recorded rather than dropped:
+
+- **"1.8 mm on a refused central": retired as a number.** It was an observation made off an annotated input and it did not
+  reproduce on a second drive. File `20261207_134811` (annotated export, sha256 `65cd4928721b65a0`, 2544x3392, 3,434,091
+  bytes). Two reads of the same bytes: mine, six teeth with four refused and the gum row tagged ok at 1.8 mm; the audit's, five
+  teeth with none refused and no millimetre printed anywhere. The row fix stands on the mechanism - that row never consulted a
+  refusal set, and it does now - and it does not stand on that number. Nobody may read the missing 1.8 mm as the fix.
+- **Resolution floor: there is none in the app.** The only size rule is the capture-quality `resolution` signal at
+  `CAPTURE_LIMITS.minEdgePx = 480` px per edge (`captureQuality.ts:71-72`), which is not a tooth-size rule. The roughly 100
+  px-per-central figure exists only in the noise-bar plan, so a sub-floor frame is not refused for resolution by any rule the
+  app has, and any number it prints on one is a finding about low-resolution input rather than a rule working.
 
 - **"Is f687dfecca the same photo as out1"**: closed as **one frame**. The app stores no upload, only a 480x169 thumbnail of
   the cropped working canvas; that thumbnail correlates with out1's crop at 0.9951 (aHash 7 of 64) with the same six ink
