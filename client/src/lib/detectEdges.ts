@@ -1163,22 +1163,33 @@ function fullResRunEdges(
   // deviation. A tooth is then re-read inside that band, so a shadowed crown is looked for where its own row is, and it
   // refuses only when nothing in the band fits its columns. That is what "these six are not one arch" means, and it
   // carries no number that is not the row's own.
-  const first = teeth.map((t, i) => edgesOf(t, i, lo, hi));
-  const okFirst = first.filter((r) => Number.isFinite(r.y0) && Number.isFinite(r.y1) && r.y1 > r.y0);
-  if (okFirst.length < 3) return first;
+  const pass1 = teeth.map((t, i) => edgesOf(t, i, lo, hi));
+  // Arch membership, not crown length. The question this answers is discrete: is this crown in the same arch as the rest
+  // of the row? A spread test answers a different question - are these six crowns the same length - and they never are,
+  // because a central is legitimately a third taller than a lateral, so a spread test would refuse honest teeth and would
+  // need its multiplier tuned per frame. A crown's MIDPOINT barely moves when its length changes, but it moves by half
+  // the row's height when the read lands on the other arch, which is what the retracted frame's lateral did (175 px low).
+  // The height itself is governed by the published per-position range, which is already trusted.
+  const okFirst = pass1.filter((r) => Number.isFinite(r.y0) && Number.isFinite(r.y1) && r.y1 > r.y0);
+  if (okFirst.length < 3) return pass1;
   const medianOf = (v: number[]): number => {
     const a = [...v].sort((x, y) => x - y);
     return a[Math.floor(a.length / 2)];
   };
-  const madOf = (v: number[], m: number): number => medianOf(v.map((x) => Math.abs(x - m)));
-  const m0 = medianOf(okFirst.map((r) => r.y0));
-  const m1 = medianOf(okFirst.map((r) => r.y1));
   const hMed = medianOf(okFirst.map((r) => r.y1 - r.y0));
-  const pad0 = Math.max(3 * madOf(okFirst.map((r) => r.y0), m0), hMed * 0.1);
-  const pad1 = Math.max(3 * madOf(okFirst.map((r) => r.y1), m1), hMed * 0.1);
-  const rowLo = Math.max(lo, Math.round(m0 - pad0));
-  const rowHi = Math.min(hi, Math.round(m1 + pad1));
-  return teeth.map((t, i) => edgesOf(t, i, rowLo, rowHi));
+  const midMed = medianOf(okFirst.map((r) => (r.y0 + r.y1) / 2));
+  // The band is the row's majority arch: one crown's height either side of the row's own median midpoint. That is wide
+  // enough for a central a third taller than a lateral and for a frame whose crowns are 500 px, and it is centred on the
+  // arch the row is actually in, so a shadowed crown is looked for where its own row is instead of being read wherever
+  // the brightest thing is and then rejected.
+  const bandLo = Math.max(lo, Math.round(midMed - hMed));
+  const bandHi = Math.min(hi, Math.round(midMed + hMed));
+  const first = teeth.map((t, i) => edgesOf(t, i, bandLo, bandHi));
+  return first.map((r) => {
+    if (!Number.isFinite(r.y0) || !Number.isFinite(r.y1) || r.y1 <= r.y0) return r;
+    const mid = (r.y0 + r.y1) / 2;
+    return Math.abs(mid - midMed) > hMed * 0.5 ? { y0: NaN, y1: NaN } : r;
+  });
 }
 
 
