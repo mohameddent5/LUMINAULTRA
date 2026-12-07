@@ -68,3 +68,19 @@ export function correctionRefusedText(fdis: number[], lang: UiLang = uiLang()): 
     ? `لا يوجد تصحيح للأسنان ${list}: لم يتم التحقق من محيطها، فرُفض القياس. لا يُعرض أي عرض ولا اتجاه ولا مقدار لهذه الأسنان.`
     : `No correction for ${list}: the outline was not verified, so the measurement was refused. No width, no direction and no amount is offered for those teeth.`;
 }
+
+/**
+ * The grade's line when the READING itself was refused (his ruling, 2026-12-07): the headline is the binding claim, so the
+ * grade may not carry a per-tooth count that reads as "four teeth were verified" on a photo where nothing was read. The
+ * boxes the finder still had are named as boxes, which is what they are, rather than hidden behind a matching sentence.
+ */
+export function readRefusedLine(boxes: number, lang: UiLang = uiLang()): string {
+  if (lang === "ar") {
+    return boxes > 0
+      ? `لم يُقس أي شيء: لم تصل قراءة صالحة من هذه الصورة. وجد الفاحص ${boxes} صناديق، والصندوق ليس قراءة.`
+      : "لم يُقس أي شيء: لم تصل قراءة صالحة من هذه الصورة.";
+  }
+  return boxes > 0
+    ? `Nothing is measured: no usable reading came off this photo. The finder had ${boxes} box${boxes === 1 ? "" : "es"} on it, and a box is not a reading.`
+    : "Nothing is measured: no usable reading came off this photo.";
+}

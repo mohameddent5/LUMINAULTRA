@@ -10,7 +10,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign } from "@/lib/resolvedValues";
-import { gradeCapLine, gradeCapReason } from "@/lib/withholdText";
+import { gradeCapLine, gradeCapReason, readRefusedLine } from "@/lib/withholdText";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1752,7 +1752,14 @@ export default function Studio() {
     }
   }, [engine, region, analysis, photoVersion, lang]);
   const gradeCap = gradeInfo.reason;
-  const tier = gradeCap ? ("C" as const) : tierOf(quality, engine, !!analysis?.close);
+  // THE HEADLINE IS THE BINDING CLAIM. When the reading itself was refused, the grade reason above still counts teeth off the
+  // design object that autoDesign built from whatever boxes survived, which on frame 135125 printed "2 not found: 13, 23"
+  // beside a banner saying nothing could be read: the reader takes the weaker of the two as permission. The refused reading
+  // gets its own line, and the boxes the finder still had are named as boxes.
+  const readRefused = /reading ended with no usable tooth row|pass \d+x\d+: refused/.test(msg);
+  const finderBoxes = (engine?.teeth ?? []).filter((x) => x.incisalDown).length;
+  const gradeLine = readRefused ? readRefusedLine(finderBoxes, lang) : gradeCap ? gradeCapLine(gradeCap, lang) : "";
+  const tier = gradeCap || readRefused ? ("C" as const) : tierOf(quality, engine, !!analysis?.close);
   const levelWord = t.levelOf[Math.min(4, Math.floor(level * 5))];
 
   /* compare slider */
@@ -2432,9 +2439,9 @@ export default function Studio() {
                       <span className="font-semibold">{tier !== "C" ? t.relGood : t.relLow}</span>
                       <span className={`text-sm ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
                     </p>
-                    {gradeCap && (
+                    {gradeLine && (
                       <p className="text-sm text-amber-700" data-testid="grade-cap">
-                        {gradeCapLine(gradeCap, lang)}
+                        {gradeLine}
                       </p>
                     )}
                     <details className="mt-1" open={!quality.acceptable} data-testid="photo-notes"><summary className="cursor-pointer min-h-[44px] flex items-center text-sm underline">Photo notes</summary>
