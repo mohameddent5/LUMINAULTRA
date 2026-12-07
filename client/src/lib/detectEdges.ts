@@ -776,6 +776,15 @@ function detectCore(
     };
   };
   const readBand = (): Detect | null => {
+    // Each of the three readings was also measured on its own, which is what says the shadowed side is not fixed by
+    // swapping the property. Reading the band from red-minus-green alone gives, per frame: sample 11 candidates
+    // [188,486,526,662,746,854,966,1150,1206,1286,1416] where the contrast reading gives 13, new1 720-2000 with the
+    // left half of the arch missing, new2 8, hisbig 12, his2 12, retr1 14, g007p1 13, g008p1 13. So a hue-only band
+    // loses the evenly lit frames it is meant to leave alone, and it does not recover the shadowed third either.
+    // The enamel IS there by that property - in new1's hole the median vertical run is 97 cells (388 px) against 46
+    // and 62 cells in the two well-lit controls - so what fails is the band and row selection on a mask that also
+    // covers non-mouth surfaces, not the property itself. The rebuild needs a mouth-region constraint carried over
+    // from the contrast reading, which is a bigger change than a reading swap and is not attempted here.
     const cands = [readBandOf(mask), readBandOf(otsuMask()), readBandOf(hueMask())].filter((d): d is Detect => d !== null);
     if (!cands.length) return null;
     const fit = cands.find((d) => anySubset(d.boundaries, width));
