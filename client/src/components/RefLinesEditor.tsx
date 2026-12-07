@@ -54,7 +54,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
     // The refusal follows the value into the rows that rest on the central pair: a refused 11 or 21 withholds the gum-show
     // row and the dental midline, and the row names the tooth instead of printing a number off an unverified box.
     const bad = rv ? [...rv.unverified, ...rv.notDetected] : [];
-    a.lines.centralRefusedFdi = bad.filter((f) => f === 11 || f === 21);
+    // An untraced detected central is an anchor no row can use, so it withholds those rows and is named there too.
+    const unmeasured = design?.count ? design.count.detectedNotMeasured : [];
+    a.lines.centralRefusedFdi = [...bad, ...unmeasured].filter((f) => f === 11 || f === 21);
     return a;
   }, [input, refusedCx, rv]); // eslint-disable-line react-hooks/exhaustive-deps
   const [lines, setLines] = useState<RefLines>(auto.lines);

@@ -20,8 +20,8 @@ export type ToothCount = {
   extras: number[];
   /** a tooth listed twice, on either list */
   duplicates: number[];
-  /** an accountable tooth with no traced row: the design draws a tooth it cannot measure */
-  missingOutline: number[];
+  /** a detected tooth with no traced contour: it exists on the page, it is named beside the count, and no row may use it */
+  detectedNotMeasured: number[];
   /** a traced row whose tooth is not in the design: a row with no tooth behind it */
   orphanRows: number[];
   /** true when the case's own lists do not agree about which teeth it has */
@@ -44,19 +44,21 @@ function twice(list: number[]): number[] {
 
 export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; traced?: { fdi: number }[] }): ToothCount {
   const traced = d.traced ?? [];
-  const accountable = d.teeth.filter((t) => !t.extra).map((t) => t.fdi);
-  const fdi = uniqSorted(accountable);
-  const extras = uniqSorted(d.teeth.filter((t) => t.extra).map((t) => t.fdi));
+  const detected = d.teeth.filter((t) => !t.extra).map((t) => t.fdi);
   const rows = uniqSorted(traced.map((t) => t.fdi));
-  const duplicates = uniqSorted([...twice(accountable), ...twice(traced.map((t) => t.fdi))]);
+  const toothSet = new Set(detected);
+  // THE COUNT IS THE TEETH THE CASE CAN MEASURE. A detected tooth with no traced contour is a normal finder state, so it is
+  // carried beside the count and kept out of the denominator, the ratio, the midline and every name - not turned into a
+  // refusal. The case-level gate fires only when the case's own lists disagree about the same tooth.
+  const fdi = rows.filter((x) => toothSet.has(x));
+  const extras = uniqSorted(d.teeth.filter((t) => t.extra).map((t) => t.fdi));
   const rowSet = new Set(rows);
-  const toothSet = new Set(fdi);
-  const missingOutline = fdi.filter((x) => !rowSet.has(x));
+  const detectedNotMeasured = uniqSorted(detected.filter((x) => !rowSet.has(x)));
+  const duplicates = uniqSorted([...twice(detected), ...twice(traced.map((t) => t.fdi))]);
   const orphanRows = rows.filter((x) => !toothSet.has(x));
 
   const parts: string[] = [];
   if (duplicates.length) parts.push(`a tooth is listed twice (${duplicates.join(", ")})`);
-  if (missingOutline.length) parts.push(`${missingOutline.length === 1 ? "one tooth has" : `${missingOutline.length} teeth have`} no outline (${missingOutline.join(", ")})`);
   if (orphanRows.length) parts.push(`${orphanRows.length === 1 ? "one outline has" : `${orphanRows.length} outlines have`} no tooth behind ${orphanRows.length === 1 ? "it" : "them"} (${orphanRows.join(", ")})`);
 
   return {
@@ -64,7 +66,7 @@ export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; trace
     fdi,
     extras,
     duplicates,
-    missingOutline,
+    detectedNotMeasured,
     orphanRows,
     disagree: parts.length > 0,
     reason: parts.length

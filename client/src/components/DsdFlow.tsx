@@ -69,7 +69,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     })() : [];
     const a = autoLines({ ...input, refusedCx });
     // Same rule on the report step: a refused central withholds the gum-show row and the dental midline and names the tooth.
-    a.lines.centralRefusedFdi = rv ? [...rv.unverified, ...rv.notDetected].filter((f) => f === 11 || f === 21) : [];
+    a.lines.centralRefusedFdi = [...(rv ? [...rv.unverified, ...rv.notDetected] : []), ...(dd?.count ? dd.count.detectedNotMeasured : [])].filter((f) => f === 11 || f === 21);
     if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
     if (rv && "withheld" in rv.cant) a.lines.cantWithheld = rv.cant.reason;
     if (!rv) a.lines.cantWithheld = "the outline check did not run on this case, so no cant is printed";

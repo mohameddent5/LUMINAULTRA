@@ -1747,6 +1747,9 @@ export default function Studio() {
       const bad = new Set([...rv.unverified, ...rv.notDetected]);
       const refusedCx = tracedContours(dd).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((a, q) => a + q.x, 0) / t.pts.length);
       const why: string[] = [];
+      // A detected tooth with no traced contour is named on the page, not only in the export: a dentist has to see that a
+      // tooth exists which no row can use.
+      if (count.detectedNotMeasured.length) why.push(`Detected, not measured: ${count.detectedNotMeasured.join(", ")}`);
       if (count.disagree) why.push(count.reason);
       else {
         if (refused.length || notFound.length) why.push(gradeCapReason(refused, notFound, count.total, lang));

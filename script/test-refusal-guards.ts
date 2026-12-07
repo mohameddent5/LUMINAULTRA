@@ -93,10 +93,13 @@ const design = (refuse: number[]) => ({
   assert.equal(dup.disagree, true, "a tooth listed twice refuses the case");
   assert.match(dup.reason, /listed twice \(21\)/);
 
-  const missing = countTeeth({ teeth: rows(six), traced: rows([11, 12, 13, 21, 22]) });
-  assert.equal(missing.disagree, true, "a tooth with no outline refuses the case");
-  assert.deepEqual(missing.missingOutline, [23]);
-  assert.match(missing.reason, /no outline \(23\)/);
+  // A detected tooth with no traced contour is a normal state, not a disagreement: it is carried beside the count and kept
+  // out of everything a number is built from.
+  const untraced = countTeeth({ teeth: rows(six), traced: rows([11, 12, 13, 21, 22]) });
+  assert.equal(untraced.disagree, false, "a detected tooth with no contour does not refuse the case");
+  assert.equal(untraced.total, 5, "the count is the teeth that can be measured");
+  assert.deepEqual(untraced.detectedNotMeasured, [23]);
+  assert.ok(!untraced.fdi.includes(23), "and the untraced tooth is never in the count list");
 
   const orphan = countTeeth({ teeth: rows([11, 12, 13, 21, 22]), traced: rows(six) });
   assert.equal(orphan.disagree, true, "an outline with no tooth behind it refuses the case");
@@ -115,6 +118,12 @@ const design = (refuse: number[]) => ({
   const rv = resolveFromDesign({ design: designWithExtra as never });
   assert.equal(rv.teeth.length, 6, "the resolver counts the accountable teeth, not the extras");
   assert.ok(!rv.teeth.some((t) => t.fdi === 14), "the premolar beside the front six never enters the resolver");
+
+  // an untraced detected tooth must never reach the denominator, the ratio, the midline or a name
+  const designWithUntraced = { ...designWithExtra, count: untraced };
+  const rv2 = resolveFromDesign({ design: designWithUntraced as never });
+  assert.equal(rv2.teeth.length, 5, "the untraced tooth is out of the resolver");
+  assert.ok(!rv2.teeth.some((t) => t.fdi === 23), "no row can name it");
 }
 
 
