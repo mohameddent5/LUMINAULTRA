@@ -1185,14 +1185,18 @@ function fullResRunEdges(
   const bandLo = Math.max(lo, Math.round(midMed - hMed));
   const bandHi = Math.min(hi, Math.round(midMed + hMed));
   const first = teeth.map((t, i) => edgesOf(t, i, bandLo, bandHi));
+  const inArch = (r: { y0: number; y1: number }): boolean => {
+    if (!Number.isFinite(r.y0) || !Number.isFinite(r.y1) || r.y1 <= r.y0) return false;
+    return Math.abs((r.y0 + r.y1) / 2 - midMed) <= hMed * 0.5;
+  };
   return first.map((r, i) => {
-    // A tooth the band could not read keeps the read it had outside the band, as long as that read is in the row's
-    // arch: the band exists to stop a crown being read off the other arch, not to throw away a good read because a
-    // narrower search inside the band found a longer run that the position's ratio window then rejected.
-    const r2 = Number.isFinite(r.y0) && Number.isFinite(r.y1) && r.y1 > r.y0 ? r : pass1[i];
-    if (!Number.isFinite(r2.y0) || !Number.isFinite(r2.y1) || r2.y1 <= r2.y0) return { y0: NaN, y1: NaN };
-    const mid = (r2.y0 + r2.y1) / 2;
-    return Math.abs(mid - midMed) > hMed * 0.5 ? { y0: NaN, y1: NaN } : r2;
+    // The band's read wins when it is in the row's arch. When it is not - or when the band's search came back empty
+    // because the longest run inside it grew past the position's ratio window - the pass-1 read stands if THAT is in
+    // the row's arch. The band exists to stop a crown being read off the other arch; it does not exist to throw away a
+    // good read, and a blank where a tooth measured is its own kind of wrong answer.
+    if (inArch(r)) return r;
+    if (inArch(pass1[i])) return pass1[i];
+    return { y0: NaN, y1: NaN };
   });
 }
 
