@@ -444,6 +444,10 @@ function FramePanel({
   const lateralWiderThanCentral = widthPxOf.length === 6 && (widthPxOf[1] >= widthPxOf[2] || widthPxOf[4] >= widthPxOf[3]);
   const widthsUntrusted = !best || fitRefused || lateralWiderThanCentral;
   const widestPx = widthPxOf.length ? Math.max(...widthPxOf) : NaN;
+  // A width in millimetres is the interval in pixels times the scale, and neither the fit nor a tooth's identity enters
+  // that multiplication. So with the caliper set, the widths print even when the six-tooth fit is refused, and only the
+  // comparison to published values is withheld: same two gates as the heights, one column over.
+  const widthRowsPrint = widthsUntrusted && calOk && Number.isFinite(widestPx) && widestPx > 0;
   // The scale: the user's caliper width first, because it is a measurement they made; the six-tooth fit only when it
   // identified six teeth. With neither there is no scale, and the row says exactly that.
   const mmPerPx = calOk && Number.isFinite(widestPx) && widestPx > 0
@@ -1009,7 +1013,7 @@ function FramePanel({
       {best && !crownMode ? (
         <>
           {/* What it measured, then what it could not, in that order: a partial answer, never a failure heading. */}
-          {fitRefused ? (
+          {fitRefused && !widthRowsPrint ? (
             <div className="mt-3 rounded border border-amber-400/40 p-3">
               <p className="text-lg font-semibold">
                 No widths printed from this frame: the six it found sit {best.rms.toFixed(2)} mm from the published
@@ -1092,7 +1096,8 @@ function FramePanel({
           <p className="mt-2 text-xs text-white/50">
             k {best.k.toFixed(2)} px/mm, fit residual {best.rms.toFixed(2)} mm, {search.reply?.subsets.toLocaleString()}{" "}
             arrangements scored, {search.reply?.stats.branches.toLocaleString()} branches in{" "}
-            {search.reply?.ms.toFixed(0)} ms. A fit is refused, and no widths are printed, when its residual exceeds{" "}
+            {search.reply?.ms.toFixed(0)} ms. A fit is refused, and its rows are then positions rather than named teeth
+            with nothing compared to the papers, when its residual exceeds{" "}
             {Number.isFinite(fitLimitMm) ? fitLimitMm.toFixed(2) : "?"} mm on this frame: twice the{" "}
             {DETECT_STEP_PX} px contact grid at this frame&apos;s own scale.
           </p>
@@ -1109,13 +1114,15 @@ function FramePanel({
               />
               <span className="text-white/45">
                 {calOk
-                  ? `Heights use your ${calMm} mm as the scale, on the widest measured tooth.`
-                  : "Empty: a height prints only when the six-tooth fit identified six teeth, and then at its scale."}
+                  ? `Widths and heights use your ${calMm} mm as the scale, on the widest measured interval.`
+                  : "Empty: with no caliper, a millimetre prints only when the six-tooth fit identified six teeth, and then at its own scale."}
               </span>
             </label>
             {widthsUntrusted ? (
               <p className="mt-1 text-xs text-amber-300/90">
-                The widths refuse on this frame.{" "}
+                {calOk
+                  ? "The six-tooth fit could not place these six intervals inside the published widths, so nothing here is compared to published values: no Papers, Paper H, Diff or Margin. The widths below are each interval in pixels times your caliper's scale, and no tooth's identity enters that multiplication. "
+                  : "The six-tooth fit could not place these six intervals inside the published widths and there is no caliper, so there is no scale either: a width prints when one of the two exists, and neither does here. "}
                 {lateralWiderThanCentral
                   ? "The fit put a wider tooth where the lateral is than where the central is, on the same side, and no projection makes a lateral wider than its central: this is not the front six."
                   : "The fit misses the published profile by more than this frame's own contact placement can resolve."}
@@ -1140,6 +1147,7 @@ function FramePanel({
               {best.mm.map((mm, i) => {
                 const lb = lower[i];
                 const margin = marginMm(SIX[i], mm);
+                const pxw = best.boundaries[i + 1] - best.boundaries[i];
                 return (
                   <tr key={`${SIX[i]}-${i}`} className="align-top">
                     <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2">
@@ -1147,7 +1155,11 @@ function FramePanel({
                     </td>
                     <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
                       {widthsUntrusted ? (
-                        <span className="text-amber-300/90">refused</span>
+                        mmPerPx != null ? (
+                          <span>{(pxw * mmPerPx).toFixed(2)}</span>
+                        ) : (
+                          <span className="text-amber-300/90">refused</span>
+                        )
                       ) : unknownIdx.includes(i) ? <span className="text-white/40">unknown</span> : mm.toFixed(2)}
                       {lb && !widthsUntrusted && !unknownIdx.includes(i) ? <span className="ml-1 text-xs text-amber-300">minimum</span> : null}
                       {spread && spread.n && spread.min[i] !== undefined && !widthsUntrusted && !unknownIdx.includes(i) ? (
@@ -1202,6 +1214,7 @@ function FramePanel({
               const lb = lower[i];
               const margin = marginMm(SIX[i], mm);
               const h = heights[i];
+              const pxw = best.boundaries[i + 1] - best.boundaries[i];
               return (
                 <div key={`card-${SIX[i]}-${i}`} className="border-b border-white/10 py-2">
                   <div className="flex items-baseline justify-between gap-2">
@@ -1210,7 +1223,11 @@ function FramePanel({
                     </span>
                     <span className="text-sm tabular-nums">
                       {widthsUntrusted ? (
-                        <span className="text-amber-300/90">width refused</span>
+                        mmPerPx != null ? (
+                          <span>{`${(pxw * mmPerPx).toFixed(2)} mm`}</span>
+                        ) : (
+                          <span className="text-amber-300/90">width refused</span>
+                        )
                       ) : unknownIdx.includes(i) ? (
                         <span className="text-white/40">unknown</span>
                       ) : (
@@ -1268,6 +1285,18 @@ function FramePanel({
               );
             })}
           </div>
+          {widthsUntrusted && mmPerPx != null ? (
+            <p className="mt-2 text-xs leading-relaxed text-white/60">
+              Each width here is the interval between two of the seven lines the app placed on this picture, in pixels,
+              times your caliper&apos;s scale. The rows are positions left to right, not named teeth. What that
+              multiplication does not carry is whether each line is a contact: the app places a line where a dark
+              vertical shadow runs down the enamel, and on a smile photograph the shadow at the corner of the mouth is a
+              dark vertical line too. Where one of the two lines bounding a row sits on the lip or at the corner of the
+              mouth instead of between two teeth, that row&apos;s number is the distance between two lines and not a
+              tooth&apos;s width, and nothing on this page tells the two apart. Read the two end rows of this table that
+              way first.
+            </p>
+          ) : null}
           {heights.some((r) => r.paperOut) ? (
             <p className="mt-1 text-xs leading-relaxed text-white/60">
               <span className="text-amber-300">†</span> Paper H is the height the paper&apos;s width/height implies at that
@@ -1282,7 +1311,7 @@ function FramePanel({
                 <>
                   The six teeth could not be identified on this frame, so nothing here is compared to published values: no
                   Papers, Paper H, Diff or Margin is shown, and the rows are positions left to right rather than named
-                  teeth. The heights themselves are the enamel run in pixels times your caliper&apos;s scale, and a
+                  teeth. The widths and the heights are both the pixel distance times your caliper&apos;s scale. The heights themselves are the enamel run in pixels times your caliper&apos;s scale, and a
                   tooth&apos;s identity does not enter that multiplication, so the millimetres stand on their own. One
                   part of the scale is still an assumption: it divides your caliper width by the widest of the six
                   intervals, which takes the widest interval to be the central incisor. With the six unidentified that
@@ -1290,10 +1319,12 @@ function FramePanel({
                 </>
               ) : widthsUntrusted && heights.length ? (
                 <>
-                  No height is printed on this frame either: the width check refused the six teeth it was given, so the
-                  assignment is not the front six, and a height is not printed on a tooth the width fit has disowned. The
-                  crown&apos;s own two ends are read on every one of them (incisal edge to free gingival margin); what is
-                  missing is the scale and the identity, not the gum.
+                  {calOk
+                    ? "The widths above stand on your caliper alone. The heights do not: "
+                    : "No height is printed on this frame either: the width check refused the six teeth it was given, so the assignment is not the front six, and a height is not printed on a tooth the width fit has disowned. "}
+                  The crown&apos;s own two ends are read on every one of them (incisal edge to free gingival margin), and
+                  a height that falls outside the published crown height for every tooth class is not one crown, whatever
+                  tooth it is, so no millimetre height is printed from that read.
                 </>
               ) : scaleSuspect ? (
                 <>

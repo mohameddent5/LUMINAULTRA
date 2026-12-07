@@ -971,6 +971,52 @@ export function contactFractions(
   });
 }
 
+/**
+ * Are the surfaces either side of a line enamel? A contact is a shadow line running down between two teeth, so both of
+ * its flanks are enamel: bright and low in saturation. The shadow at the corner of the mouth, between the lip and the
+ * cheek, is just as long and just as dark, and on a smile photograph it is the line most likely to be mistaken for one -
+ * but one of its flanks is lip. So a boundary is only an interproximal contact when the surfaces on both sides of it read
+ * as enamel, and this returns the worse of the two sides as a fraction of the rows tested.
+ */
+export function contactFlanks(
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  boundaries: readonly number[],
+  opts?: { reach?: number; yFrom?: number; yTo?: number; minV?: number; maxSat?: number },
+): number[] {
+  const reach = opts?.reach ?? Math.max(10, Math.round(height * 0.03));
+  const yFrom = opts?.yFrom ?? Math.round(height * 0.17);
+  const yTo = opts?.yTo ?? Math.round(height * 0.8);
+  const minV = opts?.minV ?? 0.55;
+  const maxSat = opts?.maxSat ?? 0.3;
+  const enamel = (x: number, y: number): boolean => {
+    const i = (y * width + x) * 4;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const v = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const hi = Math.max(r, g, b);
+    const sat = hi > 0 ? (hi - Math.min(r, g, b)) / hi : 1;
+    return v >= minV && sat <= maxSat;
+  };
+  return boundaries.map((bx) => {
+    const x = Math.max(0, Math.min(width - 1, Math.round(bx)));
+    const xl = Math.max(0, x - reach);
+    const xr = Math.min(width - 1, x + reach);
+    let rows = 0;
+    let left = 0;
+    let right = 0;
+    for (let y = yFrom; y < yTo; y++) {
+      rows++;
+      if (enamel(xl, y)) left++;
+      if (enamel(xr, y)) right++;
+    }
+    if (rows < 40) return NaN;
+    return Math.min(left / rows, right / rows);
+  });
+}
+
 export function detectBoundaries(
   data: Uint8ClampedArray | Uint8Array,
   width: number,
