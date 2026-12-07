@@ -103,12 +103,79 @@ export function pitchOf(xs: number[]): number | null {
 }
 
 /** Contacts as the app computes them today, from the traced outlines, as a coordinates document. */
+/** Raster mask of a polygon at one pixel per cell, for the overlap test. Same grid as script/check-identity-fixture.mjs. */
+function rasterMask(poly: Pt[]): { m: Uint8Array; x0: number; y0: number; w: number; h: number } {
+  const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
+  const x0 = Math.floor(Math.min(...xs)), y0 = Math.floor(Math.min(...ys));
+  const w = Math.ceil(Math.max(...xs)) - x0 + 2, h = Math.ceil(Math.max(...ys)) - y0 + 2;
+  const m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const yy = y0 + y + 0.5;
+    const at: number[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      if ((a.y <= yy && b.y > yy) || (b.y <= yy && a.y > yy)) at.push(a.x + ((b.x - a.x) * (yy - a.y)) / (b.y - a.y));
+    }
+    at.sort((u, v) => u - v);
+    for (let k = 0; k + 1 < at.length; k += 2) {
+      const from = Math.max(0, Math.ceil(at[k] - x0 - 0.5)), to = Math.min(w - 1, Math.floor(at[k + 1] - x0 - 0.5));
+      for (let x = from; x <= to; x++) m[y * w + x] = 1;
+    }
+  }
+  return { m, x0, y0, w, h };
+}
+
+/** Intersection over union of two polygons, rasterised. Used only for identity, never for a measurement. */
+export function polyIoU(a: Pt[], b: Pt[]): number {
+  if (a.length < 3 || b.length < 3) return 0;
+  const A = rasterMask(a), B = rasterMask(b);
+  const x0 = Math.min(A.x0, B.x0), y0 = Math.min(A.y0, B.y0);
+  const W = Math.max(A.x0 + A.w, B.x0 + B.w) - x0, H = Math.max(A.y0 + A.h, B.y0 + B.h) - y0;
+  let inter = 0, union = 0;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const ax = x + x0 - A.x0, ay = y + y0 - A.y0;
+      const bx = x + x0 - B.x0, by = y + y0 - B.y0;
+      const av = ax >= 0 && ay >= 0 && ax < A.w && ay < A.h ? A.m[ay * A.w + ax] : 0;
+      const bv = bx >= 0 && by >= 0 && bx < B.w && by < B.h ? B.m[by * B.w + bx] : 0;
+      if (av || bv) union++;
+      if (av && bv) inter++;
+    }
+  }
+  return union ? inter / union : 0;
+}
+
+/** The identity floor, pre-registered in docs/open-items.md: the observed band between a matched contour (0.56 and up) and a
+ *  mismatched one (0.13 and down) is empty, and this sits in the middle of it. Refusal-only. */
+export const IDENTITY_IOU_FLOOR = 0.35;
+
 export function buildContactExport(input: BuildInput): ContactExport {
   const outs = input.design.teeth
     .filter((t) => t.real && t.real.length >= 3)
     .map((t) => ({ fdi: t.fdi, poly: t.real as Pt[] }));
+  // Identity first: a traced contour that does not sit on the crown it is named for cannot supply a contact, and the teeth
+  // either side of it cannot either, because the pair would be measured across the missing crown.
+  const iou = new Map<number, number>();
+  for (const t of input.design.teeth) {
+    if (!t.real || t.real.length < 3) { iou.set(t.fdi, 0); continue; }
+    // A design that carries only one contour has nothing to check identity against; it is scored as matched and the document
+    // says so through the empty unverified list rather than pretending an overlap was measured.
+    const against = t.poly && t.poly.length >= 3 ? (t.poly as Pt[]) : (t.real as Pt[]);
+    iou.set(t.fdi, polyIoU(t.real as Pt[], against));
+  }
+  const unverified = Array.from(iou.entries()).filter(([, v]) => v < IDENTITY_IOU_FLOOR).map(([fdi]) => fdi).sort((a, b) => a - b);
+  const unverifiedSet = new Set(unverified);
   const { apexes, refused } = rowApexes(outs);
-  const pairs = apexes.sort((p, q) => p.apex.x - q.apex.x);
+  for (const fdi of unverified) {
+    refused.push({ a: fdi, b: fdi, reason: `tooth ${fdi} is unverified: its traced contour overlaps the crown it is named for by ${(iou.get(fdi) ?? 0).toFixed(2)}, under the ${IDENTITY_IOU_FLOOR} floor, so none of its values are scored` });
+  }
+  const kept = apexes.filter((r) => {
+    const bad = [r.a, r.b].filter((f) => unverifiedSet.has(f));
+    if (!bad.length) return true;
+    refused.push({ a: Math.min(r.a, r.b), b: Math.max(r.a, r.b), reason: `contact refused because tooth ${bad.join(" and ")} is unverified, so this pair is measured across a crown the trace did not find` });
+    return false;
+  });
+  const pairs = kept.sort((p, q) => p.apex.x - q.apex.x);
   const contacts: ExportContact[] = pairs.map((r, i) => ({
     i,
     a: Math.min(r.a, r.b),
