@@ -149,20 +149,28 @@ export function polyIoU(a: Pt[], b: Pt[]): number {
  *  mismatched one (0.13 and down) is empty, and this sits in the middle of it. Refusal-only. */
 export const IDENTITY_IOU_FLOOR = 0.35;
 
+/**
+ * Per-tooth identity: how much the traced contour overlaps the crown it is named for. One computation, so the export, the resolver
+ * and the PDF cannot disagree about which teeth pass. A design carrying only one contour is scored as matched and says so through
+ * an empty unverified list rather than pretending an overlap was measured.
+ */
+export function toothIdentity(design: { teeth: { fdi: number; real?: Pt[]; poly?: Pt[] }[] }): Map<number, number> {
+  const iou = new Map<number, number>();
+  for (const t of design.teeth) {
+    if (!t.real || t.real.length < 3) { iou.set(t.fdi, 0); continue; }
+    const against = t.poly && t.poly.length >= 3 ? (t.poly as Pt[]) : (t.real as Pt[]);
+    iou.set(t.fdi, polyIoU(t.real as Pt[], against));
+  }
+  return iou;
+}
+
 export function buildContactExport(input: BuildInput): ContactExport {
   const outs = input.design.teeth
     .filter((t) => t.real && t.real.length >= 3)
     .map((t) => ({ fdi: t.fdi, poly: t.real as Pt[] }));
   // Identity first: a traced contour that does not sit on the crown it is named for cannot supply a contact, and the teeth
   // either side of it cannot either, because the pair would be measured across the missing crown.
-  const iou = new Map<number, number>();
-  for (const t of input.design.teeth) {
-    if (!t.real || t.real.length < 3) { iou.set(t.fdi, 0); continue; }
-    // A design that carries only one contour has nothing to check identity against; it is scored as matched and the document
-    // says so through the empty unverified list rather than pretending an overlap was measured.
-    const against = t.poly && t.poly.length >= 3 ? (t.poly as Pt[]) : (t.real as Pt[]);
-    iou.set(t.fdi, polyIoU(t.real as Pt[], against));
-  }
+  const iou = toothIdentity(input.design);
   const unverified = Array.from(iou.entries()).filter(([, v]) => v < IDENTITY_IOU_FLOOR).map(([fdi]) => fdi).sort((a, b) => a - b);
   const unverifiedSet = new Set(unverified);
   const { apexes, refused } = rowApexes(outs);

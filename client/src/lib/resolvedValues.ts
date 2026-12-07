@@ -1,7 +1,7 @@
 // One data path for everything the report shows. The dialog, the PDF and Share each render this object; none of them decides a
 // withholding rule for itself. The rules are the table in docs/value-dependencies.md: a value is withheld when any input it
 // depends on is unverified, and the two kinds of blank are different codes.
-import { IDENTITY_IOU_FLOOR, polyIoU, type ContactExport } from "./contactExport";
+import { IDENTITY_IOU_FLOOR, toothIdentity, type ContactExport } from "./contactExport";
 import type { Pt } from "./contacts";
 
 export type WithheldCode = "unverified" | "not_detected";
@@ -163,12 +163,10 @@ export function resolveValues(input: {
   cantDeg?: number;
   edgeHeightPct?: number;
 }): ResolvedValues {
+  // Identity is computed in one place, the same function the export uses, so a tooth cannot pass in the PDF and fail in the export.
+  const iouByTooth = toothIdentity({ teeth: input.teeth });
   const ids = new Map<number, { iou: number; missing: boolean }>();
-  for (const t of input.teeth) {
-    if (!t.real || t.real.length < 3) { ids.set(t.fdi, { iou: 0, missing: true }); continue; }
-    const against = t.poly && t.poly.length >= 3 ? t.poly : t.real;
-    ids.set(t.fdi, { iou: polyIoU(t.real, against), missing: false });
-  }
+  for (const t of input.teeth) ids.set(t.fdi, { iou: iouByTooth.get(t.fdi) ?? 0, missing: !t.real || t.real.length < 3 });
   const unverified: number[] = [];
   const notDetected: number[] = [];
   for (const [fdi, v] of Array.from(ids.entries())) {
