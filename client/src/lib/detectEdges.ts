@@ -605,17 +605,28 @@ function detectCore(
     // every valley the profile offers, with its enamel either side, so a candidate that never reached the search can be
     // seen and named: this is how "the correct seven are not in the candidate set" is answered rather than guessed.
     const allValleys: number[][] = valleys.map((v) => [x0Px + v * step, sideRun(v, -1), sideRun(v, 1), Math.round(sm[v])]);
-    const kept: number[] = [0, nCol - 1];
-    const dropped: number[] = [];
-    for (const v of valleys) {
+    // The floor keeps two candidates apart, but it does not decide WHICH of a neighbouring pair is the contact: read left
+    // to right the darker of the two wins and the other is gone for good. So the same floor is applied three ways - left
+    // to right, right to left, and darkest first without the ends - and the union is what the width search is offered.
+    // Which of those columns carry the front six is then the fit's decision on the papers' ranges, not this stage's.
+    const admissible = valleys.filter((v) => {
       if (contactRule && !twoSided(v)) {
-        dropped.push(v);
         sides.push([x0Px + v * step, sideRun(v, -1), sideRun(v, 1)]);
-        continue;
+        return false;
       }
-      if (kept.every((k) => Math.abs(k - v) >= minSep)) kept.push(v);
-      else dropped.push(v);
-    }
+      return true;
+    });
+    const greedy = (order: number[], withEnds: boolean): number[] => {
+      const out: number[] = withEnds ? [0, nCol - 1] : [];
+      for (const v of order) if (out.every((k) => Math.abs(k - v) >= minSep)) out.push(v);
+      return out;
+    };
+    const variants =
+      (globalThis as any).__lumCandVariants === 0
+        ? [greedy(admissible, true)]
+        : [greedy(admissible, true), greedy([...admissible].reverse(), true), greedy(admissible, false)];
+    const kept: number[] = Array.from(new Set(variants.flat())).sort((a, b) => a - b);
+    const dropped: number[] = admissible.filter((v) => !kept.includes(v));
     kept.sort((a, b) => a - b);
     const x1Px = Math.min(width, e1 * step);
     const all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
