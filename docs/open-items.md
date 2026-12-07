@@ -2094,3 +2094,12 @@ checked instead of trusted.
 Frame dimensions: the phone frame's file stores 3392x2544 with EXIF orientation 8, so the image the pipeline decodes and
 the model sees is 2544 wide by 3392 tall. The export's width 2544 and height 3392 are correct for that decoded frame;
 an earlier note in this file calling them swapped was wrong.
+
+### Known hole in the ordering diagnostic, recorded rather than closed
+
+A six that satisfies every proportion check can still be anatomically wrong, and the bands will admit it: on
+clinical-sample the accepted arrangement had centrals narrower than its laterals and two boxes overlapping by 34 px. It
+was refused only because its weakest member was 0.16. A confident version of the same arrangement would pass the bands
+and be drawn. Left open deliberately: closing it needs a rule about adjacent crowns not overlapping and about centrals
+being the widest of the six, and inventing that rule tonight, against four frames, is the same trap as the six
+hand-written shapes. The ordering stays a diagnostic and stays out of the page.
