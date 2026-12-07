@@ -2939,3 +2939,33 @@ the window is too small relative to the trace's own curvature, not that the trac
 
 Nothing is smoothed and no method change is proposed. The next measurement is the autocorrelation of the residual after the
 chirp fit, which separates a half-pitch wiggle that is the signal from one that is noise.
+
+
+## Provisional label on every SNR computed under the current adequacy rule
+
+PROVISIONAL: the height SNRs on out1 and face3b (2.55 and 2.40) and every SNR computed under the current adequacy rule are
+provisional, because the noise term in that rule is confounded by structure at the embrasure scale. The numbers stay in place
+with this label rather than being removed.
+
+Correction, recorded because it has been stated wrongly more than once: the seam is INTEGER ROWS. There is no sub-pixel step
+in the trace. The sub-pixel work was in the signal sampling along the trace, not in the trace itself.
+
+Residual autocorrelation after the chirp fit, against the displacement autocorrelation, lags to 60 columns:
+
+  out1, pitch 106, residual rms 5.70
+    lag            1      2      5     10     15     20     30     40     50     60
+    residual   +0.991 +0.971 +0.866 +0.612 +0.355 +0.150 -0.069 -0.046 +0.087 +0.235
+    displacement +0.588 +0.507 +0.345 +0.095 -0.058 -0.101 -0.133 -0.064 -0.072 +0.232
+
+  face3b, pitch 134, residual rms 4.58
+    lag            1      2      5     10     15     20     30     40     50     60
+    residual   +0.990 +0.971 +0.874 +0.691 +0.556 +0.455 +0.292 +0.202 +0.146 -0.018
+    displacement +0.513 +0.450 +0.162 -0.046 -0.059 +0.007 -0.061 -0.027 +0.085 +0.023
+
+The residual is dominated by long-wavelength misfit - autocorrelation 0.99 at lag 1 falling to about 0.1 by lag 30 to 40 - and
+at the half-pitch lag (about 50 columns on out1, about 65 on face3b) it is 0.087 and 0.146. So the half-pitch variation is
+largely explained by the model and what survives is slow misfit, which means the adequacy rule is measuring the trace's own
+curvature rather than a noise floor. On out1 the picture is mixed rather than clean: 38.6 per cent of the residual power sits
+in the 0.35 to 0.7 pitch band, against 17.1 per cent on face3b, so a real half-pitch component does survive on out1.
+
+Nothing changed: no rule, window, threshold or margin touched, and no smoothing introduced.
