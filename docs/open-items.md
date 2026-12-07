@@ -3547,3 +3547,24 @@ zero that no code had calculated.
 The structural fix, not done tonight and not to be done without a decision: one resolved object per case,
 computed once, holding the refusal list, the measured values, the grade and its reason, read by every surface
 including the exports. Until then each surface's honesty is a property of that surface, not of the app.
+
+## Remaining refusal-unaware surfaces, and how each will be verified, 2026-12-07T22:54+02:00
+
+Carried over from the audit's 23 surfaces, 7 failing. Fixed and verified by emitted artefact so far: the design step
+and its SVG (e3ecf76), the archive text export's index, measurements, grade and clinician's notes (0d777ac, e3f3f1b),
+and the stored grade reason (5b8ac6f). The fail-open catch paths are patched (0d777ac) but the failure path itself has
+not been exercised.
+
+Not started. Order and verification route for each:
+1. **Dentist report PDF** (dentistReport.ts:119/121/122 print width, W/H and tilt for refused teeth; :75 reuses the
+   preview canvas; captureLine prints "Overall confidence C" with no cap reason; no refused tooth is named).
+   Verification: produce the artefact. Headless Chrome could not complete a print dialog earlier, so either find a
+   browser route that writes the PDF to file, or feed the same report data to a PDF writer, and read the produced file.
+   Do not call it verified off the print stylesheet.
+2. **Preview PNG and Share footer** (studio.tsx:1773-1800, 2017-2033): the saved image and the share text carry
+   "confidence C" with no reason. Verification: save the image, read the footer pixels; copy the share text, read it.
+3. **Esthetic share link** (esthetic.tsx:30-56): widths, heights and mm in a URL with no refusal state.
+   Verification: open the generated link and read the payload.
+
+Threading rule for all three: the refused set comes from the flow's resolved object, never recomputed per surface.
+A surface that recomputes its own answer is how the design step came to draw two teeth the table refused.
