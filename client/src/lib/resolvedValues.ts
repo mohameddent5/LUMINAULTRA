@@ -27,6 +27,8 @@ export type ResolvedValues = {
   widthColumnWithheld: boolean;
   /** The width reference the identity check selected, with its code, its inputs and its footer wording. */
   reference: ResolvedReference;
+  identitySpread: IdentitySpread;
+  centralDisagreement: CentralDisagreement;
   /** The geometry's own width basis string, kept for provenance only. The footer prints `reference.label`, not this. */
   widthBasis: string;
   contacts: ContactExport["contacts"];
@@ -39,50 +41,74 @@ export type ResolvedValues = {
 const CENTRALS = [11, 21];
 const MIN_SURVIVING_CONTACTS = 3;
 
-/** The two references, their codes and their footer wording. One table: export, PDF footer and dialog all read it. */
-export const REFERENCE_WORDING: Record<ReferenceKind, string> = {
+/** The reference rule and its three outcomes, written in docs/value-dependencies.md before this code. */
+export type ReferenceState = ReferenceKind | "widths_refused";
+
+/** The three outcomes, their codes and their footer wording. One table: export, PDF footer and dialog all read it. */
+export const REFERENCE_WORDING: Record<ReferenceState, string> = {
   central_average: "Widths relative to the average of 11 and 21",
   smile_width_fallback: "Widths relative to total smile width (fallback) - not comparable with other photos",
+  widths_refused: "No widths: the width reference could not be established",
 };
 
 export type ResolvedReference = {
-  kind: ReferenceKind;
-  /** the code that goes into the export, the PDF footer and the dialog */
-  code: ReferenceKind | "reference_withheld";
-  /** the teeth every width on the page depends on under this reference */
+  state: ReferenceState;
+  /** the code that goes into the export, the PDF footer and the dialog: the state's own name */
+  code: ReferenceState;
+  /** the teeth every width on the page depends on under this state */
   dependsOn: number[];
   label: string;
+  /** no width prints anywhere */
   withheld: boolean;
+  /** every tooth whose identity failure moved the state */
+  failed: number[];
   reason: string;
+  /** true only for the two states that print widths */
+  comparable: boolean;
   /** the design geometry was anchored on the other reference, so the page would draw on one and report against the other */
   mismatch: boolean;
   mismatchCode: "reference_mismatch" | null;
 };
 
 /**
- * The reference is chosen by identity, not by the 0.85u-1.2u band (docs/value-dependencies.md, pre-registered 7 Dec 2026).
- * Central average when 11 and 21 both verify; the smile-width fallback otherwise, labelled; and the whole width column is
- * refused when the reference's own inputs fail.
+ * Identity decides the reference, not the 0.85u-1.2u band. Three outcomes, and the third is a refusal rather than a quiet
+ * default:
+ *  - both centrals verify: the central average, and every width depends on 11 and 21;
+ *  - a central fails and both outermost teeth verify: the smile-width fallback, labelled and not comparable with other photos;
+ *  - a central fails and an end tooth fails: no widths anywhere, and the reason names every tooth that failed.
  */
 export function resolveReference(input: {
   verified: (fdi: number) => boolean;
   outermost: [number, number];
   designAnchor?: ReferenceKind;
 }): ResolvedReference {
-  const centralOk = CENTRALS.every((f) => input.verified(f));
-  const kind: ReferenceKind = centralOk ? "central_average" : "smile_width_fallback";
-  const dependsOn = centralOk ? [...CENTRALS] : [...input.outermost];
-  const failed = dependsOn.filter((f) => !input.verified(f));
-  const mismatch = input.designAnchor !== undefined && input.designAnchor !== kind;
+  const centralFails = CENTRALS.filter((f) => !input.verified(f));
+  const endFails = input.outermost.filter((f) => !input.verified(f));
+  const failed = Array.from(new Set([...centralFails, ...endFails])).sort((a, b) => a - b);
+  let state: ReferenceState, dependsOn: number[], reason: string;
+  if (!centralFails.length) {
+    state = "central_average";
+    dependsOn = [...CENTRALS];
+    reason = "";
+  } else if (!endFails.length) {
+    state = "smile_width_fallback";
+    dependsOn = [...input.outermost];
+    reason = `${centralFails.join(" and ")} failed identity, so the widths are relative to the two end teeth, ${input.outermost.join(" and ")}`;
+  } else {
+    state = "widths_refused";
+    dependsOn = Array.from(new Set([...CENTRALS, ...input.outermost]));
+    reason = `no widths: ${failed.join(" and ")} failed identity, so neither the central average nor the smile-width fallback is available`;
+  }
+  const mismatch = state !== "widths_refused" && input.designAnchor !== undefined && input.designAnchor !== state;
   return {
-    kind,
-    code: failed.length ? "reference_withheld" : kind,
+    state,
+    code: state,
     dependsOn,
-    label: REFERENCE_WORDING[kind],
-    withheld: failed.length > 0,
-    reason: failed.length
-      ? `the ${kind === "central_average" ? "central average" : "smile-width fallback"} needs ${dependsOn.join(" and ")}, and ${failed.join(" and ")} failed identity`
-      : "",
+    label: REFERENCE_WORDING[state],
+    withheld: state === "widths_refused",
+    failed,
+    reason,
+    comparable: state !== "widths_refused",
     mismatch,
     mismatchCode: mismatch ? "reference_mismatch" : null,
   };
@@ -94,12 +120,24 @@ export type ReferenceComparison =
 
 /** Two documents on different references are not comparable, and the scorer refuses the pair rather than scoring it. */
 export function compareReferences(a: ResolvedReference, b: ResolvedReference): ReferenceComparison {
-  const withheld = [a, b].filter((r) => r.withheld);
-  if (withheld.length) return { ok: false, code: "reference_withheld", reason: "a document whose width reference is withheld has no widths to compare" };
-  if (a.kind !== b.kind)
-    return { ok: false, code: "mixed_reference_pair", reason: `one document reports against the ${a.kind} and the other against the ${b.kind}; the two are different denominators and are not comparable` };
+  if (a.withheld || b.withheld)
+    return { ok: false, code: "reference_withheld", reason: "a document whose widths are refused has no widths to compare" };
+  if (a.state !== b.state)
+    return { ok: false, code: "mixed_reference_pair", reason: `one document reports against the ${a.state} and the other against the ${b.state}; the two are different denominators and are not comparable` };
   return { ok: true };
 }
+
+/**
+ * Identity is not accuracy: the 0.35 floor says "this is the right tooth", not "this outline is the right width". The measured
+ * spread is reported so the export carries the numbers the decision was made on, and no stricter bar is invented here.
+ */
+export type IdentitySpread = { n: number; min: number; max: number } | null;
+
+/**
+ * The 11 against 21 disagreement, measured and never gated: real centrals differ a little. `levelPct` is null until a level is
+ * derived from the fixtures, so `warned` is null ("not evaluated") rather than false ("clear").
+ */
+export type CentralDisagreement = { pctDiff: number | null; levelPct: number | null; warned: boolean | null; note: string };
 
 const unverifiedReason = (fdi: number, iou: number) =>
   `tooth ${fdi} unverified: its traced outline overlaps the crown it is named for by ${iou.toFixed(2)}, under the ${IDENTITY_IOU_FLOOR} floor, so its outline does not match the proposal`;
@@ -170,6 +208,21 @@ export function resolveValues(input: {
       };
     });
 
+  const verifiedIous = Array.from(ids.entries()).filter(([, v]) => !v.missing && v.iou >= IDENTITY_IOU_FLOOR).map(([, v]) => v.iou).sort((a, b) => a - b);
+  const identitySpread: IdentitySpread = verifiedIous.length ? { n: verifiedIous.length, min: verifiedIous[0], max: verifiedIous[verifiedIous.length - 1] } : null;
+  const w11 = input.teeth.find((t) => t.fdi === 11)?.widthRel;
+  const w21 = input.teeth.find((t) => t.fdi === 21)?.widthRel;
+  const pctDiff = w11 !== undefined && w21 !== undefined && w11 + w21 > 0 ? (Math.abs(w11 - w21) / ((w11 + w21) / 2)) * 100 : null;
+  const centralDisagreement: CentralDisagreement = {
+    pctDiff,
+    levelPct: null,
+    warned: null,
+    note:
+      pctDiff === null
+        ? "one or both centrals has no measured width, so there is no split to report"
+        : "no warning level has been derived from the fixtures yet; out1's 10% split is the first data point, so this is not evaluated rather than clear",
+  };
+
   // The width column hangs off the reference, and the reference decides which teeth it depends on: the two centrals on the
   // central average, the two outermost teeth on the smile-width fallback. A tooth failing outside that set holds its own cell
   // only, which is why 22 and 23 failing leaves the other widths on f687dfecca alone.
@@ -198,5 +251,5 @@ export function resolveValues(input: {
     ? { withheld: "unverified", reason: "the edge height is measured on the two centrals and at least one is unverified" }
     : { value: input.edgeHeightPct ?? 0 };
 
-  return { teeth, unverified, notDetected, namedMessage, widthColumnWithheld, reference, widthBasis: input.widthBasis ?? "", contacts, pitch, symmetry, cant, edgeHeightPct };
+  return { teeth, unverified, notDetected, namedMessage, widthColumnWithheld, reference, identitySpread, centralDisagreement, widthBasis: input.widthBasis ?? "", contacts, pitch, symmetry, cant, edgeHeightPct };
 }

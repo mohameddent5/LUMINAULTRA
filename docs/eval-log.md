@@ -151,3 +151,19 @@ Ordered by traced centroid x the sequence is 13, 12, 11, 21, 22, 23 - monotonic,
 The overlap separates cleanly: 0.56 to 0.81 for the four teeth traced where their crowns are, 0.08 and 0.13 for the two that
 are not, and 23's traced area is half its design area. The identity check is therefore specified on IoU, with the threshold
 pre-registered in open-items before it exists in code.
+
+## Reference rule regression diff, 7 Dec 2026 17:52 (build 8c76f94 + this commit)
+
+`npx tsx script/reference-diff.ts`, from the recorded per-tooth identity in `script/fixtures/`:
+
+```
+out1-identity.json (build 1fca32f) :: 13 0.56, 12 0.64, 11 0.76, 21 0.81, 22 0.08, 23 0.13
+  ends 13/23 :: before widths printed, central average :: after central_average :: unchanged
+
+1 stored frame(s): 0 changed, 0 without recorded identity
+```
+
+Read this as one frame, not a set: it is the only stored frame whose per-tooth identity is recorded. Nothing changed on it, which is
+the expected result, because 11 and 21 both pass and the previous rule and the new one agree there. The frames this diff is meant to
+catch are the ones where the band forced the fallback while the centrals verify, and none of them has a recorded identity yet, so
+the diff cannot speak for them. That gap is the honest state of this check, not a pass on the set.

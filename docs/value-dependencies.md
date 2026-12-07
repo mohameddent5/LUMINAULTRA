@@ -105,18 +105,61 @@ whole width column when the reference's own inputs fail - the two centrals for t
 fallback. The 0.85 to 1.2 band is not removed from the geometry (it still decides the anchor used to lay out the proposal), but it
 no longer decides whether a width is printed.
 
-### Reference as a table input
+### The width reference rule and its three outcomes (written 7 Dec 2026 17:50, before the code)
 
-| reference | code | depends on | withheld when | footer |
+The reference is one decision with three outcomes, and the third is a refusal rather than a quiet default.
+
+| outcome | code | when | what prints | footer |
 |---|---|---|---|---|
-| central average | `central_average` | 11 and 21 | either fails identity | "Widths relative to the average of 11 and 21" |
-| smile width | `smile_width_fallback` | the two outermost detected teeth | either fails identity | "Widths relative to total smile width (fallback) - not comparable with other photos" |
+| central average | `central_average` | 11 and 21 both pass identity | every verified tooth's width, with the two centrals as the denominator | "Widths relative to the average of 11 and 21" |
+| smile width | `smile_width_fallback` | at least one central fails identity and both outermost teeth (13 and 23 on an upper anterior row) pass | every verified tooth's width, with the two end teeth as the denominator | "Widths relative to total smile width (fallback) - not comparable with other photos" |
+| no widths | `widths_refused` | at least one central fails identity and at least one outermost tooth fails | no width anywhere, and the reason names every tooth that failed | "No widths: the width reference could not be established" |
 
-The reference code goes into the export, the PDF footer and the dialog from this one table. The scorer refuses a pair of documents
-whose reference codes differ, because a ratio against the central average and a ratio against the smile width are different
-quantities wearing the same per cent sign.
+The reference is chosen by identity, not by the 0.85u to 1.2u band. A tooth that fails outside the reference's own inputs holds its
+own cell only: on f687dfecca 22 (0.08) and 23 (0.13) fail while 11 (0.76) and 21 (0.81) pass, so the central average holds, the four
+verified widths print and 22 and 23 print nothing.
 
-Test case required: the fallback firing with one end tooth unverified must print no widths at all and name the reason.
+The code goes into the export, the PDF footer and the dialog from this one table. Two documents on different codes are not
+comparable and the scorer refuses the pair rather than scoring it.
+
+The three-state version above is the rule. A two-state version (central average, otherwise the fallback) was written into the code
+at 8c76f94 before this message arrived; the code was then changed to the three states in the same commit as this section, and the
+fallback stopped being the answer whenever a central fails.
+
+### Identity is not accuracy
+
+The 0.35 floor answers "is this the right tooth", not "is this outline the right width". On out1 the teeth that pass sit at 0.56,
+0.64, 0.76 and 0.81, so a verified central can still be the wrong width and the central average carries that error into every ratio.
+No stricter bar is invented here. What the resolver does instead is report the measured spread of the teeth that passed
+(`identitySpread`), so the export carries the numbers the decision was made on, and the question of a tighter central bar is settled
+by the fixtures rather than by a round number.
+
+### The 11 against 21 disagreement is a warning, never a gate
+
+Nothing compares the two centrals with each other: the band compares their mean against the smile width. Both can pass identity and
+still differ, and real centrals do differ a little, so the resolver measures the split as a percentage of their mean
+(`centralDisagreement`) and it never withholds anything. Its warning level is deliberately not set: one frame has been measured
+(out1, 11 at 105 and 21 at 95 against a mean of 100, a 10% split) and a level chosen from one frame is a round number wearing a
+measurement's clothes. The field reports `levelPct: null` and `warned: null` ("not evaluated", not "clear") until the fixture set
+carries enough frames to derive a level.
+
+### Circularity: the fixture is the only reference not derived from the proposal
+
+The band still anchors the proposal outline, and the identity check scores a trace against that proposal. If the anchor and the trace
+inherit the same smile-width estimate they can agree while both are wrong, so identity cannot settle this by itself. The hand-labelled
+fixture is the only thing in the system whose teeth were placed by hand on the photo rather than derived from the proposal, which
+makes it the reference for this question and not merely a regression case. What has to hold is its independence: a fixture recorded
+from a pipeline run is not independent. Its note already says the expectations are the known-bad state at a named commit. Whether
+every label in it was placed by hand has not been re-verified this run, and that is an open item rather than an established fact.
+
+### Regression diff for the reference change
+
+Frames where the band previously forced the fallback, or where verification now rejects a central the band accepted, change their
+widths. The rule: run the stored cases under both rules and list each changed frame with its reason, and a change may only come from
+the new rule, never from drift. `script/reference-diff.ts` does this from the recorded per-tooth identity in `script/fixtures/`. Only one
+stored frame carries that identity (out1, recorded at build 1fca32f); the other photos in the set carry none and are not in the
+fixture directory, so they cannot be diffed until a run records their per-tooth identity, and the script prints a line for any
+fixture that has none rather than skipping it silently.
 
 ### What the 0.85 to 1.2 band costs now that identity governs the reference (7 Dec 2026 17:45)
 

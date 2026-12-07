@@ -38,7 +38,7 @@ const good12 = { fdi: 12, real: rect(100, 130, 0, 40), poly: rect(100, 130, 0, 4
 const bad23 = { fdi: 23, real: rect(500, 530, 0, 40), poly: rect(440, 470, 0, 40), widthRel: 0.6, wh: 0.9, tiltDeg: 8 };
 // f687dfecca's shape: both centrals verify, the lateral and the canine do not.
 const frame687 = resolveValues({ teeth: [good, good21, good12, shifted, bad23], doc: doc(5, 109.5) as never });
-ok("both centrals verifying select the central average", frame687.reference.kind === "central_average", frame687.reference.kind);
+ok("both centrals verifying select the central average", frame687.reference.state === "central_average", frame687.reference.state);
 ok("the central average carries its own code", frame687.reference.code === "central_average", frame687.reference.code);
 ok("the central average depends on 11 and 21 and nothing else", frame687.reference.dependsOn.join(",") === "11,21", frame687.reference.dependsOn.join(","));
 ok("22 and 23 failing does not withhold the column", !frame687.widthColumnWithheld && !frame687.reference.withheld);
@@ -48,16 +48,18 @@ ok("the footer wording comes from the table", frame687.reference.label === REFER
 
 // The acceptance case: the fallback fires and an end tooth is bad, so no width prints at all.
 const fallbackBadEnd = resolveValues({ teeth: [{ ...good, real: rect(900, 930, 0, 40) }, good21, good12, good13, bad23], doc: doc(5, 109.5) as never });
-ok("an unverified central fires the fallback", fallbackBadEnd.reference.kind === "smile_width_fallback", fallbackBadEnd.reference.kind);
-ok("the fallback depends on the outermost teeth", fallbackBadEnd.reference.dependsOn.join(",") === "13,23", fallbackBadEnd.reference.dependsOn.join(","));
-ok("a bad end tooth withholds the fallback", fallbackBadEnd.reference.withheld && fallbackBadEnd.reference.code === "reference_withheld", fallbackBadEnd.reference.code);
-ok("the fallback names the end tooth it needed", /23/.test(fallbackBadEnd.reference.reason), fallbackBadEnd.reference.reason);
+ok("a failed central with a failed end tooth is the refusal, not the fallback", fallbackBadEnd.reference.state === "widths_refused", fallbackBadEnd.reference.state);
+ok("a refused reference lists the centrals and both ends it needed", fallbackBadEnd.reference.dependsOn.join(",") === "11,21,13,23", fallbackBadEnd.reference.dependsOn.join(","));
+ok("a bad end tooth withholds the fallback", fallbackBadEnd.reference.withheld && fallbackBadEnd.reference.code === "widths_refused", fallbackBadEnd.reference.code);
+ok("the refusal names the end tooth it needed", /23/.test(fallbackBadEnd.reference.reason), fallbackBadEnd.reference.reason);
 ok("no width prints anywhere when the reference is withheld", fallbackBadEnd.teeth.every((t) => "withheld" in t.widthPct));
-ok("the fallback label says it is not comparable with other photos", /not comparable with other photos/.test(fallbackBadEnd.reference.label), fallbackBadEnd.reference.label);
+ok("a refused reference prints the refusal wording", /No widths/.test(fallbackBadEnd.reference.label), fallbackBadEnd.reference.label);
 
 // The same fallback with both ends verifying prints, and says which reference it used.
 const fallbackOk = resolveValues({ teeth: [{ ...good, real: rect(900, 930, 0, 40) }, good21, good12, good13, { ...bad23, real: rect(500, 530, 0, 40), poly: rect(500, 530, 0, 40) }], doc: doc(5, 109.5) as never });
 ok("a fallback with both ends verifying prints widths", !fallbackOk.widthColumnWithheld && fallbackOk.reference.code === "smile_width_fallback", fallbackOk.reference.code);
+ok("the fallback label says it is not comparable with other photos", /not comparable with other photos/.test(fallbackOk.reference.label), fallbackOk.reference.label);
+ok("the fallback names the central that pushed it there", /11/.test(fallbackOk.reference.reason), fallbackOk.reference.reason);
 
 // Two documents on different references are not comparable and the scorer refuses the pair.
 const mixed = compareReferences(frame687.reference, fallbackOk.reference);
@@ -68,5 +70,20 @@ ok("two documents on the same reference compare", compareReferences(frame687.ref
 const mismatched = resolveValues({ teeth: [good, good21, good12, shifted, bad23], designAnchor: "smile_width_fallback", doc: doc(5, 109.5) as never });
 ok("a geometry anchored on the smile width while the centrals verify is coded", mismatched.reference.mismatchCode === "reference_mismatch", JSON.stringify(mismatched.reference));
 ok("a matching anchor is not coded", frame687.reference.mismatchCode === null);
+
+// The three outcomes, one test each, and the third one names every tooth that failed.
+const threeStates = resolveValues({ teeth: [good, { ...good21, real: rect(800, 830, 0, 40) }, good12, good13, bad23], doc: doc(5, 109.5) as never });
+ok("a failed central and a failed end tooth refuse the widths", threeStates.reference.state === "widths_refused", threeStates.reference.state);
+ok("the refusal names the failed central and the failed end tooth", /21/.test(threeStates.reference.reason) && /23/.test(threeStates.reference.reason), threeStates.reference.reason);
+ok("the refusal prints no width anywhere", threeStates.teeth.every((t) => "withheld" in t.widthPct) && threeStates.widthColumnWithheld);
+ok("a refused reference is not comparable", threeStates.reference.comparable === false);
+
+// Identity is not accuracy: the spread of what passed is reported, and no stricter bar is invented.
+ok("the measured identity spread is reported", frame687.identitySpread !== null && frame687.identitySpread!.n === 3 && frame687.identitySpread!.min === 1, JSON.stringify(frame687.identitySpread));
+
+// The 11 against 21 split is measured and never gated; its level is not invented.
+ok("the central split is measured", frame687.centralDisagreement.pctDiff !== null && Math.abs(frame687.centralDisagreement.pctDiff! - 10) < 0.05, JSON.stringify(frame687.centralDisagreement));
+ok("no warning level is invented from one frame", frame687.centralDisagreement.levelPct === null && frame687.centralDisagreement.warned === null);
+ok("a large split does not withhold a width", !resolveValues({ teeth: [{ ...good, widthRel: 1.2 }, { ...good21, widthRel: 0.8 }], doc: doc(3, 100) as never }).widthColumnWithheld);
 console.log(fail ? `${fail} checks failed` : `all resolved-value checks passed (${pass})`);
 process.exit(fail ? 1 : 0);
