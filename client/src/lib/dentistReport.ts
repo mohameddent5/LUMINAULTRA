@@ -112,14 +112,27 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     x.fillText("Tooth", M, y); x.fillText("Width (est.)", M + 330, y); x.fillText(widthTitle(i.resolved, i.calibrated), M + 560, y); x.fillText("W/H", M + 840, y); x.fillText("Axis tilt", M + 1020, y); y += 12;
     // The column header carries why the column says what it says, so a reader of the column sees it without hunting the page.
     x.font = "18px sans-serif"; y = wrap(x, widthNote(i.resolved, i.calibrated), M, y + 22, W - 2 * M, 22);
+    // A refused tooth is not drawn as a finding here either: its width, W/H and tilt cells are blank, not caveated.
+    // The refusal comes from the one resolved object this report already reads, never recomputed here.
+    const refusedSet = new Set<number>([...(i.resolved?.unverified ?? []), ...(i.resolved?.notDetected ?? [])]);
     for (const t of d.traced) {
       y += 30;
       x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
+      if (refusedSet.has(t.fdi)) {
+        x.fillStyle = SUB;
+        x.fillText("not verified: measurement refused", M + 330, y);
+        continue;
+      }
       x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : `${t.wMm.toFixed(1)} mm (assumed)`, M + 330, y);
       x.fillText(widthCell(i.resolved, t, i.calibrated), M + 560, y);
       x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
       x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : "unclear", M + 1020, y);
+    }
+    if (refusedSet.size) {
+      y += 32; x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
+      const names = Array.from(refusedSet).sort((a, b) => a - b).join(", ");
+      y = wrap(x, `Not verified, no measurement printed: ${names}. The outline of ${refusedSet.size === 1 ? "that tooth was" : "those teeth were"} not confirmed, so the width, W/H and axis tilt are withheld rather than estimated.`, M, y, W - 2 * M, 26);
     }
     y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
     y = wrap(x, `${widthNote(i.resolved, i.calibrated)} The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). ${i.calibrated ? "The mm column is a measurement against the caliper width you entered." : "The mm column is NOT a measurement: it comes from assuming a central incisor is 8.5 mm wide, so it moves with that assumption (a 10% error in the real central width is a 10% error in every mm here). Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
