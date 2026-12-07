@@ -1,0 +1,46 @@
+# The permanent fixture cases
+
+Two frames carry permanent cases in the test set. Everything else is either a later frame with a stated bias, or not a frame at
+all. Each case names the behaviour it pins, so a change that breaks it fails rather than being noticed by eye months later.
+
+## out1: refuses 22 and 23
+
+`image-b073d815.jpg`, 1280x824. The case pins the refusal: 22 and 23 must come back "not verified" in the per-tooth table, on
+the photo chips, and in the grade cap, on a clean profile and with any stored design fit. It is recorded as **refused
+correctly, placement still wrong**, and not as an identification pass: the contour named 22 sits on the canine (its anchor 797
+is the canine's centre to the pixel, 65 px or 0.59 of a central width right of the lateral it is named for) and 23 sits about
+52 px past that crown over the retromolar gap. Both are refused, so no wrong name reaches the page, but they are refused
+because of where they are, not because the tooth cannot be measured. Overlap matching catches a misplaced contour; it cannot
+place one.
+
+## clinical-sample.png: the count disagreement
+
+The resolver and the grade line report 7 teeth, the per-tooth table reports 6, and the resolver names a phantom 14. The case
+pins the count gate: the count is computed once, before naming, as one object that the table, the resolver, the grade line and
+the chips all read, and any disagreement between surfaces refuses the case instead of being reconciled. The central boxes are
+181 and 186 px against a 109 px lateral, which most likely span two teeth each, and crown height is "not found" for 11, 21 and
+22, so the dependent values must refuse rather than print around the gap.
+
+## Frames that are not independent
+
+`face3b` and `face2` have both been through the app, so a hand label on either is anchored on outlines we have already seen.
+They stay as later frames with "had seen traced outlines: yes" in their provenance. They are not the noise bar.
+
+## f687dfecca is not a frame
+
+It is the app's case id: `studio.tsx:1333-1334` sets it to the first ten hex digits of sha256 over the PNG encoding of the app's
+working canvas. It can never match any file's pixel hash, and every out1 artefact from 2026-12-07 carries it because out1 was
+the only frame loaded in those runs. The fixture set is therefore two frames, not three.
+
+## The ink on out1, and its provenance
+
+The hand-drawn marks on out1 are the nearest thing to independent ground truth we have on that frame, so their provenance is
+recorded rather than assumed:
+
+- **Who drew them:** the clinician (the user), by hand, on the frame.
+- **On which frame:** out1, `image-b073d815.jpg`, 1280x824, the same file the cases above use.
+- **When it reached us:** during the 2026-12-07 evening session, as a marked-up JPEG the user sent in the conversation.
+- **In what form:** a raster photograph with coloured ink drawn over it, not vector coordinates. The colours are his own
+  convention: hot-pink ink on the right side of the arch, which we initially misread as a magenta polygon drawn by the app.
+- **What we had already seen when it was drawn:** the app's traced contours on that frame. The ink is therefore independent of
+  our code path but not blind to our output, and it is treated as a check on placement, not as a blind label.

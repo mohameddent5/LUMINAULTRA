@@ -17,7 +17,7 @@ that way.
    the original stays in the file.
 5. **Provenance in the file, per frame and per pass:** who placed the labels, with what tool, the timestamp, and whether the app's
    proposal had been seen at any point before the labels were frozen.
-6. **Four frames:** out1, face3b, face2, and f687dfecca as a fourth, because it is the frame the output-level test is built on and it
+6. **Two frames, corrected 2026-12-07:** out1 and clinical-sample.png. f687dfecca was listed here as a fourth frame and is not one: it is the app's case id, the first ten hex of sha256 over the working canvas, so no file can match it (see docs/fixtures.md). face3b and face2 are later frames, biased by having been traced already. The original list read: out1, face3b, face2, and f687dfecca as a fourth, because it is the frame the output-level test is built on and it
    carries a known fault. It is labelled blind like the others.
 
 ## The criterion, pre-registered
