@@ -2427,3 +2427,32 @@ easy case; the test is whether it holds on image-1e006c25 and image-c6c06891, wh
 Read that range honestly: it is no systematic bias, not agreement. The spread is about 0.11 either side of centre, wider
 than the paper's own SD of 0.06, so the chain is centred right and looser than the population it is compared to, and the
 spread still needs narrowing before any of these numbers is quoted as if it were the paper's.
+
+## Where the app's millimetres come from (read from the code, not inferred)
+
+`client/src/lib/calibrationLadder.ts`, `chooseCalibration`, three sources in order of trust and nothing else:
+
+1. a ruler found in the frame, `confidence: 0.95`, `assumed: false`;
+2. one width the clinician typed, with that tooth's measured pixel width, `confidence: 0.8`, `assumed: false`;
+3. `ASSUMED_CENTRAL_MM = 8.5` divided by the measured central width, `confidence: 0.35`, `assumed: true`, labelled
+   "scale assumes a central width of 8.5 mm, not measured".
+
+It returns null only when there is no central width at all, and then millimetres are withheld. The anchor is fed by
+`client/src/components/EstheticPanel.tsx`: `centralPx = (widths[middle-1] + widths[middle]) / 2`, i.e. the mean of the two
+central spans, and every printed width is its own span times that one mmPerPx. The panel prints the provenance under the
+numbers, and `calibrationNote` adds: widths inherit the assumption, heights are measured on the photograph and do not.
+
+Two consequences.
+
+- The absolute millimetres are an assumption unless a ruler or a supplied width exists. The ratios are the scale-free part,
+  because one global scale cancels in every ratio. So the ratio is the only output that means anything without a reference
+  in the frame, which is the same conclusion the acceptance test rests on.
+- The anchor cannot produce the 0.92 lateral/central reading. A single global scale cancels. The stroke cannot either: at
+  11.4 px/mm the app's central box is about 103 px and its lateral about 97 px, and taking the same 2.4 px off both moves
+  the ratio from 0.94 to 0.94. The laterals' boxes are too wide by roughly 20 px each, or the row is mis-assigned.
+
+And one inference worth checking before it is repeated to anyone: under the assumed-central route the two printed central
+widths must average exactly 8.5 mm, because each is its span times 8.5 over the mean of those spans. image-32cbf8df's
+overlay prints 9.1 and 9.0, a mean of 9.05. So that overlay did not come from the 8.5 assumption: it used a ruler or a
+supplied tooth width, or its drawn boxes and its panel numbers are produced by different paths. Either way the assumption
+is not what produced those numbers, and the 0.92 is worse than it looks rather than better.
