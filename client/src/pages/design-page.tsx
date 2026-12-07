@@ -1265,7 +1265,7 @@ function FramePanel({
                     <td className="border-b border-white/10 py-1 pr-2 text-white/60">
                       {widthsUntrusted ? "-" : PROFILE[i].toFixed(2)}
                     </td>
-                    <td className="border-b border-white/10 py-1 pr-2 tabular-nums">
+                    <td className="whitespace-nowrap border-b border-white/10 py-1 pr-2 tabular-nums">
                       {heights[i]?.ok ? (
                         <>
                           {heights[i].h.heightMm!.toFixed(2)}
