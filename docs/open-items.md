@@ -3156,3 +3156,25 @@ down before it is run, and the resulting threshold is fixed once and applied to 
 
 Until that shape factor is measured, no threshold is quoted for the new class and none is inherited. That is deliberate: a
 number invented now would be the same failure as 2.65 being reused from a class it does not describe.
+
+
+## The blind re-draw pack: the marks are burned into the frames, so blinding is not a matter of hiding a layer
+
+Checked before building the pack: the app's coloured crown outlines are part of the image file itself, not a layer that can be
+switched off. out1-blind.png and face3b-blind.png were produced from the raw files with nothing added, and the outlines are
+still there - the same coloured masks the audit sheet showed. So there is no version of these two frames in which the marks
+are absent while the incisal edge is intact: masking the outline region would destroy the edge the re-draw is meant to mark.
+
+Where the drawn contacts come from, in the code: they are not independently marked points. In this pipeline they are computed
+as the midpoints between adjacent crown boxes, and those boxes come from the app's outlines. So the "drawn contacts" inherit
+whatever the outlines do, including the gaps at every contact that the owner reported and the oversized mask on his left
+central. That is a derivation, not an annotation, and it is the reason the error figures cannot be read as model error alone.
+
+What that means for the repeatability question, and the options as they stand:
+- The re-draw can be blind in TIME rather than in content: he marks the contact points on the same frames without being shown
+  his earlier pass. The app's outlines are present in both passes, so they are a constant, and the scatter between his two
+  passes is still a measurement of his own repeatability. That is the only version of the test the files allow.
+- A frame with no burned-in outlines would be a cleaner subject, and the raw photographs in the set may be exactly that; that
+  needs checking frame by frame before promising it.
+- Masking or inpainting the outlines is rejected: it would alter the edge being marked, and the result would measure the
+  inpainting.
