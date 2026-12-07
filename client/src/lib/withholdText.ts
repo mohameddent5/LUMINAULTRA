@@ -104,3 +104,37 @@ export function cantRefusedRowAr(): { label: string; value: string; note: string
       "لا يُطبع أي ميل: يُرسم الميل على كل تاج مساهم، وأحدها على الأقل غير مُتحقَّق منه. الخط على الصورة مرسوم متقطعًا لأنه مؤقت، وليس قياسًا حتى يتم التحقق من المحيطات التي يستند إليها.",
   };
 }
+
+/**
+ * The patient-facing share footer, and the per-tooth table's caption. Both are here rather than in the component because they
+ * name refused teeth: an Arabic card that says "no measurement for 22, 23" in English is the same guard failing in the other
+ * direction. Digits stay Western in both locales, as they do everywhere else in the Arabic strings, and the Arabic comma
+ * separates the list so a right-to-left sentence does not carry a left-to-right list separator.
+ */
+export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; lang?: UiLang }): string {
+  const lang = o.lang ?? uiLang();
+  const sep = lang === "ar" ? "، " : ", ";
+  const head = o.acceptable ? (lang === "ar" ? "تم التحقق من الالتقاط" : "Capture verified") : lang === "ar" ? "التقاط منخفض الثقة" : "Low-confidence capture";
+  const conf = lang === "ar" ? `(الثقة ${o.tier}${o.capReason ? `، محدودة: ${o.capReason}` : ""})` : `(confidence ${o.tier}${o.capReason ? `, capped: ${o.capReason}` : ""})`;
+  const consent = lang === "ar" ? "تم تسجيل الموافقة" : "Consent recorded";
+  const cse = o.caseId ? (lang === "ar" ? `الحالة ${o.caseId}` : `Case ${o.caseId}`) : "";
+  const refused = o.refused.length ? (lang === "ar" ? `لا قياس للأسنان ${o.refused.join(sep)}: لم يتم التحقق من المحيط` : `No measurement for ${o.refused.join(sep)}: outline not verified`) : "";
+  return [head, conf, consent, cse, refused].filter(Boolean).join("  |  ");
+}
+
+/** The caption over the per-tooth table. */
+export function tableCaption(calibrated: boolean, lang: UiLang = uiLang()): string {
+  return lang === "ar"
+    ? `متتبَّع لكل سن (كما كُشف، لا كما يُفترض؛ ${calibrated ? "معايَر بالقدمية" : "بكسل، بلا مقياس مم"})`
+    : `Traced per tooth (as detected, not idealized; ${calibrated ? "caliper calibrated" : "pixels, no mm scale"})`;
+}
+
+/**
+ * The rest of the patient's preview card: the two panel labels and the disclaimer under the image. They were the last English
+ * words on an Arabic card, and they are the kind of sentence a patient reads first.
+ */
+export function previewLabels(lang: UiLang = uiLang()): { before: string; design: string; disclaimer: string } {
+  return lang === "ar"
+    ? { before: "قبل", design: "التصميم", disclaimer: "معاينة بصرية أنشأها برنامج. ليست ضمانًا للنتيجة النهائية." }
+    : { before: "Before", design: "Design", disclaimer: "Visual preview made by software. Not a guarantee of the final result." };
+}

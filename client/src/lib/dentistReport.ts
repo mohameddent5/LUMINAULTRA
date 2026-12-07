@@ -1,5 +1,6 @@
 import type { Finding } from "./screening";
 import { refusalText } from "./withholdText";
+import { compareHomologousPairs } from "./refusedPairs";
 import type { ResolvedValues } from "./resolvedValues";
 import type { AutoDesign } from "./autoDesign";
 
@@ -245,18 +246,8 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     // Homologous teeth should not differ by more than the capture explains. A 2D photo carries 5 to 15%, so a pair that
     // differs by more than 20% is beyond the capture: say so instead of printing two confident widths side by side.
     {
-      const pairs: [number, number][] = [[11, 21], [12, 22], [13, 23]];
-      const wide: string[] = [];
-      // Only verified pairs are compared. A percentage built from a width the table just refused would hand the reader the
-      // number the refusal withheld, so a refused side is named and no difference is computed for that pair.
-      const refusedPairs: string[] = [];
-      for (const [a, b] of pairs) {
-        const ta = d.traced.find((t) => t.fdi === a), tb = d.traced.find((t) => t.fdi === b);
-        if (!ta || !tb) continue;
-        if (refusedCard.has(a) || refusedCard.has(b)) { refusedPairs.push(`${a}/${b}`); continue; }
-        const mx = Math.max(ta.wMm, tb.wMm), mn = Math.min(ta.wMm, tb.wMm);
-        if (mn > 0 && mx / mn > 1.2) wide.push(`${a} and ${b} differ by ${Math.round((mx / mn - 1) * 100)}% in width`);
-      }
+      // Only verified pairs are compared, and that rule now lives in one testable function rather than in this draw call.
+      const { wide, refusedPairs } = compareHomologousPairs(d.traced, refusedCard);
       if (wide.length) {
         x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
         y = wrap(x, `Left and right do not match: ${wide.join("; ")}. A 2D photo explains 5 to 15%, so this is beyond what the capture explains: check both outlines in Trace before using either width.`, M, y + 6, W - 2 * M, 26);

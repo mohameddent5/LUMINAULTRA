@@ -233,3 +233,31 @@ One change to the code accompanies this note. `RefLinesEditor.tsx` resolved two 
 table resolved the design built from the input as given, while the screening rows above it took the cant's withholding from a
 second design built with `refusedCx` stripped. On out1 both agreed, so nothing visible changed. They are now one resolved
 object, and if the table's resolution does not run the screening rows withhold the cant instead of falling back to a number.
+
+## Precondition for every run: the served build carries the stamp of the commit just built
+
+On 2026-12-07 a whole evening of checks was run against `client/dist-static` as checked out, which is the frozen Pages build,
+because `vite build --outDir client/dist-static` from the repo root resolves `outDir` from the config's root (`client`) and
+wrote to `client/client/dist-static`. A run against a stale directory is indistinguishable from a run against the current code
+until something in the result looks wrong, which is too late.
+
+So every run starts here:
+
+    sh script/build-static.sh                      # builds client/dist-static and writes build.json with the commit id
+    node script/check-served-build.mjs <base-url> "$(git rev-parse --short HEAD)"
+
+The second command is the gate. It fetches `/build.json` from the served page and compares its `id` to the commit just built.
+A missing stamp, an empty id or a mismatch aborts the run before any measurement is taken. The harness scripts call the same
+check in-process, so no check can run unstamped.
+
+## The report PDF is image-only, and that is recorded rather than fixed for now
+
+`pdftotext` on the dentist report returns 0 characters: the report is drawn with canvas `fillText` and wrapped as an image, so
+there is no text layer to extract. That is inherent to how it is rendered, not a defect in the file. He has put a real text
+layer after Thursday, and when it is built it must be generated from the same verified-or-withheld table, never from strings
+captured separately in the draw code, or it becomes a second source of truth again.
+
+Until then the stopgap is recorded in `docs/blind-pack-instructions.md`, and the file is checked by OCR rather than by text
+extraction. Checked 2026-12-07 on `report-out1.pdf` at 200 dpi: `pdftotext` returns nothing, and tesseract reads the refusal
+line as "Not verified, no measurement printed: 22, 23. The outline was not confirmed, so no width, W/H or axis tilt is given
+for". The content survives the image, so a reader who OCRs it is not misled; a reader who expects to search it cannot.

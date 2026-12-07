@@ -10,7 +10,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign } from "@/lib/resolvedValues";
-import { gradeCapLine, gradeCapReason, readRefusedLine } from "@/lib/withholdText";
+import { gradeCapLine, gradeCapReason, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1807,15 +1807,16 @@ export default function Studio() {
     x.fillRect(w, 0, 150, 48);
     x.fillStyle = "#fff";
     x.font = "bold 28px sans-serif";
-    x.fillText("Before", 18, 34);
-    x.fillText("Design", w + 18, 34);
+    const pv = previewLabels(lang === "ar" ? "ar" : "en");
+    x.fillText(pv.before, 18, 34);
+    x.fillText(pv.design, w + 18, 34);
     x.font = "22px sans-serif";
     x.fillStyle = "#cbd5e1";
     const clinic = clinicName();
-    x.fillText(`${clinic ? clinic + "  |  " : ""}Visual preview made by software. Not a guarantee of the final result.`, 18, h + 40);
+    x.fillText(`${clinic ? clinic + "  |  " : ""}${pv.disclaimer}`, 18, h + 40);
     // This footer is what the patient receives, so it carries the cap reason and names the teeth with no measurement.
-    const refusedTxt = gradeInfo.refused.length ? `  |  No measurement for ${gradeInfo.refused.join(", ")}: outline not verified` : "";
-    x.fillText(`${quality?.acceptable ? "Capture verified" : "Low-confidence capture"} (confidence ${tier}${gradeCap ? `, capped: ${gradeCap}` : ""})  |  Consent recorded${caseId ? "  |  Case " + caseId : ""}${refusedTxt}`, 18, h + 72);
+    // Every word of the patient's footer comes from the shared string list, so an Arabic card cannot name a refused tooth in English.
+    x.fillText(shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, lang: lang === "ar" ? "ar" : "en" }), 18, h + 72);
     return c;
   };
 

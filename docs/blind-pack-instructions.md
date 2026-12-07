@@ -31,3 +31,10 @@ The pack is generated, not hand-assembled: `node script/build-blind-pack.mjs --o
 writes the marking page per frame, this sheet, the Thursday steps and the pipeline coordinates into one folder outside the
 repository. The marking page writes a `lumina.contacts/1` document directly, so a mark is never typed in by hand. The sheet in
 the pack carries the landmark definition; this file stays as the source text for it.
+
+## The report PDF is image-only
+
+The dentist report in the pack carries no text layer: it is rendered as an image, so it cannot be searched or copied, and a
+text extraction returns nothing. Read it as an image, or OCR it; OCR at 200 dpi reads the refusal lines correctly (checked
+2026-12-07 on the out1 report). A real text layer is planned after Thursday and will be generated from the same
+verified-or-withheld table the report draws from, not from strings captured separately.

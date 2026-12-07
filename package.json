@@ -13,7 +13,7 @@
     "test:hashcheck": "tsx script/test-model-hash-check.ts",
     "visual:ref": "node script/render-regression.mjs",
     "test:visual": "node script/render-regression.mjs --compare",
-    "test": "npm run test:models && npm run test:hashcheck && npm run test:captype && npm run test:contour && npm run test:toothconf && npm run test:modelhash && npm run test:photo && npm run test:agree && npm run test:refineshift && npm run test:fdi && npm run test:framestats && npm run test:dsd && npm run test:fusion && npm run test:protocol && npm run test:care && npm run test:plausibility && npm run test:integrity && npm run test:capture && npm run test:spacing && npm run test:rowguard && npm run test:geometry && npm run test:gumline && npm run test:contacts && npm run test:contactexport && npm run test:endteeth && npm run test:flags && npm run test:metric && npm run test:coverage && npm run test:screen && npm run test:stability && npm run test:budget && npm run test:intra && npm run test:session && npm run test:guide && npm run test:crown && npm run test:db && npm run test:priors && npm run test:baseline && npm run test:identity && npm run test:crownheight && npm run test:calibration && npm run test:role && npm run test:panel && npm run test:designpage && npm run test:shapeselect && npm run test:crownorder && npm run test:scalemode && npm run test:framestrokes && npm run test:variants && npm run test:neutralpatch && npm run test:labelset && npm run test:synthetic && npm run -s test:frontal && npm run -s test:anchor",
+    "test": "npm run test:models && npm run test:hashcheck && npm run test:captype && npm run test:contour && npm run test:toothconf && npm run test:modelhash && npm run test:photo && npm run test:agree && npm run test:refineshift && npm run test:fdi && npm run test:framestats && npm run test:dsd && npm run test:fusion && npm run test:protocol && npm run test:care && npm run test:plausibility && npm run test:integrity && npm run test:capture && npm run test:spacing && npm run test:rowguard && npm run test:geometry && npm run test:gumline && npm run test:contacts && npm run test:contactexport && npm run test:endteeth && npm run test:flags && npm run test:metric && npm run test:coverage && npm run test:screen && npm run test:stability && npm run test:budget && npm run test:intra && npm run test:session && npm run test:guide && npm run test:crown && npm run test:db && npm run test:priors && npm run test:baseline && npm run test:identity && npm run test:crownheight && npm run test:calibration && npm run test:role && npm run test:panel && npm run test:designpage && npm run test:shapeselect && npm run test:crownorder && npm run test:scalemode && npm run test:framestrokes && npm run test:variants && npm run test:neutralpatch && npm run test:labelset && npm run test:synthetic && npm run -s test:frontal && npm run -s test:anchor && npm run test:refusal",
     "test:framestats": "tsx script/test-framestats.ts",
     "test:dsd": "tsx script/test-dsd.ts",
     "test:fusion": "tsx script/test-fusion.ts",
@@ -75,7 +75,8 @@
     "test:crownorder": "tsx script/test-crown-order.ts",
     "test:scalemode": "tsx script/test-scale-mode.ts",
     "test:frontal": "tsx script/test-frontal-proportions.ts",
-    "test:anchor": "tsx script/test-central-anchor.ts"
+    "test:anchor": "tsx script/test-central-anchor.ts",
+    "test:refusal": "tsx script/test-refusal-guards.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

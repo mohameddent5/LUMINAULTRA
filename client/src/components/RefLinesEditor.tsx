@@ -3,7 +3,7 @@ import { resolveFromDesign } from "@/lib/resolvedValues";
 import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
-import { cantRefusedRowAr, refusalOfIdentity, refusalText, uiLang, type RefusalState } from "@/lib/withholdText";
+import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang, type RefusalState } from "@/lib/withholdText";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -321,7 +321,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
               : `No widths: ${"withheld" in den ? den.reason : ""}`;
         return (
           <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">Per-tooth widths and heights</summary><table className="text-sm w-full" data-testid="traced-table">
-            <caption className="text-left font-semibold">Traced per tooth (as detected, not idealized; {cal ? "caliper calibrated" : "pixels, no mm scale"})</caption>
+            <caption className="text-left font-semibold">{tableCaption(cal, lang)}</caption>
             <thead><tr><th className="text-left">Tooth</th><th>Width {cal ? "mm" : "px"}</th><th>Crown height {cal ? "mm" : "px"} (gum step)</th><th>W/H</th><th>Note</th></tr></thead>
             <tbody>{tr.map((t) => {
               const blank = why(t.fdi);
