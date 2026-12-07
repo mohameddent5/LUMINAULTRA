@@ -72,7 +72,7 @@ export type Detect = {
   /** what it took for enamel, at quarter resolution, so the page can show its work */
   maskSmall: { w: number; h: number; step: number; data: Uint8Array };
   /** what the read was made of: thresholds and block counts, for checking the read rather than showing it */
-  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][] };
+  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[] };
 };
 
 function emptyDetect(note: string): Detect {
@@ -503,6 +503,31 @@ function detectCore(
     if (!heights.length) return null;
     const crownH = median(heights);
     if (!(crownH > 10)) return null;
+    // The upper pink bound, measured and reported but NOT used to cut anything: a crown's enamel is bounded above by
+    // gingiva or by lip within a crown's height, and a column on a beard, a shirt or a cheek carries enamel-bright pixels
+    // with no pink above it at all. Two versions that dropped columns before the band's run were measured and both broke
+    // the regression set (smile3 and the phone frame lost contrast and their arrangements, and with the frame's own pink
+    // cut smile3's canine came out at 10.15 mm), because removing a column changes the run, the core, the spacing floor
+    // and the profile at once. So the property is computed here and carried in debug.unbounded: the page uses it to
+    // decide what to DRAW, which cannot move a measurement, and the ends decision uses it on the band's two end columns.
+    const pinkReach = Math.max(3, Math.round(crownH * 2));
+    const pinkAbove: number[] = [];
+    for (let x = 0; x < sw; x++) {
+      const t = tops[x];
+      if (t < 0) {
+        pinkAbove.push(-1);
+        continue;
+      }
+      const lim = Math.max(rLo, t - pinkReach);
+      let d = -1;
+      for (let y = t - 1; y >= lim; y--) {
+        if (gP[y * sw + x] > 0.15) {
+          d = t - y;
+          break;
+        }
+      }
+      pinkAbove.push(d);
+    }
     // the columns of the band: the longest run of columns that carry enamel
     let cx0 = 0;
     let cx1 = -1;
@@ -731,6 +756,10 @@ function detectCore(
     const all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
     const bounds: number[] = [];
     for (const x of all) if (!bounds.length || x - bounds[bounds.length - 1] >= 3) bounds.push(x);
+    const unbounded: number[] = all.filter((x) => {
+      const c = Math.min(sw - 1, Math.max(0, Math.round((x - x0Px) / step)));
+      return pinkAbove[c] < 0;
+    });
     // Each tooth's own top and bottom, from the enamel in its own columns: the cervical end of the enamel and the
     // incisal end. A tooth whose columns mostly carry no enamel gets NaN, which the page prints as a refused height
     // rather than borrowing the band's edge for every tooth on the frame.
@@ -831,7 +860,7 @@ function detectCore(
       heightPx: crownH,
       note,
       maskSmall: { w: sw, h: sh, step, data: m2 },
-      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys },
+      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded },
     };
   };
   const readBand = (): Detect | null => {

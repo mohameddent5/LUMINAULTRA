@@ -259,6 +259,16 @@ function FramePanel({
   const [preview, setPreview] = useState<string | null>(null);
   // the columns he has excluded, by index into frame.candidates. He decides which strokes are contacts; nothing here scores
   const [removed, setRemoved] = useState<number[]>([]);
+  // Columns with no gum or lip above their enamel top are not drawn: display only, so no measurement can move. A column
+  // the fit chose is always drawn, because it carries a printed width.
+  const hiddenCols =
+    frame && frame.fromDetect
+      ? ((frame.detect as { unbounded?: number[] }).unbounded ?? []).filter(
+          (x) => frame.candidates.includes(x) && !frame.detect.six.includes(x),
+        )
+      : [];
+  const hiddenCount = hiddenCols.length;
+  const drawnCount = frame ? frame.candidates.length - hiddenCount : 0;
   const [history, setHistory] = useState<number[][]>([]);
   // the copy button says "Copied" only until the set changes, so it never claims a stale copy
   const [copied, setCopied] = useState(false);
@@ -781,6 +791,11 @@ function FramePanel({
           <div className="relative mt-2 overflow-hidden rounded border border-white/15">
             <img src={preview} alt="" className="block w-full" />
             {frame.candidates.map((x, i) => {
+              // A column with no gum or lip above its enamel top is not on the arch: it is not drawn here, so the picture
+              // does not show a clinician sixteen lines across a beard. Display only - the column stays in the search and
+              // in every number, and a column the fit chose is always drawn, because it carries a measurement.
+              if (frame.fromDetect && ((frame.detect as { unbounded?: number[] }).unbounded ?? []).includes(x) && !frame.detect.six.includes(x))
+                return null;
               const gap = (frame.candidates[i + 1] ?? frame.width) - x;
               const bandPx = Math.max(18, Math.min(gap, 52));
               const left = ((x - bandPx / 2) / frame.width) * 100;
@@ -814,8 +829,11 @@ function FramePanel({
           <div className="mt-2 rounded border border-white/20 bg-black/40 px-3 py-2">
             <p className="text-lg font-bold leading-tight text-white">
               {removed.length
-                ? `Left out: ${setSpoken(removed)} of ${frame.candidates.length} columns.`
-                : `Left out: none of ${frame.candidates.length} columns.`}
+                ? `Left out: ${setSpoken(removed)} of ${drawnCount} columns.`
+                : `Left out: none of ${drawnCount} columns.`}
+              {hiddenCount
+                ? ` ${hiddenCount} more ${hiddenCount === 1 ? "is" : "are"} not drawn: there is no gum or lip above ${hiddenCount === 1 ? "it" : "them"}.`
+                : ""}
             </p>
             <div className="mt-2 flex items-center gap-2">
               <input
@@ -851,7 +869,7 @@ function FramePanel({
           <p className="mt-1 text-xs text-white/70">{frame.detect.note}</p>
           <div className="relative mt-2 overflow-hidden rounded border border-white/15">
             <img src={preview} alt="" className="block w-full" />
-            {frame.detect.boundaries.map((x, i) => {
+            {frame.detect.boundaries.filter((x) => !(((frame.detect as { unbounded?: number[] }).unbounded ?? [])).includes(x) || chosen.includes(x)).map((x, i) => {
               // drawn over the crowns only, not across the whole photograph
               const top = Math.max(0, Math.min(...frame.detect.teeth.map((t) => t.y0)) * 0.9);
               const bot = Math.min(frame.height, Math.max(...frame.detect.teeth.map((t) => t.y1)) * 1.06);
@@ -873,9 +891,13 @@ function FramePanel({
             })}
           </div>
           <p className="mt-1 text-xs text-white/50">
-            {frame.detect.boundaries.length} candidate contacts, all of them drawn. Green are the seven the width fit
-            chose for the front six; grey are the ones it rejected; red is a contact the page put in itself, by
-            splitting one block of enamel that held two teeth.{" "}
+            {(() => {
+              const hidden = frame.detect.boundaries.filter(
+                (x) => (((frame.detect as { unbounded?: number[] }).unbounded ?? [])).includes(x) && !chosen.includes(x),
+              ).length;
+              const drawn = frame.detect.boundaries.length - hidden;
+              return `${drawn} candidate contacts drawn${hidden ? `, and ${hidden} not drawn because there is no gum or lip above them` : ""}. Green are the seven the width fit chose for the front six; grey are the ones it rejected; red is a contact the page put in itself, by splitting one block of enamel that held two teeth.`;
+            })()}{" "}
             {frame.detect.unplaceable.length
               ? `${frame.detect.unplaceable.length === 1 ? "The dashed yellow line is" : "The two dashed yellow lines are"} where the enamel tapers away under the lip: ${frame.detect.unplaceable.length === 1 ? "that is not a contact" : "those are not contacts"} I can place.`
               : "No line here is under the lip."}{" "}
