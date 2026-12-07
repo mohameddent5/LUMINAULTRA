@@ -3511,3 +3511,18 @@ either tooth is refused or has no contour.
 withheld filter, and on the contours measured here it would draw four, because the 79 px hole exceeds its own cutoff and
 that pair would be skipped. So the build he is reading has contours that differ from this one. The fix waits on which of the
 two he is actually seeing.
+
+## The archive's Export writes a report with no measurements and no grade, 2026-12-07T22:42+02:00
+
+Swept on build 5b8ac6f: save a case on out1, open Patient archive, press Export. It downloads
+`<patient>_<date>.txt`, 309 bytes, and the whole body is:
+
+- "Prioritisation index: 0/100" with the note that it is not a clinical grade;
+- "MEASUREMENTS:" followed by nothing, because the saved entry stores `measurements: {}`;
+- "CLINICAL NOTES:" with the default note;
+- the product footer.
+
+So the exported artifact carries no measurement and no grade at all. Two defects in one file, neither fixed:
+1. `measurements` is stored empty on save, so the export's measurement section cannot print anything.
+2. "0/100" is printed as a number where nothing was computed. A reader takes it as a score of zero, not as "not computed".
+The stored grade reason added in 5b8ac6f is not exported either, so the export still cannot carry a grade with its reason.

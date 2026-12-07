@@ -123,3 +123,34 @@ next thing to hand over if the Design panel is to be shown in Arabic.
     the chip's FDI equal to the row's FDI, the chip's text equal to the row's value or its refusal wording, and no chip for a
     tooth with no row. OCR of the render cannot catch a mislabelled chip, because the number is right and only the tooth
     under it is wrong. This is the check that would have caught the 23-twice defect.
+
+## What the current protection covers, and what it does not, 2026-12-07T22:42+02:00
+
+Written so Thursday's claim is exactly the size of the evidence. No threshold, outline, pairing or contact logic changed
+to produce this note.
+
+**What protects the printed row today.** Three checks act on a contour the finder drew:
+1. the trace-versus-proposal test: a traced contour that disagrees with the proposed outline beyond the gate forces a
+   refusal instead of a number;
+2. the width reference: with no verified central pair the width column is withheld rather than computed from a weak
+   denominator;
+3. per-tooth verification: an unverified contour prints "not verified" and its corrections are refused.
+
+**What none of them covers: a crown the finder never traced.** The FDI name is assigned by position from the midline, and
+the proposal is placed by the same positional naming. A missed crown therefore renames every tooth to its right, and the
+trace-versus-proposal test still passes, because the proposal it compares against was placed by the same wrong name. The
+test measures agreement between two things that share the error.
+
+Out1 is the case in hand. The contour named 22 spans x 762-823 and sits on the yellow-marked crown (763-820 by pixel scan).
+The crown the dentist calls 22 is the one he outlined in hot pink in the photograph at x 691-765, and it has no contour from
+any of the six. Every contour the finder did draw agrees with its own proposal, so nothing refuses the row: the row prints
+shifted, and the refusal that appeared on out1 came from the trace-versus-proposal test firing for an unrelated reason.
+
+**The contact rule hides the hole instead of flagging it.** A pair whose facing gap exceeds 20 % of the narrower crown's
+width draws no contact dot (designDraw.ts, drawTraced). So the dot set has four dots where five pairs exist, and the missing
+dot is the hole. A contact dot is absent at a gap and present at an overlap, so the dot count is not evidence that a row is
+complete.
+
+**Bound on the claim.** The app can say: the contours it drew agree with the proposed outlines, and every number printed is
+measured on a verified contour or withheld. It cannot say: every crown is drawn, the row is complete, or a skipped crown is
+detected. Those three are out of scope until the naming is decided and the fix is in.
