@@ -261,12 +261,15 @@ function FramePanel({
   const [removed, setRemoved] = useState<number[]>([]);
   // Columns with no gum or lip above their enamel top are not drawn: display only, so no measurement can move. A column
   // the fit chose is always drawn, because it carries a printed width.
-  const hiddenCols =
-    frame && frame.fromDetect
-      ? ((frame.detect as { unbounded?: number[] }).unbounded ?? []).filter(
-          (x) => frame.candidates.includes(x) && !frame.detect.six.includes(x),
-        )
-      : [];
+  // The span the fit already decided: the outermost two of the seven chosen boundaries. A column outside it is beard,
+  // shirt or cheek by the fit's own arrangement, so it is not drawn. Display only - the search and every number keep the
+  // column, and a column the fit chose is always drawn because it carries a printed width.
+  const sixSpan: [number, number] | null =
+    frame && frame.fromDetect && frame.detect.six.length === 7 ? [frame.detect.six[0], frame.detect.six[6]] : null;
+  const outsideSix = (x: number): boolean =>
+    (sixSpan != null && (x < sixSpan[0] || x > sixSpan[1])) ||
+    (frame != null && frame.fromDetect && ((frame.detect as { unbounded?: number[] }).unbounded ?? []).includes(x));
+  const hiddenCols = frame && frame.fromDetect ? frame.candidates.filter((x) => outsideSix(x) && !frame.detect.six.includes(x)) : [];
   const hiddenCount = hiddenCols.length;
   const drawnCount = frame ? frame.candidates.length - hiddenCount : 0;
   const [history, setHistory] = useState<number[][]>([]);
@@ -794,8 +797,7 @@ function FramePanel({
               // A column with no gum or lip above its enamel top is not on the arch: it is not drawn here, so the picture
               // does not show a clinician sixteen lines across a beard. Display only - the column stays in the search and
               // in every number, and a column the fit chose is always drawn, because it carries a measurement.
-              if (frame.fromDetect && ((frame.detect as { unbounded?: number[] }).unbounded ?? []).includes(x) && !frame.detect.six.includes(x))
-                return null;
+              if (frame.fromDetect && outsideSix(x) && !frame.detect.six.includes(x)) return null;
               const gap = (frame.candidates[i + 1] ?? frame.width) - x;
               const bandPx = Math.max(18, Math.min(gap, 52));
               const left = ((x - bandPx / 2) / frame.width) * 100;
@@ -832,7 +834,7 @@ function FramePanel({
                 ? `Left out: ${setSpoken(removed)} of ${drawnCount} columns.`
                 : `Left out: none of ${drawnCount} columns.`}
               {hiddenCount
-                ? ` ${hiddenCount} more ${hiddenCount === 1 ? "is" : "are"} not drawn: there is no gum or lip above ${hiddenCount === 1 ? "it" : "them"}.`
+                ? ` ${hiddenCount} ${hiddenCount === 1 ? "column" : "columns"} outside the front six ${hiddenCount === 1 ? "is" : "are"} not drawn.`
                 : ""}
             </p>
             <div className="mt-2 flex items-center gap-2">
