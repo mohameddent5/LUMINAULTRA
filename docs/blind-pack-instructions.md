@@ -46,6 +46,8 @@ Nothing here is closed by omission. Each line names what would close it.
 | Item | State | What closes it |
 | --- | --- | --- |
 | The design fit is stored from the app's own button | Normal-session path by code, not driven end to end | A run that clicks Design tab, Proposed, "Fitted to each tooth" and reads the key back |
+| Is f687dfecca the same photo as out1 | Open. Closed on inference earlier and re-opened: inference is not measurement | The stored upload for f687dfecca, hashed on decoded pixels against out1's `435d6805d5ba9814`. If it comes back "same photo", the fixture note records out1 and f687dfecca as one frame |
+| Placement cause on out1 (slot-based naming) | Likely, not proven. The per-tooth offsets rule out a single shift and a single scale, which is not the same as explaining the frame | Someone showing why the lateral got no box of its own. Nothing is tuned to the guess meanwhile |
 | Ruler-derived millimetres on a refused tooth | Code read only, not driven | The driven ruler test: a scale on out1 and clinical-sample, every millimetre row read, any value for 22 or 23 fails |
 | Saved reading data replay | Not driven | Save a case with 22 and 23 refused, reload under a changed build, refusal set identical |
 | A fresh frame for the noise bar | Pending, with the sourcing agent | A frame of a different case, never through the app, six anteriors, with its licence and source |
@@ -56,5 +58,6 @@ Closed, with the reason recorded rather than dropped:
 - **"The SVG export is dead code"**: closed as a false alarm. The export is a button on the design step
   (`ProposedDesign.tsx:147`, "Save outline (SVG)") and it withholds refused teeth; the wrong surface was scanned, the report
   menu, which carries no vector export.
-- **The f687dfecca hash comparison**: closed. It is the app's case id, the first ten hex of sha256 over the working canvas, so
-  no photograph can match it and the fixture set is two frames, not three.
+- **What f687dfecca is**: closed. It is the app's case id, the first ten hex of sha256 over the working canvas, so no
+  photograph can match it. Whether the photo behind that case is out1 is a separate question and stays open above; only the
+  comparison against the stored upload can answer it.
