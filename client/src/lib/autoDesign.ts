@@ -28,6 +28,8 @@ export interface AutoDesign {
   midline: [P2, P2];
   /** proposed changes from the measured tracing to the ideal, in mm; empty when the tracing is within the measurement error */
   corrections: string[];
+  /** the FDI each correction belongs to, in the same order, so a surface can refuse a correction for a refused tooth */
+  correctionsFdi: number[];
   /** the real gum margin was found on at least 4 teeth, so the pink gum line and zeniths are drawn; otherwise the lip covers it and they are hidden */
   gumShown: boolean;
   /** teeth whose crown height was not measurable (implausible width/height), so no length correction is listed */
@@ -254,7 +256,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const zenLat = Math.min(1 / mmPerPx, 0.12 * Hc); // 1 mm more incisal, capped
   const teeth: DesignTooth[] = [];
   const corrections: string[] = [];
-  const lenCorr: string[] = []; // crown-length lines are kept only when the real gum margin was found on at least 4 teeth
+  const correctionsFdi: number[] = [];
+  const lenCorr: { fdi: number; text: string }[] = []; // crown-length lines are kept only when the real gum margin was found on at least 4 teeth
   const traced: AutoDesign["traced"] = [];
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
   let fitted = 0, nGumFound = 0, nLenSkipped = 0;
@@ -411,7 +414,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
       traced.push(tr);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
-      if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`);
+      if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) { correctionsFdi.push(fdi); corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`); }
       if (photo) {
         const gy = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
         if (gy !== null && gy >= y0 + det.by - 0.02 * det.bh && gy <= y0 + det.by + 0.4 * det.bh) {
@@ -420,12 +423,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
           const whm = dw / hm;
           // plausibility: a natural upper anterior crown has width/height of about 0.6 to 1.0 (papers, docs/research-2026-11.md); outside 0.5 to 1.15 (our own wider margin) the gum step was misread, so show nothing
           if (whm < 0.5 || whm > 1.15) { tr.hMm = null; tr.wh = null; nLenSkipped++; }
-          else if (Math.abs(hi - hm) >= tolMm) lenCorr.push(calibMm ? `${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)` : `${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi / mmPerPx - hm / mmPerPx).toFixed(0)} px (traced crown ${(hm / mmPerPx).toFixed(0)} px from the gum step, ideal ${(hi / mmPerPx).toFixed(0)} px)`);
+          else if (Math.abs(hi - hm) >= tolMm) lenCorr.push({ fdi, text: calibMm ? `${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)` : `${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi / mmPerPx - hm / mmPerPx).toFixed(0)} px (traced crown ${(hm / mmPerPx).toFixed(0)} px from the gum step, ideal ${(hi / mmPerPx).toFixed(0)} px)` });
         }
       }
     }
   }
-  if (nGumFound >= 4) corrections.push(...lenCorr); else nLenSkipped += lenCorr.length;
+  if (nGumFound >= 4) for (const c of lenCorr) { corrections.push(c.text); correctionsFdi.push(c.fdi); } else nLenSkipped += lenCorr.length;
   {
     // Never draw teeth that were not found: with fewer than 4 detected teeth, or none detected on one side, the other side and the midline would be invented.
     const fitR = teeth.filter((t) => t.source === "fit" && t.side === "R").length, fitL = teeth.filter((t) => t.source === "fit" && t.side === "L").length;
@@ -702,7 +705,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   }
   return {
     extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",
-    teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, correctionsFdi, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },

@@ -2109,7 +2109,7 @@ export default function Studio() {
           <LogoMark size={36} />
           <Wordmark ar={lang === "ar"} />
         </div>
-        <button className={iconBtn} onClick={() => setLang(lang === "en" ? "ar" : "en")} aria-label="Language">
+        <button className={iconBtn} onClick={() => { const nx = lang === "en" ? "ar" : "en"; /* written before the state change so every surface that reads the locale without a prop - canvases, the report, the refusals - sees it on the very next render */ try { localStorage.setItem("studioLang", nx); } catch { /* private mode */ } setLang(nx); }} aria-label="Language">
           <Languages className="w-4 h-4" aria-hidden />
           {t.lang}
         </button>

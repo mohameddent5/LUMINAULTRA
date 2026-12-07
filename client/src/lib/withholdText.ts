@@ -57,3 +57,11 @@ export function gradeCapLine(reason: string, lang: UiLang = uiLang()): string {
     ? `${reason}. التقييم محدود دون "صالحة مع الحذر" حتى يتم التحقق منها.`
     : `${reason}. The grade is capped below "usable with care" until these are verified.`;
 }
+
+/** A correction row for a refused tooth: no number, no direction, no amount. */
+export function correctionRefusedText(fdis: number[], lang: UiLang = uiLang()): string {
+  const list = fdis.join(lang === "ar" ? "، " : ", ");
+  return lang === "ar"
+    ? `لا يوجد تصحيح للأسنان ${list}: لم يتم التحقق من محيطها، فرُفض القياس. لا يُعرض أي عرض ولا اتجاه ولا مقدار لهذه الأسنان.`
+    : `No correction for ${list}: the outline was not verified, so the measurement was refused. No width, no direction and no amount is offered for those teeth.`;
+}

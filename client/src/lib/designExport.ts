@@ -33,7 +33,10 @@ export function openPathD(pts: P2[]): string {
 }
 
 /** Simple outline SVG: no photo, no tooth library. Units are source-photo pixels unless mmPerPx is given (then a scale bar of 10 mm is added). */
-export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: string): string {
+export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: string, withheld?: Set<number>): string {
+  // A tooth whose outline the width check refused is not drawn here and carries no values in its title: this export is a
+  // fourth surface, and an SVG title is still a number a dentist can read.
+  const hidden = withheld ?? new Set<number>();
   const pad = 20, b = d.bbox, W = b.x1 - b.x0 + 2 * pad, H = b.y1 - b.y0 + 2 * pad;
   const ox = b.x0 - pad, oy = b.y0 - pad;
   const tr = (p: P2): P2 => ({ x: p.x - ox, y: p.y - oy });
@@ -41,10 +44,10 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   const calib = d.scaleTag === "calibrated";
   const sz = (v: number) => (calib ? v.toFixed(1) : `${Math.round(v / d.mmPerPx)}`);
   const unit = calib ? "mm (caliper calibrated)" : "px (no millimetre scale: not caliper calibrated)";
-  const teeth = d.teeth.map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}, ideal proposal</title></path>`).join("");
+  const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}, ideal proposal</title></path>`).join("");
   const gum = d.gumCurve.map(tr).map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
   let bar = "";
   if (mmPerPx && mmPerPx > 0) { const L = 10 / mmPerPx; bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + L).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/><text x="${pad}" y="${H - 12}" font-size="10" font-family="sans-serif">10 mm (${scaleTag || "estimated"} scale)</text>`; }
   else { bar = `<line x1="${pad}" y1="${H - 8}" x2="${pad + 100}" y2="${H - 8}" stroke="#111" stroke-width="2"/><text x="${pad}" y="${H - 12}" font-size="10" font-family="sans-serif">100 px (no mm scale: not caliper calibrated)</text>`; }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${H.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${bar}<text x="${pad}" y="12" font-size="9" font-family="sans-serif" fill="#555">Estimated outline from ratios, not a simulated result. Dentist must verify.</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${H.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${hidden.size ? `<text x="${pad}" y="${H - 24}" font-size="10" font-family="sans-serif" fill="#7f1d1d">Not drawn, outline not verified: ${Array.from(hidden).sort((a, b) => a - b).join(", ")}</text>` : ""}${bar}<text x="${pad}" y="12" font-size="9" font-family="sans-serif" fill="#555">Estimated outline from ratios, not a simulated result. Dentist must verify.</text></svg>`;
 }

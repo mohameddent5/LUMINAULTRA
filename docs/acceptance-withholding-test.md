@@ -78,3 +78,26 @@ Still open at the time of writing: the corrections list prints per-tooth pixel v
 17 px (traced 66 px, ideal 83 px)"), which is a leak on a surface nobody has wired yet; the saved case under Patient files has
 not been read; the real PDF export has still not been captured (headless Chrome cannot complete a print dialog), so every PDF
 statement remains about the print stylesheet.
+
+---
+
+## Amendment 2, 2026-12-07T18:41+02:00: the corrections list and the SVG are surfaces
+
+12. **The corrections list is a refusal, not a correction.** For a refused tooth the list offers no number, no direction and no
+    magnitude, and states that the measurement was refused ("No correction for 22, 23: the outline was not verified, so the
+    measurement was refused..."), in both locales. This is the highest-severity surface of the set: the chip prints a value, this
+    told a dentist to widen tooth 22 by 17 px and lengthen 23 by 36 px. Fixed at commit 5a6d1d3-era build (see the commit that
+    adds this amendment); the count in the summary now separates what is offered from what is not ("4 to check by eye, 2 not
+    offered").
+13. **The SVG export is a surface.** "Save outline (SVG)" drew every tooth with its width and height in the path's title, so a
+    refused tooth carried its values in a tooltip. It now draws only the verified teeth and adds a line naming what was not drawn
+    ("Not drawn, outline not verified: 22, 23"). Checked on a saved dsd-outline.svg: four tooth paths, four titles, none for 22
+    or 23.
+14. **The locale reaches every surface that reads it without a prop.** The toggle writes the stored language before it changes
+    state; before this, a component that read the locale at render time saw the previous one and printed the English refusal in
+    Arabic mode. Recorded because it silently defeated clause 5 on the corrections list.
+
+Still English-only, and stated rather than fixed: the surrounding prose of the Design panel (the corrections summary line, the
+"at the biting edge" paragraph, the layer labels). The refusal strings themselves are bilingual from the one table, so in Arabic
+mode the refusal appears in Arabic inside an English frame. That is a UI translation gap, not a withholding gap, and it is the
+next thing to hand over if the Design panel is to be shown in Arabic.

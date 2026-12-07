@@ -4,6 +4,7 @@ import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, t
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
+import { correctionRefusedText } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
@@ -24,8 +25,18 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // check refused is not drawn as a finding on the canvas, in the saved image, or in the PDF that reuses this canvas.
   const rv = useMemo(() => { try { return d ? resolveFromDesign({ design: d }) : null; } catch { return null; } }, [d]);
   const withheldKey = rv ? `${rv.unverified.join(",")}|${rv.notDetected.join(",")}` : "";
+  const refusedFdi = useMemo(() => new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? [])]), [rv]);
+  // A correction tells a dentist what to do to enamel, so a refused tooth gets no row at all: no number, no direction, no
+  // amount, and a line saying the measurement was refused.
+  const corr = useMemo(() => {
+    const rows = d ? d.corrections.map((text, i) => ({ text, fdi: d.correctionsFdi?.[i] ?? -1 })) : [];
+    return {
+      shown: rows.filter((r) => !refusedFdi.has(r.fdi)),
+      refused: Array.from(new Set(rows.filter((r) => refusedFdi.has(r.fdi)).map((r) => r.fdi))).sort((a, b) => a - b),
+    };
+  }, [d, refusedFdi]);
   useEffect(() => {
-    setWithheldFdi(rv ? new Set([...rv.unverified, ...rv.notDetected]) : null);
+    setWithheldFdi(rv ? new Set<number>([...rv.unverified, ...rv.notDetected]) : null);
   }, [withheldKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!d || !a.current || !b.current) { designExport.canvas = null; designExport.crop = null; return; }
@@ -103,8 +114,9 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       <canvas ref={a} className="w-full h-auto rounded-xl" hidden={!showPhoto} data-testid="design-before" />
       <p className={`${muted} text-sm`}>{layer === "clean" ? "Estimate from one photo, for you to judge. Not a result. " : layer === "map" ? "Add / reduce map: green is where the ideal outline lies outside the photographed tooth (material to add), red is where the tooth lies outside the ideal (to reduce). Outlines and widths are estimates, edges can be off at the gum or a shadow. A planning aid for you to judge, not a prescription." : layer === "traced" ? "Traced outline: each tooth's own detected outline from the photo (smoothed, small contact gaps closed), with its own axis line. This is the photographed tooth, not a design. Widths are estimates; edges can be off where the gum or a shadow blends with the tooth." : null}{layer === "clean" || layer === "traced" ? null : fit === "own" ? "Each outline follows that tooth's own detected width and position; the outline shape is idealized. A proposal, not a trace and not a result." : "An idealized proposal from ratios, not a trace and not a result."} {layer === "clean" ? null : "Widths in mm are estimates. For the dentist to review."}</p>
       <div data-testid="design-corrections" hidden={layer === "clean"}>
-        <details open={d.corrections.length > 0 && d.corrections.length <= 4}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold" data-testid="corrections-summary">Corrections to reach the ideal: {d.corrections.length ? `${d.corrections.length} to check by eye` : "none above the measurement error"}</summary>
-        {d.corrections.length > 0 && <ul className={`${muted} list-disc pl-5`}>{d.corrections.map((c) => <li key={c}>{c}</li>)}</ul>}
+        <details open={corr.shown.length > 0 && corr.shown.length <= 4}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold" data-testid="corrections-summary">Corrections to reach the ideal: {corr.shown.length ? `${corr.shown.length} to check by eye` : "none above the measurement error"}{corr.refused.length ? `, ${corr.refused.length} not offered` : ""}</summary>
+        {corr.shown.length > 0 && <ul className={`${muted} list-disc pl-5`}>{corr.shown.map((c) => <li key={c.text}>{c.text}</li>)}</ul>}
+        {corr.refused.length > 0 && <p className="text-sm text-amber-700" data-testid="corrections-refused">{correctionRefusedText(corr.refused)}</p>}
         {(!d.gumShown || d.lenSkipped > 0) && <p className={`${muted} text-sm`} data-testid="len-note">Crown length can't be measured on this photo{!d.gumShown ? ": the upper lip covers the gum line, so only the visible part of each tooth is drawn" : ": the gum edge was unclear on some teeth"}. No length corrections are listed.</p>}
         {d.counts && d.counts.inferred > 0 && <p className={`${muted} text-sm`} data-testid="arch-note">{d.counts.detected} teeth were detected on this photo and {d.counts.inferred} more {d.counts.inferred === 1 ? "is" : "are"} inferred from the arch model, drawn dashed and marked inferred: widths from published mean maxillary crown widths as ratios of the central, placed along the fitted incisal arc and foreshortened toward the corners by the arch angle and the head turn. Inferred outlines are not measurements and do not enter any number, any width or the core-metric coverage. Check them by eye before using them.</p>}
         {d.modification && <p className={`${muted} text-sm`} data-testid="mod-note">At the biting edge the proposed outlines sit a mean {Math.abs(d.modification.meanDxPx)} px sideways and {Math.abs(d.modification.meanDyPx)} px up or down from the photographed teeth (largest {d.modification.maxShiftPx} px across {d.modification.compared} compared teeth){d.modification.flagged > 0 ? `; ${d.modification.flagged} moved by more than the measurement error (>${Math.round(d.modification.flagPx)} px)` : ""}. A shift that is the same up or down on every tooth is the ideal crown height, not a per-tooth change. {d.overlaps === 0 ? "No proposed outline crosses the tooth beside it." : `${d.overlaps} proposed outline${d.overlaps === 1 ? "" : "s"} cross the tooth beside it: check those contacts by eye.`} These are proposals, not measurements.</p>}
@@ -123,7 +135,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       </details>
       <div className="flex gap-2">
         <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-png" onClick={() => { const c = b.current; if (!c) return; const l = document.createElement("a"); l.download = "dsd-proposed.png"; l.href = c.toDataURL("image/png"); l.click(); }}>Save image</button>
-        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => { const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.scaleTag === "calibrated" ? d.mmPerPx : null, d.scaleTag)], { type: "image/svg+xml" })); l.click(); }}>Save outline (SVG)</button>
+        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => { const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.scaleTag === "calibrated" ? d.mmPerPx : null, d.scaleTag, refusedFdi)], { type: "image/svg+xml" })); l.click(); }}>Save outline (SVG)</button>
       </div>
     </section>
   );
