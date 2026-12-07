@@ -72,7 +72,7 @@ export type Detect = {
   /** what it took for enamel, at quarter resolution, so the page can show its work */
   maskSmall: { w: number; h: number; step: number; data: Uint8Array };
   /** what the read was made of: thresholds and block counts, for checking the read rather than showing it */
-  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[] };
+  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[]; endsOutside?: number[] };
 };
 
 function emptyDetect(note: string): Detect {
@@ -785,6 +785,27 @@ function detectCore(
       pinkAbove[Math.min(sw - 1, Math.max(0, Math.round((x - x0Px) / step)))];
     const endsPink: number[] = all.length ? [pinkAt(all[0]), pinkAt(all[all.length - 1])] : [];
     const endsH: number[] = all.length ? [edgeH(all[0]), edgeH(all[all.length - 1])] : [];
+    // What lies OUTSIDE each end, which is the only thing that separates a band that stops at the picture from a band
+    // that stops at the lip: mean pink (red-minus-green) in a window a tooth's width wide just beyond each end, over the
+    // band's own rows. Pure background reads near zero; lip, cheek or beard reads several times that.
+    const outsidePink = (xEnd: number, dir: -1 | 1): number => {
+      const wCells = Math.max(2, Math.round(((x1Px - x0Px) / 6 / step) * 0.4));
+      const cEnd = Math.round((xEnd - x0Px) / step);
+      let sum = 0;
+      let n = 0;
+      for (let k = 1; k <= wCells; k++) {
+        const c = cEnd + dir * k;
+        if (c < 0 || c >= sw) continue;
+        for (let y = rLo; y <= rHi; y++) {
+          sum += gP[y * sw + c];
+          n++;
+        }
+      }
+      return n ? sum / n : 0;
+    };
+    const endsOutside: number[] = all.length
+      ? [outsidePink(all[0], -1), outsidePink(all[all.length - 1], 1)]
+      : [];
     const endsRefused: number[] = [];
     const bounds: number[] = [];
     for (const x of all) if (!bounds.length || x - bounds[bounds.length - 1] >= 3) bounds.push(x);
@@ -892,7 +913,7 @@ function detectCore(
       heightPx: crownH,
       note,
       maskSmall: { w: sw, h: sh, step, data: m2 },
-      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded, endsPink, endsRefused, endsH },
+      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded, endsPink, endsRefused, endsH, endsOutside },
     };
   };
   const readBand = (): Detect | null => {
@@ -958,7 +979,12 @@ function detectCore(
     // valid six inside that narrowed span; otherwise pass one stands, unchanged. Where pass one's six already spans
     // contacts - the panel frame, the smile frame - pass two either reproduces the same six or loses, and the gate says
     // which by requiring those frames to be identical to the digit.
+    // Off by default, and that is a measurement rather than caution: on all three gate frames pass two rejects itself, so
+    // it costs a second full read of the frame - the page's read time roughly doubles - and returns the identical six.
+    // `__lumTwoPass = true` runs it, so it can be switched on the moment the outside-the-end test gives it something to
+    // do. The page never sets the flag.
     const twoPass = (d: Detect): Detect => {
+      if ((globalThis as any).__lumTwoPass !== true) return d;
       const nameOf = (d.debug as { read?: string }).read;
       const why = (reason: string): Detect => {
         (d.debug as { twoPass?: unknown }).twoPass = { rejected: reason };

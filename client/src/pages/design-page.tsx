@@ -1183,13 +1183,34 @@ function FramePanel({
                   .map((i) => sentenceCase(toothLabel(i)))
                   .join(" and ")} cannot be placed: the contact that bounds ${unknownIdx.length === 1 ? "it sits" : "them sits"} under the lip. `
               : ""}
-            {`${inRange} of ${measurableIdx.length} ${unknownIdx.length ? "measured" : "measurable"} widths sit inside the published ranges`}
-            {lowerIdx.length
-              ? `. ${lowerIdx.length === 1 ? "One more" : `${lowerIdx.length} more`} (${lowerIdx
-                  .map((i) => toothLabel(i))
-                  .join(", ")}) ${lowerIdx.length === 1 ? "prints" : "print"} as a minimum, not as a measurement, and ${lowerIdx.length === 1 ? "is" : "are"} not counted above`
-              : ""}
-            .
+            {(() => {
+              const parts = [
+                `${inRange} of ${measurableIdx.length} ${unknownIdx.length ? "measured" : "measurable"} widths sit inside the published ranges`,
+              ];
+              if (lowerIdx.length)
+                parts.push(
+                  `${lowerIdx.length === 1 ? "One more" : `${lowerIdx.length} more`} (${lowerIdx
+                    .map((i) => toothLabel(i))
+                    .join(", ")}) ${lowerIdx.length === 1 ? "prints" : "print"} as a minimum, not as a measurement, and ${lowerIdx.length === 1 ? "is" : "are"} not counted above`,
+                );
+              // The outer widths can be bounded on the outside by the band's extent edge - the column where the enamel
+              // reading stops - rather than by a contact the fit found. Measured on the gate: that is true of the panel
+              // frame and of the phone frame alike (the two-pass read cannot replace either edge), so it is said here
+              // rather than hidden: a number bounded by where the reading stops is not a measurement of that tooth.
+              const bb = best?.boundaries;
+              const mouth = (frame?.detect.debug as { mouth?: [number, number, number, number] } | undefined)?.mouth;
+              if (bb && bb.length === 7 && mouth) {
+                const leftEdge = bb[0] === mouth[0];
+                const rightEdge = bb[6] === mouth[2];
+                if (leftEdge || rightEdge) {
+                  const both = leftEdge && rightEdge;
+                  parts.push(
+                    `The ${both ? "outer two widths are" : leftEdge ? "first width is" : "last width is"} bounded on the outside by where the enamel reading stops on this photograph, not by a contact the fit found, so ${both ? "they are" : "it is"} not a measurement of ${both ? "those two teeth" : "that tooth"}'s width`,
+                  );
+                }
+              }
+              return `${parts.join(". ")}.`;
+            })()}
           </p>
           )}
           {unknownIdx.length ? (
