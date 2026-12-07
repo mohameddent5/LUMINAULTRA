@@ -112,3 +112,12 @@ results, not in a footnote.
 
 With that, the labelling work is: the dumb tool, this harness with the three outcomes and the decision table, and the two passes on
 face2 a day apart. Nothing else. The finder refusal and the f687dfecca output-level withholding test stay the critical path.
+
+## The outline colours in the five frames are the photo, not the app (recorded 2026-12-07)
+
+All five frames the dentist sent are screenshots of an earlier session with that session's coloured tooth outlines burned into
+the JPEG. The app assigns no colour to a tooth, so there is no colour-to-FDI table to derive and none should be invented: on
+out1 the coloured shapes are pixels, and this build's own outlines are drawn separately in white (and, after the ruling at
+74201103, not drawn at all on a tooth the width check refused). By position the pink shape sits on the fifth tooth of the row
+(22) and the yellow on the sixth (23), which is what the dentist read by eye; the attribution is positional and the shapes
+cannot be removed from the photo without inpainting, which he has ruled out.

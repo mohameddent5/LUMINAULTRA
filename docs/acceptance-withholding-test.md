@@ -36,3 +36,45 @@ Established on build 5f97abf: the table withholds correctly; the overlay chip an
 table and now withhold and cap. NOT established: that the PDF export is clean. Every render shown so far is the page under the
 print stylesheet, not the file the app's "Print or save the report" button produces, because headless Chrome cannot complete a
 print dialog. That line stays in every report until the real export is captured.
+
+---
+
+## Amendment 1, 2026-12-07T18:35+02:00: the surface list and five more clauses
+
+Added after the rulings at 74173272, 74181639, 74185126 and 74201103, and after reading the surfaces line by line. The four
+original clauses stand unchanged; these are additions, written before the run that checks them.
+
+**The surfaces the test must read.** Per-tooth table, the Tracing panel's Save image export (reference-lines.png), the saved case
+under Patient files, the screening notes text, the design canvas and the saved design image (which the PDF and Share reuse), the
+Tooth outlines panel, the corrections list ("Corrections to reach the ideal"), the grade line, and both locales.
+
+5. **The same refusal in both locales, from the same source.** Every refusal string ("not verified", "not found", "not read", "no
+   reference", the grade reason and the cap line) comes from `client/src/lib/withholdText.ts`. Arabic mode must not be a way
+   around the guard: a tooth withheld in English is withheld in Arabic, with the same teeth named.
+6. **The screening notes count verified teeth only.** The biting-edge count is out of the verified teeth, no per-tooth figure in
+   the notes names a refused tooth, and the incisal plane either is fitted through verified teeth only or says that it includes
+   unverified ones. Before this the notes read "5 of 6" and named "the 5th tooth from the left", which is 22.
+7. **The cant does not print when the resolved table withholds it**, and the line on the photo is drawn dashed and labelled
+   provisional when it does not print. Checked on the notes row and on the rendered overlay.
+8. **No outline of an unverified tooth is drawn as a finding on any surface**: the tracing overlay, the outlines panel, Save image,
+   the PDF, Share. On the outlines panel a refused tooth is muted, labelled and handle-free.
+9. **No clipped label.** "not verified" reads whole at both end teeth and in Arabic, on the panel and in the export. A reader
+   cannot parse "ot verified", so this is a pass condition and not a cosmetic fix.
+10. **The grade line carries its reason in both locales**: the reason is the first half of the sentence, e.g. "2 of 6 teeth not
+    verified: 22, 23", and the letter never travels without it.
+11. **Build invariant: the design is built from the plain input.** Feeding the refusal set back into `autoDesign` moves the
+    proposal, which moves the outline-vs-proposal check, which changes which teeth are refused. Measured while wiring this
+    amendment: with the refusal fed back, tooth 13 flipped to unverified while the grade still said "2 of 6", because the panel
+    and the grade were resolving two different designs. The refusal is downstream of the proposal and may not feed it.
+
+## What is already established, and what is still open
+
+Established: the Save image export (reference-lines.png, 1280x824) carries no "50" and no "59" by OCR and by eye; its four
+numbered chips are 66%, 84%, 105%, 95%, which are exactly the table's four verified teeth (73/111, 93/111, 116/111, 106/111
+against the stated 111 px denominator); the two refused teeth print "not verified"; the labels are whole; the incisal plane is
+dashed and labelled provisional.
+
+Still open at the time of writing: the corrections list prints per-tooth pixel values for 22 and 23 ("Widen lateral 22 by about
+17 px (traced 66 px, ideal 83 px)"), which is a leak on a surface nobody has wired yet; the saved case under Patient files has
+not been read; the real PDF export has still not been captured (headless Chrome cannot complete a print dialog), so every PDF
+statement remains about the print stylesheet.
