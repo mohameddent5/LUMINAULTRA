@@ -388,6 +388,8 @@ function FramePanel({
         gapPx: res.gapPx,
         incisal: incisalProfile(masks),
       };
+      // the page's own state, so a test can read exactly what the page read instead of rebuilding the pipeline beside it
+      (globalThis as any).__lumLastFrame = loaded;
       setFrame(loaded);
       setRemoved([]);
       setHistory([]);
