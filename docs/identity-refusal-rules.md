@@ -155,7 +155,7 @@ design step, so they are reachable but were not the surface this run drove; the 
 report step is a second, independent route to the same scale. The test ran on four frames. `out1` (1280x824) and `clinical-sample.png` (1572x735) have no
 whole face, so they mount no millimetre row at all: the facial rows read "n/a, no whole face in the frame" and the millimetre
 rows do not exist. Neither frame can exercise these rules, and out1 cannot carry an mm result of any kind.
-`20261207_161929` (a face frame) mounts eleven rows and prints millimetres on two of them, but nothing on that frame is refused,
+`20261207_161929` (a face frame, and since 2026-12-08 known to be **annotated**: six coloured outlines drawn on the teeth, see docs/fixtures.md) mounts eleven rows and prints millimetres on two of them, but nothing on that frame is refused,
 so those numbers are legitimate there. `20261207_134811` (2544x3392) is the frame that shows the leak: after a 9.5 mm caliper
 the per-tooth table reads 12, 21, 22 and 23 "not verified" and the grade line reads "4 of 6 teeth not verified: 12, 21, 22,
 23", while **"Gum show at this smile" prints 1.8 mm with the tag (ok) and the line "calibrated on the entered central

@@ -81,6 +81,34 @@ It is a permanent negative control for any future detector, and it is one photog
 often. Together with the inked frame that reads 0.159 %, under the same cut-off, it is why no cut-off exists on that measure that
 sits below a clean frame and above an inked one.
 
+## Which frames are clean, corrected 2026-12-08: 161929 is annotated
+
+`20261207_161929-41448861.jpg` (2544x3392) was carried as a face frame that mounts eleven rows with nothing refused, and it was
+one of the frames offered for a design example. It is **not a clean frame**: the photograph itself carries six coloured outlines
+drawn on the teeth - yellow, red, white, purple, cyan, purple. The retired colour guard counted only saturated yellow and cyan in
+stroke shapes and never looked at red, white or purple, so the ink was invisible to it. Its clean-looking reading (six rows, no
+refusals, uncapped grade) is the ink steering the finder, and every result driven on it is **observed on inked input**.
+
+**The clean set is now three frames and one plate**: `image-f0805b96.jpg`, `image-3b8772ff.jpg` and `image-27fdc893.jpg` (all
+960x1280, Telegram-resized), and `client/public/samples/clinical-sample.png` (1572x735, sha256
+`1a360dbab1967f388d04825833aad1810bcc2206c94131adbdd012fe034b221f`).
+
+## The app's own automatic placement on every frame in hand, 2026-12-08, build defb2f6
+
+Driven through the page, nothing touched, one frame per run:
+
+| frame | design | per-tooth table | verdict |
+| --- | --- | --- | --- |
+| clinical-sample.png (clean) | yes | 6 rows; 13 and 23 not verified; centrals 181 and 186 px against a plate whose centrals measure about 120 | capped: "2 of 6 teeth not verified: 13, 23" |
+| image-f0805b96.jpg (clean) | yes | 5 rows; 21, 22, 23 not verified; no width reference | capped: "Detected, not measured: 13; 3 of 5 teeth not verified: 21, 22, 23" |
+| image-27fdc893.jpg (clean) | yes | 5 rows; 11, 12, 21 not verified | capped: "Detected, not measured: 23; 3 of 5 teeth not verified: 11, 12, 21" |
+| image-3b8772ff.jpg (clean) | **no** | none | **the page crashes during the read**, reproducibly on two separate runs ("Target page, context or browser is closed" on the design step): not a refusal, a crash |
+| 20261207_161929 (annotated) | yes | 6 rows, nothing refused, grade uncapped | the ink steering the finder; not evidence of anything |
+
+No clean frame in hand places the crowns well. That is the finding, and it is why there is no design example built on an
+automatic placement: two frames cap the grade with three of five teeth refused, one crashes, and the plate that does produce a
+six-tooth design has its front teeth about 100 to 150 px left of where the crowns are.
+
 ## Frames that are not independent
 
 `face3b` and `face2` have both been through the app, so a hand label on either is anchored on outlines we have already seen.
