@@ -172,6 +172,9 @@ is stored indistinguishably from a verified one.
    with every tooth treated as unverified until the identity check runs again. A file from before the guard cannot silently
    become a measurement after it.
 4. **Test:** save a case with 22 and 23 refused, reload it under a changed build, and the refusal set must come back identical.
+5. **Migration test:** load a pre-guard file, the kind the app writes today, and assert that every tooth comes back unverified,
+   with no millimetre, width or W/H re-derived until identity has run on that load. That is the case that catches a replay
+   quietly producing a number.
 
 ## Order of work
 
