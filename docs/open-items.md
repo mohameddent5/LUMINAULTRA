@@ -2025,3 +2025,37 @@ What is NOT established, and must not be written as if it were:
 
 The scale finding is unaffected and stands on the phone frame alone, where the six were checked by eye: a frontal
 photograph shows 37.9 mm of the six, not the cast's 48 mm.
+
+## Where a frontal-profile fit lands on the phone frame (one frame, n = 1)
+
+The target the fit was chasing was impossible: the page's profile is mesiodistal and sums to 48.0 mm, while a frontal
+photograph can only show the six's frontal sum. The papers' frontal means (PMC6797460 Table 1: 4.91, 5.91, 8.13, 8.13,
+5.91, 4.91 mm) sum to 37.90 mm. At the page's own k of 35.82 that is 1357.6 px, against the 1350 px the segmentation
+model measures across the same six crowns on `20261207_060817-6bb20e31.jpg` (the file is 3392x2544; the export's width
+and height fields are the other way round): 7.6 px, 0.21 mm, over the whole arch. The 378 px (10.6 mm) the page invents
+to reach 48 mm would not need inventing.
+
+Where the boundaries land, model boundaries 518, 697, 929, 1217, 1518, 1711, 1868 px:
+
+| boundary | model px | profile, anchored at the outer edges | error px | profile, best free scale and offset | error px |
+| --- | --- | --- | --- | --- | --- |
+| left canine edge | 518 | 518.0 | 0.0 | 529.1 | +11.1 |
+| canine / lateral | 697 | 692.9 | -4.1 | 705.1 | +8.1 |
+| lateral / central | 929 | 903.4 | -25.6 | 916.9 | -12.1 |
+| central / central | 1217 | 1193.0 | -24.0 | 1208.3 | -8.7 |
+| central / lateral | 1518 | 1482.6 | -35.4 | 1499.7 | -18.3 |
+| lateral / canine | 1711 | 1693.1 | -17.9 | 1711.5 | +0.5 |
+| right canine edge | 1868 | 1868.0 | 0.0 | 1887.4 | +19.4 |
+
+Anchored: k 35.620 px/mm, interior boundaries n = 5, mean absolute error 21.4 px (0.60 mm), rms 23.8 px, worst 35.4 px
+(0.99 mm). Best free scale and offset: k 35.840 px/mm, all 7 boundaries, mean absolute error 11.2 px (0.31 mm), rms
+12.7 px, worst 19.4 px (0.54 mm).
+
+So the scale story is confirmed and the shape story is not. The scale is right to 0.6 per cent, but the profile's shape
+does not land within a few pixels of these crowns: the left lateral measures 29.5 px (0.82 mm) wider than the profile
+puts it and the right central 16.4 px (0.46 mm) narrower. That asymmetry is in the direction a mask bleeding into the
+neighbouring crown would also produce, so it is not evidence of anatomy either way.
+
+Limits, stated: one frame; the model's mask extents are the reference, and they carry their own edge error, especially
+where two adjacent masks meet; the profile is the paper's mean, not this person's teeth; and the frontal means are a
+population average, so a per-boundary error of 0.3-1.0 mm on one frame says nothing about the next.
