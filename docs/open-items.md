@@ -2809,26 +2809,15 @@ new1 an alternative period 1.2 per cent away was let in because span/p0 rounded 
 hypotheses about different numbers of intervals and its margins meant nothing. It is withdrawn as evidence and replaced by
 the table below.
 
-Corrected application. Every candidate is evaluated on the same X, the trace span of the frame, so all candidates cover the
-same pixels; they differ only in phase rate. Distinct now means the phase function differs by at least one whole cycle,
-|dN| >= 1. Trace spans: new1 1349 px, out1 530, p333 428, ob1 168, lab5 350, face2 139, face3b 669.
+Corrected application, WITHHELD AND NOT CITABLE. The cycle count is now taken from the phase function, so alternatives are
+genuinely one whole cycle apart, and every candidate covers the same trace span. That table was computed on the pre-gate frame
+set, two of whose traces are not on the tooth, so it is withheld pending the trace-validity gate and will be re-run on valid
+frames. It replaces this section when that run exists, and it does not appear in the refusal document in the meantime.
 
-  frame   span  best p0   g     N     rms   alt p0   g     N     rms   dN     margin  verdict
-  new1    1349   226.6  0.00   5.95  15.34   256.3  0.60   8.05  15.40  +2.10   1.004   REFUSE: period not identifiable
-  out1     530   114.5  0.30   5.51   5.70    79.5  0.00   6.67   5.97  +1.15   1.048   REFUSE: period not identifiable
-  p333     428    96.7  0.00   4.42   8.46    51.4  0.15   9.04   8.63  +4.62   1.021   REFUSE: period not identifiable
-  ob1      168    33.6  0.00   5.00   4.94    27.9  0.00   6.02   5.06  +1.02   1.024   REFUSE: period not identifiable
-  lab5     350    79.8  0.10   4.63   7.66    42.0  0.10   8.79   8.12  +4.16   1.060   identified
-  face2    139    31.7  0.55   6.37   1.08    31.7  0.00   4.39   1.10  -1.98   1.017   REFUSE: period not identifiable
-  face3b   669   121.8  0.30   6.53   4.58    88.3  0.00   7.58   4.80  +1.04   1.048   REFUSE: period not identifiable
-
-Six of seven are refused, with margins 1.004 to 1.048 against a required 1.05, and lab5 clears at 1.060. The refusals survive
-the correction; the earlier margins do not.
-
-Two qualifications. The candidate set differs in growth as well as in period - face2's alternative has g 0.00 against the
-best 0.55, new1's has 0.60 against 0.00 - so "one contact count apart" is not a pure count comparison, because g is free in
-every candidate. And the best candidates' N values run 4.4 to 6.5, not a consistent five intervals for a six-tooth row,
-which is the same ambiguity appearing as a number.
+Two qualifications that survive whatever the numbers turn out to be. The candidate set differs in growth as well as in
+period, so "one contact count apart" is not a pure count comparison, because g is free in every candidate. And the best
+candidates' cycle counts were not a consistent five intervals for a six-tooth row, which is the same ambiguity appearing as
+a number.
 
 A refusal margin is not a tuned threshold. It decides whether the period was IDENTIFIED, not whether a measurement passes;
 it sits before the gate and cannot turn a refusal into a certification. It is kept in its own paragraph, and in its own
