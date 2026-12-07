@@ -142,9 +142,14 @@ for (const f of spec.frames) {
     const sContact = Math.max(0, 1 - Math.abs(c.gap) / (0.4 * minW)) * (c.len > 0 ? Math.min(1, c.len / (0.6 * Math.min(a.h, b.h))) : 0);
     const mid = (a.cx + b.cx) / 2;
     const sSym = Math.exp(-Math.abs(mid - xStar) / (0.75 * maxPair));
-    pairs.push({ a, b, c, mid, d: b.cx - a.cx, score: sWidth * sWidth * sSim * (0.2 + 0.8 * sContact) * (0.2 + 0.8 * sSym), parts: { sWidth: +sWidth.toFixed(2), sSim: +sSim.toFixed(2), sContact: +sContact.toFixed(2), sSym: +sSym.toFixed(2) } });
+    // the shared contact's own x, in frame coordinates: halfway between a's right edge and b's left edge
+    const contactX = ((a.cx + a.w / 2) + (b.cx - b.w / 2)) / 2;
+    pairs.push({ a, b, c, mid, contactX, d: b.cx - a.cx, score: sWidth * sWidth * sSim * (0.2 + 0.8 * sContact) * (0.2 + 0.8 * sSym), parts: { sWidth: +sWidth.toFixed(2), sSim: +sSim.toFixed(2), sContact: +sContact.toFixed(2), sSym: +sSym.toFixed(2) } });
   }
   pairs.sort((p, q) => q.score - p.score);
+  // RULE C, the principled one: the midline is the most protruding point of the incisal boundary, so take the pair whose
+  // shared contact contains it. No weights, no thresholds.
+  const ruleC = [...pairs].sort((p, q) => Math.abs(p.contactX - xStar) - Math.abs(q.contactX - xStar))[0] ?? null;
   const truth = f.truths ?? null;
   const fmt = (p) => ({ d: +p.d.toFixed(1), mid: +p.mid.toFixed(1), widths: [Math.round(p.a.w), Math.round(p.b.w)], score: +p.score.toFixed(3), parts: p.parts, dErrPct: truth ? +((100 * (p.d - truth.d)) / truth.d).toFixed(1) : null, midErrPx: truth ? +(p.mid - truth.mid).toFixed(1) : null });
   // oracle: the adjacent pair closest to the truth, to show whether the masks contain the centrals at all
@@ -156,8 +161,9 @@ for (const f of spec.frames) {
       if (s < best) { best = s; oracle = fmt(p); }
     }
   }
-  out[f.tag] = { W, H, row: Math.round(yMid), crownH: Math.round(crownH), xRange: [Math.round(xMin), Math.round(xMax)], xStar: Math.round(xStar), proposals, masks: kept.length, pick: pairs[0] ? fmt(pairs[0]) : null, top: pairs.slice(0, 4).map(fmt), oracle };
+  out[f.tag] = { W, H, row: Math.round(yMid), crownH: Math.round(crownH), xRange: [Math.round(xMin), Math.round(xMax)], xStar: Math.round(xStar), proposals, masks: kept.length, pick: pairs[0] ? fmt(pairs[0]) : null, ruleC: ruleC ? { ...fmt(ruleC), contactX: Math.round(ruleC.contactX), xStar: Math.round(xStar) } : null, top: pairs.slice(0, 4).map(fmt), oracle };
   console.log(`\n== ${f.tag} ${W}x${H} row ${Math.round(yMid)} crownH ${Math.round(crownH)} x ${out[f.tag].xRange} xStar ${out[f.tag].xStar} | ${proposals} proposals -> ${kept.length} masks`);
+  if (out[f.tag].ruleC) { const r = out[f.tag].ruleC; console.log(`   ruleC d ${r.d} mid ${r.mid} widths ${r.widths} contact ${r.contactX} vs xStar ${r.xStar}` + (truth ? ` | dErr ${r.dErrPct}% midErr ${r.midErrPx}` : "")); }
   if (out[f.tag].pick) console.log(`   pick  d ${out[f.tag].pick.d} mid ${out[f.tag].pick.mid} widths ${out[f.tag].pick.widths} score ${out[f.tag].pick.score} ${JSON.stringify(out[f.tag].pick.parts)}` + (truth ? ` | dErr ${out[f.tag].pick.dErrPct}% midErr ${out[f.tag].pick.midErrPx}` : ""));
   if (oracle) console.log(`   oracle d ${oracle.d} mid ${oracle.mid} widths ${oracle.widths} | dErr ${oracle.dErrPct}% midErr ${oracle.midErrPx}`);
 }
