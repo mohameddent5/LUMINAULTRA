@@ -18,7 +18,7 @@ import {
   type WalkStats,
 } from "./shapeSelect";
 
-export type ShapeRequest = { id: number; candidates: number[]; frameWidthPx: number };
+export type ShapeRequest = { id: number; candidates: number[]; frameWidthPx: number; /** 1 runs the frontal proportion gate instead of the mesiodistal ranges */ frontal?: number };
 
 export type ShapeReply = {
   id: number;
@@ -36,6 +36,9 @@ export type ShapeReply = {
 self.onmessage = (e: MessageEvent) => {
   const m = e.data as ShapeRequest;
   if (!m || typeof m.id !== "number" || !Array.isArray(m.candidates)) return;
+  // The worker has its own global scope, so the page's gate switch has to travel in the message. 0 or absent keeps the
+  // mesiodistal gate, which is what ships.
+  (self as unknown as { __lumFrontalProportions?: number }).__lumFrontalProportions = m.frontal ?? 0;
   const t0 = performance.now();
   const stats: WalkStats = { branches: 0, leaves: 0 };
   let reply: ShapeReply;

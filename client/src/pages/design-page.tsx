@@ -309,7 +309,7 @@ function FramePanel({
       (globalThis as any).__lumLastReply = r;
       setSearch({ busy: false, reply: r, error: r.error ?? null });
     };
-    worker.current.postMessage({ id, candidates, frameWidthPx });
+    worker.current.postMessage({ id, candidates, frameWidthPx, frontal: (globalThis as { __lumFrontalProportions?: number }).__lumFrontalProportions ? 1 : 0 });
   }, []);
 
   /** Tap a column to leave it out of the search, or tap it again to put it back. */

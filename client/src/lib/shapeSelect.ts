@@ -275,6 +275,10 @@ export function isLowerBound(incisal: readonly boolean[], x: number, reach = 15)
 }
 
 /** Papers' published ranges, per tooth class. */
+/**
+ * The MESIODISTAL published ranges, per tooth, in millimetres. Kept and cited, and read only by the mesiodistal path:
+ * a frontal photograph cannot show these widths, so the frontal gate uses FRONTAL_PROPORTIONS instead.
+ */
 export const RANGES: Record<string, readonly [number, number]> = {
   canine: [7.5, 8.5],
   lateral: [6.5, 7.5],
@@ -353,9 +357,71 @@ export function withholdReason(
 export const STRUCTURE_OUTSIDE_MM = 2.0;
 export const STRUCTURE_ASYMMETRY_MM = 2.0;
 
+/**
+ * The frontal proportion gate, built on the one thing PMC6797460 publishes with a spread.
+ *
+ * Source: Kantrong N, Traiveat K, Wongkhantee S. "Natural upper anterior teeth display an increasing proportion in
+ * mesio-distal direction." J Clin Exp Dent 2019;11(10):e890-e897. doi 10.4317/jced.56206. PMC6797460. CC BY. n = 140,
+ * northeastern Thai adults aged 18-35.
+ *
+ * The paper's Table 1 is averages only: it publishes no standard deviation and no range per tooth, so an absolute
+ * frontal range does not exist there and must not be invented from the means. What it does publish, in the results and
+ * again in the discussion, is its esthetic proportions with spreads: lateral-to-central 0.72 +/- 0.06 and
+ * canine-to-lateral 0.80 +/- 0.13. At two standard deviations that is 0.60 to 0.84 and 0.54 to 1.06, which is the
+ * construction used below. The paper's own method statement - widths read from a front-view photograph against a 1.5 cm
+ * metal sphere, with each line placed at the distal surface of each tooth as seen from the front - is what makes these
+ * projected frontal widths rather than cast measurements.
+ *
+ * Two things this gate is not. It is not tight: 0.60 to 0.84 covers a lot of ordinary variation, and a single photograph
+ * reading 0.67 on one side sits inside the published population spread, so the band must not be narrowed to make one
+ * frame look tidier. And it is not scale-bearing: a ratio does not depend on k, which is why it can gate a frame while
+ * the millimetre question is still open.
+ *
+ * The canine is gender-split in that paper - 4.91 mm in males, 4.60 mm in females, the difference significant for that
+ * tooth and not for the incisors - which is a second reason the proportion form is the one to gate on: a ratio does not
+ * have to choose a sex.
+ */
+export const FRONTAL_PROPORTIONS = {
+  lateralToCentral: [0.6, 0.84] as const, // 0.72 +/- 0.06 at two standard deviations
+  canineToLateral: [0.54, 1.06] as const, // 0.80 +/- 0.13 at two standard deviations
+} as const;
+
+/** Which published gate decides whether six intervals are six teeth. */
+export type StructureMode = "mesiodistal" | "frontal";
+
+/**
+ * The mode the search uses. Default mesiodistal, unchanged; the page can be run with the frontal gate by setting
+ * globalThis.__lumFrontalProportions = 1 before the search starts, which is how the frontal gate is measured against
+ * frames the mesiodistal one already accepts. Nothing about the shipped default changes here.
+ */
+export function structureMode(): StructureMode {
+  return (globalThis as { __lumFrontalProportions?: number }).__lumFrontalProportions ? "frontal" : "mesiodistal";
+}
+
+/**
+ * Both sides against their own central: lateral/central and canine/lateral, each inside the paper's two-SD band.
+ * Ratios only, so this reads the same at any scale.
+ */
+export function frontalProportions(mm: readonly number[]): Structure {
+  const reasons: string[] = [];
+  if (mm.length !== 6 || mm.some((v) => !Number.isFinite(v) || v <= 0)) return { ok: false, reasons: ["not six widths"] };
+  const checks: [string, number, readonly [number, number]][] = [
+    ["lateral/central L", mm[1] / mm[2], FRONTAL_PROPORTIONS.lateralToCentral],
+    ["lateral/central R", mm[4] / mm[3], FRONTAL_PROPORTIONS.lateralToCentral],
+    ["canine/lateral L", mm[0] / mm[1], FRONTAL_PROPORTIONS.canineToLateral],
+    ["canine/lateral R", mm[5] / mm[4], FRONTAL_PROPORTIONS.canineToLateral],
+  ];
+  for (const [name, v, band] of checks) {
+    if (v < band[0] || v > band[1]) {
+      reasons.push(`${name} is ${v.toFixed(2)}, outside the published ${band[0]}-${band[1]} (PMC6797460, two standard deviations)`);
+    }
+  }
+  return { ok: reasons.length === 0, reasons };
+}
+
 export type Structure = { ok: boolean; reasons: string[] };
 
-export function sixToothStructure(mm: readonly number[]): Structure {
+export function sixToothStructure(mm: readonly number[], mode: StructureMode = structureMode()): Structure {
   const reasons: string[] = [];
   if (mm.length !== 6 || mm.some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, reasons: ["not six widths"] };
@@ -365,11 +431,17 @@ export function sixToothStructure(mm: readonly number[]): Structure {
   // No canine-versus-lateral rule. On a photograph the canine reads short because it curves away from the lens - 2.33 mm
   // against an intraoral scan on the same patients - so requiring a canine wider than its lateral would refuse real
   // mouths for the projection, which is the defect this gate exists to replace.
-  const names = ["canine", "lateral", "central", "central", "lateral", "canine"];
-  for (let i = 0; i < 6; i++) {
-    const [lo, hi] = RANGES[names[i]];
-    if (mm[i] < lo - STRUCTURE_OUTSIDE_MM || mm[i] > hi + STRUCTURE_OUTSIDE_MM) {
-      reasons.push(`${names[i]} ${i < 3 ? "L" : "R"} is ${mm[i].toFixed(2)} mm, more than ${STRUCTURE_OUTSIDE_MM} mm outside the published ${lo}-${hi} mm`);
+  if (mode === "frontal") {
+    // The frontal path uses the paper's published proportions and never the mesiodistal RANGES table, which stays in
+    // this file, cited, for the mesiodistal path.
+    reasons.push(...frontalProportions(mm).reasons);
+  } else {
+    const names = ["canine", "lateral", "central", "central", "lateral", "canine"];
+    for (let i = 0; i < 6; i++) {
+      const [lo, hi] = RANGES[names[i]];
+      if (mm[i] < lo - STRUCTURE_OUTSIDE_MM || mm[i] > hi + STRUCTURE_OUTSIDE_MM) {
+        reasons.push(`${names[i]} ${i < 3 ? "L" : "R"} is ${mm[i].toFixed(2)} mm, more than ${STRUCTURE_OUTSIDE_MM} mm outside the published ${lo}-${hi} mm`);
+      }
     }
   }
   if (Math.abs(mm[2] - mm[3]) > STRUCTURE_ASYMMETRY_MM) reasons.push(`the two centrals differ by ${Math.abs(mm[2] - mm[3]).toFixed(2)} mm`);
