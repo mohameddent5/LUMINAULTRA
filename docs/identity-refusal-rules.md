@@ -160,6 +160,17 @@ Set a ruler scale on out1 and on clinical-sample, then read every row that print
 22 or 23 fails the test.** It is output-level, and it runs before the fix so the leak is seen on the artefact rather than argued
 from the code.
 
+Two mechanics, because the first attempt at this test produced a false pass: the sweep found no millimetre rows because no rows
+were mounted at all, which reads as "no leak" and is worth nothing.
+
+1. **Assert the screening rows are in the DOM before any scale is entered**, and record their text as it stands with the tag
+   `assumed`. A sweep that finds no rows fails the test loudly rather than reading as a clean pass.
+2. **Then enter the scale and record, per row: the row name, the value, the unit and the tag text.** The artefact has to show
+   the rows that were present, so that an absence means something.
+
+The same discipline applies to the saved-data replay: assert the file that was loaded is the file that was saved, by its build
+stamp, before reading anything out of it.
+
 ## Saved reading data, fix written before any code
 
 The file today stores each tooth's box, area and mask bits, with no width, no grade and **no refusal flag**, so a refused tooth
