@@ -1267,7 +1267,8 @@ function FramePanel({
                   has and gum and lip do not. Where they disagree, that disagreement is this frame&apos;s error on that
                   tooth, measured here rather than assumed from a published spread. A tooth whose readings span more than
                   about 1 mm is worth checking on the patient: the disagreement is between readings, not a finding about
-                  the tooth.
+                  the tooth. It is also a lower bound on the uncertainty, not an upper one: a reading that produced
+                  nothing usable has no vote, so the true spread can only be wider than this.
                 </p>
               </>
             ) : (
