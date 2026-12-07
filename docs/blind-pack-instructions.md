@@ -38,3 +38,23 @@ The dentist report in the pack carries no text layer: it is rendered as an image
 text extraction returns nothing. Read it as an image, or OCR it; OCR at 200 dpi reads the refusal lines correctly (checked
 2026-12-07 on the out1 report). A real text layer is planned after Thursday and will be generated from the same
 verified-or-withheld table the report draws from, not from strings captured separately.
+
+## Open items, with the blocker named for each
+
+Nothing here is closed by omission. Each line names what would close it.
+
+| Item | State | What closes it |
+| --- | --- | --- |
+| The design fit is stored from the app's own button | Normal-session path by code, not driven end to end | A run that clicks Design tab, Proposed, "Fitted to each tooth" and reads the key back |
+| Ruler-derived millimetres on a refused tooth | Code read only, not driven | The driven ruler test: a scale on out1 and clinical-sample, every millimetre row read, any value for 22 or 23 fails |
+| Saved reading data replay | Not driven | Save a case with 22 and 23 refused, reload under a changed build, refusal set identical |
+| A fresh frame for the noise bar | Pending, with the sourcing agent | A frame of a different case, never through the app, six anteriors, with its licence and source |
+| Placement mechanism on out1 | Likely, not proven | An explanation of why the lateral got no box of its own; nothing is tuned to the guess meanwhile |
+
+Closed, with the reason recorded rather than dropped:
+
+- **"The SVG export is dead code"**: closed as a false alarm. The export is a button on the design step
+  (`ProposedDesign.tsx:147`, "Save outline (SVG)") and it withholds refused teeth; the wrong surface was scanned, the report
+  menu, which carries no vector export.
+- **The f687dfecca hash comparison**: closed. It is the app's case id, the first ten hex of sha256 over the working canvas, so
+  no photograph can match it and the fixture set is two frames, not three.

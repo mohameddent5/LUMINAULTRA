@@ -133,3 +133,50 @@ of 183.5 px, so the verdict passes under either denominator and does not flip. T
 be**, and that figure rests on an **assumed 0.80 lateral-to-central ratio**; it replaces the earlier 60% because the
 denominator changed, not because the frame changed. The state stays `pass_tolerance_unverified`: it is the honest label even
 though the verdict would not flip.
+
+## Ruler rules, written before any code
+
+The ruler turns a pixel width into millimetres at the ruler's own depth. A refusal that stops at the table and does not follow
+the value into the screening rows lets the page claim more trust exactly where it is least entitled to it, which is the reason
+these three rules exist:
+
+1. **Any millimetre value must read from the verified-or-withheld table.** A withheld value stays withheld in millimetres. There
+   is no path where a refused width acquires a millimetre form because a scale became available.
+2. **A screening row that depends on a refused tooth blanks out and names that tooth.** The row does not keep its number and
+   add a caveat; it withholds and says which tooth it is waiting on.
+3. **"Calibrated" applies only to the verified teeth the tag covers.** If the tag covers none of the teeth in a row, the row
+   stays withheld and is not relabelled. The tag describes the ruler's depth, not the trustworthiness of the tooth it is
+   applied to.
+
+Where the exposure is, from a code read at 6a2f3d1 and not yet from a run: exactly two rows print millimetres off a
+ruler-derived scale, "Dental midline vs facial midline" and "Gum show at this smile", and both derive them from the two central
+boxes without consulting the refusal set. On out1 both centrals are verified, so nothing leaks on that frame today; refuse 11
+or 21 and both rows would print millimetres from that tooth's box with a "calibrated" tag and a claimed 5% error. That is a
+read, not a run, and the driven test below is what settles it.
+
+## The driven ruler test, which runs before the fix
+
+Set a ruler scale on out1 and on clinical-sample, then read every row that prints millimetres. **A millimetre value anywhere for
+22 or 23 fails the test.** It is output-level, and it runs before the fix so the leak is seen on the artefact rather than argued
+from the code.
+
+## Saved reading data, fix written before any code
+
+The file today stores each tooth's box, area and mask bits, with no width, no grade and **no refusal flag**, so a refused tooth
+is stored indistinguishably from a verified one.
+
+1. **Store the verification status and the condition code per tooth**, keyed by the verified tooth identity and not by the
+   finder's numeric id, so a replay cannot inherit a name that the run itself did not earn.
+2. **Add the build stamp and the schema version** to the file.
+3. **On load, a file without the status fields is treated as pre-guard**: its measurements are not re-derived, or are re-derived
+   with every tooth treated as unverified until the identity check runs again. A file from before the guard cannot silently
+   become a measurement after it.
+4. **Test:** save a case with 22 and 23 refused, reload it under a changed build, and the refusal set must come back identical.
+
+## Order of work
+
+1. The count gate, because every later fix assumes a single-sourced count.
+2. The driven ruler test, because it is the sharpest unproven leak.
+3. The fit-independence property test (three fits: none, its own, one stored from a different photo; the refusal set identical
+   in all three).
+4. The saved-reading-data status work.
