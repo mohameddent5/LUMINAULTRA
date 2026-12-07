@@ -1803,3 +1803,30 @@ bounds - `kBounds` and the 6.5 mm floor - before any structural rule ran, so the
   candidates now that the floor is applied three ways and the union is offered.
 - Do not read "no valid arrangement" as "the photograph is wrong". On this frame the columns and the scale disagree,
   and neither a smaller threshold nor a wider band changes that.
+
+## The shadowed side of an arch: the property is there, the band is the problem
+
+Every frame that renders a front six is evenly lit; every frame with a shadowed side lands in the no-arrangement
+list. The mask that loses the shadow is a brightness test - luminance above a local window mean - so this looked like a
+hue problem, and it is only half one. Measured on `/downloads/20261207_060817-6bb20e31.jpg` (3392x2544 raw, upright
+2544x3392):
+
+- the contrast mask covers 0 per cent of the shadowed left third (x 344-532), and the left third has nineteen
+  consecutive candidate columns with no enamel at all;
+- red-minus-green covers that region with a median vertical run of 97 cells (388 px), against 46 cells (184 px) at
+  x 700-1100 and 62 cells (248 px) at x 1200-1600. So the enamel is there by that property, and more of it than in the
+  well-lit controls.
+
+Reading the band from each mask on its own, candidates per frame:
+
+- contrast: sample 13, new1 15, new2 15, hisbig 14, his2 14, g007p1 11, g008p1 8, retr1 2
+- Otsu: retr1 9, g007p1 12, g008p1 13, sample 11, new1 17 scattered, hisbig 13, his2 9, new2 12
+- red-minus-green: retr1 14, g007p1 13, g008p1 13, new1 720-2000 (left half gone), sample 11, hisbig 12, his2 12, new2 8
+
+So a hue-only band is not the fix: it loses the evenly lit frames and does not recover the shadowed third, because the
+band and row selection run on a mask that also covers non-mouth surfaces and lands somewhere other than the arch. What
+is needed is the mouth region carried over from the contrast reading - its rows and its column span - with the band
+read from the hue mask inside that region. Two quick versions of that were measured and both moved the extent: filling
+the whole band's rows reached x 0 and x 2544 on that frame, and restricting the fill to the span already carrying
+enamel collapsed it to 836-1964 and moved the sample from 13 candidates to 12. The regression set for any such change
+is sample, smile3 and new1 rendering the same six, and the PNG frames' columns not moving at all.
