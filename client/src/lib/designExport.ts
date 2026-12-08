@@ -1,5 +1,6 @@
 import type { AutoDesign } from "./autoDesign";
 import type { P2 } from "./screening";
+import { scallopForDrawn, scallopForced } from "./gumScallop";
 
 /** Closed Catmull-Rom spline through the polygon points, as cubic Bezier segments. Same curve for the canvas and the SVG. */
 export function smoothSegments(poly: P2[], tension = 0.5): { c1: P2; c2: P2; to: P2 }[] {
@@ -51,16 +52,23 @@ export type ExportBand = {
   ink: string;
   tagFill: string;
   height: number;
+  /** wraps one paragraph to a pixel width at the band's own size; the SVG is cropped to its drawing, so the sentence rewraps to more rows */
+  wrap: (text: string, maxPx: number) => string[];
 };
 
 export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: string, withheld?: Set<number>, band?: ExportBand): string {
   // A tooth whose outline the width check refused is not drawn here and carries no values in its title: this export is a
   // fourth surface, and an SVG title is still a number a dentist can read.
   const hidden = withheld ?? new Set<number>();
-  const pad = 20, b = d.bbox;
-  // The band's rows were wrapped to the panel's own width, so the outline is drawn at least that wide: a narrower frame would
-  // clip the sentence at the right edge, which is the overflow this band exists to stop.
-  const W = Math.max(b.x1 - b.x0 + 2 * pad, band ? band.width : 0);
+  const pad = 20;
+  // Cropped to the crowns that are drawn: a refused crown's outline is not drawn and so does not widen the file.
+  const drawnTeeth = d.teeth.filter((t) => !hidden.has(t.fdi));
+  const dp = drawnTeeth.flatMap((t) => t.poly);
+  const b = dp.length ? { x0: Math.min(...dp.map((p) => p.x)), y0: Math.min(...dp.map((p) => p.y)), x1: Math.max(...dp.map((p) => p.x)), y1: Math.max(...dp.map((p) => p.y)) } : d.bbox;
+  // Wide enough that the sentence stays readable in rows, narrow enough that there is nothing to crop away: cropping is what
+  // would remove the band.
+  const MIN_W = 720;
+  const W = Math.max(b.x1 - b.x0 + 2 * pad, MIN_W);
   const strip = 26; // reserved below the geometry for the scale bar, so nothing is drawn where a label or bar sits
   const H = b.y1 - b.y0 + 2 * pad + strip;
   const ox = b.x0 - pad, oy = b.y0 - pad;
@@ -70,19 +78,23 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   const sz = (v: number) => (calib ? v.toFixed(1) : `${Math.round(v / d.mmPerPx)}`);
   const unit = calib ? "mm (caliper calibrated)" : "px (no millimetre scale: not caliper calibrated)";
   const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}, ideal proposal</title></path>`).join("");
-  const gum = d.gumCurve.map(tr).map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+  // the canvas draws this line only where the frame found a real gum margin on at least four teeth (gumShown); the file follows it, or the saved file would show a line the page hides
+  const sc = d.gumShown || scallopForced() ? scallopForDrawn(drawnTeeth, d.gumDepth) : { curve: [] as P2[], zeniths: [] as P2[], check: null };
+  const gum = sc.curve.map(tr).map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
   let bar = "";
   if (mmPerPx && mmPerPx > 0) { const L = 10 / mmPerPx; bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + L).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
   else { bar = `<line x1="${pad}" y1="${H - 8}" x2="${pad + 100}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
   // Every label this drawing carries is a row in the band, at the band's own type size: the drawing area holds geometry only.
   const extra = band ? [
     "Estimated outline from ratios, not a simulated result. Dentist must verify.",
-    "Pink line: gum scallop between the crowns' zeniths, drawn from ratios.",
+    ...(sc.curve.length ? ["The scalloped line is the proposed gum line, drawn from ratios between the gum-side points of the crowns that are drawn."] : []),
+    "The long sloping line is the incisal plane and the near-vertical line is the midline.",
     calib ? `Bar: 10 mm (${scaleTag || "estimated"} scale).` : "Bar: 100 px, no millimetre scale (not caliper calibrated).",
     ...(hidden.size ? [`Not drawn, outline not verified: ${Array.from(hidden).sort((a, c) => a - c).join(", ")}.`] : []),
   ] : [];
-  const allRows = band ? [...band.rows, ...extra] : [];
-  const bandH = band ? band.height + extra.length * band.lineHeight + (band.tag ? band.tagSize + band.pad : 0) : 0; // the tag row is reserved, never assumed to be in band.height
+  const wrapW = W - 2 * (band ? band.pad : 0);
+  const allRows = band ? [...band.wrap(band.rows.join(" "), wrapW), ...extra.flatMap((e) => band.wrap(e, wrapW))] : [];
+  const bandH = band ? band.pad * 2 + allRows.length * band.lineHeight + (band.tag ? band.tagSize + band.pad : 0) : 0; // the tag row is reserved, never assumed to be in band.height
   const totalH = H + bandH;
   const bandSvg = band
     ? `<rect x="0" y="${H.toFixed(1)}" width="${W.toFixed(1)}" height="${bandH.toFixed(1)}" fill="${band.fill}"/>` +

@@ -1,3 +1,4 @@
+import { scallopThrough } from "./gumScallop";
 import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
 import { gingivalTop } from "./gingival";
 import { countTeeth, type ToothCount } from "./toothCount";
@@ -49,6 +50,8 @@ export interface AutoDesign {
   correctionsFdi: number[];
   /** the real gum margin was found on at least 4 teeth, so the pink gum line and zeniths are drawn; otherwise the lip covers it and they are hidden */
   gumShown: boolean;
+  /** papilla depth the scallop was built with, so a surface can rebuild it over the drawn crowns only */
+  gumDepth: number;
   /** teeth whose crown height was not measurable (implausible width/height), so no length correction is listed */
   lenSkipped: number;
   /** per detected tooth, as traced (not idealized). axisDeg: long axis vs the facial-midline direction after roll correction (+ = incisal end leans toward the image right); null when the mask is too round to tell. */
@@ -659,16 +662,9 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   }
   const gum = teeth.map((t) => t.zenith);
   // smooth scallop: half-cosine between neighbouring zeniths, fixed papilla depth, no sharp valleys
-  const depth = 0.22 * Hc, gumCurve: P2[] = [];
-  for (let k = 0; k < teeth.length - 1; k++) {
-    const A = teeth[k].zenith, B = teeth[k + 1].zenith, n = 10;
-    for (let j = 0; j < n; j++) {
-      const t = j / n, bell = (1 - Math.cos(2 * Math.PI * t)) / 2; // 0 at the zeniths, 1 halfway
-      const bx = A.x + (B.x - A.x) * t, by = A.y + (B.y - A.y) * t;
-      gumCurve.push({ x: bx + 0, y: by + depth * bell });
-    }
-  }
-  gumCurve.push(teeth[teeth.length - 1].zenith);
+  const depth = 0.22 * Hc;
+  // the curve over every proposed tooth is kept for the old consumers; no surface that draws it uses it: they build their own from the drawn crowns (gumScallop.ts)
+  const gumCurve: P2[] = scallopThrough(teeth.map((t) => t.zenith), depth);
   const all = teeth.flatMap((t) => t.poly);
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
   const half = S * 0.62;
@@ -724,7 +720,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   }
   return {
     extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",
-    teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, correctionsFdi, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, count: countWithDbg(countTeeth({ teeth, traced })), traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, gum, gumCurve, gumDepth: depth, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, correctionsFdi, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, count: countWithDbg(countTeeth({ teeth, traced })), traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
