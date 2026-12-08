@@ -22,12 +22,14 @@ export interface CrownFit {
   /** crown width and height, photo px */
   w: number;
   h: number;
-  /** long-axis tilt, degrees, positive = incisal end leans image-right. Limited to +-6 deg so a ragged mask cannot send it sideways. */
+  /**
+   * long-axis tilt, degrees, positive = incisal end leans image-right, measured against the frame's vertical. Not clamped:
+   * a bound that caps a number we can repeat is worse than the runaway it was guarding against. Whether the estimate is
+   * believable is decided by its own repeatability and by a sanity bound, not here.
+   */
   tiltDeg: number;
-  /** the estimator's own tilt, before the clamp: what the contour says, whether or not it is believable */
+  /** the same estimate, kept as its own field so a caller that wants a clamped value can apply its own rule */
   tiltPrincipalDeg: number;
-  /** true when the estimator wanted an angle past the clamp, so tiltDeg is the limit rather than the estimate */
-  tiltClamped: boolean;
 }
 
 export type CrownKind = "central" | "lateral" | "canine";
@@ -121,8 +123,7 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
   if (!(w > 2 && h > 2)) return null;
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
   const principal = principalTiltDeg(rot);
-  const rawTilt = principal === null ? 0 : principal;
-  const tilt = Math.max(-6, Math.min(6, rawTilt));
+  const tilt = principal === null ? 0 : principal;
   // back to photo coordinates
   const b = rowAngleDeg * DEG, cb = Math.cos(b), sb = Math.sin(b);
   return {
@@ -131,8 +132,7 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
     w,
     h,
     tiltDeg: tilt,
-    tiltPrincipalDeg: rawTilt,
-    tiltClamped: Math.abs(rawTilt) > 6,
+    tiltPrincipalDeg: tilt,
   };
 }
 
@@ -210,8 +210,8 @@ export function refineTilt(
   windowDeg = 2,
 ): { tiltDeg: number; refinedDeg: number; atWindowEdge: boolean } {
   const principal = fit.tiltDeg;
-  const lo = Math.max(-6, principal - windowDeg);
-  const hi = Math.min(6, principal + windowDeg);
+  const lo = principal - windowDeg;
+  const hi = principal + windowDeg;
   const flat = { tiltDeg: principal, refinedDeg: principal, atWindowEdge: false };
   if (!(hi > lo)) return flat;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;

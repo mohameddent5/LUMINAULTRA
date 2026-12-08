@@ -336,9 +336,14 @@ type Crown = {
    * The fitted lean is at the limit the fit accepts, so the angle drawn is the most the fit will believe rather than the
    * tooth's measured lean. The form is still drawn, at that angle: refusing the number, keeping the drawing, naming the tier.
    */
-  leanAtLimit: boolean;
-  /** the tilt the estimator and the refinement disagree about: drawn at the estimate, marked as not resolved */
+  /** the lean estimate did not survive being traced again: drawn at the estimate, marked, never reported as a number */
   leanUnresolved: boolean;
+  /** the tilt estimate in the frame's own coordinates, before any midline correction */
+  tiltEstimateDeg: number;
+  /** the same estimate measured from the dental midline, which is what decides whether it is believable */
+  tiltFromMidlineDeg: number;
+  /** a long axis so far from the midline that the mask, not the tooth, is what leans: no form is drawn */
+  maskUnusable: boolean;
   /** highest point of visible enamel on this tooth, source px; null when the caller did not supply one */
   enamelTop: number | null;
   /** true when that point is the trace's box top standing in for the detection's value */
@@ -411,6 +416,7 @@ export function crownOf(
   mesial = 0,
   enamelTopY: number | null = null,
   enamelTopFromTrace = false,
+  rollDeg = 0,
 ): Crown | null {
   if (!contour || contour.length < 5) return null;
   const measured = smoothRing(resampleClosed(contour, 288), sigmaPx);
@@ -421,9 +427,11 @@ export function crownOf(
   let placedFit: Crown["formFit"] = null;
   let unresolvedHeight = false;
   let tooTruncated = false;
-  let leanAtLimit = false;
   let leanUnresolved = false;
   let tiltSpread: number | null = null;
+  let tiltEstimate = 0;
+  let tiltFromMidline = 0;
+  let maskUnusable = false;
   if (fit) {
     // the form is placed inside the measured crown exactly: width from the contacts, height from the gingival margin to
     // the incisal edge. Its proportions are not "corrected" here, because a corrected height is a proposal growing into
@@ -449,21 +457,28 @@ export function crownOf(
     // is a number that was not measured, not the drawing.
     {
       const base = unresolvedHeight ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : { ...fit };
-      // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window. A refinement that
-      // wants to leave that window is not a better estimate, it is the trace and the form disagreeing about the lean, so
-      // the drawn angle stays the estimate and the crown says the lean is unresolved rather than returning a bound.
-      const refined = refineTilt(base, kind as CrownKind, { ...anat, mesial }, measured);
-      // and the estimate has to survive being traced again: a tilt that moves more than five degrees under a pixel or two
-      // of tracing noise is not a measurement, whatever it does to the drawing
-      tiltSpread = tiltSpreadDeg(contour);
-      const formFit = { ...base, tiltDeg: refined.tiltDeg };
-      const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
-      if (poly.length > 8) {
-        ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
-        proposed = true;
-        placedFit = formFit;
-        leanAtLimit = fit.tiltClamped;
-        leanUnresolved = refined.atWindowEdge || fit.tiltClamped || (tiltSpread !== null && tiltSpread > 5);
+      tiltEstimate = base.tiltDeg;
+      // measured from the dental midline, not from the image edge: a rolled head rotates every crown by the same amount,
+      // and that shared rotation is not lean
+      tiltFromMidline = tiltEstimate - rollDeg;
+      // a long axis more than twenty degrees off the midline is a mask that took in the lip rather than a tooth that leans,
+      // and that belongs to the trace tier instead of being drawn as a lean
+      maskUnusable = Math.abs(tiltFromMidline) > 20;
+      if (!maskUnusable) {
+        // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window
+        const refined = refineTilt(base, kind as CrownKind, { ...anat, mesial }, measured);
+        // the estimate has to survive being traced again: a tilt that moves more than three degrees under a pixel or two of
+        // tracing noise is not a measurement, whatever it does to the drawing
+        tiltSpread = tiltSpreadDeg(contour);
+        const formFit = { ...base, tiltDeg: refined.tiltDeg };
+        const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
+        if (poly.length > 8) {
+          ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
+          proposed = true;
+          placedFit = formFit;
+          // the mark means UNSTABLE: a tilt whose stability cannot be measured at all is not a measurement either
+          leanUnresolved = tiltSpread === null || tiltSpread > 3;
+        }
       }
       // past this share the form is mostly proposal, which the caption says in words rather than hiding
       tooTruncated = grown > formH * 0.4;
@@ -558,8 +573,10 @@ export function crownOf(
     formFit: proposed ? placedFit : null,
     unresolvedHeight: proposed && unresolvedHeight,
     tooTruncated,
-    leanAtLimit,
     leanUnresolved,
+    tiltEstimateDeg: tiltEstimate,
+    tiltFromMidlineDeg: tiltFromMidline,
+    maskUnusable,
     enamelTop: enamelTopFromTrace ? Math.min(...measured.map((q) => q.y)) : enamelTopY,
     enamelTopProvisional: enamelTopFromTrace,
     tiltSpread,
@@ -631,9 +648,9 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
     // no proposal for this crown: what is drawn is its own trace, lighter, and dashed when the placement was refused, so
     // the panel shows an unverified tooth as unverified instead of hiding it or drawing a design over it
     ctx.strokeStyle = style.colours.outline;
-    ctx.globalAlpha = c.refused ? 0.45 : 0.7;
+    ctx.globalAlpha = c.refused || c.maskUnusable ? 0.45 : 0.7;
     ctx.lineWidth = style.lineWidth * 0.7;
-    if (c.refused) ctx.setLineDash([8, 7]);
+    if (c.refused || c.maskUnusable) ctx.setLineDash([8, 7]);
     ctx.beginPath();
     pathThrough(ctx, c.measured, true, 0.9);
     ctx.stroke();
@@ -1052,10 +1069,17 @@ export function renderPanel(
   // rebuilt once with their mesial side set. Everything about them - outline, axis, anatomy, marks - comes out of the same
   // ring, so nothing is positioned against a box the form no longer fills.
   const mid0 = midlineX(built.filter((c) => c.proposed));
+  // the reference the lean is measured from: the dental midline, taken as the mean of the two centrals' own long axes. A
+  // rolled head rotates every crown by the same amount, so a lean measured against the image edge would report the head's
+  // roll as lean on every tooth at once.
+  const centrals = built.filter((c) => c.fdi === 11 || c.fdi === 21);
+  const rollDeg = centrals.length ? centrals.reduce((a, c) => a + c.tiltEstimateDeg, 0) / centrals.length : 0;
   const crowns = built.map((c) => {
-    if (!c.proposed) return c;
     const side = c.cx < (mid0 ?? c.cx) ? -1 : 1;
-    return crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side, c.enamelTop, c.enamelTopProvisional) ?? c;
+    return (
+      crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side, c.enamelTop, c.enamelTopProvisional, rollDeg) ??
+      c
+    );
   });
   if (crowns.length === 0) return;
   // a crown whose box runs into the picture's edge is cut by the frame, not by the tooth: mark that end truncated
@@ -1113,11 +1137,13 @@ export function renderPanel(
       : "width and incisal edge measured; crown height anatomical, not measured - this frame does not show the gingival margin";
     const standIn = proposed.some((c) => c.enamelTopProvisional);
     const lean = leanAll
-      ? "; lean not resolved on these crowns"
+      ? "; lean not repeatable on these crowns"
       : leanSome
-        ? "; lean not resolved on the marked crowns"
+        ? "; lean not repeatable on the marked crowns"
         : "";
-    const line = base + (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") + lean;
+    const reference = proposed.length ? "; tilt measured from the dental midline, not the image edge" : "";
+    const line =
+      base + (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") + reference + lean;
     // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
     const left = Math.round(style.width * 0.012);
     const avail = style.width - left * 2;

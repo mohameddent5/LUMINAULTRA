@@ -86,7 +86,7 @@ in the frame for that to be anything but a tall tooth drawn into the lip, the pa
 The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
 never sit outside their crown.
 
-## Lean: estimated, then checked, and marked when it is not resolved
+## Lean: estimated, then checked, and marked when it is not repeatable
 
 The form is stood on the crown's own long axis, so the tilt has to be a real estimate. It comes from the second-moment
 principal axes of the filled contour: area moments, so a ragged edge counts by the area it encloses rather than by where
@@ -94,26 +94,30 @@ its vertices land, and the long axis is the axis perpendicular to the major one,
 it is tall and its major axis lies across the tooth. The previous code took the major axis itself as the long axis, which
 measured a horizontal line and called it vertical, and returned the clamp on every crown.
 
-Then the estimate has to survive being traced again. A principal axis is ill-conditioned on a shape close to isotropic, and
-a mask that takes in some lip is close to isotropic, so the tilt is measured for repeatability: the contour is redrawn
-twelve times with a pixel or two of jitter on every boundary point and the whole boundary a pixel or two further in or
-out, and the spread of the resulting estimates is reported. A spread past five degrees means the tilt is not a
-measurement, and the crown is marked unresolved whatever the number does to the drawing. The seed is fixed, so the same
-contour gives the same spread on every render.
+There is no clamp. A bound that caps a number we can repeat to under two degrees is worse than the runaway it was
+guarding against, because it draws a tooth upright when we know which way it leans. What decides is the estimate's own
+repeatability: the contour is redrawn twelve times with a pixel or two of jitter on every boundary point and the whole
+boundary a pixel or two further in or out, and the spread of the resulting estimates is the number that matters. The seed
+is fixed, so the same contour gives the same spread on every render.
 
-The optimiser then refines the tilt inside a two-degree window around that estimate, taking the angle whose form covers
-the traced crown best. It is not allowed to wander: if the best angle sits on the edge of the window, the trace and the
-form disagree about the lean and the crown is marked unresolved rather than given a number the evidence did not support.
-A flat optimum inside the window is a resolved tilt, and a near-zero lean on a symmetric crown is a real answer.
+- **Spread of three degrees or less**, and an estimate inside the sanity bound: the lean is resolved, the crown is drawn
+  at its estimate and carries no mark.
+- **Spread over three degrees**: the lean is not repeatable. The crown is still drawn, at the estimate, and marked: a short
+  navy tick across each side wall in the incisal third, where the embrasure opens, so the mark touches neither the
+  contacts nor the zenith dash nor the red incisal mark at the two ends. It is never reported as a number.
+- **Estimate outside twenty degrees of the dental midline**: the mask is wrong rather than the tooth leaning, so the tooth
+  leaves the form tier and is drawn as its own trace, broken, like a refused crown. That is the trace tier's problem.
 
-The clamp stays, because a ragged mask must not be able to send the form sideways. A crown whose estimate reaches it is
-drawn at the clamped angle, never upright, and is marked: a short navy tick across each side wall in the incisal third,
-where the embrasure opens, so the mark touches neither the contacts nor the zenith dash and the red incisal mark at the
-two ends. A mark on every crown is not a distinction, so when the lean is unresolved on every drawn crown the caption
-says it once and the per-crown ticks come off; they go back on the moment it is unresolved on some and not others.
+Tilt is measured from the dental midline, taken as the mean of the two centrals' own long axes, and the caption says so. A
+rolled head rotates every crown by the same amount, and a lean measured against the image edge would report that roll as
+lean on every tooth at once.
+
+A mark on every crown is not a distinction, so when the lean is not repeatable on every drawn crown the caption says it
+once and the per-crown ticks come off; they go back on the moment it is not repeatable on some and not others. A panel
+carrying a single drawn crown keeps its ticks, because that is a fixture and its job is to show the mark.
 
 `script/fixtures/lean-20deg.json` is a contour rotated twenty degrees about its own centroid, kept as the regression case:
-the estimate must clamp it, the crown must still be drawn, and the mark must fire.
+the estimate must catch it, the crown must still be drawn, and the mark must fire.
 
 ## Solid means verified, dashed means not
 
