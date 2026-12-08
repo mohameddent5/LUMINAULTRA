@@ -175,3 +175,10 @@ About 208 files are probes, one-off measurements, render harnesses and explorati
 - `panel:render`, `render-report.mjs` produce images for a person to look at; they assert only the checks they print.
 - `score:contacts`, `coords:export`, `check:labels`, `agree:run` read annotation sets that are not in the repository.
 
+
+`test:refusalnote` (8 December 2026) gates what the no-design note may say. `client/src/lib/refusalNote.ts` holds an
+allowlist of the phrases the refusal path emits, and `studio.tsx` builds the note's Reason line from it. The test feeds it
+the box-fate line and both row-provenance lines copied from the live dump of the clinical frame, and requires that none of
+them passes; a real refusal line must. It replaced a keyword regex over the same log, which would have admitted any later
+line that happened to contain one of its words. Proven by injection: adding "box fate" to the allowlist turns 3 of its 9
+assertions red.
