@@ -3604,3 +3604,19 @@ Conditions for the wiring, from the main agent at 06:33 on 2026-12-08 (recorded 
   the next frame.
 - Sentences that describe a mark are produced by the same condition that draws it, never written alongside. The
   "Their outlines are drawn dashed" line outliving the dashed outline is the worked example.
+
+Queued behind the wiring, from the main agent at 06:39 on 2026-12-08:
+
+1. **A crown-table hook, own small commit, after the wiring lands.** Expose the Crown objects crownOf builds - proposed,
+   outsideDesignSet, refused, maskUnusable, shapeImplausible, widthVerification - as JSON on a window hook, the way
+   window.__drawPanel already exposes the render. window.__contours is null on the served build, so the panel's own
+   contours are not reachable from outside, and the audit reconstructs the six gates from a 1419-line file instead of
+   reading them. With the table as JSON, yield per frame becomes measurable on every frame rather than diagnosable on
+   one.
+2. **The wired panel will be sparser than today's, and that is the point.** crownIsDrawn is six gates (proposed, not
+   outsideDesignSet, not refused, not maskUnusable, not shapeImplausible, width verified) and on clinical-sample it
+   passes 2 of the 6 located crowns. The app currently draws forms for crowns that fail those gates - that is the 562
+   bytes. Two verified outlines and four bare teeth is the honest panel; it is not a regression to soften.
+3. **After that, the locator.** Every crown that fails to draw fails for one cause - the contour does not sit on the
+   visible enamel boundary - at 33% within 3 px on 13, 18% on 22 and 7% on 23. Two of six is the detection's limit, not
+   the drawing's, and it stays at two until the contour lands on the enamel edge.
