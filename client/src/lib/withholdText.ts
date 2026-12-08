@@ -187,7 +187,10 @@ export function designRefusedLine(o: { fdi: number | null; width?: boolean }, la
  */
 export function cervicalNotVisibleLine(lang: UiLang = uiLang()): string {
   return lang === "ar"
-    ? "الخط اللثوي غير مرئي على هذه الصورة: الشفة تغطي الثلث العنقي من الأسنان الأمامية. لذلك التصميم في هذه اللوحة اقتراح لا قياس. مقيس من الصورة: عرض كل تاج وموضعه. مقترح من التشريح: شكل التاج وطوله، بمقياس العرض المقيس. غير محدَّد إطلاقًا: الخط اللثوي، فلا يُطبع طول تاج ولا نسبة عرض إلى ارتفاع لأي سن. أعد التصوير مع إبعاد الشفة عن اللثة ليصبح الطول مقيسًا."
+    // ARABIC: the cause clause ("the lip covers the cervical third of the front teeth") was REMOVED here on 8 Dec 2026, not
+    // translated, so this string makes the same claim as the English one and no more. It keeps what it already said about the
+    // margin not being visible and loses only the cause. Marked for native review; no new Arabic was written.
+    ? "الخط اللثوي غير مرئي على هذه الصورة. لذلك التصميم في هذه اللوحة اقتراح لا قياس. مقيس من الصورة: عرض كل تاج وموضعه. مقترح من التشريح: شكل التاج وطوله، بمقياس العرض المقيس. غير محدَّد إطلاقًا: الخط اللثوي، فلا يُطبع طول تاج ولا نسبة عرض إلى ارتفاع لأي سن. أعد التصوير مع إبعاد الشفة عن اللثة ليصبح الطول مقيسًا."
     // THE SYMPTOM, NOT A CAUSE. This used to open "The gingival margin is not visible on this photo: the lip covers the
     // cervical third of the front teeth." Nothing in the app detects the lip covering the gum: no module measures it, and
     // the rule that would is imported by no app code (gumMargin.ts). Naming it sent the dentist to fix a cause the app had

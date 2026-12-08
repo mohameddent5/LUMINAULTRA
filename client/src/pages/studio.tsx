@@ -2599,17 +2599,22 @@ export default function Studio() {
                 )}
                 {quality && (
                   <div role="status" className="py-1">
-                    <p className="flex items-center gap-2 text-base">
-                      <span
-                        className={`rounded px-2 py-0.5 text-sm font-bold ${
-                          tier === "A" ? "bg-emerald-300 text-black" : tier === "B" ? "bg-amber-200 text-black" : "bg-red-300 text-black"
-                        }`}
-                      >
-                        {tier}
-                      </span>
-                      <span className="font-semibold">{tier !== "C" ? t.relGood : t.relLow}</span>
-                      <span className={`text-sm ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
-                    </p>
+                    {/* A GRADE DESCRIBES A DESIGN. On a frame whose photo checks failed no design is drawn, so the letter, the
+                        "Low-confidence preview" label and "Rough idea only. Check every tooth by eye" would all point at a drawing
+                        that is not there. Suppressed on that frame only, on every tab; unchanged on every frame with a design. */}
+                    {!captureRefusal && (
+                      <p className="flex items-center gap-2 text-base">
+                        <span
+                          className={`rounded px-2 py-0.5 text-sm font-bold ${
+                            tier === "A" ? "bg-emerald-300 text-black" : tier === "B" ? "bg-amber-200 text-black" : "bg-red-300 text-black"
+                          }`}
+                        >
+                          {tier}
+                        </span>
+                        <span className="font-semibold">{tier !== "C" ? t.relGood : t.relLow}</span>
+                        <span className={`text-sm ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
+                      </p>
+                    )}
                     <p className="text-sm text-slate-600" data-testid="analysis-resolution">{resolutionLine(analysisRes, lang === "ar" ? "ar" : "en")}</p>
                     {gradeLine && (
                       <p className="text-sm text-amber-700" data-testid="grade-cap">
