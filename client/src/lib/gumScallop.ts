@@ -1,6 +1,14 @@
 import type { P2 } from "./screening";
 
 /**
+ * STATUS: NO SURFACE CALLS THIS TODAY. The canvas and the SVG export used to draw a gum line; both were removed because no app layer
+ * reached the canvas code, so the line was unexercised and could be drawn through crowns the file refuses to draw. What stays is the
+ * knowledge: the construction and its extent check, which encode two real bugs (a scallop over refused crowns, and zeniths taken from
+ * the visible tooth top where no gum margin was found). script/check-scallop.mjs now runs on fixtures only. A gum line comes back
+ * only with a surface that exercises it and runs this check.
+ */
+
+/**
  * The proposed gum line: a half-cosine scallop between the gum-side zeniths of the crowns that are DRAWN, and nothing else.
  *
  * A line built from the zeniths of crowns the surface refuses to draw is unverified geometry on a refusal surface, so every

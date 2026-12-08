@@ -1,4 +1,3 @@
-import { scallopForDrawn, scallopForced } from "./gumScallop";
 import type { AutoDesign } from "./autoDesign";
 import { smoothSegments, openSegments } from "./designExport";
 import { fitCrown, crownPoly, crownSilhouette, crownProportions, clampCrownRatio, type CrownKind } from "./crownShape";
@@ -77,18 +76,8 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   const planeY = d.origin.y;
   void planeY;
   halo(line({ x: d.origin.x - ux * far, y: d.origin.y - uy * far }, { x: d.origin.x + ux * far, y: d.origin.y + uy * far }), "rgba(56,189,248,0.9)", lw * 0.8);
-  // The gum line and its zeniths are built from the crowns that are drawn here and no others (gumScallop.ts): a scallop over the
-  // whole proposed arch would run through crowns this surface refuses to draw.
-  const sc = d.gumShown || scallopForced() ? scallopForDrawn(d.teeth.filter((t) => !isWithheld(t.fdi)), d.gumDepth) : null;
-  if (sc && sc.curve.length >= 2) {
-  const gc = sc.curve;
-  // soft gum tint above the scalloped line so the gingival contour reads as a shape
-  g.save(); g.beginPath(); g.moveTo(gc[0].x, gc[0].y); for (const s of openSegments(gc)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y);
-  const gl = gc[gc.length - 1], gf = gc[0]; g.lineTo(gl.x, gl.y - bh * 0.3); g.lineTo(gf.x, gf.y - bh * 0.3); g.closePath(); g.fillStyle = "rgba(244,114,182,0.16)"; g.fill(); g.restore();
-  // gum zenith line (soft) and zeniths
-  halo(() => { g.beginPath(); g.moveTo(gc[0].x, gc[0].y); for (const s of openSegments(gc)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); }, "rgba(244,114,182,0.95)", lw * 0.7);
-  g.fillStyle = "rgba(244,114,182,1)"; for (const p of sc.zeniths) { g.beginPath(); g.arc(p.x, p.y, lw * 0.9, 0, 6.3); g.fill(); }
-  }
+  // No gum line is drawn here: no layer of the app reaches this function's body, and a gum line that nothing exercises is not drawn.
+  // gumScallop.ts keeps the construction and its extent check (script/check-scallop.mjs) for a surface that brings it back.
   // the incisal curve: one continuous smooth line along the incisal edges (consonant-style arc), drawn behind the tooth outlines
   halo(() => { g.beginPath(); g.moveTo(d.edgeCurve[0].x, d.edgeCurve[0].y); for (const p of d.edgeCurve) g.lineTo(p.x, p.y); }, "rgba(167,243,208,0.95)", lw * 0.8);
   if (d.idealCurve) halo(() => { const c = d.idealCurve!; g.beginPath(); g.moveTo(c[0].x, c[0].y); for (const p of c) g.lineTo(p.x, p.y); }, "rgba(253,224,71,0.95)", lw * 0.7, [lw * 3, lw * 2.4]);

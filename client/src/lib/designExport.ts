@@ -1,6 +1,5 @@
 import type { AutoDesign } from "./autoDesign";
 import type { P2 } from "./screening";
-import { scallopForDrawn, scallopForced } from "./gumScallop";
 
 /** Closed Catmull-Rom spline through the polygon points, as cubic Bezier segments. Same curve for the canvas and the SVG. */
 export function smoothSegments(poly: P2[], tension = 0.5): { c1: P2; c2: P2; to: P2 }[] {
@@ -77,18 +76,14 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   const calib = d.scaleTag === "calibrated";
   const sz = (v: number) => (calib ? v.toFixed(1) : `${Math.round(v / d.mmPerPx)}`);
   const unit = calib ? "mm (caliper calibrated)" : "px (no millimetre scale: not caliper calibrated)";
-  const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}, ${t.extra ? "drawn from this frame's own traced outline, not from the ideal ratios" : "ideal proposal"}</title></path>`).join("");
-  // the canvas draws this line only where the frame found a real gum margin on at least four teeth (gumShown); the file follows it, or the saved file would show a line the page hides
-  const sc = d.gumShown || scallopForced() ? scallopForDrawn(drawnTeeth, d.gumDepth) : { curve: [] as P2[], zeniths: [] as P2[], check: null };
-  const gum = sc.curve.map(tr).map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+  const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}${t.heightFrom.startsWith("visible") ? ", height is the visible part only (the lip covers the neck), not a full crown height" : ""}, ${t.extra ? "drawn from this frame's own traced outline, not from the ideal ratios" : "ideal proposal"}</title></path>`).join("");
   let bar = "";
   if (mmPerPx && mmPerPx > 0) { const L = 10 / mmPerPx; bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + L).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
   else { bar = `<line x1="${pad}" y1="${H - 8}" x2="${pad + 100}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
   // Every label this drawing carries is a row in the band, at the band's own type size: the drawing area holds geometry only.
   const extra = band ? [
     "Estimated outline from ratios, not a simulated result. Dentist must verify.",
-    ...(sc.curve.length ? ["The scalloped line is the proposed gum line, drawn from ratios between the gum-side points of the crowns that are drawn."] : []),
-    "The long sloping line is the incisal plane and the near-vertical line is the midline.",
+        "The long sloping line is the incisal plane and the near-vertical line is the midline.",
     calib ? `Bar: 10 mm (${scaleTag || "estimated"} scale).` : "Bar: 100 px, no millimetre scale (not caliper calibrated).",
     ...(hidden.size ? [`Not drawn, outline not verified: ${Array.from(hidden).sort((a, c) => a - c).join(", ")}.`] : []),
   ] : [];
@@ -108,5 +103,5 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
         ? `<text x="${(W - band.pad).toFixed(1)}" y="${(H + band.pad + allRows.length * band.lineHeight + band.tagSize).toFixed(1)}" text-anchor="end" font-size="${band.tagSize}" font-family="sans-serif" fill="${band.tagFill}">${band.tag}</text>`
         : "")
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}${gum ? `<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>` : ""}${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${bar}${bandSvg}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${bar}${bandSvg}</svg>`;
 }
