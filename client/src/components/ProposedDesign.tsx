@@ -62,7 +62,10 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       // widths can be converted to source pixels without guessing which space the table prints.
       (window as unknown as { __contours?: () => unknown }).__contours = () => ({
         srcW: src.width, srcH: src.height, canvasW: (src as HTMLCanvasElement).width, canvasH: (src as HTMLCanvasElement).height,
-        teeth: d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, poly: ((t as unknown as { poly?: Pt[] }).poly ?? []).map((q: Pt) => [Math.round(q.x), Math.round(q.y)]), real: (t.real as Pt[]).map((q) => [Math.round(q.x), Math.round(q.y)]) })),
+        // The pipeline's own verdict, tooth by tooth: a tooth is verified when it is not on the refusal list the panel itself
+        // acts on, so the dump cannot disagree with what the app would print.
+        refused: refusedList,
+        teeth: d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ verified: !refusedFdi.has(t.fdi), fdi: t.fdi, poly: ((t as unknown as { poly?: Pt[] }).poly ?? []).map((q: Pt) => [Math.round(q.x), Math.round(q.y)]), real: (t.real as Pt[]).map((q) => [Math.round(q.x), Math.round(q.y)]) })),
       });
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
       // a reference. Debug only, like the measurements above.
