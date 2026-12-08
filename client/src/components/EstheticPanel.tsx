@@ -231,7 +231,7 @@ export function buildPanel(
     id: "lateral_central_width_ratio",
     label: "Lateral, right / left",
     value: latPair,
-    limit: `ideal ${LATERAL_REL_IDEAL.toFixed(2)} of the central (published profile 7.0 / 9.0 = 0.78); green within +-${LATERAL_REL_TOL.toFixed(2)}, the stated repeatability of a lateral's relative width`,
+    limit: `ideal ${LATERAL_REL_IDEAL.toFixed(2)} of the central (published profile 7.0 / 9.0 = 0.78); green within +-${LATERAL_REL_TOL.toFixed(2)}, the stated repeatability of a lateral's relative width, so green means the measurement cannot be told apart from the reference and not that the proportion is ideal`,
     status: latRels.length === 0 ? "na" : latInBand ? "green" : "amber",
     role: "target",
   });
