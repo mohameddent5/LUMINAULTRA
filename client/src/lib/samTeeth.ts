@@ -429,8 +429,12 @@ export async function samTeeth(
     return k.area > 0.004 * n && k.area < 0.2 * n && k.area / (bw * bh) > SOL_FLOOR() && bh / bw > 0.6 && bh / bw < 3.5;
   };
   const pool0 = keep.filter((k) => okShape(k) && k.lum > lt && k.red < rt);
-  // a mask touching the image border is a retractor, glove, cheek or lip, not a tooth: drop those unless that would leave fewer than 3
-  const edge = (k: Cand) => k.x0 <= 1 || k.y0 <= 1 || k.x1 >= ow - 2 || k.y1 >= oh - 2;
+  // A mask touching the image border is a retractor, glove, cheek or lip, not a tooth. The margin is a named constant so that
+  // changing it is a decision with a number in it: EDGE_ALLOW_PX = 1 is 0.17% of a 598 px canvas height, and a box whose left
+  // edge sits at pass x = 1.2 passes it by 0.2 of a pixel, which is a rounding rather than a margin. The value is unchanged
+  // in this commit: the provenance and edge refusals, and any change to this number, land with their own measurement.
+  const EDGE_ALLOW_PX = 1;
+  const edge = (k: Cand) => k.x0 <= EDGE_ALLOW_PX || k.y0 <= EDGE_ALLOW_PX || k.x1 >= ow - 1 - EDGE_ALLOW_PX || k.y1 >= oh - 1 - EDGE_ALLOW_PX;
   const pool1 = pool0.filter((k) => !edge(k));
   const pool = pool1.length >= 3 ? pool1 : pool0;
   // eval-only diagnosis (globalThis.__samDiag, off in the app): why each distinct mask was rejected, so a missing
