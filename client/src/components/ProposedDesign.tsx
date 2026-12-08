@@ -4,7 +4,7 @@ import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, t
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
-import { edgeField, support, type Pt } from "@/lib/edgeSupport";
+import { edgeField, support, supportSides, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
 import { correctionRefusedText, designRefusedLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
@@ -53,8 +53,16 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       const w = window as unknown as { __edgeSupport?: (tols?: number[]) => unknown };
       w.__edgeSupport = (tols: number[] = [2, 3, 5, 8]) => {
         const f = edgeField(src);
-        return d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, ...support(t.real as Pt[], f.dist, f.width, f.height, tols) }));
+        const g = toGray((src as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, src.width, src.height));
+        const mag = sobel(g);
+        return d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, ...support(t.real as Pt[], f.dist, f.width, f.height, tols), sides: supportSides(t.real as Pt[], f.dist, f.width, f.height), incisal: incisalSpan(t.real as Pt[], mag, f.width, f.height) }));
       };
+      // The contours themselves, in the working image's own pixels, so a 1:1 overlay can be drawn on the source and the
+      // widths can be converted to source pixels without guessing which space the table prints.
+      (window as unknown as { __contours?: () => unknown }).__contours = () => ({
+        srcW: src.width, srcH: src.height, canvasW: (src as HTMLCanvasElement).width, canvasH: (src as HTMLCanvasElement).height,
+        teeth: d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, poly: ((t as unknown as { poly?: Pt[] }).poly ?? []).map((q: Pt) => [Math.round(q.x), Math.round(q.y)]), real: (t.real as Pt[]).map((q) => [Math.round(q.x), Math.round(q.y)]) })),
+      });
     } catch { /* no canvas, no measurement */ }
   }, [d, src]);
   // The same refusal reaches the export state, so the Share card and the report cannot draw what this panel refused.

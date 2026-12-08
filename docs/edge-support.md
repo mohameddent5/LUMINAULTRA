@@ -41,3 +41,31 @@ touching an edge somewhere.
 
 No threshold has been tuned, and nothing in the pipeline reads this check yet: it is a measurement, off behind `dbgEdge`, with the
 design gate still on the old rule.
+
+## Per-side distances and the incisal-extent test
+
+A single fraction cannot tell a contour on the gum from one on the crown, because the gum margin is a strong edge too. So the
+same field is read three ways: per side of the contour (cervical third, incisal third, mesial third, distal third, median distance
+in px), and the contour's own span at its incisal fifth against the crown's visible span on that same scanline, measured from the
+image's own strong vertical edges (`incisalSpan`, ratio = image span / contour span).
+
+On clinical-sample, build 7774fdc, the finder's contours, working image 1280x598:
+
+| tooth | cervical px | incisal px | mesial px | distal px | contour px | crown px | ratio |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 11 | 4.0 | 1.0 | 5.2 | 1.4 | 176 | 220 | 1.25 |
+| 21 | 4.0 | 1.0 | 1.4 | 1.0 | 181 | 169 | 0.93 |
+| 12 | 9.2 | 2.0 | 14.8 | 2.0 | 104 | 115 | 1.11 |
+| 13 | 14.5 | 2.0 | 9.9 | 14.5 | 106 | 113 | 1.07 |
+| 22 | 10.0 | 14.5 | 5.4 | 13.4 | 82 | 385 | 4.72 |
+| 23 | 29.7 | 10.7 | 20.6 | 26.4 | 121 | 315 | 2.60 |
+| 14 | 26.5 | 1.4 | 5.2 | 26.4 | 58 | 229 | 3.95 |
+
+**The incisal-extent ratio separates the two states cleanly.** The four contours that sit on crowns (11, 21, 12, 13) read 0.93 to
+1.25; the three that do not (22 over the incisal area, 23 on the gum above the crown, 14 a small patch on a far tooth) read 2.60
+to 4.72. That is the check that would have named 23 without anyone looking at the picture: on the gum, the crown's visible width at
+that height is two and a half times the contour's own span.
+
+**Read with the overlay, not instead of it.** The per-side numbers alone would have called 11 and 21 the healthiest contours on the
+frame, and they are right: on `overlay-1to1-7774fdc.png` both follow their crowns' margins and incisal edges. The misplacements are
+23, 22 and partly 13. Nothing in the finder has been changed yet; this is the measurement the fix will be judged by.

@@ -138,3 +138,53 @@ export function edgeField(canvas: HTMLCanvasElement | { data: Uint8ClampedArray;
   const g = toGray(img as { data: Uint8ClampedArray; width: number; height: number });
   return { dist: distanceField(edgeMask(sobel(g)), g.width, g.height), width: g.width, height: g.height };
 }
+
+/**
+ * Where the nearest edge lies, side by side, so a contour that sits on the gum is named rather than averaged away. The four
+ * sides are taken from the contour's own box: the cervical third, the incisal third, and the mesial and distal thirds. A single
+ * fraction over the whole contour cannot tell a contour on the gum from one on the crown, because the gum edge is a strong edge.
+ */
+export type Sides = { cervical: number; incisal: number; mesial: number; distal: number };
+
+export function supportSides(pts: Pt[], dist: Float32Array, w: number, h: number): Sides {
+  const s = resample(pts, 160);
+  const xs = s.map((p) => p.x), ys = s.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
+  const at = (p: Pt) => dist[Math.max(0, Math.min(h - 1, Math.round(p.y))) * w + Math.max(0, Math.min(w - 1, Math.round(p.x)))];
+  const med = (a: number[]) => (a.length ? a.sort((m, n) => m - n)[Math.floor(a.length / 2)] : NaN);
+  const band = (lo: number, hi: number, key: (p: Pt) => number) => med(s.filter((p) => key(p) >= lo && key(p) <= hi).map(at));
+  return {
+    cervical: band(y0, y0 + bh * 0.3, (p) => p.y),
+    incisal: band(y1 - bh * 0.3, y1, (p) => p.y),
+    mesial: band(x0, x0 + bw * 0.3, (p) => p.x),
+    distal: band(x1 - bw * 0.3, x1, (p) => p.x),
+  };
+}
+
+/**
+ * The crown's visible width at the contour's incisal third, measured from the image alone: a horizontal scanline, the strong
+ * vertical-gradient edges on it, and the outermost pair that brackets the contour's own centre. Compared with the contour's own
+ * span there, this is what separates a contour on a crown from one on the gum above it - a contour on the gum has a crown's
+ * width of nothing underneath it at that height.
+ */
+export function incisalSpan(pts: Pt[], mag: Float32Array, w: number, h: number): { contourPx: number; imagePx: number; ratio: number; y: number } {
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const y = Math.round(y1 - (y1 - y0) * 0.2);
+  const cx = (x0 + x1) / 2;
+  const span = (row: number) => {
+    const lo = Math.max(0, Math.round(x0 - (x1 - x0) * 0.5)), hi = Math.min(w - 1, Math.round(x1 + (x1 - x0) * 0.5));
+    let left = -1, right = -1;
+    for (let x = Math.round(cx); x >= lo; x--) if (mag[row * w + x] >= EDGE_THRESHOLD) { left = x; break; }
+    for (let x = Math.round(cx); x <= hi; x++) if (mag[row * w + x] >= EDGE_THRESHOLD) { right = x; break; }
+    // The contour's own edges are themselves strong, so walk past them to the crown's border: the outermost strong edge inside
+    // half a contour width of the box is the border, not the contour line.
+    for (let x = left; x >= lo; x--) if (mag[row * w + x] >= EDGE_THRESHOLD && Math.abs(x - left) > 4) { left = x; break; }
+    for (let x = right; x <= hi; x++) if (mag[row * w + x] >= EDGE_THRESHOLD && Math.abs(x - right) > 4) { right = x; break; }
+    return right > left ? right - left : NaN;
+  };
+  const imagePx = span(Math.max(0, Math.min(h - 1, y)));
+  const contourPx = x1 - x0;
+  return { contourPx, imagePx, ratio: imagePx / contourPx, y };
+}
