@@ -323,6 +323,11 @@ type Crown = {
   unresolvedHeight: boolean;
   /** too little of this crown is in the frame for a form to be anything but invention, so none is drawn */
   tooTruncated: boolean;
+  /**
+   * The fitted lean is at the limit the fit accepts, so the angle drawn is the most the fit will believe rather than the
+   * tooth's measured lean. The form is still drawn, at that angle: refusing the number, keeping the drawing, naming the tier.
+   */
+  leanAtLimit: boolean;
   /** the top and bottom of the part of the crown the frame actually shows */
   visibleTop: number;
   visibleBottom: number;
@@ -337,6 +342,9 @@ type Crown = {
  * junction of the middle and incisal thirds, with a domed incisal edge; a lateral is narrower and more rounded; a canine
  * comes to a point with a distal slope. The measured width and height only set the scale and the placement.
  */
+/** The lean the fit will believe, in degrees. crownShape clamps to this; within half a degree of it the drawn angle is the clamp. */
+const TILT_LIMIT_DEG = 6;
+
 const ANATOMY: Record<
   Crown["kind"],
   {
@@ -516,6 +524,7 @@ export function crownOf(
     formFit: proposed ? placedFit : null,
     unresolvedHeight: proposed && unresolvedHeight,
     tooTruncated,
+    leanAtLimit: !!fit && Math.abs(fit.tiltDeg) >= TILT_LIMIT_DEG - 0.5,
     visibleTop: fit ? fit.cy - fit.h / 2 : y0,
     visibleBottom: fit ? fit.cy + fit.h / 2 : y1,
     contour,
@@ -788,6 +797,35 @@ export function drawMarks(ctx: CanvasRenderingContext2D, c: Crown, style: PanelS
   ctx.restore();
 }
 
+/**
+ * The lean mark: two short ticks across the ends of a crown whose fitted lean is at the fit's limit. It says the angle drawn
+ * is the most the fit will believe, not the tooth's measured lean. It is a mark on the tooth, not on the panel, so one
+ * leaning crown does not put a warning on its neighbours.
+ */
+export function drawLeanLimit(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle) {
+  if (!c.leanAtLimit || !c.proposed) return;
+  const span = spanAtT(c, 0.78);
+  if (!span) return;
+  ctx.save();
+  ctx.strokeStyle = style.colours.zenith;
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = style.lineWidth * 1.2;
+  ctx.lineCap = "round";
+  const half = Math.max(4, c.height * 0.045);
+  // one short tick across each side wall in the incisal third, along the tooth's own axis: that is where the embrasure
+  // opens and the walls stand clear of the contacts, so the mark touches neither the contacts nor the zenith dash and
+  // the red incisal mark, which sit at the two ends of the crown
+  for (const v of [span.v0, span.v1]) {
+    const x = c.cervical.x + c.axis.x * (0.78 * c.axisLength) + c.normal.x * v;
+    const y = c.cervical.y + c.axis.y * (0.78 * c.axisLength) + c.normal.y * v;
+    ctx.beginPath();
+    ctx.moveTo(x - c.axis.x * half, y - c.axis.y * half);
+    ctx.lineTo(x + c.axis.x * half, y + c.axis.y * half);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** Each tooth's long axis, drawn inside the crown from the cervical margin to just past the incisal edge. */
 export function drawAxes(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
   ctx.save();
@@ -948,20 +986,35 @@ export function renderPanel(
   for (const c of proposed) drawAnatomy(ctx, c, style, midline ?? c.cx);
   for (const c of crowns) drawOutline(ctx, c, style);
   for (const c of proposed) drawMarks(ctx, c, style);
+  for (const c of proposed) drawLeanLimit(ctx, c, style);
   drawContacts(ctx, proposed, style);
   drawMidline(ctx, proposed, style);
   // said on the panel, in words: where the frame never resolved the cervical margin, the height drawn is the tooth type's,
   // not the photograph's. A word, never a number.
-  if (proposed.some((c) => c.unresolvedHeight) || crowns.some((c) => c.tooTruncated)) {
+  if (
+    proposed.some((c) => c.unresolvedHeight) ||
+    crowns.some((c) => c.tooTruncated) ||
+    crowns.some((c) => c.leanAtLimit)
+  ) {
     ctx.save();
     ctx.fillStyle = style.colours.caption;
-    ctx.font = `${Math.max(11, Math.round(style.height * 0.024))}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textBaseline = "bottom";
     const far = crowns.some((c) => c.tooTruncated);
-    const line = far
+    const lean = crowns.some((c) => c.leanAtLimit);
+    const base = far
       ? "width and incisal edge measured; crown height anatomical, not measured - this frame shows too little of these crowns to measure it"
       : "width and incisal edge measured; crown height anatomical, not measured - this frame does not show the gingival margin";
-    ctx.fillText(line, Math.round(style.width * 0.012), style.height - Math.round(style.height * 0.015));
+    const line = lean ? `${base}; lean at the limit of what this fit accepts, marked on those crowns` : base;
+    // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
+    const left = Math.round(style.width * 0.012);
+    const avail = style.width - left * 2;
+    let size = Math.max(11, Math.round(style.height * 0.024));
+    ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
+    while (size > 9 && ctx.measureText(line).width > avail) {
+      size -= 1;
+      ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
+    }
+    ctx.fillText(line, left, style.height - Math.round(style.height * 0.015));
     ctx.restore();
   }
 }

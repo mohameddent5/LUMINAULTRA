@@ -85,3 +85,15 @@ in the frame for that to be anything but a tall tooth drawn into the lip, the pa
 
 The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
 never sit outside their crown.
+
+## Lean: drawn at the limit, and marked
+
+The fitted tilt is clamped, because a mask with a torn edge can tilt a fit arbitrarily. A crown whose fitted tilt reaches
+the clamp is therefore not reported as resolved in lean. It is still drawn, at the clamped angle rather than upright,
+and the crown carries a short navy tick across each side wall in the incisal third: this is the most lean the fit will
+believe, and it is at its limit. The mark sits on the tooth, not on the panel, so a case with one leaning crown does not
+refuse the other three, and it is placed where the embrasure opens so it touches neither the contacts nor the zenith dash
+and the red incisal mark at the two ends. The caption says it in words.
+
+`script/fixtures/lean-20deg.json` is a contour rotated twenty degrees about its own centroid, kept as the regression case:
+the fit must clamp it, the crown must still be drawn, and the mark must fire.
