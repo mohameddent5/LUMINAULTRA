@@ -59,6 +59,22 @@ frame is above them. So the anchors are the lip's position, and they are wrong i
 is why this is level 1 and not level 2: real incisal edges are the detector's to find, and when they arrive they replace this
 one input while the rest of the layer stays where it is.
 
+**The zenith is the patient's.** `FrameRefs.margin` takes the gingival margin found on the frame, one per slot, optional
+per tooth. Where a margin is supplied the crown is drawn up to it and no further, so the tooth is as tall as the patient's
+own crown allows instead of as tall as the proportion asks; its width is untouched, because a width is a proportion and a
+margin is not. The design lengthens a short crown by moving its incisal edge and never by raising the gum: a zenith drawn
+inside the gum cannot be waxed up, mocked up or stented. Nothing supplies a margin yet, so level 1 behaves as it did, and
+the note the layer emits when a margin cuts a crown short says which of the two numbers it drew.
+
+**Nothing is drawn outside the mouth aperture.** The overlay clips to the aperture when one is supplied and otherwise to the
+lip opening it derives from the landmarks. `apertureSplit` reports which crowns the aperture cuts and which fall outside it,
+and the overlay says both in words rather than letting a clipped crown read as a whole one.
+
+**Caller obligation: the six anchors are the six anteriors.** The layer takes six anchors and spends them on six teeth; it
+does not know how many teeth the visible span holds. On a frame where the premolars are in shot, the caller has to choose
+the span the six anteriors occupy. Choosing the whole visible span puts six teeth across eight, and that is a caller
+decision, not a property of the layer.
+
 Trace mode exists in the design layer and cannot be honest at level 1: an outline on a real crown needs that crown's two
 anchors found on the frame. Asking for it returns the proportion design plus a note saying so, rather than a trace-shaped
 drawing that would read as level 2.

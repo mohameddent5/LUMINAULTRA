@@ -32,7 +32,7 @@ const FACE_FILES = [
   { key: "model", url: MP_MODEL, size: 3758596, type: "application/octet-stream" },
 ] as const;
 import { downloadKept } from "./modelStore";
-import { DECLARED_SCALE_SHORT, designFromRefs, mouthRefs } from "./anchorOutline";
+import { DECLARED_SCALE_SHORT, DECLARED_SCALE_SHORT_MARGIN, apertureSplit, designFromRefs, mouthRefs } from "./anchorOutline";
 const FACE_CACHE = "lu-face-v1";
 const FACE_TOTAL = FACE_FILES.reduce((n, f) => n + f.size, 0);
 let faceBytes = 0;
@@ -224,7 +224,25 @@ function lerpAt(pts: P[], x: number): number {
   return pts[pts.length - 1].y;
 }
 
-export interface DrawOpts { mirror?: boolean; refs?: boolean; unit?: number; lines?: boolean; teeth?: boolean; ready?: boolean; noClear?: boolean; mode?: "trace" | "propose" }
+export interface DrawOpts {
+  mirror?: boolean;
+  refs?: boolean;
+  unit?: number;
+  lines?: boolean;
+  teeth?: boolean;
+  ready?: boolean;
+  noClear?: boolean;
+  mode?: "trace" | "propose";
+  /**
+   * The mouth aperture, in the same coordinates as the face landmarks: the polygon round the inside of the lip. When it is
+   * supplied nothing is drawn outside it, because a line on a lip reads as a line on a tooth and the dentist can no longer
+   * tell what is proposed from what is real. Where a crown continues behind the lip it is clipped and the overlay says so.
+   * Without it the clip is the lip opening the overlay derives from the landmarks itself.
+   */
+  aperture?: { x: number; y: number }[];
+  /** The gingival margin found on the frame, one per slot, in the same coordinates as the landmarks: the patient's zenith. */
+  margin?: ({ x: number; y: number } | null | undefined)[];
+}
 
 /**
  * Draw the live overlay. Coordinates are canvas pixels of a w x h frame. Thin lines only.
@@ -295,7 +313,10 @@ export function drawLive(g: CanvasRenderingContext2D, f: LM | null, w: number, h
     opening: op,
     smileHalfPx: iw * 0.55,
   });
-  const design = designFromRefs(mouth.refs, o.mode ?? "propose");
+  // the margin comes in landmark coordinates and is converted with the same transform as everything else, so a caller that
+  // found it on the frame cannot hand the layer a point in a different space by accident
+  const marginLocal = o.margin?.map((q) => (q ? mouth.local(q) : null));
+  const design = designFromRefs({ ...mouth.refs, margin: marginLocal }, o.mode ?? "propose");
   const toCanvas = (q: P): P => mouth.toCanvas(q);
   const up = INNER_UP.map((i) => mouth.local(p(i))).sort((a, b) => a.x - b.x);
   const lo = mouth.lowerLipLocal;
@@ -306,10 +327,13 @@ export function drawLive(g: CanvasRenderingContext2D, f: LM | null, w: number, h
     else { g.textAlign = "center"; g.fillText(s, x, y); }
     g.restore();
   };
-  // clip to the mouth opening, so an outline that runs past the lip is not drawn on the face
+  // clip to the mouth aperture, so an outline that runs past the lip is not drawn on the face. The aperture the segmentation
+  // workstream recovers is the authority when it is supplied; without one the lip opening the overlay derives is used.
+  const apertureLocal = o.aperture && o.aperture.length >= 3 ? o.aperture.map((q) => mouth.local(q)) : null;
   g.save();
   g.beginPath();
-  [...up, ...[...lo].reverse()].map(toCanvas).forEach((q, k) => (k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
+  const clipPoly = apertureLocal ? apertureLocal.map(toCanvas) : [...up, ...[...lo].reverse()].map(toCanvas);
+  clipPoly.forEach((q, k) => (k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
   g.closePath();
   g.clip();
   // the smile curve, carried past the last tooth out to the corners of the smile
@@ -351,16 +375,63 @@ export function drawLive(g: CanvasRenderingContext2D, f: LM | null, w: number, h
     g.stroke();
   }
   g.restore();
-  // the declared width under each tooth, and the sentence that says what the number is
-  g.font = `${Math.round(11 * u)}px sans-serif`;
+  // A width ruler under each tooth: a line across the tooth's own widest extent with a tick at each end, so the number is
+  // tied to a span you can see rather than floating under the crown.
+  const rulerColour = "rgba(253,224,71,0.95)";
   for (const tooth of design.teeth) {
-    const q = toCanvas({ x: tooth.incisal.x, y: tooth.incisal.y + 20 });
-    text(`${tooth.widthMm.toFixed(1)} mm`, q.x, q.y, "rgba(253,224,71,0.95)");
+    const pts = tooth.outline.map(toCanvas);
+    const x0 = Math.min(...pts.map((q) => q.x));
+    const x1 = Math.max(...pts.map((q) => q.x));
+    const yBar = Math.max(...pts.map((q) => q.y)) + 8 * u;
+    g.strokeStyle = rulerColour;
+    g.lineWidth = Math.max(1, u);
+    g.beginPath();
+    g.moveTo(x0, yBar);
+    g.lineTo(x1, yBar);
+    g.moveTo(x0, yBar - 4 * u);
+    g.lineTo(x0, yBar + 4 * u);
+    g.moveTo(x1, yBar - 4 * u);
+    g.lineTo(x1, yBar + 4 * u);
+    g.stroke();
+    g.font = `${Math.round(11 * u)}px sans-serif`;
+    text(`${tooth.widthMm.toFixed(1)} mm`, (x0 + x1) / 2, yBar + 14 * u, rulerColour);
   }
+  // the sentences that say what the numbers are, and what was not drawn
   g.font = `${Math.round(10 * u)}px sans-serif`;
-  const footY = h - 8 * u;
-  if (o.mirror) { g.save(); g.translate(w / 2, footY); g.scale(-1, 1); g.fillStyle = "rgba(226,232,240,0.85)"; g.textAlign = "center"; g.fillText(DECLARED_SCALE_SHORT, 0, 0); g.restore(); }
-  else { g.fillStyle = "rgba(226,232,240,0.85)"; g.textAlign = "center"; g.fillText(DECLARED_SCALE_SHORT, w / 2, footY); }
+  const wrap = (s: string, maxW: number): string[] => {
+    const lines: string[] = [];
+    let cur = "";
+    for (const word of s.split(" ")) {
+      const next = cur ? `${cur} ${word}` : word;
+      if (cur && g.measureText(next).width > maxW) {
+        lines.push(cur);
+        cur = word;
+      } else cur = next;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+  let footY = h - 8 * u;
+  const grey = "rgba(226,232,240,0.85)";
+  const marginsUsed = design.teeth.some((t) => t.zenithSource === "margin");
+  for (const line of wrap(marginsUsed ? DECLARED_SCALE_SHORT_MARGIN : DECLARED_SCALE_SHORT, w - 16 * u).reverse()) {
+    if (o.mirror) { g.save(); g.translate(w / 2, footY); g.scale(-1, 1); g.fillStyle = grey; g.textAlign = "center"; g.fillText(line, 0, 0); g.restore(); }
+    else { g.fillStyle = grey; g.textAlign = "center"; g.fillText(line, w / 2, footY); }
+    footY -= 12 * u;
+  }
+  if (apertureLocal) {
+    const split = apertureSplit(design.teeth, apertureLocal);
+    const bits: string[] = [];
+    if (split.clipped.length) bits.push(`${split.clipped.length} of the ${design.teeth.length} crowns continue behind the lip and are drawn only where the mouth is open, so those crowns are not fully visible`);
+    if (split.outside.length) bits.push(`${split.outside.length} of the ${design.teeth.length} fall outside the mouth aperture and are not drawn at all`);
+    if (bits.length) {
+      for (const line of wrap(`${bits.join("; ")}.`, w - 16 * u).reverse()) {
+        if (o.mirror) { g.save(); g.translate(w / 2, footY); g.scale(-1, 1); g.fillStyle = grey; g.textAlign = "center"; g.fillText(line, 0, 0); g.restore(); }
+        else { g.fillStyle = grey; g.textAlign = "center"; g.fillText(line, w / 2, footY); }
+        footY -= 12 * u;
+      }
+    }
+  }
   return true;
 }
 
@@ -398,7 +469,18 @@ export interface LiveStatus { readout: LiveReadout | null; text: string; ok: boo
 export function startLive(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  cb: { mirror?: boolean; onStatus: (s: LiveStatus) => void; onFire: (lm: LM) => void; onDims?: (w: number, h: number) => void },
+  cb: {
+    mirror?: boolean;
+    onStatus: (s: LiveStatus) => void;
+    onFire: (lm: LM) => void;
+    onDims?: (w: number, h: number) => void;
+    /** the design mode, read every frame so a switch takes effect without restarting the camera */
+    getMode?: () => "trace" | "propose";
+    /** the mouth aperture in landmark coordinates, when the segmentation workstream supplies one */
+    getAperture?: () => { x: number; y: number }[] | undefined;
+    /** the gingival margin per slot in landmark coordinates, when the detector supplies one */
+    getMargin?: () => ({ x: number; y: number } | null | undefined)[] | undefined;
+  },
 ): LiveHandle {
   let stopped = false;
   let lm: any = null;
@@ -485,7 +567,15 @@ export function startLive(
     wasReady = !hint;
     const g = gate.push(m, hint, now);
     if (f && now - roAt > 200) { roAt = now; ro = liveReadout(f, cw, chh); } else if (!f) ro = null;
-    drawLive(canvas.getContext("2d")!, f, cw, chh, { ready: !hint, refs: true, mirror: cb.mirror });
+    drawLive(canvas.getContext("2d")!, f, cw, chh, {
+      ready: !hint,
+      refs: true,
+      mirror: cb.mirror,
+      // read every frame, so the mode and the margin can change while the loop runs instead of needing a restart
+      mode: cb.getMode?.(),
+      aperture: cb.getAperture?.(),
+      margin: cb.getMargin?.(),
+    });
     frames++;
     if (now - t0 > 1000) { fps = (frames * 1000) / (now - t0); frames = 0; t0 = now; }
     status(hint ?? (g.steady ? "Hold it, capturing" : "Hold still"), !hint && g.steady);

@@ -22,6 +22,8 @@ import {
   formOutline,
   parabola,
   placeForm,
+  apertureSplit,
+  insidePolygon,
   type Pt,
 } from "../client/src/lib/anchorOutline";
 
@@ -185,6 +187,94 @@ if (design.curveFrom && design.curveTo) {
 const trace = designFromRefs(refs, "trace");
 ok(trace.notes.some((n) => n.includes("level 2")), "trace mode does not say that a real trace needs detection");
 ok(trace.teeth.every((t, i) => near(t.incisal.y, refs.incisal[i].y, 1e-9)), "trace mode moved the incisal edges onto the curve");
+
+// 7. THE MARGIN. The zenith is the patient's where a margin is found: the crown is drawn up to it and no further, and the
+// width is not touched, because the design lengthens a short crown by moving its incisal edge and never by raising the gum.
+{
+  const noMargin = designFromRefs({ ...refs, margin: [null, null, null, null, null, null] }, "propose");
+  ok(
+    noMargin.teeth.every((t, i) => t.heightPx === design.teeth[i].heightPx && t.zenithSource === "declared"),
+    "a frame with no margins found does not draw the declared crown",
+  );
+  ok(
+    noMargin.teeth.every((t, i) => near(t.zenith.y, design.teeth[i].zenith.y, 1e-9) && near(t.outline[0].x, design.teeth[i].outline[0].x, 1e-9)),
+    "declaring every margin as null changed the drawing, so the optional input is not inert",
+  );
+
+  const centralSlot = 2;
+  const c = design.teeth[centralSlot];
+  // a margin at 40 per cent of the declared height above the incisal anchor, straight up the tooth's own axis
+  const shortMargin = { x: c.incisal.x - Math.sin(c.axisRad) * c.declaredHeightPx * 0.4, y: c.incisal.y - Math.cos(c.axisRad) * c.declaredHeightPx * 0.4 };
+  const withMargin = designFromRefs({ ...refs, margin: KIND_ORDER.map((_, i) => (i === centralSlot ? shortMargin : null)) }, "propose");
+  const m = withMargin.teeth[centralSlot];
+  ok(near(m.heightPx, c.declaredHeightPx * 0.4, 0.6), `a margin 40 per cent up the crown drew the central ${m.heightPx.toFixed(1)} px tall, expected about ${(c.declaredHeightPx * 0.4).toFixed(1)}`);
+  ok(m.zenithSource === "margin", "a margin that cuts the crown short was not recorded as the source of the zenith");
+  ok(near(m.widthPx, c.widthPx, 1e-9) && near(m.widthMm, c.widthMm, 1e-9), "the margin changed the tooth's width, which is a proportion and not the patient's");
+  ok(near(m.zenith.y, shortMargin.y, 0.6) && near(m.zenith.x, shortMargin.x, 0.6), `the drawn zenith (${m.zenith.x.toFixed(1)}, ${m.zenith.y.toFixed(1)}) is not on the margin given (${shortMargin.x.toFixed(1)}, ${shortMargin.y.toFixed(1)})`);
+  ok(withMargin.notes.some((n) => n.includes("does not raise it")), "a clamped crown does not say that the gum is the patient's");
+  ok(withMargin.teeth.every((t) => t.heightPx <= t.declaredHeightPx + 1e-9), "a margin made a crown taller than the declared proportion, so the clamp is not a limit");
+  // the other five are untouched
+  ok(withMargin.teeth.every((t, i) => i === centralSlot || near(t.heightPx, design.teeth[i].heightPx, 1e-9)), "one slot's margin changed another tooth");
+
+  // a margin above the declared crown leaves the drawing alone: there is room, so the proportion stands
+  const tallMargin = { x: c.incisal.x - Math.sin(c.axisRad) * c.declaredHeightPx * 1.6, y: c.incisal.y - Math.cos(c.axisRad) * c.declaredHeightPx * 1.6 };
+  const roomy = designFromRefs({ ...refs, margin: KIND_ORDER.map((_, i) => (i === centralSlot ? tallMargin : null)) }, "propose");
+  ok(near(roomy.teeth[centralSlot].heightPx, c.declaredHeightPx, 1e-9), "a margin with room above the declared crown changed its height");
+  ok(roomy.teeth[centralSlot].zenithSource === "declared", "a margin with room above the declared crown was recorded as the zenith's source");
+
+  // a margin below the incisal edge cannot be a cervical margin: it is refused and said so, not used silently
+  const bad = { x: c.incisal.x, y: c.incisal.y + 40 };
+  const refused = designFromRefs({ ...refs, margin: KIND_ORDER.map((_, i) => (i === centralSlot ? bad : null)) }, "propose");
+  ok(near(refused.teeth[centralSlot].heightPx, c.declaredHeightPx, 1e-9), "a margin below the incisal edge was used");
+  ok(refused.notes.some((n) => n.includes("cannot be a cervical margin")), "a margin below the incisal edge was dropped without saying so");
+}
+
+// 8. THE APERTURE. Nothing is drawn outside it; a crown that crosses it is clipped and reported, and a crown entirely
+// outside it is a different fault and is reported as that.
+{
+  const all = design.teeth.flatMap((t) => t.outline);
+  const xs = all.map((q) => q.x);
+  const ys = all.map((q) => q.y);
+  const full: Pt[] = [
+    { x: Math.min(...xs) - 20, y: Math.min(...ys) - 20 },
+    { x: Math.max(...xs) + 20, y: Math.min(...ys) - 20 },
+    { x: Math.max(...xs) + 20, y: Math.max(...ys) + 20 },
+    { x: Math.min(...xs) - 20, y: Math.max(...ys) + 20 },
+  ];
+  const none = apertureSplit(design.teeth, full);
+  ok(none.clipped.length === 0 && none.outside.length === 0, `an aperture round everything reported ${none.clipped.length} clipped and ${none.outside.length} outside`);
+  ok(insidePolygon(design.teeth[2].incisal, full), "a point inside the aperture is not read as inside it");
+  ok(!insidePolygon({ x: Math.min(...xs) - 40, y: design.teeth[2].incisal.y }, full), "a point outside the aperture is read as inside it");
+
+  // an aperture that stops 10 px below the top of the design and 10 px above its bottom: the crowns at the ends of that
+  // range are cut, the ones inside it are not
+  const band: Pt[] = [
+    { x: Math.min(...xs) - 20, y: Math.min(...ys) + 10 },
+    { x: Math.max(...xs) + 20, y: Math.min(...ys) + 10 },
+    { x: Math.max(...xs) + 20, y: Math.max(...ys) - 10 },
+    { x: Math.min(...xs) - 20, y: Math.max(...ys) - 10 },
+  ];
+  const split = apertureSplit(design.teeth, band);
+  ok(split.clipped.length > 0, "an aperture that cuts every crown reported nothing clipped");
+  ok(split.outside.length === 0, "an aperture that contains every crown reported some entirely outside");
+  for (const slot of split.clipped) {
+    const o = design.teeth[slot].outline;
+    ok(o.some((q) => insidePolygon(q, band)) && o.some((q) => !insidePolygon(q, band)), `slot ${slot} was reported clipped without a point on each side of the aperture`);
+  }
+
+  // an aperture round one tooth only: that tooth is cut, the rest are entirely outside it
+  const one = design.teeth[2].outline;
+  const tight: Pt[] = [
+    { x: Math.min(...one.map((q) => q.x)) + 2, y: Math.min(...one.map((q) => q.y)) + 2 },
+    { x: Math.max(...one.map((q) => q.x)) - 2, y: Math.min(...one.map((q) => q.y)) + 2 },
+    { x: Math.max(...one.map((q) => q.x)) - 2, y: Math.max(...one.map((q) => q.y)) - 2 },
+    { x: Math.min(...one.map((q) => q.x)) + 2, y: Math.max(...one.map((q) => q.y)) - 2 },
+  ];
+  const only = apertureSplit(design.teeth, tight);
+  ok(only.clipped.includes(2), "the tooth the aperture is round is not reported as clipped");
+  ok(only.outside.includes(0) && only.outside.includes(5), "teeth far outside the aperture are not reported as outside it");
+  ok(!only.outside.includes(2), "the tooth the aperture is round is also reported as outside it");
+}
 
 if (fail.length) {
   console.error("test-anchor-outline: FAIL");

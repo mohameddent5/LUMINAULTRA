@@ -47,6 +47,14 @@ export const DECLARED_SCALE_SHORT =
   "LEVEL 1 PROPOSE. Declared scale: central 8.5 mm; every width is a proportion, not a measurement of this patient.";
 
 /**
+ * The same statement for a frame where at least one cervical margin was found on it. The widths are still proportions; the
+ * margins are not, and the overlay has to say which is which rather than letting the millimetres imply the whole tooth
+ * came off the photo.
+ */
+export const DECLARED_SCALE_SHORT_MARGIN =
+  "LEVEL 1 PROPOSE. Declared scale: central 8.5 mm; every width is a proportion, not a measurement of this patient. Cervical margins are this patient's, found on the frame.";
+
+/**
  * The form library. Each entry is the canonical outline of one tooth type in its own normalised space: x across the
  * crown in [-1, 1], y from the incisal edge (0) to the cervical margin (1). A tooth on the page is one of these forms
  * scaled to its width and height and rotated onto its axis. The parameters are the anatomy the form carries:
@@ -321,7 +329,12 @@ export interface DesignedTooth {
   axisRad: number;
   widthMm: number;
   widthPx: number;
+  /** the crown height actually drawn: the declared height, or less when a margin on the frame cut it short */
   heightPx: number;
+  /** the height the declared proportion asks for, whether or not a margin cut the drawing short */
+  declaredHeightPx: number;
+  /** where the zenith came from: the declared proportion, or a margin found on the frame */
+  zenithSource: "declared" | "margin";
   outline: Pt[];
   basis: DesignBasis["basis"];
 }
@@ -441,6 +454,20 @@ export interface FrameRefs {
    * downstream takes points and does not care where they came from.
    */
   incisal: Pt[];
+  /**
+   * The gingival margin FOUND on the frame, one per slot in KIND_ORDER, optional per tooth, in this same local frame as
+   * `incisal`. Absent, undefined or null for a slot means no margin was found there, and that tooth keeps the declared
+   * proportion.
+   *
+   * THE ZENITH IS THE PATIENT'S WHERE THIS IS SUPPLIED. A found margin is a hard limit: the crown is drawn up to it and no
+   * further, so the tooth is as tall as the patient's own crown allows instead of as tall as the proportion asks. The design
+   * lengthens a short crown by moving its incisal edge, never by raising the gum, because a zenith drawn inside the gum is
+   * not a proposal, it is a different patient: it cannot be waxed up, mocked up or stented.
+   *
+   * Nothing supplies this yet. It is the socket the detector's margin arrives in, and with it absent this layer behaves
+   * exactly as level 1 does today.
+   */
+  margin?: (Pt | null | undefined)[];
   /** declared px per millimetre for this frame: the central's drawn width divided by DECLARED_CENTRAL_MM */
   pxPerMm: number;
   /** the smile's own half-width in px, so the curve can be carried past the last tooth to the corners */
@@ -477,9 +504,30 @@ export function designFromRefs(refs: FrameRefs, mode: DesignMode = "propose"): D
   const teeth: DesignedTooth[] = KIND_ORDER.map((kind, i) => {
     const widthMm = DECLARED_CENTRAL_MM * RED_RATIO[i];
     const widthPx = widthMm * refs.pxPerMm;
-    const heightPx = centralHeightPx * HEIGHT_RATIO[i];
+    const declaredHeightPx = centralHeightPx * HEIGHT_RATIO[i];
     const incisal = placed[i];
     const axisRad = axes[i];
+    let heightPx = declaredHeightPx;
+    let zenithSource: "declared" | "margin" = "declared";
+    // THE ZENITH IS THE PATIENT'S WHERE A MARGIN WAS FOUND. The design lengthens a short crown by moving its incisal edge,
+    // never by raising the gum, so a found margin is a hard limit: the crown is drawn up to it and no further. With no
+    // margin supplied (level 1 as it stands) none of this runs and the crown stays at the declared proportion.
+    const margin = refs.margin?.[i] ?? null;
+    if (margin) {
+      // the height available from the incisal anchor up to the margin, measured along the tooth's own axis
+      const upX = -Math.sin(axisRad);
+      const upY = -Math.cos(axisRad);
+      const available = (margin.x - incisal.x) * upX + (margin.y - incisal.y) * upY;
+      if (!(available > 0)) {
+        notes.push(`Slot ${i} (${kind}): the margin given sits at or below the incisal edge, so it cannot be a cervical margin and was not used.`);
+      } else if (available < declaredHeightPx) {
+        heightPx = available;
+        zenithSource = "margin";
+        notes.push(
+          `Slot ${i} (${kind}): the crown is drawn ${available.toFixed(1)} px tall, the height the margin found on the frame leaves, against the ${declaredHeightPx.toFixed(1)} px the declared proportion asks for. The gum is the patient's and the design does not raise it.`,
+        );
+      }
+    }
     const zenith = { x: incisal.x - Math.sin(axisRad) * heightPx, y: incisal.y - Math.cos(axisRad) * heightPx };
     return {
       slot: i,
@@ -490,6 +538,8 @@ export function designFromRefs(refs: FrameRefs, mode: DesignMode = "propose"): D
       widthMm,
       widthPx,
       heightPx,
+      declaredHeightPx,
+      zenithSource,
       // The distal side is away from the midline: slots 0-2 are the patient's right, so their distal corner is on the
       // screen-left side of each tooth, and the other three mirror it.
       outline: placeForm(kind, { incisal, width: widthPx, height: heightPx, axisRad, distalSide: i < 3 ? -1 : 1 }),
@@ -505,4 +555,40 @@ export function designFromRefs(refs: FrameRefs, mode: DesignMode = "propose"): D
 /** True when a caller asks for a trace of real crowns that this level cannot draw. */
 export function traceNeedsDetection(mode: DesignMode): boolean {
   return mode === "trace";
+}
+
+/** Ray casting: is a point inside a polygon? Closed polygons only, either winding. */
+export function insidePolygon(p: Pt, poly: readonly Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y || 1e-12) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * How the six crowns sit against the mouth aperture. Nothing is drawn outside the aperture: a line on a lip reads as a
+ * line on a tooth and the dentist can no longer tell what is proposed from what is real. Where a crown continues behind the
+ * lip it is clipped and the overlay says the crown is not fully visible rather than pretending it is.
+ *
+ * `clipped` are the slots with part of their outline inside the aperture and part outside: those are drawn short and the
+ * overlay names them. `outside` are the slots with nothing inside at all, which is a different fault - the anchors put the
+ * tooth where the mouth is not - and is reported rather than drawn. An aperture of fewer than three points is no aperture
+ * and reports nothing.
+ */
+export function apertureSplit(
+  teeth: readonly DesignedTooth[],
+  aperture: readonly Pt[],
+): { clipped: number[]; outside: number[] } {
+  const clipped: number[] = [];
+  const outside: number[] = [];
+  if (aperture.length < 3) return { clipped, outside };
+  for (const t of teeth) {
+    const inCount = t.outline.filter((q) => insidePolygon(q, aperture)).length;
+    if (inCount === 0) outside.push(t.slot);
+    else if (inCount < t.outline.length) clipped.push(t.slot);
+  }
+  return { clipped, outside };
 }
