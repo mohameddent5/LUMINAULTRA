@@ -149,5 +149,24 @@ for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
 }
 console.log(`  ${ratioLeaks === 0 ? "no row prints a ratio with a withheld height, so the branch's case cannot arise" : `${ratioLeaks} leaks`}`);
 
+console.log("\nTHE SHORT WORDS: the renderer's old cause word is fed in deliberately, to show the cell does not carry it");
+for (const state of ["withheld", "not_measured"] as const) {
+  const cells = toothRowCells({
+    fdi: 13,
+    label: "13 canine",
+    width: widthFromOutline(poly("13"), neighbour("13", "left"), neighbour("13", "right"), 13),
+    height: { state, px: null, note: "gum margin read on the wrong structure", sentence: null },
+    presence: { state: "present", sentence: null },
+    mmPerPx: 0.1,
+    calibrated: true,
+  });
+  console.log(`  height ${state}: "${cells.note}"`);
+  // The withheld case must name only what is known. The cause word the renderer used to return is fed in above and must
+  // not survive into the cell, because it contradicts the long reason in the same cell.
+  if (state === "withheld" && /wrong structure|neck/i.test(cells.note)) fail(`the withheld Note carries a cause the app disclaims: "${cells.note}"`);
+  if (state === "withheld" && !/out of proportion/.test(cells.note)) fail(`the withheld Note does not say out of proportion: "${cells.note}"`);
+  if (state === "not_measured" && !/not placed at the neck/.test(cells.note)) fail(`the not-measured Note does not say not placed at the neck: "${cells.note}"`);
+}
+
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nrow status gate passes");
 process.exit(failures ? 1 : 0);

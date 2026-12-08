@@ -4,6 +4,58 @@ import { compareHomologousPairs } from "./refusedPairs";
 import type { ResolvedValues } from "./resolvedValues";
 import type { AutoDesign } from "./autoDesign";
 
+/**
+ * The withheld crown heights, built from the same rows the table reads, grouped by reason and naming the teeth: a count
+ * tells a dentist nothing about which teeth, and d.lenSkipped carries no reasons at all. Each traced row sets one flag
+ * where the decision was made (autoDesign.ts): heightNotPlaced when no margin was placed at that neck, heightNoGumLine
+ * when a margin was placed but the gum line was found on too few teeth to be trusted, heightWithheld when the margin was
+ * placed and the height it gives is out of proportion to the same crown's width. A row carries at most one.
+ */
+const toothList = (fdis: number[], traced: AutoDesign["traced"]) => {
+  const names = fdis.map((f) => `${f} ${(traced.find((t) => t.fdi === f)?.name ?? "tooth").toLowerCase()}`);
+  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+};
+
+export function withheldItems(d: AutoDesign | null): string[] {
+  if (!d) return [];
+  const pick = (k: "heightNotPlaced" | "heightNoGumLine" | "heightWithheld") => d.traced.filter((t) => (k === "heightWithheld" ? !!t.heightWithheld : !!t[k])).map((t) => t.fdi);
+  const out: string[] = [];
+  const np = pick("heightNotPlaced"), ng = pick("heightNoGumLine"), op = pick("heightWithheld");
+  if (np.length) out.push(`crown height on ${toothList(np, d.traced)} (gum margin not placed at the neck)`);
+  if (ng.length) out.push(`crown height on ${toothList(ng, d.traced)} (gum line not found on enough teeth)`);
+  if (op.length) out.push(`crown height on ${toothList(op, d.traced)} (out of proportion to its own width)`);
+  // d.lenSkipped counts every withheld height. If the rows account for fewer than that, the page says so rather than dropping
+  // teeth: a row whose reason was never recorded is still a tooth the dentist is not being shown.
+  const grouped = np.length + ng.length + op.length;
+  if (d.lenSkipped > grouped) out.push(`crown height on ${d.lenSkipped - grouped} further tooth${d.lenSkipped - grouped > 1 ? "s" : ""} (reason not recorded on the row)`);
+  return out;
+}
+
+/** One explanatory sentence per reason in withheldItems, printed where the goal line sits. Same order, same teeth. */
+export function withheldSentences(d: AutoDesign | null): string[] {
+  if (!d) return [];
+  const pick = (k: "heightNotPlaced" | "heightNoGumLine" | "heightWithheld") => d.traced.filter((t) => (k === "heightWithheld" ? !!t.heightWithheld : !!t[k])).map((t) => t.fdi);
+  const out: string[] = [];
+  const np = pick("heightNotPlaced"), ng = pick("heightNoGumLine"), op = pick("heightWithheld");
+  if (np.length)
+    out.push(
+      `The gum margin was not placed at the neck on ${toothList(np, d.traced)}, so no crown height is printed for ${np.length > 1 ? "them" : "it"}. ` +
+        (d.gumShown ? "" : "The upper lip covers the gum line in this photograph. ") +
+        `${np.length > 1 ? "Their widths stand" : "Its width stands"}, and so does every other tooth's numbers. Retake the photograph with the lip clear of the gum, or place the margin by hand along each neck.`,
+    );
+  if (ng.length)
+    out.push(
+      `On ${toothList(ng, d.traced)} the margin was placed, but the gum line as a whole was found on too few teeth to be trusted, so no crown height is printed there. ` +
+        `Their widths stand. Place the margin by hand on the teeth whose neck is visible, or retake the photograph.`,
+    );
+  if (op.length)
+    out.push(
+      `On ${toothList(op, d.traced)} the margin was found, but the height it gives is out of proportion to the width of the same crown, so one of the two edges bounding that crown was read on the wrong structure. ` +
+        `${op.length > 1 ? "Their widths stand" : "Its width stands"}. Check the neck and the biting edge of ${toothList(op, d.traced)}, and place whichever is wrong by hand.`,
+    );
+  return out;
+}
+
 export interface DentistReportInput {
   before: HTMLCanvasElement; design: HTMLCanvasElement;
   rows: Finding[]; goals: Record<string, string>; sources: Record<string, [string, string]>;
@@ -199,7 +251,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   x.font = "22px sans-serif"; x.fillStyle = INK;
   const items: string[] = [];
   for (const r of bad) items.push(`${r.label}${r.unreliable ? " (not reliable)" : " (not measured)"}`);
-  if (d && d.lenSkipped) items.push(`crown length on ${d.lenSkipped} tooth${d.lenSkipped > 1 ? "s" : ""} (gum margin not found)`);
+  for (const t of withheldItems(d)) items.push(t);
   if (d && !d.gumShown) items.push("gum line (not visible on enough teeth)");
   for (const f of i.flags) items.push(f);
   // Two blanket sentences stood here, and the worse one printed on the clean branch: "Everything the tool attempts was
@@ -213,6 +265,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       : "No check on this page was refused: every row in the table above was measured on this photo. " + goalLine,
     M, y, W - 2 * M, 30,
   );
+  for (const s2 of withheldSentences(d)) y = wrap(x, s2, M, y, W - 2 * M, 30);
   y += 20;
 
   head("Capture and consistency");

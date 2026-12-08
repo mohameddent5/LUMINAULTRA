@@ -58,7 +58,11 @@ export interface AutoDesign {
   traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null; axisDeg: number | null; axisSpreadDeg?: number; axisHow?: string;
     /** set when a crown height WAS measured and then withheld, with the reason in a dentist's terms: a rejected
      * margin is not a margin that was never found, and the two send the dentist to different places */
-    heightWithheld?: string | null }[];
+    heightWithheld?: string | null;
+    /** true when no gum margin was placed at this tooth's neck, so no crown height exists for it */
+    heightNotPlaced?: boolean;
+    /** true when a margin was placed but the gum line as a whole was found on too few teeth to be trusted, so the height is not used */
+    heightNoGumLine?: boolean }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
   bbox: { x0: number; y0: number; x1: number; y1: number };
   /** which ends of the row lack visible detail (labelled in the drawing; no tooth is added) */
@@ -534,11 +538,14 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
             nLenSkipped++;
           }
           else if (Math.abs(hi - hm) >= tolMm) lenCorr.push({ fdi, text: calibMm ? `${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)` : `${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi / mmPerPx - hm / mmPerPx).toFixed(0)} px (traced crown ${(hm / mmPerPx).toFixed(0)} px from the gum step, ideal ${(hi / mmPerPx).toFixed(0)} px)` });
-        }
+        } else tr.heightNotPlaced = true;
       }
     }
   }
-  if (nGumFound >= 4) for (const c of lenCorr) { corrections.push(c.text); correctionsFdi.push(c.fdi); } else nLenSkipped += lenCorr.length;
+  if (nGumFound >= 4) for (const c of lenCorr) { corrections.push(c.text); correctionsFdi.push(c.fdi); } else {
+    nLenSkipped += lenCorr.length;
+    for (const c of lenCorr) { const tr = traced.find((q) => q.fdi === c.fdi); if (tr) tr.heightNoGumLine = true; }
+  }
   {
     // Never draw teeth that were not found: with fewer than 4 detected teeth, or none detected on one side, the other side and the midline would be invented.
     const fitR = teeth.filter((t) => t.source === "fit" && t.side === "R").length, fitL = teeth.filter((t) => t.source === "fit" && t.side === "L").length;

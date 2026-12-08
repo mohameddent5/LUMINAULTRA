@@ -224,7 +224,17 @@ export function toothRowCells(input: RowInput): RowCells {
   const notes: string[] = [];
   const wNote = widthCellNote(width);
   if (wNote) notes.push(wNote);
-  if (height.state !== "ok") notes.push(`height withheld: ${height.note ?? "the gum margin was not placed"}`);
+  // The withheld case carries no cause word until the renderer returns one that states the proportion reason: the short
+  // word it returns today says the gum was read on the wrong structure, while the long sentence in the same cell says the
+  // margin was found and the app does not claim which edge moved. A skimmed short word wins over a long sentence, so the
+  // cell points at the reason instead of asserting one. The not_measured case states the one cause the app does know: no
+  // margin was placed at the neck.
+  // The two short words differ only in what is known. "out of proportion" says the height and the width of the same crown
+  // disagree and claims nothing about which edge moved, so it cannot contradict the long reason beside it; deliberately
+  // not "out of proportion to the width", because on a tooth whose own width is withheld that compares against a refused
+  // number. "not placed" is the one cause the app does know at that tooth.
+  if (height.state === "withheld") notes.push("height withheld: out of proportion");
+  else if (height.state === "not_measured") notes.push("height withheld: gum margin not placed at the neck");
 
   const scope: RowScope = width.widthPx == null || height.state !== "ok" ? "in_part" : "measured";
   return {
