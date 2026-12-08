@@ -96,6 +96,33 @@ console.log(`  exact ${pExact}/${pScored} scored, refused ${pRefused.length}`);
 if (pRefused.length) console.log(`  refused at the gate: ${pRefused.join(", ")}`);
 if (pExact !== 12 || pScored !== 15) fail(`published points: expected 12/15 exact with 6 refused, got ${pExact}/${pScored} with ${pRefused.length} refused`);
 
+console.log("\nDENOMINATOR ROWS, per tooth, so every share and every height can be recomputed from the rows");
+console.log("margin is the port's median row over the columns it accepts. trace median is the median over every");
+console.log("traced column, printed beside it so a coverage-biased subset is visible instead of implied.");
+console.log("height is mask bottom minus the port's margin: it is the SHARE-OF-MASK denominator and NOT a crown");
+console.log("height, because its bottom end is still the mask, which is wrong on every tooth on this frame.");
+console.log("fdi  traced  accepted  trace median  port median   d  mask top  mask bot  height  note");
+for (const fdi of Object.keys(trace).sort((a, b) => Number(b) - Number(a))) {
+  const t = trace[fdi];
+  const all = Object.values(t.curve).sort((a, b) => a - b);
+  const traceMed = all.length ? all[Math.floor(all.length / 2)] : NaN;
+  const accepted: number[] = [];
+  for (const xs of Object.keys(t.curve)) {
+    const r = gumMargin(px, meta.w, meta.h, Number(xs), t.top, t.bot);
+    if (r.ok) accepted.push(r.row);
+  }
+  const acc = accepted.sort((a, b) => a - b);
+  const portMed = acc.length ? acc[Math.floor(acc.length / 2)] : NaN;
+  const d = Number.isNaN(portMed) || Number.isNaN(traceMed) ? null : portMed - traceMed;
+  const height = Number.isNaN(portMed) ? null : t.bot - portMed;
+  const note =
+    d === null ? "margin refused" : Math.abs(d) > 4 ? `accepted subset is biased: ${accepted.length} of ${all.length} columns` : "";
+  const pad = (v: string | number, n: number) => String(v).padStart(n);
+  console.log(
+    `${pad(fdi, 3)} ${pad(all.length, 7)} ${pad(`${accepted.length}/${all.length}`, 9)} ${pad(traceMed, 13)} ${pad(Number.isNaN(portMed) ? "-" : portMed, 12)} ${pad(d ?? "-", 3)} ${pad(t.top, 9)} ${pad(t.bot, 9)} ${pad(height ?? "-", 7)}  ${note}`
+  );
+}
+
 const fc = frameColourCheck(px, meta.w, meta.h, Object.values(trace));
 console.log(`\nFRAME CHECK  R-G median ${fc?.median} 5th ${fc?.lo} 95th ${fc?.hi} threshold 72 -> ${fc?.inside ? "INSIDE, frame accepted" : "OUTSIDE, frame REFUSED"}`);
 

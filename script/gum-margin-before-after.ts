@@ -28,7 +28,14 @@ const trace = JSON.parse(readFileSync("script/data/gum-margin-trace.json", "utf8
   { X0: number; X1: number; top: number; bot: number; curve: Record<string, number> }
 >;
 
-/** crown-dimensions-9537d200.txt: width median, the renderer's incisal line row, and its grade. */
+/**
+ * crown-dimensions-9537d200.txt: width median, the incisal row, and its grade.
+ *
+ * 23's row is 355, not the 323 this table carried before. 323 was the older table's clip-check line, and a
+ * pixel read superseded it: the crown's edge sits at 351 on the flanks and 363 at the cusp tip, and the
+ * renderer's per-column trace gives a median of 355 over the 67 of 145 columns that clear the fall
+ * threshold. The earlier run of this script reported 23's ratio against 323 and is superseded by this one.
+ */
 const PUBLISHED: Record<string, { width: number; line: number | null; grade: string }> = {
   "11": { width: 224, line: 417, grade: "solid" },
   "21": { width: 222, line: 405, grade: "solid" },
@@ -36,7 +43,7 @@ const PUBLISHED: Record<string, { width: number; line: number | null; grade: str
   "13": { width: 127, line: 384, grade: "provisional" },
   "14": { width: 74, line: 347, grade: "provisional" },
   "22": { width: 109, line: null, grade: "refused" },
-  "23": { width: 165, line: 323, grade: "provisional" },
+  "23": { width: 165, line: 355, grade: "provisional" },
 };
 const IDEAL: [number, number] = [0.75, 0.85];
 
