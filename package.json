@@ -102,7 +102,8 @@
     "test:toothwidth": "tsx script/test-tooth-width.ts",
     "test:toothslots": "tsx script/test-tooth-slots.ts",
     "test:namegate": "tsx script/test-identity-name-gate.ts",
-    "//": "Gate inventory and every test file's status: docs/gates.md. A gate outside the chain has its reason written there and at the top of the file."
+    "//": "Gate inventory and every test file's status: docs/gates.md. A gate outside the chain has its reason written there and at the top of the file.",
+    "test:exportgeom": "tsx script/test-export-geometry.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

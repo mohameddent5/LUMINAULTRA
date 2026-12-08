@@ -4,6 +4,7 @@ import { screen, measureLines, restDisplay } from "../client/src/lib/screening";
 import { autoDesign } from "../client/src/lib/autoDesign";
 import { consensus } from "../client/src/lib/consensus";
 import { designSvg } from "../client/src/lib/designExport";
+import { crownOf } from "../client/src/lib/panelRender";
 let failed = 0;
 const check = (n: string, ok: boolean) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}`); if (!ok) failed++; };
 const tooth = (cx: number, bottom: number, w = 40, h = 52): any => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
@@ -104,19 +105,22 @@ void row;
   check("design: left and right widths are identical (symmetric by construction)", ["Central", "Lateral", "Canine"].every((n) => Math.abs(wid(n)[0] - wid(n)[1]) < 1e-6));
   check("design: central height gives W/H 0.78", Math.abs(d.teeth.find((t) => t.name === "Central R")!.wh - 0.78) < 0.01);
   check("design: centrals and canines share the zenith level, laterals are lower on the screen (more incisal)", (() => { const z = (n: string) => d.teeth.find((t) => t.name === n)!.zenith.y; return Math.abs(z("Central R") - z("Canine R")) < 1 && z("Lateral R") > z("Central R"); })());
-  const svg = designSvg(d, d.mmPerPx, d.scaleTag);
+  // The export reads the crowns the panel draws, not the design's raw polygon: build them the way the renderer does.
+  const crownsOf = (dd: typeof d) => dd.teeth.map((t) => crownOf(t.fdi, (t as unknown as { real?: { x: number; y: number }[] }).real ?? t.poly, 6, false, false, 0, null, false, 0, "verified")).filter((c): c is NonNullable<typeof c> => !!c);
+  const crowns = crownsOf(d);
+  const svg = designSvg(crowns, d.mmPerPx, d.scaleTag);
   // designSvg has never drawn a gum path: its output is the crowns, the incisal plane, the midline, the scale bar and the band.
   // Asserted as an absence, which is a statement this surface can actually make. If a gum line is ever added to the SVG it must
   // use the canvas's real-margin rule (designDraw.ts:79), not a second copy of it, or the two surfaces drift apart.
-  check("svg export draws every crown and no gum line", (svg.match(/<path/g) || []).length === d.teeth.length && !/gum/i.test(svg));
+  check("svg export draws every crown and no gum line", (svg.match(/<path/g) || []).length === crowns.length && !/gum/i.test(svg));
   const band = { width: 720, rows: ["Measured on this photo."], size: 12, lineHeight: 16, pad: 10, tag: "provisional", tagSize: 12, fill: "#ffffff", ink: "#1f2937", tagFill: "#b45309", height: 60, wrap: (t: string) => [t] };
   const barEnd = (x: string) => { const m = x.match(/<line x1="20" y1="[\d.]+" x2="([\d.]+)" y2="[\d.]+" stroke="#111" stroke-width="2"\/>/); return m ? Number(m[1]) - 20 : NaN; };
   // Length and label together: either alone would have missed a bar described as 100 px while drawn at 47.
-  const svgAssumed = designSvg(d, d.mmPerPx, d.scaleTag, undefined, band as never);
+  const svgAssumed = designSvg(crowns, d.mmPerPx, d.scaleTag, band as never);
   check("the scale bar is 10 mm long and its sentence names the assumed scale", Math.abs(barEnd(svgAssumed) - 10 / d.mmPerPx) < 0.1 && /Bar: 10 mm \(assumed scale\)/.test(svgAssumed));
-  const svgCalib = designSvg({ ...d, scaleTag: "calibrated" }, d.mmPerPx, "caliper", undefined, band as never);
+  const svgCalib = designSvg(crowns, d.mmPerPx, "caliper", band as never);
   check("a calibrated export says calibrated, not assumed", /Bar: 10 mm \(caliper scale\)/.test(svgCalib));
-  const svgPx = designSvg(d, null, d.scaleTag, undefined, band as never);
+  const svgPx = designSvg(crowns, null, d.scaleTag, band as never);
   check("with no millimetre scale at all the bar is 100 px and the words say 100 px", Math.abs(barEnd(svgPx) - 100) < 0.6 && /Bar: 100 px, no millimetre scale/.test(svgPx));
 }
 {

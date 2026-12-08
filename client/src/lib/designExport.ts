@@ -1,4 +1,4 @@
-import type { AutoDesign } from "./autoDesign";
+import type { Crown } from "./panelRender";
 import type { P2 } from "./screening";
 
 /** Closed Catmull-Rom spline through the polygon points, as cubic Bezier segments. Same curve for the canvas and the SVG. */
@@ -55,15 +55,27 @@ export type ExportBand = {
   wrap: (text: string, maxPx: number) => string[];
 };
 
-export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: string, withheld?: Set<number>, band?: ExportBand): string {
-  // A tooth whose outline the width check refused is not drawn here and carries no values in its title: this export is a
-  // fourth surface, and an SVG title is still a number a dentist can read.
-  const hidden = withheld ?? new Set<number>();
+/**
+ * The outline SVG: the crowns the panel actually draws, in the panel's own geometry.
+ *
+ * It reads the crowns the renderer placed (Crown.ring) and never a design tooth's raw .poly. The raw polygon is the ideal
+ * form, so an export that strokes it puts a crown into a file that the panel never showed - 12 came out 1.31 times the traced
+ * width and 1.66 times its height on the clinical sample. A withheld design produces no file at all: with no drawable crown
+ * the function returns the empty string, and the caller writes nothing. That check is here, in the function, so no caller can
+ * turn a refusal into a partial document by forgetting a flag.
+ */
+export function designSvg(
+  crowns: Crown[],
+  mmPerPx?: number | null,
+  scaleTag?: string,
+  band?: ExportBand,
+  axes?: { plane?: [P2, P2] | null; midline?: [P2, P2] | null },
+): string {
+  const drawn = crowns.filter((c) => !c.refused && c.ring.length >= 3);
+  if (!drawn.length) return "";
   const pad = 20;
-  // Cropped to the crowns that are drawn: a refused crown's outline is not drawn and so does not widen the file.
-  const drawnTeeth = d.teeth.filter((t) => !hidden.has(t.fdi));
-  const dp = drawnTeeth.flatMap((t) => t.poly);
-  const b = dp.length ? { x0: Math.min(...dp.map((p) => p.x)), y0: Math.min(...dp.map((p) => p.y)), x1: Math.max(...dp.map((p) => p.x)), y1: Math.max(...dp.map((p) => p.y)) } : d.bbox;
+  const dp = drawn.flatMap((c) => c.ring);
+  const b = { x0: Math.min(...dp.map((p) => p.x)), y0: Math.min(...dp.map((p) => p.y)), x1: Math.max(...dp.map((p) => p.x)), y1: Math.max(...dp.map((p) => p.y)) };
   // Wide enough that the sentence stays readable in rows, narrow enough that there is nothing to crop away: cropping is what
   // would remove the band.
   const MIN_W = 720;
@@ -73,10 +85,12 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   const ox = b.x0 - pad, oy = b.y0 - pad;
   const tr = (p: P2): P2 => ({ x: p.x - ox, y: p.y - oy });
   const line = (a: P2, c: P2, col: string, dash = "") => { const p = tr(a), q = tr(c); return `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}" stroke="${col}" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`; };
-  const calib = d.scaleTag === "calibrated";
-  const sz = (v: number) => (calib ? v.toFixed(1) : `${Math.round(v / d.mmPerPx)}`);
-  const unit = calib ? "mm (caliper calibrated)" : "px (no millimetre scale: not caliper calibrated)";
-  const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}${t.heightFrom.startsWith("visible") ? ", height is the visible part only (the lip covers the neck), not a full crown height" : ""}, ${t.extra ? "drawn from this frame's own traced outline, not from the ideal ratios" : t.heightFrom.startsWith("visible") ? "ideal width" : "ideal proposal"}</title></path>`).join("");
+  const calib = scaleTag === "calibrated";
+  const hasMm = !!(mmPerPx && mmPerPx > 0);
+  // The numbers in a title are read by a dentist, so each one is the crown the panel drew, in the unit the frame supports.
+  const sz = (v: number) => (hasMm ? (calib ? (v / (mmPerPx as number)).toFixed(1) : `${Math.round(v / (mmPerPx as number))}`) : `${Math.round(v)}`);
+  const unit = hasMm ? (calib ? "mm (caliper calibrated)" : "mm (assumed scale, not caliper calibrated)") : "px (no millimetre scale)";
+  const teeth = drawn.map((c) => `<path d="${smoothPathD(c.ring.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>#${c.fdi}: ${sz(c.width)} x ${sz(c.height)} ${unit}, ${c.proposed ? "proposed form fitted to the traced outline" : "drawn from this frame's own traced outline"}</title></path>`).join("");
   // The bar and its sentence are computed together, so the words cannot describe a length the drawing does not have. A 10 mm bar
   // is drawn whenever a millimetre scale exists, assumed or calibrated, because a bar in px is something a dentist cannot judge
   // anything against; the sentence names the scale so the assumption travels with the number.
@@ -92,7 +106,6 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
     "Estimated outline from ratios, not a simulated result. Dentist must verify.",
         "The long sloping line is the incisal plane and the near-vertical line is the midline.",
     barWords,
-    ...(hidden.size ? [`Not drawn, outline not verified: ${Array.from(hidden).sort((a, c) => a - c).join(", ")}.`] : []),
   ] : [];
   const wrapW = W - 2 * (band ? band.pad : 0);
   const allRows = band ? [...band.wrap(band.rows.join(" "), wrapW), ...extra.flatMap((e) => band.wrap(e, wrapW))] : [];
@@ -110,5 +123,5 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
         ? `<text x="${(W - band.pad).toFixed(1)}" y="${(H + band.pad + allRows.length * band.lineHeight + band.tagSize).toFixed(1)}" text-anchor="end" font-size="${band.tagSize}" font-family="sans-serif" fill="${band.tagFill}">${band.tag}</text>`
         : "")
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${bar}${bandSvg}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}${axes?.plane ? line(axes.plane[0], axes.plane[1], "#0284c7") : ""}${axes?.midline ? line(axes.midline[0], axes.midline[1], "#d97706") : ""}${bar}${bandSvg}</svg>`;
 }

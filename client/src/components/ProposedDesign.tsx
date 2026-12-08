@@ -12,7 +12,7 @@ import { withheldBrowserNote } from "@/lib/dentistReport";
 import { marginVerdict } from "@/lib/captureMargin";
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
-import { renderPanel, panelLayout, DEFAULT_STYLE, type ToothContour } from "@/lib/panelRender";
+import { renderPanel, panelLayout, DEFAULT_STYLE, type ToothContour, type Crown } from "@/lib/panelRender";
 import { enamelTopOf } from "@/lib/enamelTop";
 import { toPhotoSpace, type PanelSpace } from "@/lib/panelSpace";
 
@@ -23,6 +23,10 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const own = useMemo(() => autoDesign(input, src, calMm, ratioSet, fit), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet, fit]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = shared ? shared.design : own;
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
+  // The crowns the renderer placed, kept so the outline export draws the same crowns the panel drew. Not a second derivation:
+  // the renderer hands them back through onCrowns in the same call that paints them.
+  const drawnCrowns = useRef<Crown[]>([]);
+  const [crownsDrawn, setCrownsDrawn] = useState(0);
   const [showPhoto, setShowPhoto] = useState(false);
   const [showReal, setShowReal] = useState(false);
   const [markers, setMarkers] = useState(false);
@@ -547,7 +551,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     full.width = fullLay ? fullLay.width : src.width;
     full.height = fullLay ? fullLay.height : src.height;
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
-    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height) });
+    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => !c.refused && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); } });
     else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
     // A machine-readable signal that this panel has finished drawing, so an automated check waits for the render rather than for a
@@ -638,13 +642,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           {flags.map((f) => <li key={f}>Flag: {f}</li>)}
         </ul>
       </details>
-      <div className="flex gap-2">
+      {crownsDrawn > 0 && <div className="flex gap-2">
         <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-png" onClick={() => { const c = b.current; if (!c) return; const l = document.createElement("a"); l.download = "dsd-proposed.png"; l.href = c.toDataURL("image/png"); l.click(); }}>Save image</button>
         <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => {
           // The saved outline carries the panel's own sentence, laid out by the panel itself at the size it will be read at.
           // Sizing this export from the design's bbox alone left the honesty sentence out of the file, which is the caption
           // defect one file later.
-          let band: Parameters<typeof designSvg>[4];
+          let band: Parameters<typeof designSvg>[3];
           try {
             const cv = document.createElement("canvas").getContext("2d")!;
             const cardEl2 = (b.current?.closest("section") as HTMLElement | null) ?? null;
@@ -666,9 +670,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
             });
             band = { width: lay.width, rows: lay.rows, size: lay.captionSize, lineHeight: lay.lineHeight, pad: lay.pad, tag: lay.tag ?? "provisional", tagSize: lay.tagSize, fill: surf ?? "#ffffff", ink: "#1f2937", tagFill: "#b45309", height: lay.bandHeight, wrap: (text, maxPx) => { cv.font = `${lay.captionSize}px sans-serif`; const out: string[] = []; let cur = ""; for (const w of text.split(/\s+/)) { const nx = cur ? `${cur} ${w}` : w; if (cur && cv.measureText(nx).width > maxPx) { out.push(cur); cur = w; } else cur = nx; } if (cur) out.push(cur); return out; } };
           } catch { band = undefined; }
-          const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.mmPerPx, d.scaleTag, refusedFdi, band)], { type: "image/svg+xml" })); l.click();
+          // The export draws the crowns the panel drew, and nothing at all when the design is withheld: designSvg returns the
+          // empty string for an empty crown list, and an empty string is never written as a file.
+          const svg = designSvg(drawnCrowns.current, d.mmPerPx, d.scaleTag, band, { plane: d.plane, midline: d.midline });
+          if (!svg) return;
+          const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })); l.click();
         }}>Save outline (SVG)</button>
-      </div>
+      </div>}
     </section>
   );
 }
