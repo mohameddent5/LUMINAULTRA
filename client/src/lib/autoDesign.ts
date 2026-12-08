@@ -903,22 +903,26 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // is not the whole frame's accounting and must not be read as one.
   // "0 lower excluded" is not evidence that the row filter works: on a frame whose boxes are all upper row it prints 0
   // because it had nothing to exclude. A two-row frame, or a fixture with lower incisalDown boxes, is what tests that branch.
-  // The per-box tally is bookkeeping and adds up by construction. What can fail are the three cross-checks below: named
-  // against the traced rows the design carries, dropped against its unresolved refusals, and teeth drawn against the drawn
-  // fates recorded for them, which catches a path that draws a tooth without recording what it drew from.
+  // The per-box tally is bookkeeping and adds up by construction. The only things printed as FAILURE here are the two states
+  // the code does not expect: a box arriving with no recorded fate, and a fate string no bucket recognises. Neither is
+  // reachable today, and neither is allowed to be silent - a box that vanishes without a stated reason is the defect this
+  // whole line exists to catch, so if the pre-pass ever changes it must shout rather than drop the box.
   {
     const ord = new Map<unknown, number>();
     up.forEach((t, i) => ord.set(t, i + 1));
     const bucket = (f: string) => (f.startsWith("named") ? "named" : f.startsWith("dropped") ? "dropped" : f.startsWith("extra") ? "extra" : f.startsWith("no slot") ? "noSlot" : f.startsWith("lower") ? "lower" : "bad");
-    const cnt: Record<string, number> = { named: 0, dropped: 0, extra: 0, noSlot: 0, lower: 0, bad: 0 };
-    const rows: string[] = [];
+    const cnt: Record<string, number> = { named: 0, dropped: 0, extra: 0, noSlot: 0, lower: 0 };
+    const rows: string[] = [], fails: string[] = [];
     for (const t of inp.teeth) {
       const head = `#${ord.get(t) ?? "-"} x${Math.round(x0 + t.bx)}-${Math.round(x0 + t.bx + t.bw)} y${Math.round(y0 + t.by)}-${Math.round(y0 + t.by + t.bh)}`;
-      // No "no recorded fate" case: every box in inp.teeth is recorded before the ladder runs, the lower row at the filter and
-      // everything else at the candidate set, so absence is not a state this code has.
+      // Every box in inp.teeth is recorded before the ladder runs (the lower row at the filter, everything else at the
+      // candidate set), so neither branch below is reachable. They shout rather than drop the box, because a box that
+      // vanishes without a stated reason is the defect this line exists to catch.
       const f = fateOf.get(t);
-      if (!f) continue;
-      cnt[bucket(f.fate)]++;
+      if (!f) { fails.push(`${head} arrived with no recorded fate`); continue; }
+      const b = bucket(f.fate);
+      if (b === "bad") { fails.push(`${head} carries a fate no bucket recognises: "${f.fate}"`); continue; }
+      cnt[b]++;
       rows.push(`${head} ${f.fate}${f.also ? ` (also recorded: ${f.also})` : ""}`);
     }
     // Invariants, not checks: named is written in the same iteration as the traced row, dropped in the same iteration as the
@@ -926,7 +930,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     // let a reader see the counts agree, not because they can fail.
     const inv = `invariants: named ${cnt.named} = traced ${traced.length}, dropped ${cnt.dropped} = unresolved ${unresolved.length}`;
     fateCall++;
-    perfLog(`box fate [call ${fateCall}]: ${inp.teeth.length} in (${up.length} upper measured, ${inp.teeth.length - up.length} lower excluded), ${cnt.named} named, ${cnt.dropped} dropped, ${cnt.extra} extra, ${cnt.noSlot} no slot, ${cnt.lower} lower row: ${inv}; ${rows.join(" | ")}`);
+    perfLog(`box fate [call ${fateCall}]: ${inp.teeth.length} in (${up.length} upper measured, ${inp.teeth.length - up.length} lower excluded), ${cnt.named} named, ${cnt.dropped} dropped, ${cnt.extra} extra, ${cnt.noSlot} no slot, ${cnt.lower} lower row: ${inv}${fails.length ? `, ${fails.length} FAILURE` : ""}; ${rows.concat(fails.map((f) => `FAILURE: ${f}`)).join(" | ")}`);
   }
   return {
     extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",
