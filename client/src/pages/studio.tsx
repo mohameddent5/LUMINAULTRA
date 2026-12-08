@@ -1823,8 +1823,6 @@ export default function Studio() {
 
   /* outputs */
   const composite = (): HTMLCanvasElement | null => {
-    // A refused placement draws no design anywhere, so the Share card cannot composite one from a canvas that refused it.
-    if (designExport.refused) return null;
     const o0 = originalRef.current;
     const a0 = designExport.canvas || afterRef.current;
     const { o, a } = o0 && a0 ? cropBoth(o0, a0) : { o: o0 as HTMLCanvasElement, a: a0 as HTMLCanvasElement };

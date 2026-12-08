@@ -6,7 +6,7 @@ import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDra
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { edgeField, support, supportSides, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
-import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine } from "@/lib/withholdText";
+import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
@@ -94,6 +94,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   }, [d, src]);
   // The same refusal reaches the export state, so the Share card and the report cannot draw what this panel refused.
   useEffect(() => { designExport.refused = gate ? { fdi: gate.fdi, width: gate.width, sentence: gateSentence } : null; return () => { designExport.refused = null; }; }, [gateSentence]);
+  const placementLine = refusedList.length ? placementRefusedListLine(refusedList, Math.max(6, d?.teeth.length ?? 0)) : "";
   const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);
   // A correction tells a dentist what to do to enamel, so a refused tooth gets no row at all: no number, no direction, no
   // amount, and a line saying the measurement was refused.
@@ -146,19 +147,16 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   if (d.count?.disagree) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{d.count.reason}</p></section>;
   // Nothing is drawn on a refused placement: no canvas, no export button, no corrections list. The sentence names the tooth
   // that holds the design up and the action that fixes it, and it reads as a refusal rather than a test notice.
-  if (gate) return (
-    <section className={`${card} space-y-2`} data-testid="proposed-design">
-      <h3 className="text-xl font-semibold">Design</h3>
-      <p role="alert" className="text-sm text-amber-200" data-testid="design-refused">{gateSentence}</p>
-      {/* The capture gate, separately from the placement refusal: two different causes, two different actions for the dentist. */}
-      {d && !d.gumShown && <p className="text-sm text-amber-200" data-testid="cervical-not-visible">{cervicalNotVisibleLine()}</p>}
-    </section>
-  );
+
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
     <section className="space-y-2 pt-1" data-testid="proposed-design">
       {/* heading and the More toggle share one row: on a phone a separate row for a two-word control pushed the design
           canvas further down the page than the heading did */}
+      {placementLine && <p role="alert" className="text-sm text-amber-200" data-testid="design-refused">{placementLine}</p>}
+      {/* The capture refusal is its own line: a different cause with a different action for the dentist, never merged with the
+          placement one. */}
+      {d && !d.gumShown && <p className="text-sm text-amber-200" data-testid="cervical-not-visible">{cervicalNotVisibleLine()}</p>}
       <div className="flex items-baseline justify-between gap-2"><h3 className="text-xl font-semibold">Design outline</h3>
         <div className="flex items-baseline gap-3">
           <span className={`text-xs ${muted}`}>proposal, not a result</span>

@@ -191,6 +191,20 @@ export function cervicalNotVisibleLine(lang: UiLang = uiLang()): string {
     : "The gingival margin is not visible on this photo: the lip covers the cervical third of the front teeth. So the design on this panel is a proposal, not a measurement. Measured from the photo: each crown's width and position. Proposed from anatomy: the crown form and the height, scaled to the measured width. Not resolved at all: the gingival margin, so no crown height and no width-over-height ratio is printed for any tooth. Retake with the lip retracted clear of the gum to make the height measured.";
 }
 
+/**
+ * The placement refusal, per tooth rather than per panel. A crown whose placement failed is drawn as its own dashed trace with
+ * no form and no number; the crowns that verified still get their forms, and this line says how many failed and which. His
+ * ruling was that no design is drawn from a placement the system has not accepted - not that one failed tooth blanks the mouth.
+ */
+export function placementRefusedListLine(fdis: number[], total: number, lang: UiLang = uiLang()): string {
+  const list = fdis.join(lang === "ar" ? "، " : ", ");
+  const n = fdis.length;
+  if (lang === "ar") {
+    return `${n} من ${total} تيجان غير مُتحقَّق منها: السن ${list}. تُرسم هذه الأسنان كخط متقطع فقط، بلا شكل تصميم وبلا رقم. ضعها في لوحة حدود الأسنان ثم يُرسم شكلها من وضع قبله النظام.`;
+  }
+  return `${n} of ${total} crowns are unverified: tooth ${list}. Those teeth are drawn as a dashed trace only, with no design form and no number. Place them in the Tooth outlines panel and their form is drawn from a placement the system accepted.`;
+}
+
 /** The caption over the per-tooth table. */
 export function tableCaption(calibrated: boolean, lang: UiLang = uiLang()): string {
   return lang === "ar"
