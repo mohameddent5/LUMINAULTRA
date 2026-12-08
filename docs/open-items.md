@@ -3763,3 +3763,9 @@ Named, with the two numbers: on smile3 the TypeScript search selects **0** subse
 The Python reference cannot be re-run from the repo. `script/incisal-shape-select.py` execs `/tmp/seam3.py`, which is not in the repo, and it needs scipy plus the source images for new1, p333 and out1. So the fixture's expected numbers are the Python's output by the suite's own header, not by any run that can be made here. That bounds who can settle the divergence: against the definition of the selection, not against a number nobody can reproduce. The honest statement is that the TypeScript has never matched the recorded Python output, not that both were run and watched to differ.
 
 The fixture is not refreshed. Refreshing it would bake the TypeScript answer in and delete the only record of the disagreement.
+
+## Red and visible in the chain: `test:synthetic`, and the question is its ground truth
+
+`test:synthetic` fails at every commit since a6fb0a2 (12-07 06:17), and it now shows in every `npm test` summary rather than stopping the chain: "detector found 12 contacts, expected 7 (140, 314, 354, 538, 598, 746, 786, 938, 946, 1090, 1178, 1260)", "detector found 11 crowns, expected 6". At a6fb0a2 itself the counts were 6 contacts and 5 crowns, so the failure moved from under-detecting to over-detecting between that commit and now.
+
+It is not quarantined. The first question on it is not which number is right but what the synthetic fixture's ground truth is, because that fixture is an oracle from a commit in the same way shapeselect's is: the expected 7 contacts and 6 crowns were written when the suite was created (c0aaed0, 12-07 06:00, where it passed), and nothing in the repo re-derives them. Characterising it is its own task, after the five roots.
