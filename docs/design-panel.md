@@ -190,6 +190,14 @@ at all. Four drawings support a slight waist and no more, and the form still rea
 
 Not fitted, because these plates cannot carry it: the width-to-height ratio, the corner shear and the mesial asymmetry.
 
+Two things keep a fitted shape honest. The incisal edge curve's exponent used to stop at 1.2 and the canine's fit landed on
+that stop, which means the bound was shaping the drawing rather than guarding it; it now runs down to 0.9, and the canine
+fit settles at 1.1 either way, so the range is a capability and not a change to the shape. The guard is a per-type
+plausibility envelope instead: each tooth type carries the range of widest point, edge width, taper, dome and exponent it
+could plausibly have, and a shape outside that envelope is not drawn as a form at all. That crown's trace is drawn dashed
+and lighter, and the caption says the shape the fit asked for is not one that tooth can be. A wrong shape drawn with the
+panel's full confidence is worse than a shape the panel admits it could not resolve.
+
 Where the numbers come from has a resolution, and it is a few percent of the crown width rather than a pixel. His white
 line work runs from about 195 to 250 in brightness along its length, so at every threshold it breaks into dozens to
 hundreds of fragments, and the incisal arc and the gum arc he draws across the plate connect what is left into one

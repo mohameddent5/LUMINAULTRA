@@ -19,8 +19,8 @@
  * NO NUMBERS. No millimetres, no rulers, no percentages, no offsets. This panel is a drawing.
  */
 
-import type { CrownKind } from "./crownShape";
-import { refineTilt, tiltSpreadDeg, wallTiltDeg, wallTiltSpreadDeg, traceShape, crownPoly, fitCrown } from "./crownShape";
+import type { CrownKind, ShapeLimits } from "./crownShape";
+import { refineTilt, tiltSpreadDeg, wallTiltDeg, wallTiltSpreadDeg, traceShape, crownPoly, fitCrown, shapeWithinLimits } from "./crownShape";
 
 export type Pt = { x: number; y: number };
 
@@ -346,6 +346,8 @@ type Crown = {
   tiltFromMidlineDeg: number;
   /** a long axis so far from the midline that the mask, not the tooth, is what leans: no form is drawn */
   maskUnusable: boolean;
+  /** the shape the fit asked for is outside what this tooth type can be: no form is drawn, its trace is */
+  shapeImplausible: boolean;
   /** where the widest point was taken from: the traced contour, or the anatomy table */
   shapeFromTrace: boolean;
   /** the widest point actually drawn, share of the crown height above the incisal edge */
@@ -392,6 +394,8 @@ const ANATOMY: Record<
     waistAt: number;
     waistDepth: number;
     waistSpread: number;
+    /** what this tooth type can plausibly be: a shape outside this envelope is not resolved and is not drawn as a form */
+    limits: ShapeLimits;
   }
 > = {
   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
@@ -414,10 +418,14 @@ const ANATOMY: Record<
   // between them, and the form still reads 0.96 where the white plate draws 0.86.
   // Not fitted here: the width-to-height ratio, the corner shear and the mesial asymmetry, which need more drawings than
   // these three plates carry.
-  central: { widestAt: 0.52, edgeHalf: 0.88, taper: 0.35, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22, waistAt: 0.31, waistDepth: 0.04, waistSpread: 0.16 },
-  lateral: { widestAt: 0.28, edgeHalf: 0.85, taper: 0.31, dome: 0.14, ratio: 0.73, edgeExp: 2.2, shearGain: 0.14, waistAt: 0.27, waistDepth: 0.01, waistSpread: 0.16 },
-  canine: { widestAt: 0.38, edgeHalf: 0.60, taper: 0.50, dome: 0.08, ratio: 0.76, edgeExp: 1.2, shearGain: 0.55, waistAt: 0.41, waistDepth: 0.00, waistSpread: 0.16 },
-  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2, waistAt: 0.4, waistDepth: 0.06, waistSpread: 0.16 },
+  central: { widestAt: 0.52, edgeHalf: 0.88, taper: 0.35, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22, waistAt: 0.31, waistDepth: 0.04, waistSpread: 0.16,
+    limits: { widestAt: [0.30, 0.72], edgeHalf: [0.70, 0.97], taper: [0.15, 0.48], dome: [0.02, 0.22], edgeExp: [1.6, 3.0] } },
+  lateral: { widestAt: 0.28, edgeHalf: 0.85, taper: 0.31, dome: 0.14, ratio: 0.73, edgeExp: 2.2, shearGain: 0.14, waistAt: 0.27, waistDepth: 0.01, waistSpread: 0.16,
+    limits: { widestAt: [0.22, 0.72], edgeHalf: [0.62, 0.95], taper: [0.12, 0.50], dome: [0.03, 0.26], edgeExp: [1.3, 3.0] } },
+  canine: { widestAt: 0.38, edgeHalf: 0.60, taper: 0.50, dome: 0.08, ratio: 0.76, edgeExp: 1.1, shearGain: 0.55, waistAt: 0.41, waistDepth: 0.00, waistSpread: 0.16,
+    limits: { widestAt: [0.18, 0.65], edgeHalf: [0.25, 0.80], taper: [0.22, 0.65], dome: [0.02, 0.38], edgeExp: [0.85, 2.8] } },
+  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2, waistAt: 0.4, waistDepth: 0.06, waistSpread: 0.16,
+    limits: { widestAt: [0.10, 0.90], edgeHalf: [0.40, 0.99], taper: [0.02, 0.60], dome: [0.00, 0.40], edgeExp: [0.85, 3.0] } },
 };
 
 function kindOf(fdi: number): Crown["kind"] {
@@ -464,6 +472,7 @@ export function crownOf(
   let tiltMoment = 0;
   let tiltFromMidline = 0;
   let maskUnusable = false;
+  let shapeImplausible = false;
   let shapeFromTrace = false;
   let widestAtUsed = 0;
   let widestAtTable = 0;
@@ -518,19 +527,25 @@ export function crownOf(
         }
         widestSpread = shape ? shape.widestSpread : null;
         widestAtUsed = prof.widestAt;
-        // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window
-        const refined = refineTilt(base, kind as CrownKind, prof, measured);
-        // the estimate has to survive being traced again: a tilt that moves more than three degrees under a pixel or two of
-        // tracing noise is not a measurement, whatever it does to the drawing
-        tiltSpread = wallLean === null ? tiltSpreadDeg(contour) : wallTiltSpreadDeg(contour);
-        const formFit = { ...base, tiltDeg: refined.tiltDeg };
-        const poly = crownPoly(formFit, kind as CrownKind, 16, prof);
-        if (poly.length > 8) {
-          ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
-          proposed = true;
-          placedFit = formFit;
-          // the mark means UNSTABLE: a tilt whose stability cannot be measured at all is not a measurement either
-          leanUnresolved = tiltSpread === null || tiltSpread > 3;
+        // the numbers are fitted, but a fit is not a licence: a shape outside what this tooth type can be is not drawn as a
+        // form. Drawing it would state a wrong shape with the panel's full confidence, which is worse than saying the shape
+        // is unresolved and leaving the trace.
+        shapeImplausible = !shapeWithinLimits(prof, anat.limits);
+        if (!shapeImplausible) {
+          // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window
+          const refined = refineTilt(base, kind as CrownKind, prof, measured);
+          // the estimate has to survive being traced again: a tilt that moves more than three degrees under a pixel or two of
+          // tracing noise is not a measurement, whatever it does to the drawing
+          tiltSpread = wallLean === null ? tiltSpreadDeg(contour) : wallTiltSpreadDeg(contour);
+          const formFit = { ...base, tiltDeg: refined.tiltDeg };
+          const poly = crownPoly(formFit, kind as CrownKind, 16, prof);
+          if (poly.length > 8) {
+            ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
+            proposed = true;
+            placedFit = formFit;
+            // the mark means UNSTABLE: a tilt whose stability cannot be measured at all is not a measurement either
+            leanUnresolved = tiltSpread === null || tiltSpread > 3;
+          }
         }
       }
       // past this share the form is mostly proposal, which the caption says in words rather than hiding
@@ -631,6 +646,7 @@ export function crownOf(
     tiltMomentDeg: tiltMoment,
     tiltFromMidlineDeg: tiltFromMidline,
     maskUnusable,
+    shapeImplausible,
     shapeFromTrace,
     widestAtUsed,
     widestAtTable,
@@ -706,9 +722,9 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
     // no proposal for this crown: what is drawn is its own trace, lighter, and dashed when the placement was refused, so
     // the panel shows an unverified tooth as unverified instead of hiding it or drawing a design over it
     ctx.strokeStyle = style.colours.outline;
-    ctx.globalAlpha = c.refused || c.maskUnusable ? 0.45 : 0.7;
+    ctx.globalAlpha = c.refused || c.maskUnusable || c.shapeImplausible ? 0.45 : 0.7;
     ctx.lineWidth = style.lineWidth * 0.7;
-    if (c.refused || c.maskUnusable) ctx.setLineDash([8, 7]);
+    if (c.refused || c.maskUnusable || c.shapeImplausible) ctx.setLineDash([8, 7]);
     ctx.beginPath();
     pathThrough(ctx, c.measured, true, 0.9);
     ctx.stroke();
@@ -1182,7 +1198,8 @@ export function renderPanel(
     proposed.some((c) => c.unresolvedHeight) ||
     crowns.some((c) => c.tooTruncated) ||
     leanMarked.length > 0 ||
-    proposed.some((c) => c.enamelTopProvisional)
+    proposed.some((c) => c.enamelTopProvisional) ||
+    crowns.some((c) => c.shapeImplausible)
   ) {
     ctx.save();
     ctx.fillStyle = style.colours.caption;
@@ -1208,11 +1225,17 @@ export function renderPanel(
       : shapeTable
         ? "; the widest point did not repeat, so the table's shape is used"
         : "";
+    // a shape outside what the tooth can be is not drawn at all, and the panel says so rather than leaving the reader to
+    // wonder why one crown is a form and the next is a trace
+    const shapeRefused = crowns.some((c) => c.shapeImplausible)
+      ? "; the shape the fit asked for is not one that tooth can be, so the trace is drawn instead"
+      : "";
     const line =
       base +
       (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") +
       reference +
       shapeNote +
+      shapeRefused +
       lean;
     // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
     const left = Math.round(style.width * 0.012);

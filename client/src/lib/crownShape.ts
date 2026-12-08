@@ -521,6 +521,38 @@ export interface CrownProportions {
 // back down to 0.45. A cap that rewrites a reading is worse than a wide range, so the range now covers what his plates show.
 export const WIDEST_AT_RANGE: [number, number] = [0.18, 0.75];
 export const EDGE_HALF_RANGE: [number, number] = [0.70, 0.98];
+/**
+ * Exponent of the incisal edge curve. It used to stop at 1.2, and his drawn canines fitted onto that stop, which means the
+ * bound was shaping the drawing rather than guarding it. Below 1 the edge turns down more sharply from its centre, which is
+ * what a cusp does. What keeps a bad contour from exploiting the wider range is not this number but the per-type
+ * plausibility envelope below: a shape outside it is not drawn at all.
+ */
+export const EDGE_EXP_RANGE: [number, number] = [0.9, 3.0];
+
+/** The envelope a tooth type's shape is allowed to sit in. */
+export interface ShapeLimits {
+  widestAt: [number, number];
+  edgeHalf: [number, number];
+  taper: [number, number];
+  dome: [number, number];
+  edgeExp: [number, number];
+}
+
+/**
+ * Whether a shape is one this tooth type could actually be. The form's numbers are fitted to his drawings, but a fit is not
+ * a licence: if what the fit asks for lands outside the envelope for that tooth, the shape is unresolved and the caller
+ * draws the trace instead of a form that would be a wrong drawing stated with confidence.
+ */
+export function shapeWithinLimits(prof: CrownProportions, limits: ShapeLimits): boolean {
+  const ok = (v: number | undefined, r: [number, number]) => typeof v === "number" && Number.isFinite(v) && v >= r[0] && v <= r[1];
+  return (
+    ok(prof.widestAt, limits.widestAt) &&
+    ok(prof.edgeHalf, limits.edgeHalf) &&
+    ok(prof.taper, limits.taper) &&
+    ok(prof.dome, limits.dome) &&
+    ok(prof.edgeExp, limits.edgeExp)
+  );
+}
 
 /**
  * Read the two proportions the shape can vary by off the traced mask's own width profile: the height at which the mask is
@@ -600,7 +632,7 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
   const local: P2[] = [];
   // 1. incisal edge, left to right: a dome, its centre below the corners
   const mesial = prof && typeof prof.mesial === "number" ? Math.max(-1, Math.min(1, prof.mesial)) : 0;
-  const edgeExp = prof && typeof prof.edgeExp === "number" ? Math.max(1.2, Math.min(3, prof.edgeExp)) : 1.5;
+  const edgeExp = prof && typeof prof.edgeExp === "number" ? Math.max(EDGE_EXP_RANGE[0], Math.min(EDGE_EXP_RANGE[1], prof.edgeExp)) : 1.5;
   const shearGain = prof && typeof prof.shearGain === "number" ? Math.max(0, Math.min(1, prof.shearGain)) : 0.28;
   for (let i = 0; i <= n; i++) {
     const u = -1 + (2 * i) / n;
