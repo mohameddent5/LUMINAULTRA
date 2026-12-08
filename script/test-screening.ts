@@ -118,8 +118,8 @@ void row;
   // Length and label together: either alone would have missed a bar described as 100 px while drawn at 47.
   const svgAssumed = designSvg(crowns, d.mmPerPx, d.scaleTag, band as never);
   check("the scale bar is 10 mm long and its sentence names the assumed scale", Math.abs(barEnd(svgAssumed) - 10 / d.mmPerPx) < 0.1 && /Bar: 10 mm \(assumed scale\)/.test(svgAssumed));
-  const svgCalib = designSvg(crowns, d.mmPerPx, "caliper", band as never);
-  check("a calibrated export says calibrated, not assumed", /Bar: 10 mm \(caliper scale\)/.test(svgCalib));
+  const svgCalib = designSvg(crowns, d.mmPerPx, "calibrated", band as never);
+  check("a calibrated export says calibrated, not assumed", /Bar: 10 mm \(calibrated scale\)/.test(svgCalib));
   const svgPx = designSvg(crowns, null, d.scaleTag, band as never);
   check("with no millimetre scale at all the bar is 100 px and the words say 100 px", Math.abs(barEnd(svgPx) - 100) < 0.6 && /Bar: 100 px, no millimetre scale/.test(svgPx));
 }
