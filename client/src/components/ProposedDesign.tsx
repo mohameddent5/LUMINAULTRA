@@ -34,6 +34,26 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // The refusal is decided once for the whole flow and passed in: this component used to recompute it from its own design
   // object, which disagreed with the Trace table on the same frame and exported an SVG that drew the two teeth the table
   // refused. The set below is the union of both, so no surface can withhold less than the table does.
+  // Edge support, measured on the page from the frame's own pixels, decides whether a crown's number may print. The thresholds
+  // are the three tiers on the record: verified at 0.60 within 3 px and median 3 px or less; partial above 0.30 and median 8 px
+  // or less, printed only inside its own sentence; below that no width at all and a dashed trace only. Edge support is evidence,
+  // never proof - it cannot tell the crown from another strong edge - so the score lives in "How this was made", never on the canvas.
+  const edge = useMemo(() => {
+    try {
+      if (!d || !src) return null;
+      const f = edgeField(src);
+      const out = new Map<number, { frac3: number; median: number; tier: "verified" | "partial" | "none" }>();
+      for (const t of d.teeth) {
+        if (!t.real || t.real.length < 3) continue;
+        const sup = support(t.real as Pt[], f.dist, f.width, f.height, [3]);
+        const frac3 = sup.frac.within3 ?? 0, median = sup.medianPx;
+        const tier = frac3 >= 0.6 && median <= 3 ? "verified" : frac3 > 0.3 && median <= 8 ? "partial" : "none";
+        out.set(t.fdi, { frac3, median, tier });
+      }
+      return out;
+    } catch { return null; }
+  }, [d, src]);
+  const edgeNone = useMemo(() => (edge ? Array.from(edge.entries()).filter(([, v]) => v.tier === "none").map(([fdi]) => fdi).sort((a, b) => a - b) : []), [edge]);
   const refusedList = useMemo(() => Array.from(new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? []), ...withheld, ...failedAll, ...edgeNone])).sort((a, b) => a - b), [rv, withheld, failedAll, edgeNone]);
   const withheldKey = refusedList.join(",");
   // The placement's own check decides whether a design is drawn at all. A refused tooth, or a width reference that could not
@@ -97,26 +117,6 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // The denominator is the anterior design set - the six front crowns, FDI 11 to 23 - not every contour the finder produced.
   // A fourth-molar-region contour must not inflate the count, and a tooth outside the design set must not be presented as one of
   // the six. Six when the design has none of them, so the sentence never reads "0 of 0".
-  // Edge support, measured on the page from the frame's own pixels, decides whether a crown's number may print. The thresholds
-  // are the three tiers on the record: verified at 0.60 within 3 px and median 3 px or less; partial above 0.30 and median 8 px
-  // or less, printed only inside its own sentence; below that no width at all and a dashed trace only. Edge support is evidence,
-  // never proof - it cannot tell the crown from another strong edge - so the score lives in "How this was made", never on the canvas.
-  const edge = useMemo(() => {
-    try {
-      if (!d || !src) return null;
-      const f = edgeField(src);
-      const out = new Map<number, { frac3: number; median: number; tier: "verified" | "partial" | "none" }>();
-      for (const t of d.teeth) {
-        if (!t.real || t.real.length < 3) continue;
-        const sup = support(t.real as Pt[], f.dist, f.width, f.height, [3]);
-        const frac3 = sup.frac.within3 ?? 0, median = sup.medianPx;
-        const tier = frac3 >= 0.6 && median <= 3 ? "verified" : frac3 > 0.3 && median <= 8 ? "partial" : "none";
-        out.set(t.fdi, { frac3, median, tier });
-      }
-      return out;
-    } catch { return null; }
-  }, [d, src]);
-  const edgeNone = useMemo(() => (edge ? Array.from(edge.entries()).filter(([, v]) => v.tier === "none").map(([fdi]) => fdi).sort((a, b) => a - b) : []), [edge]);
   const anteriorCount = d ? d.teeth.filter((t) => [1, 2, 3].includes(t.fdi % 10)).length : 0;
   const placementLine = refusedList.length ? placementRefusedListLine(refusedList, Math.max(anteriorCount, 6)) : "";
   const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);

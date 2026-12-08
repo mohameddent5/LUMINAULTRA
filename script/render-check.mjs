@@ -18,9 +18,14 @@ if (!stamp || stamp.id !== HEAD) { console.error(`FAIL build-stamp: served ${sta
 const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
 const ctx = await b.newContext({ viewport: { width: 1300, height: 1200 }, deviceScaleFactor: 2 });
 const p = await ctx.newPage(); p.setDefaultTimeout(240000);
+const errs = [];
+p.on("pageerror", (e) => errs.push("pageerror: " + String(e).slice(0, 300)));
+p.on("console", (m) => { if (m.type() === "error") errs.push("console: " + m.text().slice(0, 300)); });
 const fail = async (why) => {
   const text = await p.locator('[data-testid="proposed-design"]').innerText().catch(() => "(no panel in the DOM)");
-  console.error(`FAIL ${why} at ${HEAD}\npanel text:\n${text.slice(0, 900)}`);
+  const derr = await p.locator('[data-testid="design-error"]').innerText().catch(() => "(no design-error)");
+  const body = await p.evaluate(() => document.body.innerText.slice(0, 400)).catch(() => "");
+  console.error(`FAIL ${why} at ${HEAD}\npanel text:\n${text.slice(0, 600)}\ndesign-error: ${derr.slice(0, 400)}\nbody: ${body}\nerrors:\n${errs.slice(0, 6).join("\n")}`);
   await p.screenshot({ path: `/downloads/fail-${tag}-${HEAD}.png` }).catch(() => {});
   await b.close(); srv.kill(); process.exit(3);
 };
