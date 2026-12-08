@@ -11,6 +11,7 @@ import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 import { renderPanel, type ToothContour } from "@/lib/panelRender";
+import { enamelTopOf } from "@/lib/enamelTop";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
 export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, withheld = [] }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; withheld?: number[] }) {
@@ -61,6 +62,31 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // surface is not about. The set comes from designSet.ts, never from a second local definition.
   const refusedList = useMemo(() => Array.from(new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? []), ...withheld, ...failedAll, ...edgeNone])).filter(isDesignTooth).sort((a, b) => a - b), [rv, withheld, failedAll, edgeNone]);
   const withheldKey = refusedList.join(",");
+  // THE PANEL INPUTS, built once here and used by every surface: the on-screen canvas, the saved image, the share card and the
+  // hook a harness reads. One construction, so the app and the harness cannot be handed two different derivations of the same
+  // crown. enamelTopY is measured from the photograph; when it cannot be found for a crown the value is null and the panel does
+  // not draw that crown, which is the honest answer and never a fallback to the trace's box top.
+  const panelTeeth = useMemo<ToothContour[]>(() => {
+    if (!d || !src) return [];
+    try {
+      const gray = toGray(src.getContext("2d")!.getImageData(0, 0, src.width, src.height));
+      const lum = new Float32Array(gray.width * gray.height);
+      for (let i = 0; i < lum.length; i++) lum[i] = gray.data[i];
+      return d.teeth
+        .filter((t) => t.real && t.real.length >= 5 && isDesignTooth(t.fdi))
+        .map((t) => {
+          const top = enamelTopOf(t.fdi, t.real as Pt[], lum, src.width, src.height);
+          return {
+            fdi: t.fdi,
+            points: t.real as Pt[],
+            refused: refusedList.includes(t.fdi),
+            widthVerification: edge?.get(t.fdi)?.tier === "verified" ? "verified" : "unverified",
+            enamelTopY: top ? top.y : null,
+            enamelTopFromTrace: false,
+          };
+        });
+    } catch { return []; }
+  }, [d, src, refusedList, edge]);
   // The placement's own check decides whether a design is drawn at all. A refused tooth, or a width reference that could not
   // be established, means the placement was not accepted: this panel then says so and names the tooth instead of drawing.
   // His ruling: a design drawn from a placement the system refused is not a design, and showing one is the thing he called
@@ -177,19 +203,15 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       };
       // The exact inputs this surface hands the renderer, so a harness can render the same frame from the same objects instead of
       // from a second derivation of them. Debug only, like the hooks above.
+      // The same objects the surfaces are given, plus the verdict in the shape the harness reads: a bare widthVerification field
+      // is ignored there and every crown would come back unverified, which is a difference between two drawings that looks like
+      // a defect in one of them.
       (window as unknown as { __panelInputs?: () => unknown }).__panelInputs = () =>
-        d.teeth
-          .filter((t) => t.real && t.real.length >= 5 && isDesignTooth(t.fdi))
-          .map((t) => ({
-            fdi: t.fdi, points: t.real as Pt[], refused: refusedList.includes(t.fdi),
-            widthVerification: edge?.get(t.fdi)?.tier === "verified" ? "verified" : "unverified",
-            // The same verdict in the shape the harness reads, so it does not have to guess: a bare widthVerification field is
-            // ignored there and every crown would come back unverified, which is a difference between the two drawings that
-            // looks like a defect in one of them.
-            verified: edge?.get(t.fdi)?.tier === "verified",
-            edgeSupport: edge?.get(t.fdi) ? { within3px: edge.get(t.fdi)!.frac3, medianPx: edge.get(t.fdi)!.median } : null,
-            enamelTopY: null, enamelTopFromTrace: true,
-          }));
+        panelTeeth.map((t) => ({
+          ...t,
+          verified: t.widthVerification === "verified",
+          edgeSupport: edge?.get(t.fdi) ? { within3px: edge.get(t.fdi)!.frac3, medianPx: edge.get(t.fdi)!.median } : null,
+        }));
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
       // a reference. Debug only, like the measurements above.
       (window as unknown as { __drawPanel?: () => string }).__drawPanel = () => {
@@ -265,22 +287,6 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const sx = Math.max(0, kx0 - padX), sy = Math.max(0, ky0 - padY);
     const sw = Math.min(src.width - sx, kw + 2 * padX), sh = Math.min(src.height - sy, kh + 2 * padY);
     const scale = Math.min(2.6, 900 / sw);
-    // THE PANEL INPUTS, built once and used by every surface below. This is the same shape script/render-panel.mjs feeds its own
-    // renderPanel call, so the app and the harness are handed the same objects rather than two derivations of them: a crown is
-    // refused when this surface refuses it, and its width verdict is the one the edge field gave, never a local re-judgement.
-    const panelTeeth: ToothContour[] = d.teeth
-      .filter((t) => t.real && t.real.length >= 5 && isDesignTooth(t.fdi))
-      .map((t) => ({
-        fdi: t.fdi,
-        points: t.real as Pt[],
-        refused: refusedList.includes(t.fdi),
-        widthVerification: edge?.get(t.fdi)?.tier === "verified" ? "verified" : "unverified",
-        // The app has no detection enamel-top measurement to pass, and passing nothing would leave every outline broken with no
-        // statement about why. Saying so explicitly - the trace's own box top stands in for the detection's value - is the honest
-        // input, and the panel reports it as provisional rather than as a margin.
-        enamelTopY: null,
-        enamelTopFromTrace: true,
-      }));
     for (const [c, after] of [[a.current, false], [b.current, true]] as const) {
       c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
       const g = c.getContext("2d")!;
