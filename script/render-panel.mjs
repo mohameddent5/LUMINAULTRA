@@ -122,6 +122,49 @@ function widthVerificationOf(t) {
   if (within === null) return "unverified";
   return within >= VERIFIED_AT ? "verified" : within >= PARTIAL_AT ? "partial" : "unverified";
 }
+const contactsPath = arg("contacts", "");
+let contactLines = [];
+let contactGaps = [];
+let rejectedContacts = [];
+
+/**
+ * The detection's contacts, turned into the lines the panel draws and the sides it has to refuse. One interproximal is one
+ * line: the two walls that name it are merged, its x is the mean of the DRAWN walls that found it, and its rows are the
+ * band those walls were both scored over. The band is a search parameter rather than a height, which is why the line says
+ * where a boundary is and never how far it runs.
+ */
+function buildContacts(file, drawnFdis) {
+  if (!file) return { lines: [], gaps: [], rejected: [] };
+  const d = JSON.parse(readFileSync(file, "utf8"));
+  const k = typeof d.k === "number" ? d.k : 1;
+  const all = (d.contacts ?? []).filter((c) => c.found && c.band);
+  const sorted = [...all.filter((c) => c.wallClass === "contact")].sort((a, b) => a.xFrame - b.xFrame);
+  const clusters = [];
+  for (const w of sorted) {
+    const last = clusters[clusters.length - 1];
+    if (last && Math.abs(w.xFrame - last.xFrame) <= 2) last.members.push(w);
+    else clusters.push({ xFrame: w.xFrame, members: [w] });
+  }
+  const lines = [];
+  for (const cl of clusters) {
+    const mine = cl.members.filter((w) => drawnFdis.includes(w.fdi));
+    if (!mine.length) continue;
+    const x = mine.reduce((sum, w) => sum + w.xFrame, 0) / mine.length;
+    const y0 = Math.max(...mine.map((w) => w.band.y0)) * k;
+    const y1 = Math.min(...mine.map((w) => w.band.y1)) * k;
+    if (y1 - y0 < 6) continue;
+    lines.push({ x, y0, y1, fdi: cl.members.map((w) => w.fdi) });
+  }
+  const refused = all.filter((c) => c.wallClass !== "contact" && drawnFdis.includes(c.fdi));
+  const gaps = refused.map((c) => ({
+    fdi: c.fdi,
+    side: c.side,
+    reason: c.polarity === "ridge" ? "ridge" : c.polarity === "step" ? "step" : "none",
+  }));
+  const rejected = refused.map((c) => ({ x: c.xFrame, fdi: c.fdi, side: c.side }));
+  return { lines, gaps, rejected };
+}
+
 const cervicalTruncated = new Set(
   arg("cervical-truncated", "").split(",").map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0),
 );
@@ -213,6 +256,8 @@ img.onload = () => {
     summary = renderPanel(ctx, {
       image: img,
       teeth: ${JSON.stringify(teeth)},
+      contacts: ${JSON.stringify(contactLines)},
+      contactGaps: ${JSON.stringify(contactGaps)},
       style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleJson}),
     });
     document.title = "done";
@@ -248,6 +293,22 @@ if (!existsSync(shotPath))
       String(chrome.stdout || "").slice(0, 400) + "\nstderr: " + String(chrome.stderr || "").split("\n").filter((l) => !l.includes("dbus")).join("\n").slice(0, 900),
   );
 }
+// the contacts need the drawn set, and the drawn set comes from a render, so probe with none: which crowns are drawn does
+// not depend on where the contacts are
+const probe = await geometryRun([], []);
+const built = buildContacts(contactsPath, probe.drawn);
+contactLines = built.lines;
+contactGaps = built.gaps;
+rejectedContacts = built.rejected;
+if (contactsPath)
+  console.log(
+    "contacts: " +
+      (built.lines.length
+        ? built.lines.map((l) => "x " + l.x.toFixed(1) + " rows " + Math.round(l.y0) + "-" + Math.round(l.y1) + " FDI " + l.fdi.join("/")).join(" | ")
+        : "none") +
+      "; refused sides: " +
+      (built.gaps.map((g) => g.fdi + " " + g.side + " " + g.reason).join(", ") || "none"),
+  );
 renderShot(outPath, styleOverride);
 console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMeta.frame : ""), teeth.length + " crowns");
 
@@ -256,9 +317,9 @@ console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMet
  * nothing, plus the crowns it placed. This is what the expansion is printed from and what the pixel check is checked
  * against, so neither can drift from the drawing.
  */
-async function geometryRun() {
+async function geometryRun(contacts = [], gaps = []) {
   const geoPath = path.join(tmpdir(), "panel-geo.mjs");
-  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn };\n");
+  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions };\n");
   const mod = await import(geoPath);
   const noop = () => {};
   const stub = new Proxy(
@@ -278,10 +339,15 @@ async function geometryRun() {
   let crowns = [];
   const styleObj = JSON.parse(styleOverride || "{}");
   const style = Object.assign({ width: outWidth, height: height }, styleObj);
-  const caveats = mod.renderPanel(stub, { image: {}, teeth, style, onCrowns: (c) => { crowns = c; } });
+  const caveats = mod.renderPanel(stub, { image: {}, teeth, style, contacts, contactGaps: gaps, onCrowns: (c) => { crowns = c; } });
   const colours = Object.assign({}, mod.DEFAULT_STYLE.colours, styleObj.colours || {});
   const drawn = crowns.filter((c) => mod.crownIsDrawn(c)).map((c) => c.fdi);
-  return { caveats, crowns, drawn, marks: mod.panelMarks(crowns), colours };
+  const marks = mod.panelMarks(crowns);
+  // where the ticks were actually placed, from the same function that draws them
+  const leanTicks = crowns
+    .filter((c) => marks.lean.includes(c.fdi))
+    .flatMap((c) => mod.leanTickPositions(c, style, contacts).map((t) => ({ fdi: c.fdi, x: t.x, y: t.y })));
+  return { caveats, crowns, drawn, marks, leanTicks, colours };
 }
 
 /** Decode an 8-bit, non-interlaced PNG. Chrome's screenshot is exactly that; anything else fails loudly. */
@@ -523,6 +589,96 @@ function checkAboveEnamel(facts) {
   console.log("above the enamel line: nothing drawn above it on any of " + facts.crowns.length + " crowns");
 }
 
+/**
+ * The contact lines against the pixels: a solid run of the guide's colour at every boundary it claims, nothing at a wall
+ * the detection refused, and no guide-colour pixel anywhere else on the panel - which is what makes the dropped midline a
+ * fact about the drawing rather than a promise in the expansion.
+ */
+function checkContacts(pngPath, facts) {
+  const img = decodePng(readFileSync(pngPath));
+  // the guide's colour over a photograph is not one value: at 90% over enamel it is bright, over the dark interproximal
+  // gap it is dimmer, so the test is the hue and not a distance from the hex. Cyan, and no enamel is cyan.
+  const cyan = new Uint8Array(img.width * img.height);
+  for (let i = 0; i < cyan.length; i++) {
+    const p = i * img.channels;
+    const r = img.data[p];
+    const g = img.data[p + 1];
+    const b = img.data[p + 2];
+    if (b > 190 && g > 200 && g - r >= 14 && b - r >= 16) cyan[i] = 1;
+  }
+  const problems = [];
+  const at = (x, y) => x >= 0 && x < img.width && y >= 0 && y < img.height && cyan[y * img.width + x] === 1;
+  const allowed = new Uint8Array(img.width * img.height);
+  for (const c of facts.contacts) {
+    const x = Math.round(c.x);
+    const y0 = Math.round(c.y0);
+    const y1 = Math.round(c.y1);
+    let hit = 0;
+    for (let y = y0; y <= y1; y++) if (at(x, y) || at(x - 1, y) || at(x + 1, y)) hit++;
+    if (hit < (y1 - y0) * 0.8)
+      problems.push("the contact at x " + c.x.toFixed(1) + " carries the line on " + hit + " of " + (y1 - y0) + " rows");
+    for (let y = y0 - 4; y <= y1 + 4; y++)
+      for (let xx = x - 4; xx <= x + 4; xx++)
+        if (xx >= 0 && xx < img.width && y >= 0 && y < img.height) allowed[y * img.width + xx] = 1;
+  }
+  for (const r of facts.rejectedContacts ?? []) {
+    const x = Math.round(r.x);
+    for (let y = 0; y < img.height; y++) {
+      let hit = null;
+      for (let xx = x - 3; xx <= x + 3; xx++) if (at(xx, y)) hit = xx;
+      if (hit !== null) {
+        problems.push("a guide pixel at " + hit + "," + y + " on FDI " + r.fdi + "'s refused " + r.side + " wall (x " + r.x.toFixed(1) + ")");
+        break;
+      }
+    }
+  }
+  // a lean tick on a shared wall must not sit on the contact line: the two marks would occupy the same pixels and the
+  // blue would belong to the neighbour, the contact or the crown with nothing to say which
+  // the tick is drawn before the contact line, so a tick sitting on the line is partly covered by it and the pixels cannot
+  // prove the separation either way: the assertion is on the positions the renderer placed the ticks at, and the blob test
+  // below stays as a gross-overlap net
+  for (const t of facts.leanTicks ?? []) {
+    for (const c of facts.contacts) {
+      if (Math.abs(t.x - c.x) < 4)
+        problems.push("the lean tick on FDI " + t.fdi + " at x " + t.x.toFixed(1) + " is " + Math.abs(t.x - c.x).toFixed(1) + " px from the contact line at x " + c.x.toFixed(1));
+    }
+  }
+  const navy = markMask(img, facts.colours.zenith, 24);
+  for (const b of components(navy, img.width, img.height)) {
+    if (b.count < 6) continue;
+    for (const c of facts.contacts) {
+      const x = Math.round(c.x);
+      if (x >= b.x - 1 && x <= b.x + b.w + 1)
+        problems.push("a lean tick spanning x " + b.x + ".." + (b.x + b.w) + " reaches the contact line at x " + c.x.toFixed(1));
+    }
+  }
+  let stray = 0;
+  let first = null;
+  for (let i = 0; i < cyan.length; i++) {
+    if (!cyan[i] || allowed[i]) continue;
+    stray++;
+    if (!first) first = { x: i % img.width, y: Math.floor(i / img.width) };
+  }
+  if (stray)
+    problems.push(
+      stray + " guide pixels outside every contact line, first at " + first.x + "," + first.y +
+        " - a line is drawn where the expansion says the midline was dropped",
+    );
+  if (problems.length) {
+    for (const p of problems) console.error("CONTACT CHECK FAILED: " + p);
+    process.exitCode = 1;
+    return false;
+  }
+  console.log(
+    "contacts OK: " +
+      facts.contacts.map((c) => "x " + c.x.toFixed(1) + " rows " + Math.round(c.y0) + "-" + Math.round(c.y1)).join(", ") +
+      "; nothing at " +
+      ((facts.rejectedContacts ?? []).map((r) => "FDI " + r.fdi + " " + r.side + " x " + r.x.toFixed(1)).join(", ") || "any refused wall") +
+      "; no guide pixel elsewhere",
+  );
+  return true;
+}
+
 function checkMarks(pngPath, facts) {
   const img = decodePng(readFileSync(pngPath));
   const bars = markMask(img, facts.colours.verify);
@@ -614,7 +770,7 @@ function checkMarks(pngPath, facts) {
     const dump = (name, blobs) =>
       console.log(name + ": " + (blobs.length ? blobs.map((b) => b.x + "," + b.y + " " + b.w + "x" + b.h).join(" | ") : "none"));
     dump("bars", [...barBlobs.byFdi].map(([fdi, b]) => ({ ...b, x: b.x, y: b.y, fdi })).concat(barBlobs.orphans));
-    dump("forms", [...formBlobs.byFdi].map(([fdi, b]) => ({ ...b, fdi })).concat(formBlobs.orphans));
+    console.log("forms: " + (facts.marks.form.join(",") || "none"));
     dump("ticks", ticks);
   }
 
@@ -630,7 +786,10 @@ function checkMarks(pngPath, facts) {
   return true;
 }
 
-const facts = await geometryRun();
+const facts = await geometryRun(contactLines, contactGaps);
+facts.contacts = contactLines;
+facts.contactGaps = contactGaps;
+facts.rejectedContacts = rejectedContacts;
 
 /**
  * Print the expansion: every caveat the panel carries, with its tier and the crowns it is about, out of the same render
@@ -646,4 +805,5 @@ if (args.includes("--caveats")) {
 if (!args.includes("--no-check-marks")) {
   checkMarks(outPath, facts);
   checkAboveEnamel(facts);
+  if (contactLines.length) checkContacts(outPath, facts);
 }

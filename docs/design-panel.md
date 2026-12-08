@@ -17,8 +17,18 @@ deliberately absent.
 3. **One smooth closed outline per crown**, at one constant weight. The contour arrives as a polyline through sampled
    points; it is resampled by arc length, smoothed with a Gaussian whose sigma is in pixels of the frame, and stroked as
    one closed cubic. Nothing is drawn from the raw sampled points.
-4. **A vertical contact line** in each interproximal, between the two outlines.
-5. **A dashed incisal plane** fitted by least squares to every incisal edge point of the crowns that are drawn, in its
+4. **Each crown's long axis**, inside its outline and clipped to it: short, thin, a cool grey under the white, and ungraduated.
+   It is the reference a lean is read against and the line the lean ticks are drawn parallel to, and it earns its place that
+   way. The reference plates graduate this line with a ruler because they have a scale in the frame; this panel has none, and a
+   bare axis left behind by a refused ruler would be decoration.
+5. **A vertical contact line** in each interproximal the detection placed a boundary on: solid, in the guide's own colour, at
+   the boundary's own column and only as far as the band the detector scored. The column comes from the detector and never
+   from where two outlines happen to come closest, and the band is a search parameter rather than a measured length of
+   contact, so the line says where a boundary is and never how far it runs. A side where the detection found no contact - a
+   bright ridge, a step that more than one edge could explain, nothing above the noise floor - gets no line at all, and the
+   expansion names the side and the reason. The embrasure notch waits for a vertical localisation of the valley: the only
+   height the detection gives is the middle of the band it searched, and that moves with the band, so it cannot place one.
+6. **A dashed incisal plane** fitted by least squares to every incisal edge point of the crowns that are drawn, in its
    own colour and labelled provisional: it is a guide drawn from traced edges, and the dash and the word both say so. A
    guide is not a tooth, so the rule against drawing what the frame did not verify does not reach it. The fit is over the
    edge points themselves, not two corners: a line through two corners moves when you choose different ones, and the
@@ -28,8 +38,11 @@ deliberately absent.
    because an angle needs no scale in the frame and is the one number here that is not an assumption. A two-midpoint
    method, one midpoint per crown, is computed as a check on that number; when the two disagree materially the expansion
    gives both angles and says they differ, rather than quoting the friendlier one.
-6. **The midline**, dotted and confined to the band between the crowns' enamel tops and their incisal edges, never over
-   the lips: a solid pale line down a photograph of a face reads as a crease.
+7. **The midline**, dotted and confined to the band between the crowns' enamel tops and their incisal edges, never over
+   the lips: a solid pale line down a photograph of a face reads as a crease. Where the midline falls on a detected contact
+   it is not drawn at all: a nominal reference and a measured boundary in the same column are one line, and the contact line
+   is the one that stays. The expansion says the midline falls on the contact to within about a pixel, so the drop is a
+   stated fact and not a gap a reader has to explain.
 
 No numbers. No millimetres, no rulers, no percentages, no offsets.
 

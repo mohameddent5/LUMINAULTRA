@@ -11,15 +11,17 @@
  *   1. the photograph, dimmed and slightly desaturated, so the line work reads over enamel;
  *   2. the crown's own surface anatomy inside each outline, as fine lines (lobes, the incisal mamelons, the mesial ridge);
  *   3. one smooth closed outline per crown, constant weight;
- *   4. each tooth's long axis, inside the crown;
- *   5. a vertical contact line in each interproximal, between the two outlines;
+ *   4. each crown's long axis, short and subordinate: the reference the lean is read against;
+ *   5. a vertical contact line in each interproximal the detection placed a boundary on, solid, as far as the band it was
+ *      scored over;
  *   6. a dashed incisal plane through the incisal edges of the crowns that are drawn, labelled provisional;
- *   7. the midline.
+ *   7. the midline, dotted, and dropped where it falls on a contact;
+ *   8. the lean tick on a crown whose fitted lean is not repeatable, and the one sentence at the foot of the panel.
  *
  * NO NUMBERS. No millimetres, no rulers, no percentages, no offsets. This panel is a drawing.
  */
 
-import type { CrownKind, ShapeLimits } from "./crownShape";
+import type { CrownFit, CrownKind, ShapeLimits } from "./crownShape";
 import { refineTilt, tiltSpreadDeg, wallTiltDeg, wallTiltSpreadDeg, traceShape, crownPoly, fitCrown, shapeWithinLimits } from "./crownShape";
 
 export type Pt = { x: number; y: number };
@@ -81,6 +83,8 @@ export type PanelStyle = {
     zenith: string;
     /** the width mark: this crown's width is traced but not verified against the enamel boundary */
     verify: string;
+    /** each crown's long axis: the tilt the form was placed at, and the line the lean ticks are drawn parallel to */
+    axis: string;
     caption: string;
   };
 };
@@ -98,6 +102,8 @@ export const DEFAULT_STYLE: PanelStyle = {
     anatomy: "#ffffff",
     zenith: "#2f3a86",
     verify: "#eda63a",
+    /** each crown's long axis: a reference the lean is read against, so a cool grey that sits under the white outline */
+    axis: "#7fa0ad",
     caption: "#e8e2d8",
   },
 };
@@ -345,7 +351,13 @@ export type Crown = {
   /** which ends of the form the frame does not show, so the outline there is broken instead of solid */
   truncated: { cervical: boolean; incisal: boolean };
   /** the fitted box the form was placed in, kept so the corner asymmetry can be set once the midline is known */
-  formFit: { cx: number; cy: number; w: number; h: number; tiltDeg: number } | null;
+  formFit: CrownFit | null;
+  /**
+   * The control polygon of a ring that came from a hand edit rather than a fit, so a caller that edits a ring can keep the
+   * polygon it was edited with. The panel never fills it in: every ring it draws comes from a fit, and writing a fitted
+   * polygon here would claim a hand edit that did not happen.
+   */
+  ctrl?: Pt[] | null;
   /** the crown's height is anatomical, not measured: the frame never resolved its cervical margin */
   unresolvedHeight: boolean;
   /** too little of this crown is in the frame for a form to be anything but invention, so none is drawn */
@@ -461,8 +473,8 @@ function kindOf(fdi: number): Crown["kind"] {
  * The contour is not the outline. It supplies the tooth's position and extent - where the crown sits, how wide it is, how
  * tall from the gingival margin to the incisal edge, which way it leans - and the outline is a crown form of that tooth's
  * own type fitted to those numbers: a central, a lateral and a canine each taper and dome differently. That is what the
- * reference plates draw, and it is why they read as teeth rather than as traced boxes. A refused crown gets no proposal;
- * its trace is drawn instead, dashed.
+ * reference plates draw, and it is why they read as teeth rather than as traced boxes. A refused crown gets no proposal
+ * and is not drawn at all: no outline, no dashed trace, no faint version. The refusal is a row in the expansion by FDI.
  */
 export function crownOf(
   fdi: number,
@@ -634,7 +646,6 @@ export function crownOf(
     }
     return c ? { x: mx / c, y: my / c } : { x: cx + axis.x * target, y: cy + axis.y * target };
   };
-  const bs = fitBSpline(ring, Math.max(2.5, (y1 - y0) * 0.022));
   return {
     fdi,
     ring,
@@ -642,7 +653,6 @@ export function crownOf(
     proposed,
     refused,
     widthVerification,
-    ctrl: bs ? bs.ctrl : null,
     normal: { x: -axis.y, y: axis.x },
     x0,
     x1,
@@ -1005,28 +1015,56 @@ export function drawMarks(ctx: CanvasRenderingContext2D, c: Crown, style: PanelS
  * is the most the fit will believe, not the tooth's measured lean. It is a mark on the tooth, not on the panel, so one
  * leaning crown does not put a warning on its neighbours.
  */
-export function drawLeanLimit(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle, showTicks = true) {
+export function drawLeanLimit(
+  ctx: CanvasRenderingContext2D,
+  c: Crown,
+  style: PanelStyle,
+  showTicks = true,
+  contacts: ContactLine[] = [],
+) {
   if (!c.leanUnresolved || !c.proposed || !showTicks) return;
-  const span = spanAtT(c, 0.78);
-  if (!span) return;
+  const half = Math.max(4, c.height * 0.045);
+  const ticks = leanTickPositions(c, style, contacts);
+  if (!ticks.length) return;
   ctx.save();
   ctx.strokeStyle = style.colours.zenith;
   ctx.globalAlpha = 0.85;
   ctx.lineWidth = style.lineWidth * 1.2;
   ctx.lineCap = "round";
-  const half = Math.max(4, c.height * 0.045);
-  // one short tick across each side wall in the incisal third, along the tooth's own axis: that is where the embrasure
-  // opens and the walls stand clear of the contacts, so the mark touches neither the contacts nor the zenith dash and
-  // the red incisal mark, which sit at the two ends of the crown
-  for (const v of [span.v0, span.v1]) {
-    const x = c.cervical.x + c.axis.x * (0.78 * c.axisLength) + c.normal.x * v;
-    const y = c.cervical.y + c.axis.y * (0.78 * c.axisLength) + c.normal.y * v;
+  for (const t of ticks) {
     ctx.beginPath();
-    ctx.moveTo(x - c.axis.x * half, y - c.axis.y * half);
-    ctx.lineTo(x + c.axis.x * half, y + c.axis.y * half);
+    ctx.moveTo(t.x - c.axis.x * half, t.y - c.axis.y * half);
+    ctx.lineTo(t.x + c.axis.x * half, t.y + c.axis.y * half);
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/**
+ * Where the two lean ticks go: at each side wall, inside it rather than on it, and clear of any contact line in the way.
+ * A tick on a shared wall would sit in the same column as the neighbour's outline and the contact line, and nothing on the
+ * panel would say which of the three the blue belongs to, so the tick moves to the far side of the line by the two
+ * strokes' half-widths plus a pixel of air. The gap is computed from the marks, never guessed at, and it is a function of
+ * its own so a harness can assert the separation without reading the pixels.
+ */
+export function leanTickPositions(c: Crown, style: PanelStyle, contacts: ContactLine[] = []): Pt[] {
+  const span = spanAtT(c, 0.78);
+  if (!span) return [];
+  const inset = Math.max(2.5, style.lineWidth * 1.6);
+  const clearance = (style.lineWidth * 1.2) / 2 + Math.max(1.2, style.lineWidth * 0.7) / 2 + 2;
+  const segments = contactSegments(contacts, [c]);
+  const out: Pt[] = [];
+  // one short tick across each side wall in the incisal third, along the tooth's own axis: that is where the embrasure
+  // opens and the walls stand clear of the contacts, so the mark touches neither the contacts nor the incisal plane
+  for (const v of [span.v0, span.v1]) {
+    const wx = c.cervical.x + c.axis.x * (0.78 * c.axisLength) + c.normal.x * v;
+    const y = c.cervical.y + c.axis.y * (0.78 * c.axisLength) + c.normal.y * v;
+    const dir = c.cx >= wx ? 1 : -1;
+    let x = wx + dir * inset;
+    for (const seg of segments) if (Math.abs(seg.x - x) < clearance) x = seg.x + dir * clearance;
+    out.push({ x, y });
+  }
+  return out;
 }
 
 /**
@@ -1058,7 +1096,8 @@ export function widestBand(c: Crown): number {
  * anything, and the expansion names the reason.
  */
 export function drawWidthLimit(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle, showTicks = true) {
-  // outside the design set there is no design width to verify, and the dashed trace already says so
+  // outside the design set there is no design width to verify, and a crown the panel does not draw carries no mark at all:
+  // the width state is a row in the expansion, which is where a state on a bare crown belongs
   if (c.outsideDesignSet || c.widthVerification === "verified" || !showTicks) return;
   const f = widestBand(c);
   const span = spanAtT(c, f);
@@ -1084,60 +1123,77 @@ export function drawWidthLimit(ctx: CanvasRenderingContext2D, c: Crown, style: P
   ctx.restore();
 }
 
-/** Each tooth's long axis, drawn inside the crown from the cervical margin to just past the incisal edge. */
+/**
+ * Each crown's long axis, inside its outline: the tilt its form was placed at, which is the line the lean ticks are drawn
+ * parallel to. Short and subordinate, because it is the reference a lean is read against and not a finding of its own, and
+ * ungraduated: the reference plates carry a ruler along this line because they have a scale in the frame, and this panel
+ * has none to put on one. A crown with no form has no axis, and no lean to read off it.
+ */
 export function drawAxes(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
   ctx.save();
   ctx.beginPath();
   for (const c of crowns) pathThrough(ctx, c.ring, true);
   ctx.clip();
   ctx.strokeStyle = style.colours.axis;
-  ctx.globalAlpha = 0.4;
-  ctx.lineWidth = Math.max(0.8, style.lineWidth * 0.5);
-  ctx.setLineDash([6, 6]);
+  ctx.globalAlpha = 0.5;
+  ctx.lineWidth = Math.max(0.8, style.lineWidth * 0.45);
+  ctx.lineCap = "round";
+  ctx.setLineDash([]);
   for (const c of crowns) {
-    const from = { x: c.cervical.x, y: c.cervical.y };
-    const to = { x: c.cervical.x + c.axis.x * c.axisLength, y: c.cervical.y + c.axis.y * c.axisLength };
+    const from = { x: c.cervical.x + c.axis.x * c.axisLength * 0.25, y: c.cervical.y + c.axis.y * c.axisLength * 0.25 };
+    const to = { x: c.cervical.x + c.axis.x * c.axisLength * 0.85, y: c.cervical.y + c.axis.y * c.axisLength * 0.85 };
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(to.x, to.y);
     ctx.stroke();
   }
-  ctx.setLineDash([]);
   ctx.restore();
 }
 
-/** A vertical contact line in each interproximal: between the two outlines, never across them. */
-export function drawContacts(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
-  const ordered = [...crowns].sort((a, b) => a.cx - b.cx);
+/**
+ * A contact line: where two crowns meet, as the detection placed it. `x` and the band are in the frame's own pixels, and
+ * `fdi` names the crowns whose walls the boundary was found on. The band is the rows the detector scored, not a measured
+ * length of contact, so the line says where the boundary is and never how far it runs.
+ */
+export type ContactLine = { x: number; y0: number; y1: number; fdi: number[] };
+
+/** A side of a drawn crown where the detection found no contact, and what it found instead. */
+export type ContactGap = { fdi: number; side: "mesial" | "distal"; reason: "ridge" | "step" | "none" };
+
+/**
+ * The rows a contact line may cover: the band it was found over, held inside the drawn crowns it belongs to, so a line
+ * never runs out of the crown that owns it. A boundary with no drawn crown on either side has no line.
+ */
+export function contactSegments(contacts: ContactLine[], crowns: Crown[]): ContactLine[] {
+  const out: ContactLine[] = [];
+  for (const line of contacts) {
+    const own = crowns.filter((c) => crownIsDrawn(c) && line.fdi.includes(c.fdi));
+    if (!own.length) continue;
+    const y0 = Math.max(line.y0, Math.min(...own.map((c) => c.y0)) + 2);
+    const y1 = Math.min(line.y1, Math.max(...own.map((c) => c.y1)) - 2);
+    if (y1 - y0 < 6) continue;
+    out.push({ x: line.x, y0, y1, fdi: line.fdi.filter((f) => own.some((c) => c.fdi === f)).sort((a, b) => a - b) });
+  }
+  return out;
+}
+
+/**
+ * A vertical contact line in each interproximal: where the detection placed the boundary, and only as far as the band it
+ * was scored over. Solid, so it is not the dotted midline, and in the guide's own colour so it never reads as an outline -
+ * an outline is a finding about a tooth, and this is a boundary between two.
+ */
+export function drawContactLines(ctx: CanvasRenderingContext2D, contacts: ContactLine[], crowns: Crown[], style: PanelStyle) {
+  const segments = contactSegments(contacts, crowns);
+  if (!segments.length) return;
   ctx.save();
-  ctx.strokeStyle = style.colours.contact;
-  ctx.globalAlpha = 0.85;
-  ctx.lineWidth = Math.max(0.9, style.lineWidth * 0.6);
-  ctx.lineCap = "round";
-  for (let i = 0; i < ordered.length - 1; i++) {
-    const a = ordered[i];
-    const b = ordered[i + 1];
-    // the contact is where the two outlines come closest
-    let best = Infinity;
-    let bx = (a.x1 + b.x0) / 2;
-    let by = (a.y0 + a.y1) / 2;
-    for (const p of a.ring) {
-      for (const q of b.ring) {
-        const d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
-        if (d < best) {
-          best = d;
-          bx = (p.x + q.x) / 2;
-          by = (p.y + q.y) / 2;
-        }
-      }
-    }
-    const incisal = Math.min(a.incisal.y, b.incisal.y);
-    const top = by + (incisal - by) * 0.08;
-    const bot = incisal - (incisal - by) * 0.1;
-    if (bot - top < 6) continue;
+  ctx.strokeStyle = style.colours.midline;
+  ctx.globalAlpha = 0.9;
+  ctx.lineWidth = Math.max(1.2, style.lineWidth * 0.7);
+  ctx.lineCap = "butt";
+  for (const s of segments) {
     ctx.beginPath();
-    ctx.moveTo(bx, top);
-    ctx.lineTo(bx, bot);
+    ctx.moveTo(s.x, s.y0);
+    ctx.lineTo(s.x, s.y1);
     ctx.stroke();
   }
   ctx.restore();
@@ -1296,9 +1352,17 @@ export function midlineX(crowns: Crown[]): number | null {
  * runs over the upper lip, the contact, the lower lip and the chin, and reads as a crease down a photograph of a face -
  * the first thing the eye lands on, and not something this panel is saying.
  */
-export function drawMidline(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
+export function drawMidline(
+  ctx: CanvasRenderingContext2D,
+  crowns: Crown[],
+  style: PanelStyle,
+  contacts: ContactLine[] = [],
+) {
   const bx = midlineX(crowns);
   if (bx === null || !crowns.length) return;
+  // a nominal reference and a measured boundary in the same column are not two lines: where the midline falls on a contact
+  // the contact line is drawn in its place, and the expansion says so. Dropped, not nudged, faded or offset.
+  if (contactSegments(contacts, crowns).some((s) => Math.abs(s.x - bx) <= 1.5)) return;
   let top = Infinity;
   let bottom = -Infinity;
   for (const c of crowns) {
@@ -1516,7 +1580,7 @@ export function panelMarks(crowns: Crown[]): PanelMarks {
  * The expansion: every sentence the panel can say about itself, each with its tier, so nothing true about the drawing is
  * lost by keeping the canvas to one sentence. A line appears only when it is true of a crown on this panel.
  */
-export function panelCaveats(crowns: Crown[]): PanelCaveat[] {
+export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps: ContactGap[] = []): PanelCaveat[] {
   const fdiOf = (f: (c: Crown) => boolean) =>
     crowns
       .filter(f)
@@ -1632,6 +1696,51 @@ export function panelCaveats(crowns: Crown[]): PanelCaveat[] {
       text: "These crowns run off the edge of the frame; the end the frame does not show is drawn broken, never closed.",
       fdi: broken,
     });
+  // the contacts: where the detection placed a boundary between two crowns, and where it could not
+  const segments = contactSegments(contacts, crowns);
+  for (const s of segments) {
+    const both = s.fdi.length > 1;
+    const elsewhere = [...new Set(contacts.filter((l) => Math.abs(l.x - s.x) < 1.5).flatMap((l) => l.fdi))].filter(
+      (f) => !s.fdi.includes(f),
+    );
+    out.push({
+      id: "contact-" + s.fdi.join("-"),
+      tier: "traced",
+      text: both
+        ? "The boundary between these crowns is a contact: a dark valley with enamel brighter on both sides, and both walls put it at the same column. The line spans the rows both walls were scored over, which is the band the detector searched, not a measured length of contact."
+        : "This boundary is a contact on " + s.fdi[0] + "'s own wall" +
+          (elsewhere.length
+            ? ". The crown on the other side, " + elsewhere[0] + ", is not drawn, so the line spans only " + s.fdi[0] + "'s own band and says where the boundary is, not how far it runs."
+            : "."),
+      fdi: s.fdi,
+    });
+  }
+  for (const g of gaps) {
+    if (!drawn.some((c) => c.fdi === g.fdi)) continue;
+    const found =
+      g.reason === "ridge"
+        ? "enamel brighter on one side only, which is a specular streak rather than a boundary"
+        : g.reason === "step"
+          ? "a step that more than one edge in the window could explain, so it does not resolve to a boundary"
+          : "nothing above the noise floor";
+    out.push({
+      id: "contact-" + g.fdi + "-" + g.side + "-unresolved",
+      tier: "unresolved",
+      text:
+        "The " + g.side + " wall of " + g.fdi + " is not a contact: " + found + ". No contact line is drawn on that side and no notch is placed on it.",
+      fdi: [g.fdi],
+    });
+  }
+  const midX = midlineX(drawn);
+  const onContact = midX === null ? null : segments.find((s) => Math.abs(s.x - midX) <= 1.5);
+  if (onContact)
+    out.push({
+      id: "midline-on-contact",
+      tier: "method",
+      text:
+        "The dental midline falls on the detected contact between these crowns to within about a pixel, so the contact line is drawn in its place and the midline is not drawn there as a second line.",
+      fdi: onContact.fdi,
+    });
   const lean = fdiOf((c) => crownIsDrawn(c) && c.leanUnresolved);
   if (lean.length)
     out.push({
@@ -1639,6 +1748,21 @@ export function panelCaveats(crowns: Crown[]): PanelCaveat[] {
       tier: "unresolved",
       text: "The lean did not repeat when the contour was traced again, so the angle drawn is the most the fit will believe; the crown carries a mark at each wall.",
       fdi: lean,
+    });
+  if (drawn.length)
+    out.push({
+      id: "lean-axis",
+      tier: "method",
+      text: "The short line inside each crown is its long axis, the tilt its form was placed at, and it is what the lean is read against: the lean ticks are drawn parallel to it. It carries no ruler, because the frame carries no scale to put on one.",
+      fdi: [],
+    });
+  const leanResolved = fdiOf((c) => crownIsDrawn(c) && !c.leanUnresolved);
+  if (leanResolved.length)
+    out.push({
+      id: "lean-resolved",
+      tier: "method",
+      text: "On these crowns the lean repeated when the contour was traced again, so the axis drawn is the measured one and there is no tick at the walls. A crown with no tick has a measured lean; a crown with ticks has a lean the fit would not stand behind.",
+      fdi: leanResolved,
     });
   const traceWidest = fdiOf((c) => crownIsDrawn(c) && c.shapeFromTrace && Math.abs(c.widestAtUsed - c.widestAtTable) > 0.1);
   if (traceWidest.length)
@@ -1745,6 +1869,14 @@ export function renderPanel(
     style?: Partial<PanelStyle>;
     /** called with the crowns the panel placed, once they are drawn: for a harness that checks the pixels against them */
     onCrowns?: (crowns: Crown[]) => void;
+    /**
+     * The contacts the detection placed, in the frame's own pixels. Nothing is derived from where two outlines come
+     * closest: the height of a contact is not a thing this panel can read off a drawing, and the boundary is the
+     * detector's to place. A side with no contact here is a row in the expansion, never a line.
+     */
+    contacts?: ContactLine[];
+    /** the drawn crowns' sides where the detection found no contact, so the expansion can say so in words */
+    contactGaps?: ContactGap[];
   },
 ): PanelCaveat[] {
   const style: PanelStyle = { ...DEFAULT_STYLE, ...(opts.style ?? {}) };
@@ -1824,6 +1956,7 @@ export function renderPanel(
   drawIncisalArc(ctx, drawn, style);
   for (const c of drawn) drawAnatomy(ctx, c, style, midline ?? c.cx);
   for (const c of drawn) drawOutline(ctx, c, style);
+  drawAxes(ctx, drawn, style);
   for (const c of drawn) drawMarks(ctx, c, style);
   // a mark on every crown is not a distinction: when the lean is unresolved on every drawn crown the per-crown ticks come
   // off, and they go back on the moment it is unresolved on some and not others. A one-crown panel keeps them, because
@@ -1832,15 +1965,15 @@ export function renderPanel(
   // drawing and the reported marks cannot disagree
   const marks = panelMarks(crowns);
   const leanSet = new Set(marks.lean);
-  for (const c of drawn) drawLeanLimit(ctx, c, style, leanSet.has(c.fdi));
+  for (const c of drawn) drawLeanLimit(ctx, c, style, leanSet.has(c.fdi), opts.contacts ?? []);
   // no width bar: a crown whose width is unverified is not drawn, so the bar has nothing to sit on. The state is a row in
   // the expansion, which is where a state on a crown that is not drawn belongs.
-  drawContacts(ctx, drawn, style);
-  drawMidline(ctx, drawn, style);
+  drawContactLines(ctx, opts.contacts ?? [], drawn, style);
+  drawMidline(ctx, drawn, style, opts.contacts ?? []);
   // the canvas carries one sentence - what kind of number this is, what the marks mean, and the one thing that would
   // make it a measurement - and nothing else. Every per-crown caveat is a mark on that crown, and every reason behind a
   // mark is in the expansion, so a reader is not handed a paragraph to decode at the foot of the drawing.
   drawCanvasSentence(ctx, style, canvasSentence(crowns));
   opts.onCrowns?.(crowns);
-  return panelCaveats(crowns);
+  return panelCaveats(crowns, opts.contacts ?? [], opts.contactGaps ?? []);
 }
