@@ -1095,6 +1095,7 @@ async function samTeethRobustInner(canvas: Cvs, roi?: SamBox | null, onProgress?
     const y0 = Math.min(...first.boxes.map((b) => b.y0)), y1 = Math.max(...first.boxes.map((b) => b.y1));
     const pad = Math.round(0.18 * (y1 - y0));
     const by = Math.max(0, Math.round(y0) - pad), bh = Math.min(canvas.height - by, Math.round(y1 - y0) + 2 * pad);
+    perfLog(`second pass band: boxes y${y0}-${y1}, band y${by}+${bh}, canvas ${canvas.width}x${canvas.height}, threshold ${Math.round(0.15 * canvas.height)}`);
     if (bh > 0.15 * canvas.height) {
       onProgress?.(1.2);
       perfLog(`second pass: band y${by}-${by + bh} of ${canvas.height}, first pass found ${first.count} teeth, ${first.boxes.length} boxes`);
