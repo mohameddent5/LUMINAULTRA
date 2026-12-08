@@ -3,7 +3,7 @@
  * Run: npm run test:resolution
  */
 import { resolutionVerdict, resolutionLine, resolutionFromRecord, EMPTY_RESOLUTION, RESOLUTION_RECORD_VERSION, type AnalysisResolution } from "../client/src/lib/analysisResolution";
-import { noOutlinesLine, shareFooterText } from "../client/src/lib/withholdText";
+import { noOutlinesLine, shareFooterText, resolutionLineText } from "../client/src/lib/withholdText";
 
 let fails = 0;
 const ok = (cond: boolean, what: string) => { if (!cond) { fails++; console.error("FAIL:", what); } else console.log("ok:", what); };
@@ -49,6 +49,12 @@ const card3 = shareFooterText({ acceptable: false, tier: "C", refused: [], detec
 ok(card3.includes("Analysis at 1024 px"), "the share card carries the resolution line");
 ok(card3.includes("confidence C") && card3.indexOf("confidence C") < card3.indexOf("Analysis at 1024 px"), "the grade and the resolution are separate and the grade comes first");
 ok(!shareFooterText({ acceptable: false, tier: "C", refused: [], detectedNotMeasured: [], lang: "en" }).includes("Analysis at"), "a card with no resolution prints no line");
+
+ok(resolutionLineText(1024, "ar").includes("1024") && !/[A-Za-z]{3}/.test(resolutionLineText(1024, "ar")), "the Arabic resolution line carries no English words");
+ok(resolutionLineText(1024, "en") === "Analysis at 1024 px", "the English line is unchanged");
+ok(resolutionLineText(null, "ar") !== resolutionLineText(null, "en"), "the not-recorded sentence is localized too");
+const cardAr = shareFooterText({ acceptable: false, tier: "C", refused: [], detectedNotMeasured: [], resolution: resolutionLineText(1024, "ar"), lang: "ar" });
+ok(!/Analysis at/.test(cardAr), "an Arabic card carries no English resolution fragment");
 
 if (fails) { console.error(fails + " failing"); process.exit(1); }
 console.log("resolution: all checks pass");

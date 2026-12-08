@@ -1810,7 +1810,7 @@ export default function Studio() {
   // one string, so what the dentist sees before sending is exactly what goes out, and the count line comes from the same count
   // object the Design, Tracing and Report surfaces read rather than from a copy of the sentence.
   const patientFooter = useMemo(
-    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes), lang: lang === "ar" ? "ar" : "en" }),
+    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), lang: lang === "ar" ? "ar" : "en" }),
     [quality, tier, gradeCap, caseId, gradeInfo, nothingTraced, analysisRes, lang],
   );
 
@@ -2542,7 +2542,7 @@ export default function Studio() {
                       <span className="font-semibold">{tier !== "C" ? t.relGood : t.relLow}</span>
                       <span className={`text-sm ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
                     </p>
-                    <p className="text-sm text-slate-600" data-testid="analysis-resolution">{resolutionLine(analysisRes)}</p>
+                    <p className="text-sm text-slate-600" data-testid="analysis-resolution">{resolutionLine(analysisRes, lang === "ar" ? "ar" : "en")}</p>
                     {gradeLine && (
                       <p className="text-sm text-amber-700" data-testid="grade-cap">
                         {gradeLine}

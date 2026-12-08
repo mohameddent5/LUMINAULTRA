@@ -1,3 +1,5 @@
+import { resolutionLineText, type UiLang } from "./withholdText";
+
 /**
  * Ruling 6: one analysis resolution per case.
  *
@@ -43,10 +45,9 @@ export function resolutionVerdict(a: AnalysisResolution | null | undefined): Res
   return { ok: true };
 }
 
-/** The line the surfaces print beside the confidence grade, so the two values cannot be read for each other. */
-export function resolutionLine(a: AnalysisResolution | null | undefined): string {
-  if (!a || !a.px) return "Analysis at: not recorded";
-  return `Analysis at ${a.px} px`;
+/** The line the surfaces print beside the confidence grade. The wording lives in withholdText.ts so both locales come from one table. */
+export function resolutionLine(a: AnalysisResolution | null | undefined, lang: UiLang = "en"): string {
+  return resolutionLineText(a?.px, lang);
 }
 
 /** The case's resolution, built once when the finder finishes from the stages the reading client recorded. */

@@ -152,6 +152,15 @@ export function noOutlinesLine(lang: UiLang = uiLang()): string {
     : "The finder drew no tooth outline on this photo, so there is no row and no number. Retake the photo with the gum line and the teeth clearer, or add the teeth by hand in the Tooth outlines panel.";
 }
 
+/**
+ * The analysis resolution as a sentence, in both locales, from the one table every other string comes from. An Arabic card
+ * carrying an English fragment is the same hole as an English refusal in Arabic mode.
+ */
+export function resolutionLineText(px: number | null | undefined, lang: UiLang = uiLang()): string {
+  if (!px) return lang === "ar" ? "التحليل عند: غير مُسجَّل" : "Analysis at: not recorded";
+  return lang === "ar" ? `التحليل عند ${px} بكسل` : `Analysis at ${px} px`;
+}
+
 /** The caption over the per-tooth table. */
 export function tableCaption(calibrated: boolean, lang: UiLang = uiLang()): string {
   return lang === "ar"
