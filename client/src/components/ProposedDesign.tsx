@@ -174,7 +174,29 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           }
           return { fdi: t.fdi, bottom: Math.round(Math.max(...ys)), cols, within, lipFrac: samples ? +(lip / samples).toFixed(2) : null, meanScore: samples ? Math.round(sum / samples) : null };
         });
-        return { size: [W, H], rows, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
+        // Per-column evidence for the three teeth that disagree between the two readers: the outline's bottom row, the row the
+        // colour edge is found at, and the score at the rows either side, so the disagreement is numbers rather than argument.
+        const profiles = ((window as unknown as { __wantProfiles?: boolean }).__wantProfiles ? rows.slice(0, 3) : []).map((r) => {
+          const t = set.find((q) => q.fdi === r.fdi)!;
+          const bottomAt = new Map<number, number>();
+          for (const q of t.real!) { const c = Math.round(q.x); if (!bottomAt.has(c) || q.y > bottomAt.get(c)!) bottomAt.set(c, q.y); }
+          const cols = [...bottomAt.entries()].sort((a, b) => a[0] - b[0]).filter((_, i) => i % 4 === 0).map(([c, b]) => {
+            const row: Record<string, number> = { x: c, bottom: Math.round(b) };
+            for (let d = -6; d <= 4; d += 2) { const y = Math.round(b) + d; if (y >= 0 && y < H && c >= 0 && c < W) row["s" + d] = Math.round(red(c, y)); }
+            return row;
+          });
+          // The polygon's own lowest point, and the photograph at it and the three rows under it: RGB, so the other reader's
+          // numbers can be compared pixel for pixel rather than by score.
+          const low = t.real!.reduce((a, q) => (q.y > a.y ? q : a), t.real![0]);
+          const rgb = (x: number, y: number) => {
+            const cx = Math.round(x), cy = Math.round(y);
+            if (cx < 0 || cy < 0 || cx >= W || cy >= H) return null;
+            const k = (cy * W + cx) * 4;
+            return { x: cx, y: cy, rgb: [D[k], D[k + 1], D[k + 2]], score: Math.round(red(cx, cy)) };
+          };
+          return { fdi: r.fdi, cols, lowest: [0, 1, 2, 3].map((d) => rgb(low.x, low.y + d)) };
+        });
+        return { size: [W, H], rows, profiles, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
       };
       (window as unknown as { __wallCrop?: (x: number, y0: number, y1: number, half?: number) => string }).__wallCrop = (x, y0, y1, half = 30) => {
         const k = 6, c = document.createElement("canvas");

@@ -25,6 +25,7 @@ for (const f of FRAMES) {
     if (f === "sample") await p.locator('[data-testid="load-sample"]').click(); else await p.setInputFiles('[data-testid="photo-input"]', f);
     const drawn = await p.waitForSelector('[data-testid="proposed-design"][data-drawn="1"]', { timeout: 200000 }).catch(() => null);
     if (!drawn) { console.log("FRAME " + name + " panel never drawn"); await ctx.close(); continue; }
+    await p.evaluate(() => { window.__wantProfiles = true; });
     const out = await p.evaluate(() => window.__incisalAudit());
     console.log("FRAME " + JSON.stringify({ frame: name, ...out }));
   } catch (e) { console.log("FRAME " + name + " error " + String(e).slice(0, 160)); }
