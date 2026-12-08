@@ -114,7 +114,8 @@ const NAMES = ${JSON.stringify(NAMES)};
 const GOAL = ${JSON.stringify(GOAL)};
 const SRC = ${JSON.stringify(SRC)};
 
-const k = FRAME.scaleWorkingToSource;
+// the dump names the working-to-source scale k; older dumps named it scaleWorkingToSource
+const k = FRAME.k ?? FRAME.scaleWorkingToSource;
 const raw = FRAME.teeth.map((t) => {
   // the contour dump stores points as [x, y] pairs, in working coordinates
   const pts = t.points.map((p) => ({ x: p[0] * k, y: p[1] * k }));
@@ -140,10 +141,16 @@ const axisDeg = (pts) => {
 const front = raw.filter((t) => t.fdi !== 14 && t.fdi !== 24);
 const extra = raw.filter((t) => t.fdi === 14 || t.fdi === 24);
 const cw = (front.find((t) => t.fdi === 11) || front[0]).bw;
+// The crown heights: this frame has no visible gum line (the upper lip covers it), which is what the app itself reports for
+// every tooth here, so no crown height was placed and no ratio exists. The row flags below are the state the app puts on each
+// row for that case; the harness carries them because it builds the design from the traced contours rather than from the
+// pipeline. The bounding-box height is the visible part of the crown, not a crown height, so it is not used as one.
+const NO_GUM_LINE = ${JSON.stringify(!args.includes("--with-heights"))};
 const tracedRows = front.map((t) => ({
   fdi: t.fdi,
   wMm: CALIBRATED ? t.bw / (cw / 8.5) : (8.5 * t.bw) / cw,
-  wh: t.bh / t.bw,
+  wh: NO_GUM_LINE ? null : t.bh / t.bw,
+  ...(NO_GUM_LINE ? { heightNotPlaced: true } : {}),
   axisDeg: axisDeg(t.pts),
   axisSpreadDeg: 0,
 }));
@@ -170,15 +177,15 @@ before.width = designCanvas.width; before.height = designCanvas.height;
 before.getContext("2d").drawImage(img, 0, 0);
 
 const d3 = {
-  traced: tracedRows.map((t) => ({ fdi: t.fdi, name: NAMES[t.fdi], wMm: t.wMm, wh: t.wh, axisDeg: t.axisDeg, axisSpreadDeg: 0 })),
+  traced: tracedRows.map((t) => ({ fdi: t.fdi, name: NAMES[t.fdi], wMm: t.wMm, wh: t.wh, axisDeg: t.axisDeg, axisSpreadDeg: 0, ...(t.heightNotPlaced ? { heightNotPlaced: true } : {}) })),
   extra: extra.map((t) => ({ fdi: t.fdi, name: NAMES[t.fdi], wMm: (8.5 * t.bw) / cw, wh: t.bh / t.bw })),
   basis: {
     midline: "the facial midline from the face landmarks, and the gap between the two central outlines",
     plane: "the line through the incisal edges of the traced front teeth, fitted by least squares",
   },
   incBasis: "a quadratic fitted to the incisal edge points of the traced front teeth",
-  gumShown: true,
-  lenSkipped: 0,
+  gumShown: !NO_GUM_LINE,
+  lenSkipped: NO_GUM_LINE ? tracedRows.length : 0,
   scaleTag: CALIBRATED ? "calibrated" : "assumed",
 };
 
@@ -231,7 +238,7 @@ const input = {
   clinic: "Fixture clinic", patient: "Fixture patient", caseId: "fx-" + FRAME.sourceWidth, date: "8/12/2026",
   captureLine: "Photo capture: passed all checks. Overall confidence B. Source: imported photo, not captured under the guide.",
   resolutionLine: "Analysis resolution 1280 px wide, from a 1572 px photo.",
-  scaleLine: CALIBRATED ? "calibrated on the entered central width" : "no caliper calibration: millimetres are not shown (ratios and pixels only)",
+  scaleLine: CALIBRATED ? "calibrated on the entered central width" : "no caliper calibration: the mm column assumes a central incisor is 8.5 mm wide, so it moves with that assumption; the ratio column needs no scale",
   consentRecorded: true,
   calibrated: CALIBRATED,
   compact: MODE === "compact",
