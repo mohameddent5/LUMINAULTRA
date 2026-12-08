@@ -304,6 +304,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
       {(() => {
         const dd = tableDesign;
         const tr = dd?.traced || [];
+        // The ruling: when the cervical margin is behind the lip, no crown carries a measured height, so no row prints a
+        // ratio - whatever path an individual cell's number came through. The height cell says not found and the ratio n/a.
+        const noGum = !dd?.gumShown;
         // A refusal that says nothing is the one shape of failure not allowed: an empty panel reads as a broken app.
         if (!tr.length) return <p className="text-sm" data-testid="traced-none">{noOutlinesLine()}</p>;
         if (!rvTable) return <p className="text-sm" data-testid="traced-refused">The outline check did not run on this case, so no per-tooth table is shown.</p>;
@@ -347,7 +350,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
             <tbody>{tr.map((t) => {
               const blank = why(t.fdi);
               return (
-                <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Likely underestimated: arch curvature foreshortens side teeth in a frontal photo"}>{blank ? blank : `${w(t.wMm)}${t.name === "Central" ? "" : " *"}`}</td><td className="text-center">{blank ? blank : t.hMm === null ? "not found" : w(t.hMm)}</td><td className="text-center">{blank || t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{blank ? "" : t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
+                <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Likely underestimated: arch curvature foreshortens side teeth in a frontal photo"}>{blank ? blank : `${w(t.wMm)}${t.name === "Central" ? "" : " *"}`}</td><td className="text-center">{blank ? blank : noGum || t.hMm === null ? "not found" : w(t.hMm)}</td><td className="text-center">{blank || noGum || t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{blank ? "" : noGum ? "gingival margin behind the lip: no height, no ratio" : t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
               );
             })}</tbody>
             <tfoot><tr><td colSpan={5} className="break-words" data-testid="traced-reference">{refLine}</td></tr><tr><td colSpan={5} className="break-words">* Side teeth read narrow in a frontal photo (arch curvature), not corrected. Boxes are rough (plus or minus 15%). Cast study: Acta Odontol Scand, medicaljournalssweden.se/actaodontologica/article/download/37852/43017/95597</td></tr></tfoot>

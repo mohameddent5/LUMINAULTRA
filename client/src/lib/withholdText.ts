@@ -187,8 +187,8 @@ export function designRefusedLine(o: { fdi: number | null; width?: boolean }, la
  */
 export function cervicalNotVisibleLine(lang: UiLang = uiLang()): string {
   return lang === "ar"
-    ? "الخط اللثوي غير مرئي على هذه الصورة: الشفة تغطي الثلث العنقي من الأسنان الأمامية. لذلك لا يُطبع طول تاج ولا نسبة عرض إلى ارتفاع ولا يُرسم شكل تصميم. أعد التصوير مع إبعاد الشفة عن اللثة."
-    : "The gingival margin is not visible on this photo: the lip covers the cervical third of the front teeth. So no crown height, no width-over-height ratio and no design form is drawn. Retake the photo with the lip retracted clear of the gum.";
+    ? "الخط اللثوي غير مرئي على هذه الصورة: الشفة تغطي الثلث العنقي من الأسنان الأمامية. لذلك التصميم في هذه اللوحة اقتراح لا قياس. مقيس من الصورة: عرض كل تاج وموضعه. مقترح من التشريح: شكل التاج وطوله، بمقياس العرض المقيس. غير محدَّد إطلاقًا: الخط اللثوي، فلا يُطبع طول تاج ولا نسبة عرض إلى ارتفاع لأي سن. أعد التصوير مع إبعاد الشفة عن اللثة ليصبح الطول مقيسًا."
+    : "The gingival margin is not visible on this photo: the lip covers the cervical third of the front teeth. So the design on this panel is a proposal, not a measurement. Measured from the photo: each crown's width and position. Proposed from anatomy: the crown form and the height, scaled to the measured width. Not resolved at all: the gingival margin, so no crown height and no width-over-height ratio is printed for any tooth. Retake with the lip retracted clear of the gum to make the height measured.";
 }
 
 /** The caption over the per-tooth table. */
