@@ -55,7 +55,10 @@ export interface AutoDesign {
   /** teeth whose crown height was not measurable (implausible width/height), so no length correction is listed */
   lenSkipped: number;
   /** per detected tooth, as traced (not idealized). axisDeg: long axis vs the facial-midline direction after roll correction (+ = incisal end leans toward the image right); null when the mask is too round to tell. */
-  traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null; axisDeg: number | null; axisSpreadDeg?: number; axisHow?: string }[];
+  traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null; axisDeg: number | null; axisSpreadDeg?: number; axisHow?: string;
+    /** set when a crown height WAS measured and then withheld, with the reason in a dentist's terms: a rejected
+     * margin is not a margin that was never found, and the two send the dentist to different places */
+    heightWithheld?: string | null }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
   bbox: { x0: number; y0: number; x1: number; y1: number };
   /** which ends of the row lack visible detail (labelled in the drawing; no tooth is added) */
@@ -517,8 +520,19 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
           const hm = (y0 + det.by + det.bh - gy) * mmPerPx, hi = hIdeal * mmPerPx;
           tr.hMm = hm; tr.wh = dw / hm;
           const whm = dw / hm;
-          // plausibility: a natural upper anterior crown has width/height of about 0.6 to 1.0 (papers, docs/research-2026-11.md); outside 0.5 to 1.15 (our own wider margin) the gum step was misread, so show nothing
-          if (whm < 0.5 || whm > 1.15) { tr.hMm = null; tr.wh = null; nLenSkipped++; }
+          // plausibility: a natural upper anterior crown has width/height of about 0.6 to 1.0 (papers, docs/research-2026-11.md).
+          // Outside 0.5 to 1.15 the height and the ratio are withheld. A ratio outside the band is equally consistent
+          // with a misread gum edge, a misread incisal edge or a wrong width, so the row says one of the two edges was
+          // read on the wrong structure and does NOT claim which: the app cannot know that, and a stated cause would
+          // send the dentist to the gum when the incisal edge is what moved.
+          if (whm < 0.5 || whm > 1.15) {
+            tr.hMm = null;
+            tr.wh = null;
+            tr.heightWithheld =
+              `the gum margin at this tooth's neck was found, but the height it gives is out of proportion to the width of the same crown ` +
+              `(width over height ${whm.toFixed(2)}, outside 0.5 to 1.15), which means one of the two edges bounding it was read on the wrong structure`;
+            nLenSkipped++;
+          }
           else if (Math.abs(hi - hm) >= tolMm) lenCorr.push({ fdi, text: calibMm ? `${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi - hm).toFixed(1)} mm (traced crown ${hm.toFixed(1)} mm from the gum step, ideal ${hi.toFixed(1)} mm)` : `${hi > hm ? "Lengthen" : "Shorten"} ${nm} by about ${Math.abs(hi / mmPerPx - hm / mmPerPx).toFixed(0)} px (traced crown ${(hm / mmPerPx).toFixed(0)} px from the gum step, ideal ${(hi / mmPerPx).toFixed(0)} px)` });
         }
       }

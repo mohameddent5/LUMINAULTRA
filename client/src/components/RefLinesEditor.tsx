@@ -386,7 +386,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                   height: noGum
                     ? { state: "not_measured", px: null, note: "gum margin not placed at the neck", sentence: null }
                     : t.hMm == null
-                      ? { state: "withheld", px: null, note: "gum margin read on the wrong structure", sentence: null }
+                      ? { state: "withheld", px: null, note: "gum margin read on the wrong structure", sentence: t.heightWithheld ?? null }
                       : { state: "ok", px: t.hMm, note: null, sentence: null },
                   presence: { state: "present", sentence: null },
                   mmPerPx: mpp,
