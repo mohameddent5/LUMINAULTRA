@@ -74,3 +74,14 @@ Two inputs the panel cannot read off a contour, and so takes from the caller who
 
 Both are per frame. The contours dump carries a verdict for at most the first refused tooth in its prose, so the rest of
 the refused set arrives as a list.
+
+## Height: anatomy, not the box
+
+On these frames the tracer reports no crown height. What it traces is the part of the crown the picture shows, and the top
+of that trace is the lip, not the gingival margin. So the panel takes the width as measured, takes the height from the
+tooth type's own width-over-height ratio, and anchors the form on the incisal edge. Everything above the visible crown is
+drawn broken, and the panel says in words that the height is anatomical rather than measured. Where too little of a crown is
+in the frame for that to be anything but a tall tooth drawn into the lip, the panel refuses the form and leaves the trace.
+
+The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
+never sit outside their crown.

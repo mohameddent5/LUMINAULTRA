@@ -48,7 +48,16 @@ export type PanelStyle = {
   /** One line weight for every outline, in px, at the output width. */
   lineWidth: number;
   photo: { saturate: number; brightness: number; contrast: number };
-  colours: { outline: string; arc: string; contact: string; midline: string; anatomy: string; mark: string; zenith: string };
+  colours: {
+    outline: string;
+    arc: string;
+    contact: string;
+    midline: string;
+    anatomy: string;
+    mark: string;
+    zenith: string;
+    caption: string;
+  };
 };
 
 export const DEFAULT_STYLE: PanelStyle = {
@@ -64,6 +73,7 @@ export const DEFAULT_STYLE: PanelStyle = {
     anatomy: "#ffffff",
     mark: "#d9503f",
     zenith: "#2f3a86",
+    caption: "#e8e2d8",
   },
 };
 
@@ -309,6 +319,16 @@ type Crown = {
   truncated: { cervical: boolean; incisal: boolean };
   /** the fitted box the form was placed in, kept so the corner asymmetry can be set once the midline is known */
   formFit: { cx: number; cy: number; w: number; h: number; tiltDeg: number } | null;
+  /** the crown's height is anatomical, not measured: the frame never resolved its cervical margin */
+  unresolvedHeight: boolean;
+  /** too little of this crown is in the frame for a form to be anything but invention, so none is drawn */
+  tooTruncated: boolean;
+  /** the top and bottom of the part of the crown the frame actually shows */
+  visibleTop: number;
+  visibleBottom: number;
+  /** what this crown was built from, so it can be rebuilt once the midline is known */
+  contour: Pt[];
+  cervicalFlag: boolean;
 };
 
 /**
@@ -353,6 +373,7 @@ export function crownOf(
   sigmaPx: number,
   refused = false,
   cervicalTruncated = false,
+  mesial = 0,
 ): Crown | null {
   if (!contour || contour.length < 5) return null;
   const measured = smoothRing(resampleClosed(contour, 288), sigmaPx);
@@ -361,6 +382,8 @@ export function crownOf(
   let ring = measured;
   let proposed = false;
   let placedFit: Crown["formFit"] = null;
+  let unresolvedHeight = false;
+  let tooTruncated = false;
   if (fit) {
     // the form is placed inside the measured crown exactly: width from the contacts, height from the gingival margin to
     // the incisal edge. Its proportions are not "corrected" here, because a corrected height is a proposal growing into
@@ -374,21 +397,25 @@ export function crownOf(
     // anatomical height for the measured width when that is taller, and the part above the measured crown is drawn as not
     // resolved rather than as a solid edge
     const anat = ANATOMY[kind];
-    // the anatomical height is not applied yet: growing the form above the measured crown moves the anatomy, the marks and
-    // the arc with it, which is the next increment rather than a one-line change. Until then the form keeps the measured
-    // height, and the width/height ratio stays an upper bound wherever the margin is hidden.
-    const formH = fit.h;
-    const grown = 0;
-    // where the frame resolved too little of the crown, an anatomical height would be invention: no form at all, and the
-    // crown is drawn as its own trace instead
-    if (grown <= formH * 0.45) {
-      const formFit = grown > 1 ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : fit;
-      const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial: 0 });
+    // the frame reports no crown height for these teeth: what it traced is the VISIBLE part of the crown, and its top edge
+    // is the lip, not the gingival margin. So the height comes from the tooth type at the measured width, anchored on the
+    // incisal edge, and everything above the visible crown is drawn as not resolved. This is not a correction to a
+    // measurement: there is no measurement of the crown's height here to correct.
+    const formH = fit.w / anat.ratio;
+    const grown = Math.max(0, formH - fit.h);
+    unresolvedHeight = grown > Math.max(2, fit.h * 0.02);
+    // past this share the frame resolved too little of the crown for an anatomical height to be anything but a tall tooth
+    // drawn into the lip: no form at all, and the crown is drawn as its own trace
+    if (grown <= formH * 0.4) {
+      const formFit = unresolvedHeight ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : fit;
+      const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
       if (poly.length > 8) {
         ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
         proposed = true;
         placedFit = formFit;
       }
+    } else {
+      tooTruncated = true;
     }
   }
   let x0 = Infinity;
@@ -476,8 +503,14 @@ export function crownOf(
     width: x1 - x0,
     axisLength: span,
     kind: kindOf(fdi),
-    truncated: { cervical: cervicalTruncated, incisal: false },
+    truncated: { cervical: cervicalTruncated || unresolvedHeight, incisal: false },
     formFit: proposed ? placedFit : null,
+    unresolvedHeight: proposed && unresolvedHeight,
+    tooTruncated,
+    visibleTop: fit ? fit.cy - fit.h / 2 : y0,
+    visibleBottom: fit ? fit.cy + fit.h / 2 : y1,
+    contour,
+    cervicalFlag: cervicalTruncated,
   };
 }
 
@@ -529,14 +562,15 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   }
   // an end of this crown is not in the frame - the lip covers the cervical margin, or the incisal edge is off the
   // picture. That end is drawn broken: a solid line there would claim a margin the photograph never showed.
-  const band = c.height * 0.16;
+  const shown = Math.max(1, c.visibleBottom - c.visibleTop);
+  const band = shown * 0.16;
   ctx.save();
   ctx.globalAlpha = 0.5;
   ctx.setLineDash([style.lineWidth * 3.4, style.lineWidth * 2.8]);
   stroke();
   ctx.restore();
-  const top = c.y0 + (c.truncated.cervical ? band : -8);
-  const bottom = c.y1 - (c.truncated.incisal ? band : -8);
+  const top = c.visibleTop + (c.truncated.cervical ? band : -8);
+  const bottom = c.visibleBottom - (c.truncated.incisal ? band : -8);
   ctx.save();
   ctx.beginPath();
   ctx.rect(c.x0 - 14, top, c.width + 28, Math.max(1, bottom - top));
@@ -852,10 +886,19 @@ export function renderPanel(
   ctx.clearRect(0, 0, style.width, style.height);
   drawPhoto(ctx, opts.image, style);
   const sigma = Math.max(3, style.width * 0.008);
-  const crowns = opts.teeth
-    .map((t) => crownOf(t.fdi, t.points, sigma, t.refused === true, t.cervicalTruncated === true))
+  const built = opts.teeth
+    .map((t) => crownOf(t.fdi, t.points, sigma, t.refused === true, t.cervicalTruncated === true, 0))
     .filter((c): c is Crown => !!c)
     .sort((a, b) => a.cx - b.cx);
+  // the corner asymmetry needs the midline, which is only known once every crown is placed, so the proposed crowns are
+  // rebuilt once with their mesial side set. Everything about them - outline, axis, anatomy, marks - comes out of the same
+  // ring, so nothing is positioned against a box the form no longer fills.
+  const mid0 = midlineX(built.filter((c) => c.proposed));
+  const crowns = built.map((c) => {
+    if (!c.proposed) return c;
+    const side = c.cx < (mid0 ?? c.cx) ? -1 : 1;
+    return crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side) ?? c;
+  });
   if (crowns.length === 0) return;
   // a crown whose box runs into the picture's edge is cut by the frame, not by the tooth: mark that end truncated
   for (const c of crowns) {
@@ -886,4 +929,17 @@ export function renderPanel(
   for (const c of proposed) drawMarks(ctx, c, style);
   drawContacts(ctx, proposed, style);
   drawMidline(ctx, proposed, style);
+  // said on the panel, in words: where the frame never resolved the cervical margin, the height drawn is the tooth type's,
+  // not the photograph's. A word, never a number.
+  if (proposed.some((c) => c.unresolvedHeight) || crowns.some((c) => c.tooTruncated)) {
+    ctx.save();
+    ctx.fillStyle = style.colours.caption;
+    ctx.font = `${Math.max(11, Math.round(style.height * 0.024))}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textBaseline = "bottom";
+    const line = proposed.some((c) => c.unresolvedHeight)
+      ? "crown height not resolved in this frame: forms drawn to the anatomical height of each tooth"
+      : "crown height not resolved in this frame: too little of these crowns is in the picture to draw a form";
+    ctx.fillText(line, Math.round(style.width * 0.012), style.height - Math.round(style.height * 0.015));
+    ctx.restore();
+  }
 }
