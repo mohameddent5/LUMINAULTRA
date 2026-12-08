@@ -3568,3 +3568,26 @@ Not started. Order and verification route for each:
 
 Threading rule for all three: the refused set comes from the flow's resolved object, never recomputed per surface.
 A surface that recomputes its own answer is how the design step came to draw two teeth the table refused.
+
+## The app canvas must be drawn by panelRender.ts, not beside it, 2026-12-08T06:23+02:00
+
+Found by measurement, not by reading code: on clinical-sample at 018354c the design surface with CROWN_SILHOUETTE_ON
+true and false produced screenshots 562 bytes apart (393,234 against 392,672), and both still showed closed outlines
+whose form runs up over the enamel onto the lip. So the flag changes almost nothing on the app canvas, the surface is
+drawing designDraw's own path either way, and the fitted form the renderer holds in client/src/lib/panelRender.ts
+reaches only the renderer's harness. A dentist looking at the app sees a different drawing from the one we have been
+refining. That is the same failure as the refusal-unaware surfaces above, one level deeper: two implementations, and
+the one he sees is the older.
+
+Approved order and shape (main agent, 06:23): one call from ProposedDesign into renderPanel with the same inputs the
+harness passes, and every export path reading that canvas rather than re-deriving its own - Save image, Save outline
+SVG, the share card, the report. Not "the same rules": the same drawing.
+
+Two properties that must survive the move, because they are the ones a dentist judges and the ones a relocation loses:
+a refused crown draws nothing at all and the sentence above the canvas says why in words (withholdText.ts
+placedRejectedLine, both locales, changed at f5c993f); and nothing is drawn above the enamel line.
+
+Completion test, to be reported literally with both images and the frame name: a screenshot of the app canvas and the
+harness PNG (script/render-panel.mjs) are the same drawing on the same frame.
+
+Not started. Do not begin it at the end of a run; it moves the drawing every surface depends on.
