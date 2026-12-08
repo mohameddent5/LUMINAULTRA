@@ -220,8 +220,8 @@ export function notPlacedLine(fdis: number[], total: number, lang: UiLang = uiLa
 export function placedRejectedLine(fdis: number[], total: number, lang: UiLang = uiLang()): string {
   const list = fdis.join(lang === "ar" ? "، " : ", ");
   return lang === "ar"
-    ? `${fdis.length} من ${total} وُضعت ولم يجتز الفحص: السن ${list}. تُرسم خطوطها متقطعة، بلا شكل تصميم وبلا رقم. صحّح المحيط في لوحة حدود الأسنان ليُعاد الفحص.`
-    : `${fdis.length} of ${total} crowns were placed and did not pass the check: tooth ${list}. Their outlines are drawn dashed, with no design form and no number. Correct the outline in the Tooth outlines panel and the check runs again.`;
+    ? `${fdis.length} من ${total} وُضعت ولم يجتز الفحص: السن ${list}. لا يُرسم لها شيء، ولا يُطبع لها رقم. صحّح المحيط في لوحة حدود الأسنان ليُعاد الفحص.`
+    : `${fdis.length} of ${total} crowns were placed and did not pass the check: tooth ${list}. Nothing is drawn for those crowns: no outline and no number. Correct the outline in the Tooth outlines panel and the check runs again.`;
 }
 
 /** The third state: a contour exists but no check has run for that tooth. True, and not a failure - nobody has judged it yet. */
