@@ -49,8 +49,8 @@ const pad = (v: string | number, n: number) => String(v).padStart(n);
 
 console.log("THE RULE'S LOGIC, three hand-made cases, so the conjunction is shown to be doing the work");
 const A: Box = { x0: 0, x1: 100, y0: 0, y1: 100 };
-const cases: Array<{ name: string; box: Box; neighbours: PresenceNeighbour[]; expect: "present" | "absent" }> = [
-  { name: "both halves fail", box: { x0: 60, x1: 160, y0: 0, y1: 100 }, neighbours: [{ fdi: 21, box: { x0: 0, x1: 90, y0: 0, y1: 100 } }, { fdi: 23, box: { x0: 220, x1: 320, y0: 0, y1: 100 } }], expect: "absent" },
+const cases: Array<{ name: string; box: Box; neighbours: PresenceNeighbour[]; expect: "present" | "not_verified" }> = [
+  { name: "both halves fail", box: { x0: 60, x1: 160, y0: 0, y1: 100 }, neighbours: [{ fdi: 21, box: { x0: 0, x1: 90, y0: 0, y1: 100 } }, { fdi: 23, box: { x0: 220, x1: 320, y0: 0, y1: 100 } }], expect: "not_verified" },
   { name: "overlap only", box: { x0: 60, x1: 160, y0: 0, y1: 100 }, neighbours: [{ fdi: 21, box: { x0: 0, x1: 70, y0: 0, y1: 100 } }, { fdi: 23, box: { x0: 160, x1: 260, y0: 0, y1: 100 } }], expect: "present" },
   { name: "clearance only", box: { x0: 120, x1: 220, y0: 0, y1: 100 }, neighbours: [{ fdi: 21, box: { x0: 0, x1: 60, y0: 0, y1: 100 } }, { fdi: 23, box: { x0: 280, x1: 380, y0: 0, y1: 100 } }], expect: "present" },
 ];
@@ -102,12 +102,13 @@ for (const file of FILES) {
     console.log(
       `${pad(name.slice(0, 29), 30)} ${pad(fdi, 5)} ${pad(Math.round((boxes.get(fdi) as Box).x1 - (boxes.get(fdi) as Box).x0), 10)} ${pad(p.sharedCols, 7)} ${pad(p.clearCols, 6)} ${pad(p.limitCols, 6)}  ${p.state}`
     );
-    if (p.state === "absent") console.log(`      ${p.reason}`);
+    if (p.state !== "present") console.log(`      ${p.reason}`);
   }
   results.set(name, per);
 }
 
 console.log("\nWHAT THE GATE EXPECTS");
+/** the frame and teeth where the label must come back not verified rather than present */
 const ABSENT: Record<string, number[]> = { "clinical-sample.png": [22] };
 /** a frame where the arithmetic lands inside its own resolution, so the gate expects no verdict */
 const UNDETERMINED: Record<string, number[]> = { "img1.png": [22] };
@@ -117,11 +118,11 @@ for (const [frame, per] of results) {
   for (const [fdi, state] of per) {
     const shouldBeAbsent = want.includes(fdi);
     const shouldBeUndetermined = unsure.includes(fdi);
-    const expected = shouldBeAbsent ? "absent" : shouldBeUndetermined ? "undetermined" : "present";
+    const expected = shouldBeAbsent ? "not_verified" : shouldBeUndetermined ? "undetermined" : "present";
     if (state !== expected) fail(`${frame}: ${fdi} should be ${expected}, got ${state}`);
   }
   console.log(
-    `  ${pad(frame.slice(0, 29), 30)} absent: ${want.length ? want.join(", ") : "none"}   undetermined: ${unsure.length ? unsure.join(", ") : "none"}`
+    `  ${pad(frame.slice(0, 29), 30)} not verified: ${want.length ? want.join(", ") : "none"}   undetermined: ${unsure.length ? unsure.join(", ") : "none"}`
   );
 }
 console.log(failures ? `\n${failures} FAILURE(S)` : "\npresence gate passes");

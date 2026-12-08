@@ -31,6 +31,13 @@
  * frame's habit is measured, not assumed: on 20261207 the outlines overlap everywhere, 12 and 11 sharing 31
  * columns, so an absolute threshold would call that frame broken for a habit it has on every pair.
  *
+ * THE WORD IS NOT VERIFIED, NOT ABSENT. This geometry can reject a bright region as a given tooth; it cannot
+ * tell whether the tooth is missing, hidden behind the lip, or simply not found. Those three lead a dentist to
+ * different actions and none of them is a claim that the patient has no tooth there. So the verdict reads
+ * "upper 22 not verified on this photograph": the app withholds that tooth's values, does not renumber its
+ * neighbours, and asks the dentist to verify the area or retake if the crown is not visible. "Absent" is
+ * reserved for a finding a dentist confirms, and never comes from this test.
+ *
  * A VERDICT THAT RESTS INSIDE ITS OWN RESOLUTION IS NOT A VERDICT. When either half falls within one pixel
  * of its limit, the answer is undetermined and says which half was close and by how much. On img1 the region
  * labelled 22 stands 6 columns clear of 21 against a 5.75-column limit on a 23-column-wide tooth at 192x128:
@@ -65,7 +72,7 @@ export interface PresenceInput {
   frameBaseline: number;
 }
 
-export type PresenceState = "present" | "absent" | "undetermined";
+export type PresenceState = "present" | "not_verified" | "undetermined";
 
 export interface ToothPresence {
   fdi: number;
@@ -80,6 +87,13 @@ export interface ToothPresence {
 }
 
 const round = (v: number) => Math.round(v);
+
+/** The name a dentist reads: quadrant and number, as in "upper 22". */
+export function toothName(fdi: number): string {
+  const q = Math.floor(fdi / 10);
+  const name = q === 1 ? "upper right" : q === 2 ? "upper left" : q === 3 ? "lower left" : "lower right";
+  return `${name} ${fdi}`;
+}
 
 /** Signed horizontal overlap: positive is columns shared, negative is columns clear. */
 export function overlapCols(a: Box, b: Box): number {
@@ -117,18 +131,21 @@ export function toothPresence(input: PresenceInput): ToothPresence {
     return {
       ...base,
       state: "undetermined",
-      reason: `the region labelled ${input.fdi} sits inside one pixel of the limit on ${which}, so this frame cannot tell whether it is that tooth. The verdict is withheld rather than rounded into one`,
+      reason: `${toothName(input.fdi)} undetermined on this photograph: the region labelled ${input.fdi} sits inside one pixel of the limit on ${which}, so this frame cannot tell whether it is that tooth. The verdict is withheld rather than rounded into one`,
     };
   }
   if (shares && standsClear) {
     return {
       ...base,
-      state: "absent",
+      state: "not_verified",
       reason:
-        `the region labelled ${input.fdi} shares ${round(shared)} columns with ${sharedWith}, more than the ` +
-        `${round(limit)}-column limit, and stands ${round(clear)} columns clear of ${clearOf} where it would ` +
-        `have to touch it. A crown in the arch shares a boundary with its neighbours, not an area, and does ` +
-        `not stand clear of the one it must touch, so this region is not that tooth`,
+        `${toothName(input.fdi)} not verified on this photograph: the region carrying that label shares ` +
+        `${round(shared)} columns with ${sharedWith}, more than the ${round(limit)}-column limit, and stands ` +
+        `${round(clear)} columns clear of ${clearOf} where it would have to touch it. A crown in the arch ` +
+        `shares a boundary with its neighbours, not an area, and does not stand clear of the one it must ` +
+        `touch. This says the region is not that tooth; it does not say the tooth is missing. Withhold this ` +
+        `tooth's values, keep the neighbours' numbers, and ask the dentist to verify the area or retake if ` +
+        `the crown is not visible`,
     };
   }
   return { ...base, state: "present", reason: null };
