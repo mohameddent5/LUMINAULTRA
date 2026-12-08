@@ -114,6 +114,38 @@ What it cannot tell you, and the reason it is written down here: the repository 
 checks and draws a design, so this test only exercises the refusing side. A green run says the refusal is consistent across the
 three surfaces. It says nothing about a frame that draws.
 
+It loads the same frame twice in one run, the second time after a reload with the flow walked again, and requires the same
+sentence both times: a verdict that depended on which build of the design ran first would read the same once and differently
+the second time. 19 checks.
+
+## What each gate supports on a drawing frame
+
+Written 8 December 2026, because four gates read as if they covered the drawing path and none of them does. Read this before
+quoting a green run as evidence about a photograph.
+
+No gate in this repository observes a crown being drawn from a real photograph. The reason is a property of the frames, not of
+the gates: there is no frame in the repository that both passes the capture checks and draws a design. clinical-sample is
+withheld by the photo checks, img0 yields "No tooth outline could be read", img1 fails the sharpness and size checks, img2 is
+soft, and the panel fixture carries no width verdict. Each gate below says which side of that line it sits on.
+
+- **`test-export-geometry.ts`** (`test:exportgeom`, in the chain). Runs on `script/fixtures/panel-clinical-sample.json`, a
+  contour fixture and not a capture, so it says nothing about whether a photo passes the capture checks. It supports: a
+  withheld design produces no document at all, checked inside `designSvg` rather than at the button; the export and the
+  component filter ask the same predicate (`crownIsDrawn`); an empty drawable list creates no anchor. It does not support:
+  that any crown is drawn on a real photograph, or that an exported SVG of a real frame matches the panel by eye.
+- **`test-single-result.mjs`** (`test:singleresult`, outside the chain). Drives the real app in Chrome on the clinical sample.
+  It supports the refusing side: one refusal sentence across the design step, the Tracing step and the printed report, no
+  export offered, no per-tooth table, and the same sentence on a second load of the same frame in the same run. It does not
+  support anything about a frame that draws.
+- **`test-panel.ts`** (`test:panel`, in the chain). Calls `buildPanel` on synthetic widths and heights: a five-tooth row with a
+  canine on one side, a four-tooth row without one. It supports the panel's classification, its row statuses and its n/a
+  rules given spans. It never builds a design and never renders, so it says nothing about drawing.
+- **`test-screening.ts`** (`test:screen`, in the chain). Runs on synthetic landmarks built by its own `tooth()` and `row()`
+  helpers, plus one calibrated-export assertion through `designSvg`. It supports behaviour pins on screening, consensus and
+  the export given those synthetic teeth. It says nothing about what a photograph produces.
+- **`test-visual`** (`render-regression.mjs --compare`) is the only gate that compares rendered output against a reference
+  image set, and it needs a headless browser and the reference set, so it runs by hand after a renderer change.
+
 ## Scripts in `script/` that are not gates
 
 About 208 files are probes, one-off measurements, render harnesses and exploration scripts from the modelling work (`incisal-*.py`, `band*.py`, `probe-*.mjs`, `render-*.mjs` and so on). They are not gates and nothing is asserted about them: they produce a picture or a number that a person reads. The harnesses that do matter are named where they are used (`render-report.mjs`, `render-panel.mjs`).

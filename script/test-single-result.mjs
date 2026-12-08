@@ -82,6 +82,41 @@ try {
   ok("the report carries the same verdict as the design step", REFUSAL.test(reportText), reportText ? reportText.slice(0, 120) : "no report text");
   ok("the report prints no crown height", !/Crown height/i.test(reportText));
   ok("the report prints no per-tooth height row", !/\bHeight\b[^.]{0,40}\d\s*(mm|px)/i.test(reportText));
+
+  // 4. the same frame, loaded a second time in the same run. One sentence on the first load is not the same claim as the same
+  // sentence on a reload: a verdict that depends on which build of the design ran first would read the same once and differently
+  // the second time. So the second load has to produce the same words, not just any refusal.
+  const sentence = (t) => (t.match(/The photo checks did not pass[^.]*\./) || [""])[0];
+  const first = sentence(designText);
+  // A reload lands on step 1 with the case gone: this app keeps the case in memory, so a reload is not a second load of the same
+  // frame unless the flow is walked again. It is walked again here, the same way as the first pass, so the assertion is about the
+  // app producing the same words twice and not about the browser restoring state.
+  await p.reload({ waitUntil: "domcontentloaded" }); await p.waitForTimeout(2500);
+  if (/Sign in/i.test(await p.innerText("body")) && (await p.locator("input").count()) > 1) {
+    const back = p.locator("input"); await back.nth(0).fill(uname); await back.nth(1).fill("renderpass123");
+    await p.locator("button", { hasText: /Sign in/i }).first().click(); await p.waitForTimeout(2500);
+  }
+  if (await p.locator("input[type=checkbox]").count()) {
+    await p.locator("input").first().fill("Render Case");
+    await p.locator("input[type=checkbox]").first().check({ force: true });
+    await p.locator("button", { hasText: /^Next$/ }).first().click(); await p.waitForTimeout(900);
+  }
+  const sample2 = p.locator("button", { hasText: /Load the sample photograph/i }).first();
+  await sample2.waitFor({ state: "visible", timeout: 20000 }); await sample2.click();
+  for (let k = 0; k < 30; k++) { await p.waitForTimeout(3000); const t = (await p.innerText("body")).replace(/\s+/g, " "); if (!/Reading each tooth|Looking again at a closer crop/.test(t)) break; }
+  await p.waitForTimeout(2000);
+  for (const label of ["Design", "Next"]) {
+    const el = p.locator(`button:has-text("${label}"), [role=tab]:has-text("${label}")`).first();
+    if (await el.count()) { try { await el.click(); await p.waitForTimeout(2000); } catch { /* not a control on this step */ } }
+    if (/Step 3 of 4/.test(await p.innerText("body"))) break;
+  }
+  const secondText = (await p.innerText("body")).replace(/\s+/g, " ");
+  const second = sentence(secondText);
+  ok("the second load reaches the design step again", /Step 3 of 4/.test(secondText), secondText.slice(0, 160));
+  ok("the second load says the same sentence", !!second && second === first, `first: ${first || "(none)"} :: second: ${second || "(none)"}`);
+  ok("the second load says it once, not once per surface", (secondText.match(new RegExp(REFUSAL.source, "g")) || []).length === 1);
+  ok("the second load draws nothing either", (await p.locator('[data-drawn="1"]').count()) === 0);
+  ok("the second load offers no export either", (await p.locator('[data-testid=export-svg]').count()) === 0);
 } catch (e) {
   fail++;
   console.log("  FAIL the run threw :: " + (e && e.message ? e.message : String(e)));
