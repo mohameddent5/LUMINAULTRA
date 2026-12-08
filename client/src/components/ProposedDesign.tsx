@@ -5,6 +5,7 @@ import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { edgeField, support, supportSides, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
+import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
 import { correctionRefusedText, designRefusedLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
@@ -63,6 +64,23 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         srcW: src.width, srcH: src.height, canvasW: (src as HTMLCanvasElement).width, canvasH: (src as HTMLCanvasElement).height,
         teeth: d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, poly: ((t as unknown as { poly?: Pt[] }).poly ?? []).map((q: Pt) => [Math.round(q.x), Math.round(q.y)]), real: (t.real as Pt[]).map((q) => [Math.round(q.x), Math.round(q.y)]) })),
       });
+      // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
+      // a reference. Debug only, like the measurements above.
+      (window as unknown as { __drawPanel?: () => string }).__drawPanel = () => {
+        const k = 1572 / src.width;
+        const c = document.createElement("canvas");
+        c.width = 1572; c.height = Math.round(src.height * k);
+        const g = c.getContext("2d")!;
+        g.drawImage(src, 0, 0, c.width, c.height);
+        g.fillStyle = "rgba(0,0,0,0.38)"; g.fillRect(0, 0, c.width, c.height);
+        g.scale(k, k);
+        const shapes = d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => shapeOf(t.fdi, t.real as Pt[]));
+        for (const sh of shapes) drawCrown(g, sh, { color: "#ffffff", lw: 2.4 / k });
+        drawIncisalArc(g, shapes, { color: "#38bdf8", lw: 2.2 / k });
+        drawContacts(g, shapes, { color: "#f472b6", lw: 1.6 / k });
+        drawMidline(g, shapes, { color: "#facc15", lw: 1.6 / k, y0: 0, y1: c.height / k });
+        return c.toDataURL("image/png");
+      };
     } catch { /* no canvas, no measurement */ }
   }, [d, src]);
   // The same refusal reaches the export state, so the Share card and the report cannot draw what this panel refused.
