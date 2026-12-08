@@ -33,6 +33,14 @@ FRAME = 'client/public/samples/clinical-sample.png'
 TRACE = '/downloads/gum-margin-trace-9541337b.json'
 PUB = {13:(237,237,256),12:(238,236,257),11:(247,256,259),21:(255,250,243),22:(339,315,329),23:(240,224,223),14:(248,250,261)}
 RG, VF = 72, 120
+# SLOPE_MIN is DERIVED, not inherited from a percentile. At 0.35 levels per row a 2-level
+# uncertainty in colour balance moves the row by 2/0.35 = 5.7 rows, and on the smallest crown
+# in the set, 14 at 97 px, 5.7 rows is 5.9 per cent of crown height, which is his 6 per cent
+# tolerance almost exactly. So 0.35 is the slope at which the margin just holds the target on
+# the smallest tooth, and the refusal is honest rather than strict: the margin cannot hold it
+# on the columns refused. The measured distribution is 0.00 six times and then nothing until
+# 1.00, so any value between 0.01 and 0.99 refuses exactly the same columns and the constant
+# is robust to its own value.
 ROWS_PER_LEVEL, SLOPE_MIN, SAT_MAX = 1.5, 0.35, 0.90
 FRAME_SPAN = (0.05, 0.95)   # the threshold must sit inside this quantile span of the frame's R-G
 
@@ -74,7 +82,11 @@ def margin(x, top, bot):
         if c(y) and f(y) and c(y+1) and f(y+1) and c(y+2) and f(y+2) and c(y+3) and f(y+3) and not (c(y-1) and f(y-1)):
             vals = [(rg(x, k+1) - rg(x, k)) for k in range(max(y0, y-2), min(y1, y+3))]
             slope = statistics.median(vals) if vals else 0.0
-            if abs(slope) < SLOPE_MIN: return None, 'slow ramp'
+            # Not a slow ramp: a flat R-G across the crossing means the colour test does not
+            # determine the row there at all, which is the same population the binding-test
+            # column reports from the other side. Naming it a slope invites someone to move
+            # the threshold; it is a fact about the landmark.
+            if abs(slope) < SLOPE_MIN: return None, 'colour test does not determine the row'
             bind = 'colour' if not c(y-1) and f(y-1) else ('floor' if c(y-1) and not f(y-1) else 'both')
             levels = RG - rg(x, y)
             return y, bind, slope, levels, ROWS_PER_LEVEL * max(levels, 0)
@@ -103,14 +115,14 @@ print(f'FRAME CHECK {FRAME}: tooth-band R-G median {med}, 5th {lo}, 95th {hi}, t
 # ---- per-tooth, held-out columns, with binding test and refusals ----
 SPENT = {t: {int(round(tr[t]['X0'] + f*(tr[t]['X1']-tr[t]['X0']))) for f in (0.2,0.5,0.8)} for t in tr}
 print('\nHELD-OUT COLUMNS ONLY (outside the 21 spent points and their 12-column guard bands)')
-print('fdi  held  exact  med|d|  bind:colour floor both  refused:slow sat  med conf  p90 conf')
+print('fdi  held  exact  med|d|  bind:colour floor both  undetermined sat  med conf  p90 conf')
 tot = 0
 for t in sorted(tr, key=lambda k: -int(k)):
     d = tr[t]; curve = {int(k): v for k, v in d['curve'].items()}
     x0, x1, top, bot = d['X0'], d['X1'], d['top'], d['bot']
     guard = set()
     for s in SPENT[t]: guard |= set(range(s-12, s+13))
-    got, confs, bind, ref = {}, [], {'colour':0,'floor':0,'both':0}, {'slow ramp':0,'colour test saturated':0,'floor test saturated':0,'no crossing':0,'short window':0}
+    got, confs, bind, ref = {}, [], {'colour':0,'floor':0,'both':0}, {'colour test does not determine the row':0,'colour test saturated':0,'floor test saturated':0,'no crossing':0,'short window':0}
     for x in range(int(x0), int(x1)+1):
         if x not in curve or x in guard: continue
         r = margin(x, top, bot)
@@ -121,6 +133,6 @@ for t in sorted(tr, key=lambda k: -int(k)):
     dd = [abs(got[x]-curve[x]) for x in held]
     q = lambda v, f: sorted(v)[int(f*(len(v)-1))] if v else float('nan')
     print(f'{t:>3} {len(held):5d}  {sum(1 for v in dd if v==0):5d}  {statistics.median(dd) if dd else float("nan"):5.1f}  '
-          f'{bind["colour"]:11d} {bind["floor"]:5d} {bind["both"]:4d}  {ref["slow ramp"]:11d} {ref["colour test saturated"]+ref["floor test saturated"]:3d}  '
+          f'{bind["colour"]:11d} {bind["floor"]:5d} {bind["both"]:4d}  {ref["colour test does not determine the row"]:11d} {ref["colour test saturated"]+ref["floor test saturated"]:3d}  '
           f'{statistics.median(confs) if confs else float("nan"):8.1f}  {q(confs,0.9):9.1f}')
 print(f'total held-out columns scored: {tot}   (columns are never pooled across binding tests in the scoring above)')
