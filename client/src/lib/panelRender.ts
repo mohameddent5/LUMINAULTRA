@@ -343,8 +343,8 @@ const ANATOMY: Record<
 > = {
   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
   // hidden does not get squeezed into a box shaped by the part of it the frame happens to show.
-  central: { widestAt: 0.34, edgeHalf: 0.76, taper: 0.22, dome: 0.11, ratio: 0.8 },
-  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.18, dome: 0.14, ratio: 0.73 },
+  central: { widestAt: 0.34, edgeHalf: 0.76, taper: 0.22, dome: 0.15, ratio: 0.8 },
+  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.18, dome: 0.16, ratio: 0.73 },
   canine: { widestAt: 0.3, edgeHalf: 0.4, taper: 0.2, dome: 0.22, ratio: 0.76 },
   other: { widestAt: 0.36, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82 },
 };
@@ -404,9 +404,10 @@ export function crownOf(
     const formH = fit.w / anat.ratio;
     const grown = Math.max(0, formH - fit.h);
     unresolvedHeight = grown > Math.max(2, fit.h * 0.02);
-    // past this share the frame resolved too little of the crown for an anatomical height to be anything but a tall tooth
-    // drawn into the lip: no form at all, and the crown is drawn as its own trace
-    if (grown <= formH * 0.4) {
+    // the form is drawn whatever share of the crown the frame resolved: a capture that cannot measure is not a reason to
+    // stop drawing, it is a reason to say on the panel which parts are measured and which are proposed. What is forbidden
+    // is a number that was not measured, not the drawing.
+    {
       const formFit = unresolvedHeight ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : fit;
       const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
       if (poly.length > 8) {
@@ -414,8 +415,8 @@ export function crownOf(
         proposed = true;
         placedFit = formFit;
       }
-    } else {
-      tooTruncated = true;
+      // past this share the form is mostly proposal, which the caption says in words rather than hiding
+      tooTruncated = grown > formH * 0.4;
     }
   }
   let x0 = Infinity;
@@ -585,7 +586,7 @@ function fineLine(ctx: CanvasRenderingContext2D, pts: Pt[], style: PanelStyle, a
   ctx.save();
   ctx.strokeStyle = style.colours.anatomy;
   ctx.globalAlpha = alpha;
-  ctx.lineWidth = Math.max(0.8, style.lineWidth * 0.55);
+  ctx.lineWidth = Math.max(0.7, style.lineWidth * 0.4);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -656,12 +657,22 @@ export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
     ];
     fineLine(ctx, poly(arch), style, alpha);
     fineLine(ctx, poly(arch.map(([f, u]) => [f, 1 - u] as [number, number])), style, alpha);
+    // a second, smaller pair inside them, and a fine line down each lobe's outer wall: the reference draws the surface as
+    // a set of close lines, not as two heavy strokes
+    const inner: [number, number][] = [
+      [0.97, 0.26], [0.86, 0.3], [0.72, 0.36], [0.58, 0.44], [0.5, 0.48],
+      [0.62, 0.5], [0.78, 0.46], [0.9, 0.42], [0.97, 0.4],
+    ];
+    fineLine(ctx, poly(inner), style, alpha * 0.85);
+    fineLine(ctx, poly(inner.map(([f, u]) => [f, 1 - u] as [number, number])), style, alpha * 0.85);
+    fineLine(ctx, poly([[0.9, 0.14], [0.6, 0.2], [0.34, 0.26]]), style, alpha * 0.6);
+    fineLine(ctx, poly([[0.9, 0.86], [0.6, 0.8], [0.34, 0.74]]), style, alpha * 0.6);
     // the short stroke across the cervical third, which the reference carries on every anterior
     fineLine(ctx, poly([[0.2, 0.26], [0.2, 0.74]]), style, alpha * 0.8);
   }
   if (c.kind === "central") {
     // the incisal mamelons: three short strokes standing off the incisal edge
-    for (const u of [0.42, 0.5, 0.58]) fineLine(ctx, poly([[0.97, u], [0.86, u]]), style, alpha * 0.9);
+    for (const u of [0.4, 0.45, 0.5, 0.55, 0.6]) fineLine(ctx, poly([[0.97, u], [0.87, u]]), style, alpha * 0.8);
     // the mesial marginal ridge, on the side facing the midline
     const mesial = c.cx < midline ? 0.13 : 0.87;
     fineLine(ctx, poly([[0.3, mesial], [0.62, mesial]]), style, alpha * 0.75);
@@ -936,9 +947,10 @@ export function renderPanel(
     ctx.fillStyle = style.colours.caption;
     ctx.font = `${Math.max(11, Math.round(style.height * 0.024))}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textBaseline = "bottom";
-    const line = proposed.some((c) => c.unresolvedHeight)
-      ? "crown height not resolved in this frame: forms drawn to the anatomical height of each tooth"
-      : "crown height not resolved in this frame: too little of these crowns is in the picture to draw a form";
+    const far = crowns.some((c) => c.tooTruncated);
+    const line = far
+      ? "width and incisal edge measured; crown height anatomical, not measured - this frame shows too little of these crowns to measure it"
+      : "width and incisal edge measured; crown height anatomical, not measured - this frame does not show the gingival margin";
     ctx.fillText(line, Math.round(style.width * 0.012), style.height - Math.round(style.height * 0.015));
     ctx.restore();
   }
