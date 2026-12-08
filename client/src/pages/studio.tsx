@@ -2276,9 +2276,9 @@ export default function Studio() {
           const first = costliestCheck(quality);
           const tip = first ? RETAKE_TIPS[lang][first.id] ?? first.note : null;
           return (
-            <div role="alert" data-testid="no-design" className={`${card} p-3 mb-3 space-y-2 ${hc ? "" : "border-l-4 border-l-amber-500"}`}>
+            <div role="alert" data-testid="no-design" className={`${card} lu-refusal-card p-3 mb-3 space-y-2`}>
               <p className="text-base text-white">
-                <span className="font-semibold text-amber-300 lu-refusal-head">No tooth outline could be read from this photo, so nothing here is measured.</span>{" "}
+                <span className="font-semibold lu-refusal-head">No tooth outline could be read from this photo, so nothing here is measured.</span>{" "}
                 {tip ?? "Fill the frame with the upper front teeth: teeth slightly parted, both canines inside the picture, light from the front."}
               </p>
               <button
@@ -2472,9 +2472,9 @@ export default function Studio() {
               const first = costliestCheck(quality);
               const tip = first ? RETAKE_TIPS[lang][first.id] ?? first.note : null;
               return (
-                <div role="status" data-testid="no-design" className={`${card} p-3 space-y-2 ${hc ? "" : "border-l-4 border-l-amber-500"}`}>
+                <div role="status" data-testid="no-design" className={`${card} lu-refusal-card p-3 space-y-2`}>
                   <p className="text-base text-white">
-                    <span className="font-semibold text-amber-300 lu-refusal-head">No tooth outline could be read from this photo, so nothing here is measured.</span>{" "}
+                    <span className="font-semibold lu-refusal-head">No tooth outline could be read from this photo, so nothing here is measured.</span>{" "}
                     {tip ?? "Fill the frame with the upper front teeth: teeth slightly parted, both canines inside the picture, light from the front."}
                   </p>
                   <button

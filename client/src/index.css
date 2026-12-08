@@ -207,5 +207,14 @@ body:has([data-testid="livecam"]) .lu-banner{display:none}
 /* The refusal card's heading, one value per mode. Amber is the accent in default and Dark; High contrast drops it for pure
    white, because that surface is black and its job is maximum legibility, and the white border already carries the card
    there - the amber left edge is not applied in HC, so the two declarations never fight over the same edge. */
-.lu-refusal-head { color: var(--color-amber-300, #fcd34d); }
+.lu-refusal-head { color: #fcd34d; }
+html.light:not(.hc) .lu-refusal-head { color: #78350f; }
 html.hc .lu-refusal-head { color: #fff; }
+/* The card's left edge is its own pseudo-element, not a border and not a shadow. This stylesheet carries broad :is() rules
+   that set border-colour and box-shadow on the card's own box at real weight - `html.light:not(.hc) :is(.bg-white/5, ...)`
+   sets a box-shadow at 0,3,1 - and a plain-class property loses to those silently. Two attempts died that way. A pseudo
+   element is not on the card's box, so no rule about borders or shadows can delete it; the amber edge owns its own element.
+   High contrast removes it and lets the 2 px white border carry the card alone. */
+.lu-refusal-card { position: relative; }
+.lu-refusal-card::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 4px; background: #f59e0b; border-start-start-radius: 0.75rem; border-end-start-radius: 0.75rem; }
+html.hc .lu-refusal-card::before { display: none; }
