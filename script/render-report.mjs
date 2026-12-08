@@ -236,7 +236,13 @@ const input = {
   before, design: designCanvas, rows, goals: GOAL, sources: SRC, design3: d3, flags: [],
   resolved,
   clinic: "Fixture clinic", patient: "Fixture patient", caseId: "fx-" + FRAME.sourceWidth, date: "8/12/2026",
-  captureLine: "Photo capture: passed all checks. Overall confidence B. Source: imported photo, not captured under the guide.",
+  // The four tests the capture check actually makes, named, with no confidence letter standing in for them and no claim about
+  // the capture standard. The app's own line (studio.tsx) now reads the same way.
+  // PLACED, NOT COMPUTED, and it must not claim a verdict: the harness does not run evaluateCapture. The app's own gate on this
+  // frame rejects it (the audit ran evaluateCapture: acceptable false, exposure the failing term, blown highlights well past the
+  // limit), so any line here that reads as a pass is false about checks that ran. The four tests are named; the verdict is left
+  // to the gate the render does not call.
+  captureLine: "Photo capture: the four checks it makes are sharpness, even lighting, resolution and mouth framing. It does not check the gum margin, the lip or the gingival display, so a passed capture would not be a claim that the crowns are fully visible. Source: imported photo, not captured under the guide.",
   resolutionLine: "Analysis resolution 1280 px wide, from a 1572 px photo.",
   scaleLine: CALIBRATED ? "calibrated on the entered central width" : "no caliper calibration: the mm column assumes a central incisor is 8.5 mm wide, so it moves with that assumption; the ratio column needs no scale",
   consentRecorded: true,
