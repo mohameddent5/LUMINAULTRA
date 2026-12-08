@@ -77,7 +77,7 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   const calib = d.scaleTag === "calibrated";
   const sz = (v: number) => (calib ? v.toFixed(1) : `${Math.round(v / d.mmPerPx)}`);
   const unit = calib ? "mm (caliper calibrated)" : "px (no millimetre scale: not caliper calibrated)";
-  const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}, ideal proposal</title></path>`).join("");
+  const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}, ${t.extra ? "drawn from this frame's own traced outline, not from the ideal ratios" : "ideal proposal"}</title></path>`).join("");
   // the canvas draws this line only where the frame found a real gum margin on at least four teeth (gumShown); the file follows it, or the saved file would show a line the page hides
   const sc = d.gumShown || scallopForced() ? scallopForDrawn(drawnTeeth, d.gumDepth) : { curve: [] as P2[], zeniths: [] as P2[], check: null };
   const gum = sc.curve.map(tr).map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
@@ -108,5 +108,5 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
         ? `<text x="${(W - band.pad).toFixed(1)}" y="${(H + band.pad + allRows.length * band.lineHeight + band.tagSize).toFixed(1)}" text-anchor="end" font-size="${band.tagSize}" font-family="sans-serif" fill="${band.tagFill}">${band.tag}</text>`
         : "")
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${bar}${bandSvg}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}${gum ? `<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>` : ""}${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${bar}${bandSvg}</svg>`;
 }

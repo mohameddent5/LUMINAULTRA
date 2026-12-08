@@ -7,6 +7,11 @@ import type { P2 } from "./screening";
  * surface builds it here from the drawn set, and it starts at the first drawn zenith and stops at the last. The check below
  * is what keeps that true on the next frame with a refused crown: the curve's bounding box must sit inside the union bounding
  * box of the drawn outlines, and a curve that does not is dropped, never drawn.
+ *
+ * LIMITS OF WHAT IS PROVEN (script/check-scallop.mjs): the extent check is shown to bite (a point 40 px outside fails the run). The
+ * arc count is NOT proven: arcs = crowns with a real gum margin minus one is the construction, and it has been seen only as one arc
+ * from two crowns. The case of three arcs from four real margins is untested, because no frame in hand has four. The canvas
+ * surface is not exercised: no layer of the app reaches drawDesignOverlay's gum block, so only the SVG export has run this check.
  */
 export function scallopThrough(zeniths: P2[], depth: number): P2[] {
   const z = [...zeniths].sort((a, b) => a.x - b.x);
