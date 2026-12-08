@@ -108,6 +108,10 @@ export interface CrownProportions {
   taper?: number;
   /** depth of the incisal dome below the edge's corners, share of the crown height; default keeps the plate */
   dome?: number;
+  /** how the wall leaves the widest point: above it toward the neck (default 1.25, larger is a harder shoulder) */
+  upperExp?: number;
+  /** and below it toward the incisal corners (default 0.62, smaller flares out faster) */
+  lowerExp?: number;
   /**
    * Which way the mesial side lies across the crown: -1 toward -x, +1 toward +x, 0 for a symmetric edge. The mesio-incisal
    * corner is the sharper of the two and the disto-incisal corner rounder and slightly higher, and that asymmetry is the
@@ -167,9 +171,22 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
   // central's dome. His plates draw 13 and 23 that way; with the shared proportions they came out as rounded corners.
   const edgeHalfRaw = prof ? Math.max(EDGE_HALF_RANGE[0], Math.min(EDGE_HALF_RANGE[1], prof.edgeHalf)) : CROWN_EDGE_HALF;
   const edgeHalf = kind === "canine" ? Math.min(edgeHalfRaw, CROWN_CANINE_EDGE_HALF) : edgeHalfRaw;
+  // ONE continuous width profile over the height, with no piecewise join. A skewed bell: the max sits where the anatomy
+  // puts it, and its two tails are set by the two anatomical widths - the incisal edge and the neck - so the silhouette
+  // has no straight band and no seam where the curvature changes.
+  //   w(t) = exp(-0.5 * ((t - peak) / s(t))^2),  t = 0 at the incisal edge, 1 at the neck
+  // Solving each tail for the width it must reach gives s from the proportions themselves.
+  const peak = Math.min(0.95, Math.max(0.05, widestAt));
+  const s1 = peak / Math.sqrt(2 * Math.log(1 / Math.max(0.05, Math.min(0.99, edgeHalf))));
+  const s2 = (1 - peak) / Math.sqrt(2 * Math.log(1 / Math.max(0.05, Math.min(0.99, 1 - tp))));
+  const smoothstep = (x: number) => {
+    const c = Math.max(0, Math.min(1, x));
+    return c * c * (3 - 2 * c);
+  };
   const halfAt = (t: number) => {
-    if (t <= widestAt) return edgeHalf + (1 - edgeHalf) * Math.pow(t / widestAt, 0.62);
-    return 1 - tp * Math.pow((t - widestAt) / (1 - widestAt), 1.25);
+    // the falloff is itself a smooth function of t, so the profile is smooth across the peak as well as at the ends
+    const sg = s1 + (s2 - s1) * smoothstep(t);
+    return Math.exp(-0.5 * Math.pow((t - peak) / Math.max(1e-4, sg), 2));
   };
   const local: P2[] = [];
   // 1. incisal edge, left to right: a dome, its centre below the corners
