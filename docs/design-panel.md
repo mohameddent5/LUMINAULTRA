@@ -31,16 +31,24 @@ deliberately absent.
    bright ridge, a step that more than one edge could explain, nothing above the noise floor - gets no line at all, and the
    expansion names the side and the reason. The embrasure notch waits for a vertical localisation of the valley: the only
    height the detection gives is the middle of the band it searched, and that moves with the band, so it cannot place one.
-6. **A dashed incisal plane** fitted by least squares to every incisal edge point of the crowns that are drawn, in its
+6. **A dashed incisal line** fitted by least squares to every incisal edge point of the crowns that are drawn, in its
    own colour and labelled provisional: it is a guide drawn from traced edges, and the dash and the word both say so. A
    guide is not a tooth, so the rule against drawing what the frame did not verify does not reach it. The fit is over the
    edge points themselves, not two corners: a line through two corners moves when you choose different ones, and the
    corner-to-corner chord sat 10 to 14 px below one crown's left edge and 2 to 4 px above the other's right edge. The
    dashes span the points the fit was taken over, so the line stops where the traced edges stop. The expansion names the
-   method and the count - "fitted to all N incisal edge points of the two drawn crowns" - and carries its cant in degrees,
-   because an angle needs no scale in the frame and is the one number here that is not an assumption. A two-midpoint
-   method, one midpoint per crown, is computed as a check on that number; when the two disagree materially the expansion
-   gives both angles and says they differ, rather than quoting the friendlier one.
+   method and the count - "fitted to all N incisal edge points of the two drawn crowns" - and states the line's angle to
+   this image's horizontal in degrees, because an angle needs no scale in the frame and is the one number here that is not
+   an assumption. A two-midpoint method, one midpoint per crown, is computed as a check on that number; when the two
+   disagree materially the expansion gives both angles and says they differ, rather than quoting the friendlier one.
+
+   It is the drawn line's angle, and the words have to keep saying so. To a dentist an incisal plane cant is a clinical
+   finding, measured against the interpupillary line or the facial midline. This view has no verified eye line, so the
+   panel cannot state a cant and must not gesture at one: it states the angle of a line it drew, against the horizontal of
+   the image it drew it on. The number depends on the fitted contour, on the camera's roll and on the reference it is
+   stated against - roll the camera and the angle moves with it while the patient does not - which is why the reference is
+   named every time the number appears, in the expansion and in the caption, and why the expansion adds in words that it is
+   not a cant measured against the face.
 7. **The midline**, dotted and confined to the band between the crowns' enamel tops and their incisal edges, never over
    the lips: a solid pale line down a photograph of a face reads as a crease. Where the midline falls on a detected contact
    it is not drawn at all: a nominal reference and a measured boundary in the same column are one line, and the contact line
@@ -54,13 +62,15 @@ No numbers. No millimetres, no rulers, no percentages, no offsets.
 The canvas carries one sentence. It says what kind of number this is, what the marks mean, and the one thing that would
 turn the drawing into a measurement:
 
-> An anatomical proposal at the traced width, not a measurement of the tooth; the cant is measured in degrees from this
-> frame's own pixels, which need no scale; millimetres are absent because the frame has none, and the crowns it did not
-> resolve are not drawn.
+> An anatomical proposal at the traced width, not a measurement of the tooth; the drawn incisal line's angle to this
+> image's horizontal is measured in degrees from this frame's own pixels, which need no scale; millimetres are absent
+> because the frame has none, and the crowns it did not resolve are not drawn.
 
 The sentence splits three kinds of thing that are not the same kind. The form is a proposal at the traced width, not a
-measurement of the tooth. The cant is a measurement: an angle in degrees off the frame's own pixels, needing no scale
-anywhere, which is why it is allowed a number when nothing else is. The millimetres are absent because the frame carries no
+measurement of the tooth. The angle is a measurement: the drawn line's angle to this image's horizontal, in degrees off
+the frame's own pixels, needing no scale anywhere, which is why it is allowed a number when nothing else is. Its reference
+is the image, not the face: nothing here is measured against the eyes or the facial midline, because this frame gives no
+verified eye line to measure against. The millimetres are absent because the frame carries no
 scale, and a detected gingival margin with a scale marker is what would bring them. A caption that stopped at "not a
 measurement of this patient" would tell a reader to distrust the one number on the panel that is sound, which is the same
 defect as overclaiming: it overclaims modesty.
@@ -137,10 +147,10 @@ number is pinned to. They are independent, and a number can be traced in provena
 
 Two examples, one for each way the axes cross:
 
-- **Traced and measured at once.** The cant. Its provenance is traced: the incisal edge points are traced, and a fit over
-  traced points does not turn them into a different kind of point. Its anchoring is degrees, which need no scale, so the
-  number itself is a measurement and the panel prints it. The tracing and the measuring are both true, and they are not in
-  tension with each other.
+- **Traced and measured at once.** The drawn line's angle. Its provenance is traced: the incisal edge points are traced,
+  and a fit over traced points does not turn them into a different kind of point. Its anchoring is degrees, which need no
+  scale, so the number itself is a measurement and the panel prints it, with its reference named - this image's horizontal.
+  The tracing and the measuring are both true, and they are not in tension with each other.
 - **Sound, and still not millimetres.** The width. It is a true length in this frame's own pixels, and it stays there. What
   stops it being millimetres is the anchoring, not the tracing: the frame carries no scale, so a length in pixels cannot
   become a length on the tooth. Nothing about the drawing is less trustworthy for that, and the panel says pixels rather
@@ -151,6 +161,7 @@ Two ways in, for a screen that holds the panel rather than the renderer:
     renderPanel(ctx, { image, teeth, style })   -> PanelCaveat[]   // draws, and returns its own expansion
     crownsFromPanel(facts: PanelCrownInput[])   -> Crown[]         // no canvas; feed the result to panelCaveats
     panelCaveats(crowns: Crown[])               -> PanelCaveat[]
+    caveatsFromPanel(facts, contacts?, gaps?)   -> PanelCaveat[]   // crownsFromPanel + panelCaveats in one call
     panelMarks(crowns: Crown[])                 -> { width, lean, form }   // which crowns carry which mark
 
 `PanelCrownInput` is the per-tooth facts a panel already holds: `fdi`, `contour`, `proposed`, `refused`,
@@ -159,8 +170,27 @@ Two ways in, for a screen that holds the panel rather than the renderer:
 `crownsFromPanel` returns carry those facts and no geometry: they are for the caveat list, never for drawing. A fact the
 caller does not state takes the conservative default, so a forgotten fact adds a line rather than losing one.
 
-The two paths were compared on the clinical sample: the list from `renderPanel` and the list from `crownsFromPanel` fed
-the same facts came out identical, line for line, thirteen of them.
+The two paths are compared on every render that asks for it (`--compare-paths`), and the comparison is a check rather
+than a claim. On the clinical sample the two lists are the same length, twenty-one lines each, and nineteen of them are
+identical, four of those about contacts.
+
+The fitted line's angle is the one thing the facts path does not report, and it does not report it two ways: it drops both angle
+rows and puts one sentence in their place, that the drawn line's angle is fitted to the outline the panel draws and this
+view has no drawing. The reason it must drop them rather than restate them is in the numbers. The line is fitted to the
+incisal edge of the ring the panel DREW; a caller holding only the traced contour has a different point set and a
+different long axis, and would count 125 edge points to the drawing's 111 and quote 2.9 degrees to the drawing's 3.3
+(3.4 against 4.3 by the two-midpoint method). Two angles for one frame is worse than either one alone: a reader does not
+check which of them came from the drawing, he notices the app says two things about one mouth and stops believing the
+rest. So a screen that draws must take its list from `renderPanel`, which is the same call that drew the line it is
+describing; a screen with no canvas says the angle belongs to the drawing and quotes no angle at all. The check fails if
+any of the nineteen lines outside it stops matching, if the facts path ever emits an angle row of its own, or if its
+one sentence carries a number.
+
+(An earlier version of this paragraph said the two paths came out identical, line for line, thirteen of them. That was
+true of the list as it stood and stopped being true when the fitted line's angle was added: the counts moved to twenty-one and
+the two angle rows diverged. The version after that let the facts path report its own angle beside the drawing's, which was
+worse than the stale sentence, because it put two degrees for one frame in front of a dentist. The facts path now quotes
+none.)
 
 Every render also checks itself against its own pixels, because a claim about where a mark lands is not something a
 person should be confirming by eye. `checkMarks` decodes the PNG, finds each mark as a blob of its own colour, assigns it
@@ -171,7 +201,7 @@ coordinates. `--marks-debug` prints the crowns and the blobs it found, which is 
 the guard frame the canine is not drawn and carries nothing, so no form was drawn for it.
 
 `checkAboveEnamel` renders the panel a second time with every colour in the palette set to one sentinel, so every mark on the
-panel is ink to it - outline, anatomy, axis, lean ticks, contact line, incisal plane, and anything added later - and fails on
+panel is ink to it - outline, anatomy, axis, lean ticks, contact line, incisal line, and anything added later - and fails on
 any sentinel pixel above a crown's enamel line, with the FDI and the coordinates. It was written against two sentinel colours,
 outline and anatomy; the axis arrived afterwards in a third and ran twenty pixels above the enamel line on 21 with the check
 passing. A check that has to be taught each new mark's colour is a check that misses the next mark. The cap it measures
@@ -256,10 +286,10 @@ margin being unknown is the one thing this panel must not imply. An open top can
 where the photograph stops - and the expansion carries the height. Where too little of a crown is in the frame for the form
 to be anything but a tall tooth drawn into the lip, the panel refuses the form and leaves the crown bare.
 
-The anatomy and the incisal plane are both positioned off the form's own ring, so they move with it and
+The anatomy and the incisal line are both positioned off the form's own ring, so they move with it and
 never sit outside their crown.
 
-The incisal plane is the one drawn guide whose position is a statistic rather than a geometric construction, so it says how
+The incisal line is the one drawn guide whose position is a statistic rather than a geometric construction, so it says how
 much of the edge it was built from. The count is the number of traced incisal edge points across the crowns that are drawn,
 which is why it changes when a crown leaves the drawn set, and why the panel states it rather than assuming it.
 

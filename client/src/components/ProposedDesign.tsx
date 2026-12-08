@@ -10,6 +10,7 @@ import { crownGate, findWalls, gateSummary, sharedVerdicts, verticalGradient } f
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
+import { renderPanel, type ToothContour } from "@/lib/panelRender";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
 export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, withheld = [] }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; withheld?: number[] }) {
@@ -174,6 +175,21 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           };
         });
       };
+      // The exact inputs this surface hands the renderer, so a harness can render the same frame from the same objects instead of
+      // from a second derivation of them. Debug only, like the hooks above.
+      (window as unknown as { __panelInputs?: () => unknown }).__panelInputs = () =>
+        d.teeth
+          .filter((t) => t.real && t.real.length >= 5 && isDesignTooth(t.fdi))
+          .map((t) => ({
+            fdi: t.fdi, points: t.real as Pt[], refused: refusedList.includes(t.fdi),
+            widthVerification: edge?.get(t.fdi)?.tier === "verified" ? "verified" : "unverified",
+            // The same verdict in the shape the harness reads, so it does not have to guess: a bare widthVerification field is
+            // ignored there and every crown would come back unverified, which is a difference between the two drawings that
+            // looks like a defect in one of them.
+            verified: edge?.get(t.fdi)?.tier === "verified",
+            edgeSupport: edge?.get(t.fdi) ? { within3px: edge.get(t.fdi)!.frac3, medianPx: edge.get(t.fdi)!.median } : null,
+            enamelTopY: null, enamelTopFromTrace: true,
+          }));
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
       // a reference. Debug only, like the measurements above.
       (window as unknown as { __drawPanel?: () => string }).__drawPanel = () => {
@@ -249,19 +265,58 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const sx = Math.max(0, kx0 - padX), sy = Math.max(0, ky0 - padY);
     const sw = Math.min(src.width - sx, kw + 2 * padX), sh = Math.min(src.height - sy, kh + 2 * padY);
     const scale = Math.min(2.6, 900 / sw);
+    // THE PANEL INPUTS, built once and used by every surface below. This is the same shape script/render-panel.mjs feeds its own
+    // renderPanel call, so the app and the harness are handed the same objects rather than two derivations of them: a crown is
+    // refused when this surface refuses it, and its width verdict is the one the edge field gave, never a local re-judgement.
+    const panelTeeth: ToothContour[] = d.teeth
+      .filter((t) => t.real && t.real.length >= 5 && isDesignTooth(t.fdi))
+      .map((t) => ({
+        fdi: t.fdi,
+        points: t.real as Pt[],
+        refused: refusedList.includes(t.fdi),
+        widthVerification: edge?.get(t.fdi)?.tier === "verified" ? "verified" : "unverified",
+        // The app has no detection enamel-top measurement to pass, and passing nothing would leave every outline broken with no
+        // statement about why. Saying so explicitly - the trace's own box top stands in for the detection's value - is the honest
+        // input, and the panel reports it as provisional rather than as a margin.
+        enamelTopY: null,
+        enamelTopFromTrace: true,
+      }));
     for (const [c, after] of [[a.current, false], [b.current, true]] as const) {
       c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
       const g = c.getContext("2d")!;
       g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
       if (!after) continue;
-      g.save(); g.scale(scale, scale); g.translate(-sx, -sy);
-      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
+      g.save();
+      if (layer === "proposal" || layer === "clean") {
+        // The product surface is drawn by the renderer, not beside it: one call, the crop as its photograph, and the panel's own
+        // rules - only crowns the design covers and that carry a verdict, nothing above the enamel line, nothing at all for a
+        // refused crown. Both product layers - the default Outline view and Proposed - go through it, so there is one drawing on
+        // every surface a dentist can reach; the debug layers below keep the older overlay, where a dashed trace is still allowed.
+        const crop = document.createElement("canvas");
+        crop.width = Math.round(sw); crop.height = Math.round(sh);
+        crop.getContext("2d")!.drawImage(src, sx, sy, sw, sh, 0, 0, crop.width, crop.height);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        // The crop is a window onto the photograph, so the contours are shifted into the crop's own coordinates. Without this the
+        // panel draws them where they sit in the whole frame and they land off the edge of a canvas that starts at sx, sy.
+        const cropTeeth = panelTeeth.map((t) => ({
+          ...t,
+          points: t.points.map((q) => ({ x: q.x - sx, y: q.y - sy })),
+          enamelTopY: t.enamelTopY === null || t.enamelTopY === undefined ? t.enamelTopY : t.enamelTopY - sy,
+        }));
+        renderPanel(g, { image: crop, teeth: cropTeeth, style: { width: c.width, height: c.height } });
+      } else {
+        g.scale(scale, scale); g.translate(-sx, -sy);
+        drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
+      }
       g.restore();
     }
     // full-size copy for the saved image and the report
     const full = document.createElement("canvas"); full.width = src.width; full.height = src.height;
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
-    drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
+    // The saved image, the share card and the report read this canvas, so it is the same drawing as the screen and not a second
+    // one: a parallel path here is how the export came to disagree with the panel it was exporting.
+    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: { width: src.width, height: src.height } });
+    else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
     // A machine-readable signal that this panel has finished drawing, so an automated check waits for the render rather than for a
     // clock. It is the only reliable "the panel is up" fact the page emits, and without it a slow frame is indistinguishable from

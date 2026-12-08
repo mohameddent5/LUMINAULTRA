@@ -14,7 +14,8 @@
  *   4. each crown's long axis, short and subordinate: the reference the lean is read against;
  *   5. a vertical contact line in each interproximal the detection placed a boundary on, solid, as far as the band it was
  *      scored over;
- *   6. a dashed incisal plane through the incisal edges of the crowns that are drawn, labelled provisional;
+ *   6. a dashed incisal line through the incisal edges of the crowns that are drawn, labelled provisional, whose angle to
+ *      this image's horizontal is stated in degrees and never as a clinical cant;
  *   7. the midline, dotted, and dropped where it falls on a contact;
  *   8. the lean tick on a crown whose fitted lean is not repeatable, and the one sentence at the foot of the panel.
  *
@@ -1056,7 +1057,7 @@ export function leanTickPositions(c: Crown, style: PanelStyle, contacts: Contact
   const segments = contactSegments(contacts, [c]);
   const out: Pt[] = [];
   // one short tick across each side wall in the incisal third, along the tooth's own axis: that is where the embrasure
-  // opens and the walls stand clear of the contacts, so the mark touches neither the contacts nor the incisal plane
+  // opens and the walls stand clear of the contacts, so the mark touches neither the contacts nor the incisal line
   for (const v of [span.v0, span.v1]) {
     const wx = c.cervical.x + c.axis.x * (0.78 * c.axisLength) + c.normal.x * v;
     const y = c.cervical.y + c.axis.y * (0.78 * c.axisLength) + c.normal.y * v;
@@ -1246,9 +1247,13 @@ function fitLine(pts: Pt[]): { m: number; b: number } | null {
 }
 
 /**
- * The incisal plane, fitted by least squares to every incisal edge point of the crowns that are drawn - not to two
- * corners, because a line through two arbitrary corners is not a fit: choose different corners and the angle changes. The
- * span is the fit's own data, the leftmost edge point to the rightmost.
+ * The incisal line the panel draws, fitted by least squares to every incisal edge point of the crowns that are drawn - not
+ * to two corners, because a line through two arbitrary corners is not a fit: choose different corners and the angle
+ * changes. The span is the fit's own data, the leftmost edge point to the rightmost.
+ *
+ * Its angle is stated against this image's horizontal, because that is the only reference the frame carries. It is not a
+ * clinical incisal plane: a cant in the clinical sense is measured against the interpupillary line or the facial midline,
+ * and this view has no verified eye line to measure against.
  */
 export function incisalPlaneFit(crowns: Crown[]): { m: number; b: number; count: number; x0: number; x1: number } | null {
   const pts = crowns.flatMap((c) => incisalEdgePoints(c));
@@ -1262,7 +1267,8 @@ export function incisalPlaneFit(crowns: Crown[]): { m: number; b: number; count:
   };
 }
 
-/** The cant in degrees, positive when the plane rises to the right. Degrees need no scale in the frame. */
+/** The line's angle in degrees, positive when it rises to the right of this image's horizontal. Degrees need no scale in the
+ * frame; the reference is the image's own horizontal, not the face. */
 export function incisalPlaneCant(crowns: Crown[]): number | null {
   const fit = incisalPlaneFit(crowns);
   if (!fit) return null;
@@ -1270,9 +1276,10 @@ export function incisalPlaneCant(crowns: Crown[]): number | null {
 }
 
 /**
- * The same cant by the two-midpoint method, which is the standard clinical way to state an incisal plane: one midpoint per
- * drawn crown's incisal edge, and the line through them. Reported beside the fitted angle when the two differ, because a
- * number that moves with the method is worth knowing before anyone quotes it.
+ * The same angle by the two-midpoint method: one midpoint per drawn crown's incisal edge, and the line through them. It is
+ * the usual way a clinical incisal plane is stated, and it is here only as a check on the fit, against the same reference -
+ * this image's horizontal. Reported beside the fitted angle when the two differ, because a number that moves with the
+ * method is worth knowing before anyone quotes it.
  */
 export function incisalPlaneCantByMidpoints(crowns: Crown[]): number | null {
   const mids: Pt[] = [];
@@ -1290,10 +1297,10 @@ export function incisalPlaneCantByMidpoints(crowns: Crown[]): number | null {
 }
 
 /**
- * The incisal plane: one line through the incisal edges of the crowns that are drawn, in its own colour.
+ * The incisal line: one line through the incisal edges of the crowns that are drawn, in its own colour.
  *
  * It is dashed because it is provisional - a line drawn from traced edges, not a plane measured on the patient - and it
- * runs between the badges and stops there, because past the last drawn crown there is no edge it is a plane through. It
+ * runs between the badges and stops there, because past the last drawn crown there is no edge it is a line through. It
  * carries the word as well as the dash: the dash says it to anyone who knows the convention, and the word says it to
  * everyone else. A guide is not a tooth, so the rule against drawing what the frame did not verify does not reach it.
  */
@@ -1446,9 +1453,10 @@ export interface PanelCaveat {
  */
 export const CANVAS_SENTENCE =
   "An anatomical proposal at the traced width, not a measurement of the tooth; millimetres are absent because the frame has none, and the crowns it did not resolve are not drawn.";
-/** the clause that belongs only where the incisal plane is drawn: the one number here that is a measurement */
+/** the clause that belongs only where the incisal line is drawn: the one number here that is a measurement, and the
+ * reference it is measured against - this image's horizontal, which is the only one the frame carries */
 export const CANVAS_SENTENCE_CANT =
-  "; the cant is measured in degrees from this frame's own pixels, which need no scale";
+  "; the drawn incisal line's angle to this image's horizontal is measured in degrees from this frame's own pixels, which need no scale";
 
 /** What the canvas says when the frame supported no form at all: the sentence above would be a claim about a drawing that
  * is not there. */
@@ -1474,9 +1482,10 @@ export function everyCrownLeanMarked(proposed: Crown[]): boolean {
  */
 export function canvasSentence(crowns: Crown[]): string {
   const proposed = crowns.filter((c) => c.proposed);
-  // three kinds of thing, and the sentence says which is which: the form is a proposal, the cant is a measurement that needs
-  // no scale, and the millimetres are absent for want of one. A blanket "not a measurement" would tell a reader to distrust
-  // the one number on the panel that is sound. The cant clause only appears where the plane is drawn.
+  // three kinds of thing, and the sentence says which is which: the form is a proposal, the drawn line's angle is a
+  // measurement that needs no scale and names its reference, and the millimetres are absent for want of one. A blanket "not a
+  // measurement" would tell a reader to distrust the one number on the panel that is sound. The angle clause only appears
+  // where the line is drawn.
   const base = proposed.length
     ? crowns.filter(crownIsDrawn).length >= 2
       ? CANVAS_SENTENCE.replace("; millimetres", CANVAS_SENTENCE_CANT + "; millimetres")
@@ -1578,6 +1587,45 @@ export function crownsFromPanel(input: PanelCrownInput[]): Crown[] {
   });
 }
 
+/** the two rows that state the fitted line's angle: they are fitted to the ring the panel draws, so they need a drawing to exist */
+const INCISAL_PLANE_ROWS = ["incisal-plane-from-drawn", "incisal-plane-cant"];
+
+/**
+ * The expansion for a screen that holds the panel's facts and not the drawing. `contacts` and `contactGaps` are the
+ * detection's, and in practice they are not optional: without them the contact rows are absent and the screen is showing
+ * less than the PNG does about the same crowns.
+ *
+ * It agrees with `renderPanel`'s own list on every row except the fitted plane, and there it does not report a different
+ * number: it reports no number. The line is fitted to the incisal edge of the ring the panel DREW, so a caller holding only
+ * the traced contour has a different point set and a different long axis and would fit a different line - 125 edge points
+ * and 2.9 degrees against the drawing's 111 and 3.3 on the clinical sample. A screen quoting 2.9 while the panel draws 3.3
+ * would be worse than either number alone: a reader does not check which of two angles came from the drawing, he stops
+ * believing both. So the two angle rows are dropped here and one sentence takes their place, saying the angle belongs to
+ * the drawing and this view has none. A screen that draws must take its list from `renderPanel`, which is the same call that
+ * drew the line, and a harness compares the two lists on every render so the rest of them cannot drift.
+ */
+export function caveatsFromPanel(
+  input: PanelCrownInput[],
+  contacts: ContactLine[] = [],
+  contactGaps: ContactGap[] = [],
+): PanelCaveat[] {
+  const crowns = crownsFromPanel(input);
+  const all = panelCaveats(crowns, contacts, contactGaps);
+  const at = all.findIndex((c) => INCISAL_PLANE_ROWS.includes(c.id));
+  if (at < 0) return all;
+  const kept = all.filter((c) => !INCISAL_PLANE_ROWS.includes(c.id));
+  kept.splice(at, 0, {
+    id: "incisal-plane-needs-drawing",
+    tier: "method",
+    text: "The drawn incisal line's angle to this image's horizontal is fitted to the outline the panel draws, and this view has no drawing, so no angle is quoted here.",
+    fdi: crowns
+      .filter(crownIsDrawn)
+      .map((c) => c.fdi)
+      .sort((a, b) => a - b),
+  });
+  return kept;
+}
+
 export type PanelMarks = {
   /** crowns carrying the width bar, by FDI, ascending */
   width: number[];
@@ -1655,7 +1703,7 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
       id: "incisal-plane-from-drawn",
       tier: "method",
       text:
-        "The incisal plane is fitted by least squares to all " +
+        "The incisal line the panel draws is fitted by least squares to all " +
         (fit ? fit.count : 0) +
         " incisal edge points of the " +
         (words[drawn.length] ?? String(drawn.length)) +
@@ -1668,22 +1716,25 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
       const deg = Math.abs(cant);
       const head =
         deg < 0.05
-          ? "The incisal plane runs level across the crowns that are drawn, from that fit."
-          : "The incisal plane " + (cant > 0 ? "rises" : "falls") + " " + deg.toFixed(1) + " degrees to the right, from that fit.";
+          ? "The incisal line the panel draws runs level with this image's horizontal across the crowns that are drawn, from that fit."
+          : "The incisal line the panel draws runs " + deg.toFixed(1) + " degrees " + (cant > 0 ? "up" : "down") + " to the right of this image's horizontal, from that fit.";
       const tail =
         mid === null
           ? ""
           : Math.abs(mid - cant) >= 0.3
-            ? " By the two-midpoint method, one midpoint per crown, it is " +
+            ? " By the two-midpoint method, one midpoint per crown, the same line comes out at " +
               Math.abs(mid).toFixed(1) +
               " degrees " +
-              (mid > 0 ? "rising" : "falling") +
-              "; the two differ, which is worth knowing before quoting either."
-            : " The two-midpoint method, one midpoint per crown, gives the same angle.";
+              (mid > 0 ? "up" : "down") +
+              " to the right of the same reference; the two differ, which is worth knowing before quoting either."
+            : " The two-midpoint method, one midpoint per crown, gives the same angle against the same reference.";
       out.push({
         id: "incisal-plane-cant",
         tier: "measured",
-        text: head + tail + " Degrees need no scale in the frame, which is why this is the one number here that is not an assumption.",
+        text:
+          head +
+          tail +
+          " Degrees need no scale in the frame, which is why this is the one number here that is not an assumption. It is the drawn line's angle to this image, not a cant measured against the face: this frame carries no verified eye line.",
         fdi: drawn.map((c) => c.fdi).sort((a, b) => a - b),
       });
     }

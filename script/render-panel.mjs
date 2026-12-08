@@ -326,7 +326,7 @@ console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMet
  */
 async function geometryRun(contacts = [], gaps = []) {
   const geoPath = path.join(tmpdir(), "panel-geo.mjs");
-  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions, enamelCapY };\n");
+  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions, enamelCapY, caveatsFromPanel };\n");
   const mod = await import(geoPath);
   const noop = () => {};
   const stub = new Proxy(
@@ -354,7 +354,7 @@ async function geometryRun(contacts = [], gaps = []) {
   const leanTicks = crowns
     .filter((c) => marks.lean.includes(c.fdi))
     .flatMap((c) => mod.leanTickPositions(c, style, contacts).map((t) => ({ fdi: c.fdi, x: t.x, y: t.y })));
-  return { caveats, crowns, drawn, marks, leanTicks, colours, enamelCapY: mod.enamelCapY };
+  return { caveats, crowns, drawn, marks, leanTicks, colours, enamelCapY: mod.enamelCapY, caveatsFromPanel: mod.caveatsFromPanel };
 }
 
 /** Decode an 8-bit, non-interlaced PNG. Chrome's screenshot is exactly that; anything else fails loudly. */
@@ -535,7 +535,7 @@ function mergeTicks(blobs) {
  */
 function checkAboveEnamel(facts) {
   // ONE sentinel for every colour in the palette, so every mark on the panel is ink to this check: outline, anatomy, axis,
-  // lean ticks, contact line, incisal plane, and whatever is added next. A check that has to be taught each new mark's
+  // lean ticks, contact line, incisal line, and whatever is added next. A check that has to be taught each new mark's
   // colour is a check that misses the next mark, which is exactly how the axis got 20 px above the enamel line unseen.
   const sentinel = Object.fromEntries(Object.keys(facts.colours).map((k) => [k, "#ff00ff"]));
   const shot = path.join(dir, "above-enamel.png");
@@ -814,6 +814,82 @@ if (args.includes("--caveats")) {
   for (const c of facts.caveats)
     console.log([c.tier, c.fdi.length ? "FDI " + c.fdi.join(",") : "panel", c.id, c.text].join(" | "));
   console.log(facts.caveats.length + " caveats");
+}
+
+/**
+ * The two ways into the expansion, compared: the list renderPanel returns while drawing, and the list a screen gets from the
+ * panel's facts through caveatsFromPanel. They are meant to be the same list, line for line, and a change to one that misses
+ * the other is how a screen ends up telling a different story from the PNG it sits beside.
+ */
+if (args.includes("--compare-paths")) {
+  const inputs = facts.crowns.map((c) => ({
+    fdi: c.fdi,
+    contour: c.measured,
+    proposed: c.proposed,
+    refused: c.refused,
+    widthVerification: c.widthVerification,
+    leanUnresolved: c.leanUnresolved,
+    unresolvedHeight: c.unresolvedHeight,
+    tooTruncated: c.tooTruncated,
+    shapeImplausible: c.shapeImplausible,
+    shapeFromTrace: c.shapeFromTrace,
+    maskUnusable: c.maskUnusable,
+    widestAtUsed: c.widestAtUsed,
+    widestAtTable: c.widestAtTable,
+    widestSpread: c.widestSpread,
+    enamelTopProvisional: c.enamelTopProvisional,
+    truncated: c.truncated,
+  }));
+  const fromScreen = facts.caveatsFromPanel(inputs, contactLines, contactGaps);
+  const line = (c) => [c.tier, c.fdi.length ? c.fdi.join(",") : "panel", c.id, c.text].join(" | ");
+  const drawn = facts.caveats.map(line);
+  const screen = fromScreen.map(line);
+  const isPlane = (l) => l.includes("| incisal-plane-");
+  // the facts path reports no angle at all. The line is fitted to the ring the panel drew, and a screen quoting a second
+  // angle for the same frame is worse than a screen quoting none: a reader does not check which came from the drawing, he
+  // stops believing both. So the drawing's angle rows and the screen's one sentence about them are set aside, printed for
+  // the developer, and everything else must match line for line.
+  const drawnRest = drawn.filter((l) => !isPlane(l));
+  const drawnPlane = drawn.filter(isPlane);
+  const screenPlane = screen.filter(isPlane);
+  const screenRest = screen.filter((l) => !isPlane(l));
+  const contactRows = drawnRest.filter((l) => l.includes("| contact-") || l.includes("| midline-on-contact")).length;
+  for (const l of drawnPlane) console.log("  drawn: " + l);
+  for (const l of screenPlane) console.log("  facts: " + l);
+
+  let differs = 0;
+  for (let i = 0; i < Math.max(drawnRest.length, screenRest.length); i++) {
+    if (drawnRest[i] === screenRest[i]) continue;
+    differs++;
+    if (differs <= 6) {
+      console.error("  renderPanel: " + (drawnRest[i] ?? "(none)"));
+      console.error("  from facts : " + (screenRest[i] ?? "(none)"));
+    }
+  }
+  const problems = [];
+  if (differs)
+    problems.push(
+      "PATHS DIFFER: " + differs + " of " + Math.max(drawnRest.length, screenRest.length) + " lines outside the fitted line's angle, with " + contactRows + " contact lines in the drawn list",
+    );
+  // the screen must not quote a plane it cannot compute: one sentence, no digits in it, and it appears exactly when the
+  // drawing has a plane to describe
+  const sentences = screenPlane.filter((l) => l.includes("| incisal-plane-needs-drawing |"));
+  const strays = screenPlane.filter((l) => !l.includes("| incisal-plane-needs-drawing |"));
+  if (strays.length) problems.push("THE FACTS PATH STILL QUOTES AN INCISAL-LINE ANGLE ROW: " + strays.join(" ;; "));
+  if (sentences.some((l) => /\d/.test(l.split("|")[3] ?? ""))) problems.push("THE FACTS PATH'S ONE SENTENCE CARRIES A NUMBER: " + sentences.join(" ;; "));
+  const wantSentences = drawnPlane.length ? 1 : 0;
+  if (sentences.length !== wantSentences)
+    problems.push("THE FACTS PATH HAS " + sentences.length + " SENTENCE(S) WHERE THE DRAWING HAS " + drawnPlane.length + " ANGLE ROW(S)");
+  if (problems.length) {
+    for (const p of problems) console.error(p);
+    process.exitCode = 1;
+  } else {
+    console.log(
+      "paths agree: " + drawnRest.length + " lines from the drawing and " + screenRest.length + " from the facts, " + contactRows +
+        " of them about contacts; the facts path quotes no angle" +
+        (drawnPlane.length ? " and says so in one line instead of the drawing's " + drawnPlane.length : ", and this frame draws no incisal line to quote"),
+    );
+  }
 }
 
 // every render is checked against the pixels unless the caller says otherwise
