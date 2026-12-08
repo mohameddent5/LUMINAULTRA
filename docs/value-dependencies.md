@@ -391,3 +391,16 @@ is inference from the sizes, not a measurement, and the crash row stays as it is
 return, so it needs its own before-and-after on all five frames and a ruling that losing a possible extra tooth is acceptable. The
 recommendation is to skip it when the first pass found 6 or more, and to make the band rule dimension-correct before anyone reads
 its silence as "the second pass does not help".
+
+### Attempt to drive the mixed-resolution refusal end to end, 2026-12-08, build a8a73f5
+
+Three routes tried on the frames in hand, all with the served stamp asserted, and none of them produced a case that can carry a fit:
+- clinical-sample with the finder forced to the 512 plan: no traced contours, so no tooth to edit and no fit can run.
+- clinical-sample with the finder forced to the 768 plan: no traced contours, and the resolution line reads "Analysis at 768 px".
+- 27fdc893 with the finder forced to the 768 plan: no traced contours within the wait, and no resolution line at all, because that
+  frame's first pass alone uses most of the 40 s budget.
+
+So the mixed case is not reachable by forcing the ladder on these frames: a lower-tier reading that finds teeth is what the drive
+needs, and none of the five does. The refusal stays unit-tested and wired, and the drive is now blocked behind the saved-case
+import path, which can carry a case object with a 512 finder and a 1024 fit without needing a real frame to behave that way. That
+reorders the owed list: the saved-case migration comes before the mixed-resolution drive, not after it.
