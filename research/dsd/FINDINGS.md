@@ -184,9 +184,17 @@ of something about the check rather than about the detector.
    in the lip. It now fails closed: an anchor with no crown extent to place it in is a failure.
 3. **The guard whose result nothing read.** The same test printed its FAIL lines and then exited 0,
    so a runner saw a pass. It exits 1 on any failure now.
+4. **The guard that was never run.** `test-dsd-anchors` is not in the gates list, from f8efed8 to
+   082f590, and run by hand on a machine without the fixed frames it printed "skipping cleanly,
+   nothing measured" and exited 0. Everywhere but the machine holding the frames it was a silent
+   pass. Absent fixtures now exit 1 and say nothing was measured.
 
 The rule for the next one: before trusting a green, ask what the bound is made of, whether it can be
 evaluated on this input at all, and whether anything reads the answer.
+
+One consequence to keep in view: the anchor guard is verified only on a machine that holds the two
+fixed frames (`~/lumina-fixtures/fixed`, or `$DSD_FIXTURES`), and those are deliberately outside the
+repository. So no green gate covers the anchors, and a green `npm test` must never be read as one.
 
 ## Owed
 

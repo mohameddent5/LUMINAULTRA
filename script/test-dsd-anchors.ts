@@ -122,11 +122,23 @@ for (const f of frames) {
   });
 }
 
+// Absent fixtures are not a pass. This test needs his patient photographs, which live outside the
+// repository by design and must never be committed, pushed or uploaded, so on any other machine it
+// cannot run. Exiting 0 there turned the guard into a silent green that only a person running it by
+// hand could tell apart from a real pass, so absence now exits non-zero and says it measured nothing.
 if (skip.length === frames.length) {
-  console.log(`fixtures absent at ${dir}: skipping cleanly, nothing measured.`);
-  process.exit(0);
+  console.error(
+    `fixtures absent at ${dir}: NOTHING MEASURED. This is not a pass. The anchor guard can only be verified on a machine` +
+      ` that holds the two fixed frames, which are outside the repository on purpose; set DSD_FIXTURES to that directory to run it.`,
+  );
+  process.exit(1);
 }
-if (skip.length) console.log(`skipped, not present: ${skip.join(", ")}`);
+if (skip.length) {
+  console.error(
+    `${skip.length} of ${frames.length} frames absent at ${dir}: ${skip.join(", ")}. The guard covered only what was present, so this is not a pass for the absent frames.`,
+  );
+  process.exit(1);
+}
 console.log(`\n${checked} anchor(s) checked, ${failures} could not be placed inside their own crown.`);
 // A guard whose result nothing reads is not a guard: the FAIL lines above were printed while this
 // script exited 0, which is how the last version passed in a runner for as long as it did.
