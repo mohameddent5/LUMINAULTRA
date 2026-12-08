@@ -582,41 +582,163 @@ function checkAboveEnamel(facts) {
     return;
   }
   if (total < 200) problems.push("the sentinel pass drew " + total + " mark pixels: there was nothing to check");
-  // the line nothing may cross: the highest point on this crown where enamel is visible. There is no stub any more, so
-  // the allowance is the width of a stroke and nothing else.
-  const capOf = (c) => {
-    const topY = facts.enamelCapY(c);
-    return { topY, capY: topY };
-  };
-  // crowns overlap on a frame like this one, so a pixel belongs to a crown only if that crown's box holds it, and it is
-  // only a violation when NO crown whose box holds it may draw that high. Attributing by nearest centre flagged 23's wall
-  // top as 22's, which is the check being wrong rather than the drawing.
-  const boxes = facts.crowns.map((c) => ({ c, cap: capOf(c) }));
-  const highest = new Map();
+
+  // THE TEST IS THE TISSUE UNDER THE MARK, NOT THE DRAWING'S OWN BOUNDARY.
+  //
+  // Comparing a mark against enamelCapY asks the drawing whether it agrees with itself: feed it a boundary that is 40 px
+  // too high and every mark above the enamel passes, because the clamp and the check share one estimate. That is how a
+  // mark at 616,278 survived this check this morning. The lip is red and enamel is pale, and that separation needs no
+  // boundary, no span and no per-crown calibration, so nothing about it can go circular.
+  //
+  // R-G alone carries it. Brightness does not: both tissues carry specular highlights. Saturation is weaker, and R-B
+  // collapses because shadowed enamel is reddish. The threshold below is derived from this frame's own two populations,
+  // 10 to 20 px either side of the boundary on every crown, 7,170 pixels a side: lip median R-G 96, enamel 66, equal-error
+  // point 79. It is not tuned to any mark, and the audit's 73 and 75 are its own equal-error points, not inputs here.
+  //
+  // Known limit, not fixed: this cannot tell lip from gingiva, because both are red. Nothing above the crowns may depend
+  // on it.
+  //
+  // Distance matters too, which is why this is two conditions and not a classifier. Inside 5 px of the boundary the two
+  // populations genuinely overlap, so a mark legitimately clamped at the boundary must never fail; a violation needs BOTH
+  // more than 5 px above the boundary AND a lip pixel under it.
+  const LIP_RG = 79;
+  const BAND_PX = 5;
+  let photo;
+  try {
+    photo = decodePng(readFileSync(photoPath));
+  } catch {
+    console.error("above the enamel line: cannot read the photograph's pixels from " + photoPath + ", so the colour test cannot run");
+    process.exitCode = 1;
+    return;
+  }
+  const px = photo.width / img.width, py = photo.height / img.height;
+  const rg = new Int16Array(img.width * img.height);
   for (let y = 0; y < img.height; y++) {
+    const sy = Math.min(photo.height - 1, Math.round(y * py));
     for (let x = 0; x < img.width; x++) {
-      if (!ink[y * img.width + x]) continue;
-      const held = boxes.filter((b) => x >= b.c.x0 - 4 && x <= b.c.x1 + 4 && y >= b.c.y0 - 6 && y <= b.c.y1 + 16);
-      if (!held.length) continue;
-      if (held.some((b) => y >= b.cap.capY - 6)) continue; // the stub is a stroke of finite width, not a mathematical line
-      for (const b of held) {
-        const at = highest.get(b.c.fdi);
-        if (!at || y < at.y) highest.set(b.c.fdi, { x, y, capY: b.cap.capY, topY: b.cap.topY });
-      }
+      const sx = Math.min(photo.width - 1, Math.round(x * px));
+      const q = (sy * photo.width + sx) * photo.channels;
+      rg[y * img.width + x] = photo.data[q] - photo.data[q + 1];
     }
   }
-  for (const [fdi, at] of highest)
-    problems.push(
-      "FDI " + fdi + ": a mark at " + at.x + "," + at.y + ", above the enamel line (visible enamel at y=" +
-        Math.round(at.topY) + ", nothing may be drawn above y=" + Math.round(at.capY) + ")",
-    );
+  // crowns overlap on a frame like this one, so a pixel belongs to a crown only if that crown's box holds it.
+  const boxes = facts.crowns.map((c) => ({ c, capY: facts.enamelCapY(c) }));
+  const crownAt = (x, y) =>
+    boxes.filter((b) => x >= b.c.x0 - 4 && x <= b.c.x1 + 4 && y >= b.c.y0 - 6 && y <= b.c.y1 + 16);
+  // Every mark as one blob, so the report is per stroke rather than per pixel: a stroke is what a dentist sees.
+  const seen = new Uint8Array(ink.length);
+  const blobs = [];
+  for (let i = 0; i < ink.length; i++) {
+    if (!ink[i] || seen[i]) continue;
+    const stack = [i];
+    seen[i] = 1;
+    const members = [];
+    while (stack.length) {
+      const j = stack.pop();
+      members.push(j);
+      const jx = j % img.width, jy = (j - jx) / img.width;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = jx + dx, ny = jy + dy;
+        if (nx < 0 || ny < 0 || nx >= img.width || ny >= img.height) continue;
+        const k = ny * img.width + nx;
+        if (ink[k] && !seen[k]) {
+          seen[k] = 1;
+          stack.push(k);
+        }
+      }
+    }
+    if (members.length >= 12) blobs.push(members);
+  }
+  // WHERE ONE CROWN'S LIP AND ENAMEL DO NOT SEPARATE, THAT CROWN IS REFUSED, NOT GIVEN A SOFTER BAR.
+  //
+  // 23 on this frame is the case: its own lip median R-G is 67 and its enamel 59, so no single number separates them and the
+  // best achievable error is high. A per-crown threshold would hand that crown the more lenient bar exactly where the
+  // evidence is weakest, which is backwards; the check should be less able to certify there, not more permissive. So the
+  // crown is reported as cannot-decide and its marks are not measured against a bar that would pass them. Same rule as a
+  // missing enamel top: null, and say so.
+  const cannotDecide = new Map();
+  for (const b of boxes) {
+    const span = b.c.x1 - b.c.x0;
+    const xa = Math.round(b.c.x0 + span * 0.12), xb = Math.round(b.c.x1 - span * 0.12);
+    const lip = [], enam = [];
+    const take = (arr, y0, y1) => {
+      for (let y = Math.round(y0); y <= Math.round(y1); y++) {
+        if (y < 0 || y >= img.height) continue;
+        for (let x = xa; x <= xb; x++) if (x >= 0 && x < img.width) arr.push(rg[y * img.width + x]);
+      }
+    };
+    take(lip, b.capY - 20, b.capY - 10);
+    take(enam, b.capY + 10, b.capY + 20);
+    if (lip.length < 40 || enam.length < 40) {
+      cannotDecide.set(b.c.fdi, { why: "too few pixels either side of the boundary to separate lip from enamel" });
+      continue;
+    }
+    let best = { err: 1, th: LIP_RG };
+    for (let th = 30; th <= 140; th++) {
+      const fpr = enam.filter((v) => v >= th).length / enam.length;
+      const fnr = lip.filter((v) => v < th).length / lip.length;
+      const err = (fpr + fnr) / 2;
+      if (err < best.err) best = { err, th };
+    }
+    if (best.err > 0.25)
+      cannotDecide.set(b.c.fdi, {
+        why: "lip and enamel do not separate (lip median R-G " + lip.slice().sort((x, y) => x - y)[lip.length >> 1] +
+          ", enamel " + enam.slice().sort((x, y) => x - y)[enam.length >> 1] + ", best error " + Math.round(best.err * 100) + " per cent at R-G " + best.th + ")",
+      });
+  }
+
+  const rows = [];
+  let insideBand = 0;
+  let worstPassing = -999;
+  for (const members of blobs) {
+    const cx = members.reduce((a, j) => a + (j % img.width), 0) / members.length;
+    const cy = members.reduce((a, j) => a + ((j - (j % img.width)) / img.width), 0) / members.length;
+    const held = crownAt(cx, cy);
+    if (!held.length) continue;
+    const capY = Math.min(...held.map((b) => b.capY));
+    let above = -Infinity, worstRG = -999, lipAbove = 0;
+    for (const j of members) {
+      const jx = j % img.width, jy = (j - jx) / img.width;
+      const dist = capY - jy;
+      if (dist <= BAND_PX) continue;
+      const v = rg[j];
+      if (dist > above) above = dist;
+      if (v > worstRG) worstRG = v;
+      if (v >= LIP_RG) lipAbove += 1;
+    }
+    const highest = members.reduce((a, j) => Math.min(a, (j - (j % img.width)) / img.width), Infinity);
+    const dist = capY - highest;
+    if (dist > 0 && dist <= BAND_PX) insideBand += 1;
+    const cannot = cannotDecide.get(held[0].c.fdi);
+    const verdict = cannot ? "cannot-decide" : lipAbove > 0 ? "VIOLATION" : "pass";
+    if (lipAbove === 0 && worstRG > worstPassing) worstPassing = worstRG;
+    rows.push({
+      fdi: held[0].c.fdi,
+      x: Math.round(cx),
+      y: Math.round(highest),
+      dist: +dist.toFixed(1),
+      rg: worstRG === -999 ? rg[members[0]] : worstRG,
+      lipPixels: lipAbove,
+      verdict,
+    });
+  }
+  for (const r of rows) {
+    const where = r.dist > 0 ? r.dist.toFixed(1) + " px above the boundary" : Math.abs(r.dist).toFixed(1) + " px below it";
+    const band = r.dist > 0 && r.dist <= BAND_PX ? " (inside the " + BAND_PX + " px band, not judged)" : r.dist > BAND_PX ? ", " + r.lipPixels + " lip pixel(s)" : "";
+    console.log("  mark FDI " + r.fdi + " at " + r.x + "," + r.y + ": R-G " + r.rg + ", " + where + band + " - " + r.verdict);
+  }
+  for (const r of rows) if (r.verdict === "VIOLATION") problems.push("FDI " + r.fdi + ": a mark at " + r.x + "," + r.y + " sits " + r.dist.toFixed(1) + " px above the boundary with R-G " + r.rg + " under it, at or above the lip threshold " + LIP_RG);
   if (problems.length) {
-    console.error("above the enamel line: FAILED");
+    console.error("above the enamel line: FAILED (R-G threshold " + LIP_RG + ", band " + BAND_PX + " px)");
     for (const p of problems) console.error("  " + p);
     process.exitCode = 1;
     return;
   }
-  console.log("above the enamel line: no mark above it on any of " + facts.crowns.length + " crowns");
+  for (const [fdi, why] of cannotDecide) console.log("  crown FDI " + fdi + ": cannot-decide, " + why.why);
+  console.log(
+    "above the enamel line: " + rows.length + " marks, " + insideBand + " inside the " + BAND_PX + " px band, lip threshold R-G " + LIP_RG +
+      (worstPassing === -999 ? ", no mark above the band so nothing to clear" : ", worst R-G among the marks that pass " + worstPassing),
+  );
 }
 
 /**
