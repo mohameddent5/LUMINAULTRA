@@ -63,6 +63,43 @@ lip's inner line at the frenum. Apertures must err low when in doubt: a too-low 
 and the gate says cannot-judge, a too-high one turns lip into tissue and passes a crown that has
 no gum in the frame.
 
+
+## The gingival margin is not photometric on these frames, measured at his own margin
+
+Measured at the drawn magenta gingival margin on `image-23d3965c`, 870 columns on the upper margin
+and 902 on the lower:
+
+| offset either side of the drawn line | median luminance step, enamel minus gum |
+|---|---|
+| 8 px | +3.8 levels (lower margin -4.2) |
+| 14 px | +4.9 |
+| 20 px | +5.9 |
+| 26 px | +7.6 |
+| 34 px | +10.5 |
+
+A step that grows with the offset is a ramp, not an edge. Colour carries nothing at all: at 8 px
+the a* step is +0.3, the b* step +0.1, the saturation step 0.0, and no more than 3% of columns
+reach a 10-unit step in any of them.
+
+So the boundary between enamel and gum on these photographs is a gradual change of surface
+direction, and the photometric signal is a soft ramp of about 3 to 10 levels spread over 30 px.
+
+**Held-out error of the best parameter-free rule** (place the margin where luminance crosses the
+midpoint of the bands 34 px either side). Fit frame first, then every other frame that carries a
+drawn margin:
+
+| frame | columns | median error | p75 | within 5 px |
+|---|---|---|---|---|
+| 23d3965c (fit frame) | 1772 | 12.0 px | 24.0 px | 24% |
+| 5ac0b880 | 52 | 20.0 px | 25.0 px | 6% |
+| 96b3ff91 | 86 | 17.0 px | 21.8 px | 12% |
+| a3a4fe01 | 443 | 23.0 px | 32.0 px | 10% |
+
+Bad on the frame it was fitted to and worse held out, which is what a threshold on a ramp must do:
+it lands at a different anatomical offset on every frame. No threshold can find this boundary.
+The ceiling of the aperture is therefore open until a shape cue is used, and the aperture stays at
+the measured-lens state until then.
+
 ## Face landmarks are the live route only
 
 Measured with mediapipe 1.3.0 and `face_landmarker.task`: 478 points on a full-face photograph,
