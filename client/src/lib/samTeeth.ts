@@ -172,7 +172,7 @@ export function getSamCrop() { return lastCrop; }
 /** Last eval-only diagnosis built behind __samDiag, relayed to the page by the worker. Null unless the flag is on. */
 export function getDiag(): unknown { return lastDiag; }
 
-interface Cand { m: Uint8Array; iou: number; area: number; x0: number; x1: number; y0: number; y1: number; cy: number; lum: number; red: number }
+interface Cand { m: Uint8Array; iou: number; area: number; x0: number; x1: number; y0: number; y1: number; cy: number; lum: number; red: number; /** where this box came from: mask (decoder), endprofile-mask, endprofile-box, gapfill. Absent means nothing recorded it, and the print says unknown. */ origin?: string }
 
 function pct(a: Float32Array, p: number): number {
   const s = Float32Array.from(a).sort();
@@ -323,7 +323,7 @@ export async function samTeeth(
         }
       }
     if (area < 75) return null;
-    return { m, iou, area, x0, x1, y0, y1, cy: sy / area, lum: sl / area, red: sr / area };
+    return { m, iou, area, x0, x1, y0, y1, cy: sy / area, lum: sl / area, red: sr / area, origin: "mask" };
   };
   const decodeAt = async (fx: number, fy: number, minIou: number, neg: { x: number; y: number }[] = []): Promise<Cand | null> => {
     onProgress?.(lastFrac); // heartbeat so a slow but working reading is never taken for a hung one
@@ -680,14 +680,14 @@ export async function samTeeth(
         const k = await decodeAt(cx2 / ow, Math.min(0.98, Math.max(0.02, rowAt(cx2) / oh)), 0.6);
         const overlaps = !!k && k.x1 >= c.x0 - 2 && k.x0 <= c.x1 + 2 && k.area > 0.0008 * n && k.area < 0.05 * n && (k.y1 - k.y0 + 1) / (k.x1 - k.x0 + 1) > 0.5;
         const tooth: Cand = overlaps && k
-          ? { ...k, x0: Math.min(k.x0, c.x0), x1: Math.max(k.x1, c.x1) }
+          ? { ...k, x0: Math.min(k.x0, c.x0), x1: Math.max(k.x1, c.x1), origin: "endprofile-mask" }
           : (() => {
               // a filled box, not a traced outline: the outline code downstream needs a mask, and an empty one drops the tooth
               const m2 = new Uint8Array(n);
               const y0b = Math.max(0, Math.round(edge.y0)), y1b = Math.min(oh - 1, Math.round(edge.y1));
               const x0b = Math.max(0, c.x0), x1b = Math.min(ow - 1, c.x1);
               for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) m2[y * ow + x] = 1;
-              return { m: m2, iou: 0.5, area: (x1b - x0b + 1) * (y1b - y0b + 1), x0: x0b, x1: x1b, y0: y0b, y1: y1b, cy: (y0b + y1b) / 2, lum: c.luma, red: cred };
+              return { m: m2, iou: 0.5, area: (x1b - x0b + 1) * (y1b - y0b + 1), x0: x0b, x1: x1b, y0: y0b, y1: y1b, cy: (y0b + y1b) / 2, lum: c.luma, red: cred, origin: "endprofile-box" };
             })();
         // a new end tooth must be its own tooth: not on top of a neighbour and not sharing a centre with one
         const dup = teeth.some((t) => {
@@ -725,7 +725,7 @@ export async function samTeeth(
       const gx0 = Math.max(0, a.x1 - 1), gx1 = Math.min(ow - 1, b.x0 + 1);
       const m3 = new Uint8Array(n);
       for (let y = Math.round(Math.min(a.y0, b.y0)); y <= Math.round(Math.max(a.y1, b.y1)); y++) for (let x = gx0 + 2; x <= gx1 - 2; x++) if (y >= 0 && y < oh) m3[y * ow + x] = 1;
-      const tooth: Cand = { m: m3, iou: 0.5, area: (gx1 - gx0 - 3) * (Math.round(Math.max(a.y1, b.y1)) - Math.round(Math.min(a.y0, b.y0)) + 1), x0: gx0 + 2, x1: gx1 - 2, y0: Math.round(Math.min(a.y0, b.y0)), y1: Math.round(Math.max(a.y1, b.y1)), cy: (a.cy + b.cy) / 2, lum: sum / Math.max(1, gap), red: a.red };
+      const tooth: Cand = { m: m3, iou: 0.5, area: (gx1 - gx0 - 3) * (Math.round(Math.max(a.y1, b.y1)) - Math.round(Math.min(a.y0, b.y0)) + 1), x0: gx0 + 2, x1: gx1 - 2, y0: Math.round(Math.min(a.y0, b.y0)), y1: Math.round(Math.max(a.y1, b.y1)), cy: (a.cy + b.cy) / 2, lum: sum / Math.max(1, gap), red: a.red, origin: "gapfill" };
       teeth = [...teeth.slice(0, i + 1), tooth, ...teeth.slice(i + 1)];
       gapAdded++; i++;
       perfLog(`gapfill: added box x${tooth.x0}-${tooth.x1} between x${a.x0}-${a.x1} and x${b.x0}-${b.x1} (gap ${gap}px of a ${medW2}px tooth)`);
@@ -870,6 +870,15 @@ export async function samTeeth(
     .filter((k, i, arr) => arr.indexOf(k) === i && okShape(k) && k.lum > lt * 0.8 && k.red < rt * 1.2 && !teeth.includes(k) && k.cy > upBottom - 0.1 * bigH && k.y0 > upBottom - 0.35 * bigH)
     .map((t) => ({ x0: rx + t.x0 / (sc * Q), x1: rx + t.x1 / (sc * Q), y0: ry + t.y0 / (sc * Q), y1: ry + t.y1 / (sc * Q) }))
     .sort((a, b) => a.x0 - b.x0);
+  // Row provenance. Nothing downstream recorded what a box was made from, so the row a measurement is taken on could not be
+  // reconstructed from any log. This prints every box the pass hands on, with its origin, and the tally by origin. A box with
+  // no recorded origin prints as unknown rather than being assumed to be a detection.
+  {
+    const byOrigin: Record<string, number> = {};
+    teeth.forEach((t) => { const o = t.origin ?? "unknown"; byOrigin[o] = (byOrigin[o] ?? 0) + 1; });
+    const tally = Object.entries(byOrigin).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
+    perfLog(`row provenance: ${teeth.length} boxes (${tally}): ${teeth.map((t, i) => { const b = boxes[i]; return `x${Math.round(b.x0)}-${Math.round(b.x1)} y${Math.round(b.y0)}-${Math.round(b.y1)} ${t.origin ?? "unknown"}`; }).join(" | ")}`);
+  }
   return { labels, w: canvas.width, h: canvas.height, count: teeth.length, boxes, lowerBoxes, upperRowSuspect, borders, ms: performance.now() - t0, endProfileAdded: endProfileCount };
 }
 

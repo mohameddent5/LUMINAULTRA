@@ -3,6 +3,7 @@ import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
 import { gingivalTop } from "./gingival";
 import { countTeeth, type ToothCount } from "./toothCount";
 import { nameGate, type GateNeighbour } from "./toothNameGate";
+import { perfLog } from "./samTeeth";
 
 /**
  * Idealized proposal for the upper anterior six, generated from norms and a few robust anchors. It is not a trace of the photo.
@@ -371,6 +372,9 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const lenCorr: { fdi: number; text: string }[] = []; // crown-length lines are kept only when the real gum margin was found on at least 4 teeth
   const traced: AutoDesign["traced"] = [];
   const unresolved: AutoDesign["unresolved"] = [];
+  // What happened to each box the frame handed over, keyed by the box itself. Written where the decision is taken so the
+  // print cannot disagree with the branch it describes; read only by the box-fate line at the end.
+  const fateOf = new Map<unknown, string>();
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
   let fitted = 0, nGumFound = 0, nLenSkipped = 0;
   // The detections on each side, nearest the midline first. Hoisted out of the loop because the identity gate compares a
@@ -554,8 +558,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
             })(),
           })
         : null;
-      if (gate && !gate.ok)
+      if (gate && !gate.ok) {
         unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: measuredPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
+        fateOf.set(det, `dropped: ${gate.code}`);
+      }
       teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
@@ -569,6 +575,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const dw = dwPx * mmPerPx;
       const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
       traced.push(tr);
+      fateOf.set(det, `named ${fdi}`);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
       if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) { correctionsFdi.push(fdi); corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dwPx - W[i]).toFixed(0)} px (traced ${dwPx.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`); }
       if (photo) {
@@ -865,6 +872,23 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const out: P2[] = []; for (let j = 0; j <= 40; j++) { const a = -(xk + W[0] / 2) + (j / 40) * 2 * (xk + W[0] / 2); out.push(to(a, eAt(a))); }
       edgeCurveDrawn = out; incBasisDrawn = "smooth curve fitted through the drawn incisal edges";
     }
+  }
+  // Box fate: every box the frame handed over, with the one place it ended up. Named means it has a traced row; dropped
+  // means the identity gate refused it and this prints the gate's own code; no slot means the loop never examined it, because
+  // it was not one of the six nearest the midline or not one of the three nearest on its own side. The three counts must sum
+  // to the boxes in, and the line says so only when they do. Additive: no decision in this function reads this block.
+  {
+    const tally = { named: 0, dropped: 0, noSlot: 0 };
+    const rows = up.map((t) => {
+      const head = `x${Math.round(t.bx)}-${Math.round(t.bx + t.bw)} y${Math.round(t.by)}-${Math.round(t.by + t.bh)}`;
+      const f = fateOf.get(t);
+      if (f) { if (f.startsWith("named")) tally.named++; else tally.dropped++; return `${head} ${f}`; }
+      tally.noSlot++;
+      return `${head} no slot (never examined)`;
+    });
+    const sum = tally.named + tally.dropped + tally.noSlot;
+    const rec = sum === up.length ? "reconciled" : `DOES NOT RECONCILE: ${sum} fates for ${up.length} boxes`;
+    perfLog(`box fate: ${up.length} in, ${tally.named} named, ${tally.dropped} dropped, ${tally.noSlot} no slot (${rec}): ${rows.join(" | ")}`);
   }
   return {
     extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",
