@@ -174,13 +174,14 @@ img.onload = () => {
   const c = document.getElementById("panel");
   c.width = ${outWidth}; c.height = ${height};
   const ctx = c.getContext("2d");
+  let summary = null;
   try {
-    const summary = renderPanel(ctx, {
+    summary = renderPanel(ctx, {
       image: img,
       teeth: ${JSON.stringify(teeth)},
       style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleOverride}),
     });
-    document.title = "done " + JSON.stringify(summary);
+    document.title = "done";
   } catch (e) {
     document.title = "ERR " + String(e && e.stack ? e.stack : e).slice(0, 400);
   }
@@ -207,3 +208,32 @@ execFileSync(
   { stdio: ["ignore", "ignore", "pipe"] },
 );
 console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMeta.frame : ""), teeth.length + " crowns");
+
+/**
+ * Print the expansion: every caveat the panel carries, with its tier and the crowns it is about. It comes out of the same
+ * renderPanel the screenshot runs - the same code, driven by a context that draws nothing - so this is the panel's own
+ * list and not a second copy kept in the harness.
+ */
+if (args.includes("--caveats")) {
+  const geoPath = path.join(tmpdir(), "panel-geo.mjs");
+  writeFileSync(geoPath, jsSource + "\nexport { renderPanel };\n");
+  const { renderPanel: geometry } = await import(geoPath);
+  const noop = () => {};
+  const stub = new Proxy(
+    {},
+    {
+      get: (target, key) => {
+        if (key === "measureText") return () => ({ width: 0 });
+        if (key in target) return target[key];
+        return typeof key === "string" ? noop : undefined;
+      },
+      set: (target, key, value) => {
+        target[key] = value;
+        return true;
+      },
+    },
+  );
+  const list = geometry(stub, { image: {}, teeth, style: { width: outWidth, height: height } });
+  for (const c of list) console.log([c.tier, c.fdi.length ? "FDI " + c.fdi.join(",") : "panel", c.text].join(" | "));
+  console.log(list.length + " caveats");
+}
