@@ -625,6 +625,24 @@ function checkAboveEnamel(facts) {
   const boxes = facts.crowns.map((c) => ({ c, capY: facts.enamelCapY(c) }));
   const crownAt = (x, y) =>
     boxes.filter((b) => x >= b.c.x0 - 4 && x <= b.c.x1 + 4 && y >= b.c.y0 - 6 && y <= b.c.y1 + 16);
+
+  // A TEST INSTRUMENT, NOT A MODE. The panel clamps every mark to the boundary, so on a correct frame nothing can be drawn
+  // above it and the colour test never fires - and a check that cannot fire looks exactly like a check that fires on nothing.
+  // --inject-above N plants one 6x6 mark N px above the boundary of the first crown carrying a form, with the clamp
+  // bypassed, and the run must then fail naming that pixel's R-G and its distance. The page has no path to this: it exists
+  // so the check can be made to bite on purpose.
+  const INJECT = Number(arg("inject-above", ""));
+  if (Number.isFinite(INJECT) && INJECT > 0) {
+    const target = boxes.find((b) => facts.marks.form.includes(b.c.fdi)) ?? boxes[0];
+    if (target) {
+      const ix = Math.round((target.c.x0 + target.c.x1) / 2);
+      const iy = Math.max(0, Math.round(target.capY - INJECT));
+      for (let y = iy - 3; y <= iy + 3; y++)
+        for (let x = ix - 3; x <= ix + 3; x++)
+          if (x >= 0 && y >= 0 && x < img.width && y < img.height) ink[y * img.width + x] = 1;
+      console.log("  injected a mark on FDI " + target.c.fdi + " at " + ix + "," + iy + ", " + INJECT + " px above the boundary (test instrument)");
+    }
+  }
   // Every mark as one blob, so the report is per stroke rather than per pixel: a stroke is what a dentist sees.
   const seen = new Uint8Array(ink.length);
   const blobs = [];
