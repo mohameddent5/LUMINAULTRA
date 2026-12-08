@@ -123,6 +123,26 @@ console.log("\nFrame verdict");
   });
   check("clipped frame is refused", !dark.acceptable);
 
+  // A real clinical capture puts 8.8% of its pixels at 251 or above, from wet enamel and the gum, and it is usable, so the
+  // clipping limit has to admit it. A frame with a fifth of the image blown is still refused.
+  const n = 640 * 480;
+  const realish = checker(640, 480, 60, 200);
+  for (let i = 0; i < Math.floor(n * 0.088); i += 1) realish[i] = 255;
+  const realCapture = evaluateCapture({ luma: realish, width: 640, height: 480, mouthPoints: MOUTH, teethCount: 8 });
+  check(
+    "a real capture's 8.8% specular clipping is accepted",
+    realCapture.signals.find((s) => s.id === "exposure")?.ok === true,
+    realCapture.signals.find((s) => s.id === "exposure")?.note ?? "",
+  );
+  const tooBlown = checker(640, 480, 60, 200);
+  for (let i = 0; i < Math.floor(n * 0.2); i += 1) tooBlown[i] = 255;
+  const blownFrame = evaluateCapture({ luma: tooBlown, width: 640, height: 480, mouthPoints: MOUTH, teethCount: 8 });
+  check(
+    "a fifth of the frame blown is still refused",
+    blownFrame.signals.find((s) => s.id === "exposure")?.ok === false && !blownFrame.acceptable,
+    blownFrame.signals.find((s) => s.id === "exposure")?.note ?? "",
+  );
+
   const small = evaluateCapture({
     luma: checker(320, 240, 60, 190),
     width: 320,

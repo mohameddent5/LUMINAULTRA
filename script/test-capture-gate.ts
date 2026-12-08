@@ -630,11 +630,17 @@ section("8. lighting does not obscure tooth boundaries");
   const v = runCaptureGate({ frame: asFrame(f), crowns: base.crowns });
   failsOn("a blown highlight on one crown", "lighting", baseVerdict, v, "21");
 
-  const flat = flattenContrast(base.frame, 0.08);
-  const v2 = runCaptureGate({ frame: asFrame(flat), crowns: base.crowns });
-  check("flattened light: lighting fails", statusOf(v2, "lighting") === "fail", statusOf(v2, "lighting"));
+  // Flattened light, witnessed on a REAL frame. A drawn plate cannot show this any more: its edges are drawn steps of
+  // about a hundred levels, so even at an eighth of its contrast it reads above a real mouth's floor, and the witness
+  // would be testing the drawing. The real clinical capture at a quarter of its own contrast reads a row median of 2.2
+  // levels where the same frame at full contrast reads 9.3.
+  const realFrame = decodePng("client/public/samples/clinical-sample.png");
+  const realCrowns = clinicalCrowns();
+  const flat = flattenContrast(realFrame, 0.25);
+  const v2 = runCaptureGate({ frame: asFrame(flat), crowns: realCrowns });
+  check("flattened light on a real frame: lighting fails", statusOf(v2, "lighting") === "fail", statusOf(v2, "lighting"));
   check(
-    "flattened light: the reason says the boundary was flattened",
+    "flattened light on a real frame: the reason says the boundary was flattened",
     reasonsOf(v2, "lighting").some((r) => r.includes("flat")),
     reasonsOf(v2, "lighting")[0] ?? "",
   );
@@ -684,9 +690,16 @@ section("absent is not the same as not found");
     v.reasons.find((r) => r.includes("upper lip is covering")) ?? "",
   );
 
-  // The other half of the rule: 12 is the only crown whose cervical step is under the floor on this frame, so it keeps
-  // its own line, because here the crown is the subject and the rest of the row is fine.
-  const cervicalLines = reasonsOf(v, "boundariesVisible").filter((r) => r.includes("gingival boundary"));
+  // The other half of the rule, on the same real frame with one gum line dimmed: a minority cervical failure keeps its own
+  // line, because then that crown is the subject and the rest of the row is fine.
+  const dimmed = clone(clinical);
+  const c12 = crowns.find((c) => c.fdi === 12) as CrownRegion;
+  // Cover 12's cervical third with one flat tone, so there is no step anywhere inside the window the gate searches: the gum
+  // line is not modelled there at all. The other three crowns are untouched, so this failure is a minority and keeps its
+  // own line.
+  fillRect(dimmed, { x0: c12.x0, y0: 0, x1: c12.x1, y1: c12.y0 + 25 }, [150, 150, 150]);
+  const vd = runCaptureGate({ frame: asFrame(dimmed), crowns });
+  const cervicalLines = reasonsOf(vd, "boundariesVisible").filter((r) => r.includes("gingival boundary"));
   check(
     "one crown's cervical failure keeps its own line",
     cervicalLines.length === 1 && (cervicalLines[0] ?? "").includes("12"),
@@ -1060,6 +1073,28 @@ section("how much the verdict depends on where the boxes were placed");
   check("a crown at the 90 px floor still passes resolution", statusOf(vs, "resolution") === "pass", `${statusOf(vs, "resolution")}, ${JSON.stringify(vs.checks.find((c) => c.id === "resolution")?.measured)}`);
   const moved = boxSensitivity({ frame: asFrame(tight), crowns: tightCrowns });
   check("the same row reports instability and names resolution", !moved.stable && moved.unstableChecks.includes("resolution"), `unstable: ${moved.unstableChecks.join(",")}`);
+}
+
+section("the real clinical capture after recalibration");
+{
+  const clinical = decodePng("client/public/samples/clinical-sample.png");
+  const crowns = clinicalCrowns();
+  const v = runCaptureGate({ frame: asFrame(clinical), crowns });
+  check("the real capture passes the lighting condition", statusOf(v, "lighting") === "pass", `${statusOf(v, "lighting")}: ${reasonsOf(v, "lighting")[0] ?? ""}`);
+  check("the real capture passes resolution", statusOf(v, "resolution") === "pass", statusOf(v, "resolution"));
+  check("the real capture passes notObscured", statusOf(v, "notObscured") === "pass", statusOf(v, "notObscured"));
+  check("the real capture passes rotation", statusOf(v, "rotation") === "pass", statusOf(v, "rotation"));
+  // What it still fails, and why, so the claim cannot drift: six teeth are needed and four are in the frame, so the gate
+  // is right to refuse it. That is a property of the photograph, not of a threshold.
+  check(
+    "the real capture still fails six teeth, and names the two that are absent",
+    statusOf(v, "sixVisible") === "fail" && reasonsOf(v, "sixVisible").some((r) => r.includes("22") && r.includes("23")),
+    reasonsOf(v, "sixVisible")[0] ?? "",
+  );
+  // The same frame at a quarter of its own contrast must still be refused on the light: the band has a floor.
+  const flat = flattenContrast(clinical, 0.25);
+  const vf = runCaptureGate({ frame: asFrame(flat), crowns });
+  check("the same real capture at a quarter contrast is refused on the light", statusOf(vf, "lighting") === "fail", statusOf(vf, "lighting"));
 }
 
 section("gate counts");

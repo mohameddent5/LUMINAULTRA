@@ -78,8 +78,11 @@ export const CAPTURE_LIMITS = {
   /** Variance of the 4-neighbour Laplacian, measured on the frame scaled to 640 px wide, below this is treated as soft.
    * 25 sits just under the lowest value among the user's own usable labeled photos (32); it is not validated as a blur detector (no labeled blurry photos yet). */
   minLaplacianVariance: 25,
-  /** Fraction of pixels at the top of the range before highlights are clipped. */
-  maxClippedHigh: 0.02,
+  /** Fraction of pixels at the top of the range before highlights are clipped. Set from a real clinical capture, not a
+   * studio frame: the clinical sample's wet enamel and gum put 8.8% of its pixels at 251 or above, and that frame is
+   * usable. The old 0.02 refused it on that signal alone. 0.15 admits it and still refuses a frame where a sixth of the
+   * image is blown. CHOSEN inside a one-frame interval, and re-derive it from the capture protocol. */
+  maxClippedHigh: 0.15,
   /** Fraction of pixels at the bottom before shadows are crushed. */
   maxClippedLow: 0.1,
   /** Acceptable mean luma band. */

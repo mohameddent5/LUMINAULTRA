@@ -74,11 +74,18 @@ export const GATE_LIMITS = {
   /** Two regions overlapping by more than this share of the narrower one are the same crown placed twice. */
   maxRegionOverlap: 0.2,
   /** Levels of change (luma or pinkness, whichever is larger) across a boundary before the boundary is called visible.
-   *  Presence only. The sharp fixture reads 46 to 57; the clinical sample's gum line reads 7.5 to 9.6 under the lip. */
-  minBoundaryStep: 8,
-  /** Levels of change below which the light, not the anatomy, has flattened the boundary: a lit boundary reads 46 or
-   *  more on the fixture, the same frame at a quarter of its contrast reads 12 to 14. */
-  minLitBoundaryStep: 15,
+   *  Presence only, and set from real captures, not from drawn plates: the clinical sample's gum line reads 7.8 to 9.6
+   *  under the lip, and the same frame at a quarter of its own contrast reads 2.0 to 2.3. 5 sits between them. The drawn
+   *  plate reads 46 to 57, but a plate's edge is one drawn step, so its level count says nothing about a mouth and was not
+   *  used here. CHOSEN inside a two-point interval: re-derive from protocol frames. */
+  minBoundaryStep: 5,
+  /** Levels of change below which the light, not the anatomy, has flattened the boundary, read on the row's median.
+   *  Set from real captures: real frames read 7.3 to 9.3, the same real frame at half its contrast reads 4.4 and at a
+   *  quarter 2.2. 6 sits between them. The previous value, 15, was set from the drawn plate (46 or more) and that plate at
+   *  a quarter of its contrast (12 to 14): a plate's edge is one drawn step of about a hundred levels, so those numbers are
+   *  a property of the drawing, not of a mouth, and 15 refused every real frame measured. CHOSEN inside a two-point
+   *  interval: re-derive from protocol frames. */
+  minLitBoundaryStep: 6,
   /** How far from the placed edge a real boundary may sit before the placement is called wrong, as a share of crown height. */
   boundarySearchShare: 0.1,
   /** Visible crown height over width, as a share of the position's published ratio, below which the cervical third is
