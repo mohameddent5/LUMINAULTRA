@@ -268,14 +268,9 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
   const ratioSet: RatioSetId = "red75"; // one default; the width-ratio selector was removed
   const cm = parseFloat(calTxt.replace(",", "."));
   const calMm = cm > 3 && cm < 15 ? cm : undefined;
-  const traceContours = useMemo(() => { try { const dd = autoDesign(input, src, calMm); return dd ? tracedContours(dd).map((t) => t.pts) : null; } catch { return null; } }, [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
-  // One refusal list for the whole flow, computed from the same design call the Trace table uses, so the design step and the
-  // SVG it exports withhold exactly what the table withholds. Refusal state should live in one place, not per surface.
   // ONE DESIGN, ONE RESOLVE, ONE RESULT. His ruling: one result feeds the verdict, the panel and the table. This is that one
-  // build for the panel and for the withheld list it is handed: autoDesign(input, src, calMm) with the defaults the panel was
-  // already passing (ratioSet "red75", the module's own fit), resolved once. The table keeps its own two designs for now,
-  // because it deliberately resolves one with the refusal included and one without; collapsing those is a behaviour change
-  // and is named as remaining duplication rather than made here.
+  // build, and it is declared here rather than further down the component so that everything below it - the Tracing tab's
+  // contours included - can read it instead of building a second one.
   const shared = useMemo(() => {
     try {
       const design = autoDesign(input, src, calMm);
@@ -283,6 +278,17 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
       return { design, rv: resolveFromDesign({ design }) };
     } catch { return { design: null, rv: null }; }
   }, [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Tracing tab's contours come off the same design the panel draws from: the tab used to call autoDesign again, so the
+  // outlines a dentist edits by hand could be a second build's. The dependency set is unchanged (it is the memo's own), so
+  // nothing recomputes at a different time than before; what changes is which object is read.
+  const traceContours = useMemo(() => { try { return shared.design ? tracedContours(shared.design).map((t) => t.pts) : null; } catch { return null; } }, [shared]);
+  // One refusal list for the whole flow, computed from the same design call the Trace table uses, so the design step and the
+  // SVG it exports withhold exactly what the table withholds. Refusal state should live in one place, not per surface.
+  // ONE DESIGN, ONE RESOLVE, ONE RESULT. His ruling: one result feeds the verdict, the panel and the table. This is that one
+  // build for the panel and for the withheld list it is handed: autoDesign(input, src, calMm) with the defaults the panel was
+  // already passing (ratioSet "red75", the module's own fit), resolved once. The table keeps its own two designs for now,
+  // because it deliberately resolves one with the refusal included and one without; collapsing those is a behaviour change
+  // and is named as remaining duplication rather than made here.
   const withheldFdi = useMemo(() => (shared.rv ? Array.from(new Set([...shared.rv.unverified, ...shared.rv.notDetected])).sort((a, b) => a - b) : []), [shared]);
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
   return (
