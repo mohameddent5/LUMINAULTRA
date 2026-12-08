@@ -124,22 +124,37 @@ const redness = (d: Uint8ClampedArray, k: number) => d[k * 4] - (d[k * 4 + 1] + 
  * run reaches the top of the mask (no enamel-to-lip edge to find there), is left alone: a guessed edge is the defect this removes.
  * The rule never consults the drawn crown, so the traced outline cannot be made to agree with the proposal by construction.
  */
-export function clipIncisalLip<T extends { data: Uint8ClampedArray; width: number; height: number }>(mask: T): T {
+export function clipIncisalLip<T extends { data: Uint8ClampedArray; width: number; height: number }>(
+  mask: T,
+  src?: { data: Uint8ClampedArray; width: number; height: number } | null,
+  ox = 0,
+  oy = 0,
+): T {
   const w = mask.width, h = mask.height, data = new Uint8ClampedArray(mask.data);
+  // The mask's own colour is not evidence where the mask was filled: the fill copies the nearest own pixel's colour, so a lobe of
+  // lip inside the mask carries tooth-like RGB. When the photograph is supplied the score is read from the photograph at the
+  // pixel's own coordinates, and only the alpha (which pixels belong to the tooth) comes from the mask.
+  const at = (x: number, y: number) => {
+    if (src) {
+      const gx = ox + x, gy = oy + y;
+      if (gx >= 0 && gy >= 0 && gx < src.width && gy < src.height) return redness(src.data, gy * src.width + gx);
+    }
+    return redness(data, y * w + x);
+  };
   const colRed: number[] = [];
   for (let x = 0; x < w; x++) {
     let last = -1;
     colRed.length = 0;
-    for (let y = 0; y < h; y++) if (data[(y * w + x) * 4 + 3] > 40) { last = y; colRed.push(redness(data, y * w + x)); }
+    for (let y = 0; y < h; y++) if (data[(y * w + x) * 4 + 3] > 40) { last = y; colRed.push(at(x, y)); }
     if (last < 0 || colRed.length < 4) continue;
     const sorted = [...colRed].sort((a, b) => a - b);
     const enamel = sorted[sorted.length >> 1]; // this column's own median: the tooth's level here
     const lip = enamel + LIP_STEP;
     let run = 0, y = last;
-    while (y >= 0 && data[(y * w + x) * 4 + 3] > 40 && redness(data, y * w + x) > lip) { run++; y--; }
+    while (y >= 0 && data[(y * w + x) * 4 + 3] > 40 && at(x, y) > lip) { run++; y--; }
     if (run < LIP_RUN_PX) continue;
     // The run has to end at enamel inside this column, or the column has no edge to find and is left whole.
-    if (y < 0 || data[(y * w + x) * 4 + 3] <= 40 || redness(data, y * w + x) > lip) continue;
+    if (y < 0 || data[(y * w + x) * 4 + 3] <= 40 || at(x, y) > lip) continue;
     for (let yy = last - run + 1; yy <= last; yy++) data[(yy * w + x) * 4 + 3] = 0;
   }
   // Built field by field, not spread: an ImageData keeps width and height on its prototype, so a spread would hand back an object
@@ -148,16 +163,18 @@ export function clipIncisalLip<T extends { data: Uint8ClampedArray; width: numbe
 }
 
 /** Mask used for the outline: the tooth's own pixels when they cover most of the filled shape (tighter to the crown), else the filled shape minus neighbours' pixels. */
-export function tightMask(t: { bx: number; by: number; bw: number; bh: number; full?: ImageData; own?: ImageData }, all: { bx: number; by: number; bw: number; bh: number; own?: ImageData }[]): ImageData | undefined {
+export function tightMask(t: { bx: number; by: number; bw: number; bh: number; full?: ImageData; own?: ImageData }, all: { bx: number; by: number; bw: number; bh: number; own?: ImageData }[], src?: { data: Uint8ClampedArray; width: number; height: number } | null, ox0 = 0, oy0 = 0): ImageData | undefined {
   const ex = exclusiveFull(t, all);
-  if (!t.own || !t.full) return ex ? clipIncisalLip(ex) : ex;
+  // The mask lives in the crop frame, so the photograph is read at the crop origin plus the tooth box plus the mask pixel.
+  const clip = (m: ImageData) => clipIncisalLip(m, src, ox0 + t.bx, oy0 + t.by);
+  if (!t.own || !t.full) return ex ? clip(ex) : ex;
   let a = 0, b = 0;
   for (let i = 3; i < t.own.data.length; i += 4) if (t.own.data[i] > 127) a++;
   for (let i = 3; i < t.full.data.length; i += 4) if (t.full.data[i] > 127) b++;
   // The clip runs on a copy: `own` belongs to the engine and other consumers read it unclipped. One clip, at the one place the
   // outline's mask is chosen, so no downstream reader can pick up the lip.
   const chosen = b > 0 && a / b >= 0.9 ? t.own : ex;
-  return chosen ? clipIncisalLip(chosen) : chosen;
+  return chosen ? clip(chosen) : chosen;
 }
 
 /**
@@ -240,6 +257,11 @@ export function maskLuma(t: { full?: ImageData }): number | null {
 let lastRefusal = "";
 export function getDesignRefusal(): string { return lastRefusal; }
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
+  // One read of the photograph, in the frame the masks live in: the incisal clip measures its edge on real pixels, never on the
+  // colour a filled mask carries.
+  const photoPx = (() => {
+    try { return photo ? photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height) : null; } catch { return null; }
+  })();
   const GOLD = RATIO_SETS[ratioSet].r;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   lastRefusal = "";
@@ -398,7 +420,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       }
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
-      const realPoly = det ? maskContour(tightMask(det as never, inp.teeth as never), x0 + det.bx, y0 + det.by) : null;
+      const realPoly = det ? maskContour(tightMask(det as never, inp.teeth as never, photoPx, x0, y0), x0 + det.bx, y0 + det.by) : null;
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
       // Reported as the measured tilt of the traced tooth. It is only stated when the mask can carry it: a tooth a
       // few pixels across has no usable long axis. On a guided capture with 20-30 px teeth the principal axis of the

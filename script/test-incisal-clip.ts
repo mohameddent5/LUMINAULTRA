@@ -56,5 +56,12 @@ const asImageData = Object.create(proto) as Mask;
 asImageData.data.set(lobe.data);
 const outProto = clipIncisalLip(asImageData);
 ok("a mask shaped like a real ImageData comes back with its dimensions", outProto.width === 20 && outProto.height === 30 && !!maskContour(outProto, 0, 0));
+// The trap the fill sets: a filled lobe carries the nearest own pixel's colour, so the mask says enamel where the photograph says
+// lip. Given the photograph, the clip must read the photograph.
+const copied = build(20, 30, 20, 10, 20, ENAMEL, ENAMEL); // mask colour: enamel all the way down (as a fill would copy it)
+const photo: Mask = build(20, 30, 20, 10, 20, ENAMEL, LIP); // the photograph at the same coordinates: lip below the edge
+const withPhoto = clipIncisalLip(copied, photo, 0, 0);
+ok("a lobe the fill painted tooth-coloured is clipped when the photograph is supplied", alphaAt(withPhoto, 10, 25) === 0 && alphaAt(withPhoto, 10, 19) === 255);
+ok("and without the photograph that same mask is left alone, which is why the photograph is required", alphaAt(clipIncisalLip(copied), 10, 25) === 255);
 console.log(fail ? `${fail} of ${pass + fail} incisal-clip checks FAILED` : `all incisal-clip checks passed (${pass})`);
 if (fail) process.exit(1);
