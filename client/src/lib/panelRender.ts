@@ -1410,8 +1410,9 @@ export function drawMidline(
 /** The whole panel: photograph, then every piece of line work, in the order a dentist reads it. */
 /**
  * How much of a sentence the panel is entitled to:
- *   measured   - a length in millimetres, against a scale in the frame. Nothing on this panel carries it yet: there is no
- *                scale, so it is the tier the panel earns the day one arrives, never a synonym for a trace in pixels
+ *   measured   - a length in millimetres against a scale in the frame, or an angle in degrees read off the frame's own
+ *                pixels, which needs no scale. No length in millimetres is on this panel yet: there is no scale, so that
+ *                half of the tier is what the panel earns the day one arrives, and it is never a synonym for a trace
  *   traced     - read off this frame's own trace, in the frame's pixels
  *   anatomical - supplied by the tooth type, because the frame cannot show it
  *   proposal   - the design itself, which is not a measurement of this patient
@@ -1444,7 +1445,10 @@ export interface PanelCaveat {
  * against a scale. Saying measured here would spend a word the panel will need later.
  */
 export const CANVAS_SENTENCE =
-  "An anatomical proposal at the width traced from this frame, not a measurement of this patient; the crowns this frame did not resolve are not drawn, and a detected gingival margin and a scale in the frame are what would make it one.";
+  "An anatomical proposal at the traced width, not a measurement of the tooth; millimetres are absent because the frame has none, and the crowns it did not resolve are not drawn.";
+/** the clause that belongs only where the incisal plane is drawn: the one number here that is a measurement */
+export const CANVAS_SENTENCE_CANT =
+  "; the cant is measured in degrees from this frame's own pixels, which need no scale";
 
 /** What the canvas says when the frame supported no form at all: the sentence above would be a claim about a drawing that
  * is not there. */
@@ -1470,7 +1474,14 @@ export function everyCrownLeanMarked(proposed: Crown[]): boolean {
  */
 export function canvasSentence(crowns: Crown[]): string {
   const proposed = crowns.filter((c) => c.proposed);
-  const base = proposed.length ? CANVAS_SENTENCE : CANVAS_SENTENCE_NONE;
+  // three kinds of thing, and the sentence says which is which: the form is a proposal, the cant is a measurement that needs
+  // no scale, and the millimetres are absent for want of one. A blanket "not a measurement" would tell a reader to distrust
+  // the one number on the panel that is sound. The cant clause only appears where the plane is drawn.
+  const base = proposed.length
+    ? crowns.filter(crownIsDrawn).length >= 2
+      ? CANVAS_SENTENCE.replace("; millimetres", CANVAS_SENTENCE_CANT + "; millimetres")
+      : CANVAS_SENTENCE
+    : CANVAS_SENTENCE_NONE;
   const clauses: string[] = [];
   if (everyCrownLeanMarked(proposed)) clauses.push("the lean is not repeatable on any crown here");
   if (!clauses.length) return base;
@@ -1671,7 +1682,7 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
             : " The two-midpoint method, one midpoint per crown, gives the same angle.";
       out.push({
         id: "incisal-plane-cant",
-        tier: "traced",
+        tier: "measured",
         text: head + tail + " Degrees need no scale in the frame, which is why this is the one number here that is not an assumption.",
         fdi: drawn.map((c) => c.fdi).sort((a, b) => a - b),
       });

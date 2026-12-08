@@ -54,11 +54,19 @@ No numbers. No millimetres, no rulers, no percentages, no offsets.
 The canvas carries one sentence. It says what kind of number this is, what the marks mean, and the one thing that would
 turn the drawing into a measurement:
 
-> An anatomical proposal at the width traced from this frame, not a measurement of this patient; the marks name the
-> crowns the frame did not resolve, and a detected gingival margin and a scale in the frame are what would make it one.
+> An anatomical proposal at the traced width, not a measurement of the tooth; the cant is measured in degrees from this
+> frame's own pixels, which need no scale; millimetres are absent because the frame has none, and the crowns it did not
+> resolve are not drawn.
 
-"Traced", not "measured": a width off this frame is read in the frame's own pixels, and measured is kept for millimetres
-against a scale. Saying measured here would spend a word the panel needs the day a scale arrives.
+The sentence splits three kinds of thing that are not the same kind. The form is a proposal at the traced width, not a
+measurement of the tooth. The cant is a measurement: an angle in degrees off the frame's own pixels, needing no scale
+anywhere, which is why it is allowed a number when nothing else is. The millimetres are absent because the frame carries no
+scale, and a detected gingival margin with a scale marker is what would bring them. A caption that stopped at "not a
+measurement of this patient" would tell a reader to distrust the one number on the panel that is sound, which is the same
+defect as overclaiming: it overclaims modesty.
+
+So measured is not reserved for millimetres alone. It covers an angle in degrees, because a degree needs no scale in the
+frame to be true. It never covers a length in pixels dressed up as a length on the tooth.
 
 Everything per-tooth is a mark on that crown, and every reason behind a mark is in the expansion. Seven caveats in a row
 at the foot of the drawing was a paragraph nobody reads past the third line, and each of them was there because it was
@@ -98,13 +106,45 @@ added for a new caveat and removed when it stops being true, never renumbered.
 
 The tiers:
 
-- `measured` - a length in millimetres against a scale in the frame. Nothing on the panel carries it yet: there is no
-  scale, so it is the tier the panel earns the day one arrives, never a synonym for a trace in pixels.
+- `measured` - a length in millimetres against a scale in the frame, or an angle in degrees read off the frame's own pixels,
+  which needs no scale. No length in millimetres appears yet: there is no scale, so that half of the tier is what the panel
+  earns the day one arrives, never a synonym for a trace.
 - `traced` - read off this frame's own trace, in the frame's pixels.
 - `anatomical` - supplied by the tooth type, because the frame cannot show it.
 - `proposal` - the design itself, which is not a measurement of this patient.
 - `unresolved` - the frame or the detection could not resolve it, so the drawing substitutes or refuses.
 - `method` - how a value was arrived at, where the obvious reading of it would be wrong.
+
+### Two questions, not one: provenance and anchoring
+
+The tier list answers a question that is really two, and the two came apart the day a degree was allowed on a panel that
+forbids millimetres. Every number here has a **provenance** - where the shape came from - and an **anchoring** - what the
+number is pinned to. They are independent, and a number can be traced in provenance and measured in anchoring at once.
+
+**Provenance** is where the drawing came from:
+
+- *traced*: the contour the detection traced, in this frame's own pixels. The width is this: two walls the trace put where
+  the photograph shows them.
+- *fitted*: the tooth type's form, fitted to that trace's width and height. The outline is the type's shape, not the trace's.
+- *proposed*: the design itself, which no frame contains.
+
+**Anchoring** is what the number is pinned to:
+
+- *this frame's own pixels*: a ratio, an angle, a pixel length. The number is true without anything else, and it stays in
+  the frame's own units.
+- *a scale the frame does not carry*: a millimetre. Absent for exactly that reason; a detected gingival margin and a scale
+  marker are what would bring it.
+
+Two examples, one for each way the axes cross:
+
+- **Traced and measured at once.** The cant. Its provenance is traced: the incisal edge points are traced, and a fit over
+  traced points does not turn them into a different kind of point. Its anchoring is degrees, which need no scale, so the
+  number itself is a measurement and the panel prints it. The tracing and the measuring are both true, and they are not in
+  tension with each other.
+- **Sound, and still not millimetres.** The width. It is a true length in this frame's own pixels, and it stays there. What
+  stops it being millimetres is the anchoring, not the tracing: the frame carries no scale, so a length in pixels cannot
+  become a length on the tooth. Nothing about the drawing is less trustworthy for that, and the panel says pixels rather
+  than inventing a millimetre.
 
 Two ways in, for a screen that holds the panel rather than the renderer:
 
