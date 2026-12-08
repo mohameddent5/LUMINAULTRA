@@ -142,6 +142,11 @@ const noRatio = resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5, wh: 1
 ok("a verified tooth with no traced ratio says why, and does not claim its identity failed", !!noRatio.reason && /no traced crown height/.test(noRatio.reason) && !/overlaps/.test(noRatio.reason), JSON.stringify(noRatio));
 ok("the code for a verified tooth with no traced height is its own, not 'unverified'", (noRatio as unknown as { withheld?: string }).withheld === "no_traced_height", JSON.stringify(noRatio));
 ok("whSurface: a withheld ratio writes no entry and flags nothing", whSurface({ withheld: "no_traced_height", reason: "x" }).entry === null && !whSurface({ withheld: "no_traced_height", reason: "x" }).checkByEye);
-ok("whSurface: a real traced ratio is written, amber past the margin, flagged outside 0.5-1.15", whSurface({ value: 0.84 }).entry === 0.84 && whSurface({ value: 0.84 }).colour === "slate" && whSurface({ value: 0.9 }).colour === "amber" && whSurface({ value: 1.3 }).checkByEye);
+// The check-by-eye flag is a projection of the withheld height and not a second test of the ratio (e2fa379), so a ratio on its
+// own never flags it: the amber colour is what a ratio outside the band changes, and the flag follows the row's reason. The
+// old clause asserted the flag from the ratio alone, which the resolver had stopped doing before this gate was ever run.
+ok("whSurface: a real traced ratio is written, amber past the margin, and no flag without a withheld height",
+  whSurface({ value: 0.84 }).entry === 0.84 && whSurface({ value: 0.84 }).colour === "slate" && whSurface({ value: 0.9 }).colour === "amber" &&
+  whSurface({ value: 1.3 }).checkByEye === false && whSurface({ value: 0.84 }, "out of proportion").checkByEye === true);
 console.log(fail ? `${fail} checks failed` : `all resolved-value checks passed (${pass})`);
 process.exit(fail ? 1 : 0);
