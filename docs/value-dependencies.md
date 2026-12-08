@@ -353,3 +353,41 @@ Two runs, served stamp asserted both times.
 - Driven count gate, `dbgCountDisagree = "1"`: the table prints "This case's own lists disagree about which teeth it has, so no row
   and no design is printed", zero rows, the grade line carries the same sentence with one stop, and a search of the whole rendered
   page finds no "(test" and no "test drive".
+
+## The second pass, measured (2026-12-08)
+
+The question: whether the first pass's masks are released before a second pass, and whether a second pass should be skipped when
+the first pass is large. Instrumented with `perfLog` only, no behaviour changed (`samTeeth.ts`, commits a07c245, d188276, 68e7c50).
+The second pass is the band pass in `samTeethRobustInner`: it runs when the first pass found at least 3 teeth, the run is under the
+40 s budget, and the row band plus padding is more than 15% of the canvas height. The enhanced pass is separate and stays behind
+`__enhMerge`, off by default.
+
+**Measured, build 68e7c50, the frame's own pipeline:**
+
+| Frame | Size | First pass | Band | Threshold 15% | Second pass |
+| --- | --- | --- | --- | --- | --- |
+| f0805b96 | 960x1280 | 5 teeth, 20,675 ms | y650+153 | 192 px | skipped, band too thin |
+| 27fdc893 | 960x1280 | 5 teeth, 39,763 ms | y635+153 | 192 px | skipped, band too thin |
+| clinical-sample | 1280x598 | 8 teeth, 27,261 ms | y116+258 | 90 px | ran: band found 7, merged to 8, no tooth added |
+
+Two facts follow, and they answer the question rather than the shape of it.
+
+1. **There is no count-based skip, and none is needed on the frames in hand.** The pass is skipped by a geometric rule: on a
+   portrait frame the tooth row is 113 px of 1280, so the band (153 px with padding) never reaches 15% of the height. The rule that
+   does the skipping is about how tall the row looks in the photo, not how many teeth the first pass found.
+2. **Where the pass does run it added nothing.** On the only frame in hand where the band cleared the threshold it cost a second
+   full decode and returned the same 8 teeth. It is not a free retry: the first pass's result, with its per-tooth masks, is held
+   alive across the second pass so the merge can read both, which is the peak memory of a reading.
+
+**The margins are thin and now recorded.** 27fdc893's first pass used 39,763 ms of the 40,000 ms budget, so on that frame the pass
+was one second away from being skipped for a different reason. Any frame near the budget will silently lose the second pass.
+
+**3b8772ff is not measured here and is not claimed.** It crashes before the perf array can be read. Its frame is 960x1280 like the
+two portraits above, so the same band rule should skip the second pass there, which would put its crash inside a single pass. That
+is inference from the sizes, not a measurement, and the crash row stays as it is.
+
+**No pipeline change shipped.** Skipping the band pass when the first pass already found 6 or more teeth would save a full decode
+(~14 s) on the one plate where it runs and would have changed nothing on that plate, but it changes which teeth the finder can
+return, so it needs its own before-and-after on all five frames and a ruling that losing a possible extra tooth is acceptable. The
+recommendation is to skip it when the first pass found 6 or more, and to make the band rule dimension-correct before anyone reads
+its silence as "the second pass does not help".
