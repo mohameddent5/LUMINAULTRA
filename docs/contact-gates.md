@@ -42,8 +42,8 @@ size of the feature on this evidence: a demonstration on one boundary, not a lin
 
 `WALL_ROW_TOLERANCE_PX = 8`. The measured values are 0 rows for the agreeing pair and 13, 20, 41, 57 for the disagreeing ones,
 so every value in 1..12 gives the same verdicts on these frames; 8 sits in the middle of that empty gap. It is not tuned to let
-a frame through. It is also only two frames of evidence: 8 px is about 1-2 mm at the scale these frames calibrate to, which is
-larger than a contact's own width, so it needs re-measuring on more frames before anyone treats it as clinical.
+a frame through. It is also only two frames of evidence, and neither frame carries a millimetre calibration in this measurement,
+so 8 px has no clinical size yet. Re-measure on more frames before anyone treats it as clinical.
 
 ## Gate 1: what has to be established, and what is not measured
 
