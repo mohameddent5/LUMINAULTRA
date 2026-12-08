@@ -1395,9 +1395,13 @@ export default function Studio() {
         try { await ensureSamFiles(); } catch (e) { dlErr = String((e as Error)?.message ?? e); } finally { unsub(); }
         if (runRef.current !== myRun) return;
         setRefining({ text: "Reading each tooth" });
+        // The bar may not read 100 per cent while the reading is still running. It sat at "Reading each tooth 100%" for the
+        // 45 seconds it took to give up on the guard frame, and a completion figure over unfinished work is the same lie as
+        // claiming a number it does not have. 100 is reserved for the reading having resolved; a second pass has no
+        // meaningful percentage, so it shows the pulsing bar instead of a number.
         try {
           if (dlErr) throw new Error("download");
-          g = await withTimeout(refineWithSam(g, (f) => { if (live && runRef.current === myRun) setRefining(f > 1 ? { text: "Looking again at a closer crop of the mouth", pct: 100 } : { text: `Reading each tooth ${Math.round(f * 100)}%`, pct: Math.round(f * 100) }); }), SAM_LIMIT_MS);
+          g = await withTimeout(refineWithSam(g, (f) => { if (live && runRef.current === myRun) setRefining(f > 1 ? { text: "Looking again at a closer crop of the mouth" } : { text: `Reading each tooth ${Math.min(99, Math.round(f * 100))}%`, pct: Math.min(99, Math.round(f * 100)) }); }), SAM_LIMIT_MS);
           const tC = performance.now();
           setTiming({ face: (tB - tA) / 1000, teeth: (tC - tB) / 1000 });
         } catch {
@@ -1496,7 +1500,7 @@ export default function Studio() {
     let bestSam: Graded = best;
     let note = "";
     try {
-      bestSam = await withTimeout(refineWithSam(best, (f) => { if (live) setMsg(f > 1 ? "Looking again at a closer crop of the mouth..." : `Reading each tooth... ${Math.round(f * 100)}%`); }), SAM_LIMIT_MS);
+      bestSam = await withTimeout(refineWithSam(best, (f) => { if (live) setMsg(f > 1 ? "Looking again at a closer crop of the mouth..." : `Reading each tooth... ${Math.min(99, Math.round(f * 100))}%`); }), SAM_LIMIT_MS);
     } catch {
       live = false;
       bestSam = { ...best, sam: null };
