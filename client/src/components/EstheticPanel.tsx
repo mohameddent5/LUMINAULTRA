@@ -215,12 +215,24 @@ export function buildPanel(
 
   const relOf = (t: (typeof identity.teeth)[number] | undefined) => (t && centralPx ? (t.widthPx / centralPx) : null);
   const latPair = ratioPair(relOf(lateralR), relOf(lateralL));
+  // This row used to be amber whenever it had a value, which is a flag that carries no
+  // information: a dentist learns in a minute to ignore it, and it is the one row whose
+  // reference number is right. It can now be green, and the band it needs is stated rather
+  // than invented. Reference 0.76 is the row's own figure; the published profile this app
+  // compares against is lateral 7.0 mm over central 9.0 mm, which is 0.78, so the two agree
+  // to 0.02. The tolerance is 0.10 because that is this app's own stated repeatability for a
+  // lateral's width relative to the central (ProposedDesign, repeatability paragraph), so a
+  // deviation inside it is this picture's noise rather than the mouth's shape.
+  const LATERAL_REL_IDEAL = 0.76;
+  const LATERAL_REL_TOL = 0.1;
+  const latRels = [relOf(lateralR), relOf(lateralL)].filter((v): v is number => v != null);
+  const latInBand = latRels.length > 0 && latRels.every((v) => Math.abs(v - LATERAL_REL_IDEAL) <= LATERAL_REL_TOL);
   rows.push({
     id: "lateral_central_width_ratio",
     label: "Lateral, right / left",
     value: latPair,
-    limit: "ideal 0.76",
-    status: latPair === "n/a" ? "na" : "amber",
+    limit: `ideal ${LATERAL_REL_IDEAL.toFixed(2)} of the central (published profile 7.0 / 9.0 = 0.78); green within +-${LATERAL_REL_TOL.toFixed(2)}, the stated repeatability of a lateral's relative width`,
+    status: latRels.length === 0 ? "na" : latInBand ? "green" : "amber",
     role: "target",
   });
 
