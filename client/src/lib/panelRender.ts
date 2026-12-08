@@ -1455,7 +1455,10 @@ export interface PanelCaveat {
  * "Traced", not "measured": a width off this frame is read in the frame's own pixels, and measured is kept for millimetres
  * against a scale. Saying measured here would spend a word the panel will need later.
  */
-const ANGLE_CLAUSE = "The incisal angle is in degrees off this frame's own pixels, which need no scale.";
+// the angle is stated with what it is measured against, in the band as well as in the long form: an angle with no reference
+// travels out of this card, in an exported PNG or SVG, as a number a reader cannot place. "Off this frame's own pixels" said
+// where the numbers came from and never what they were taken against, which is the same gap as a measurement with no axis.
+const ANGLE_CLAUSE = "The incisal angle is in degrees from this frame's horizontal, taken from its own pixel coordinates, which need no scale.";
 const NO_ANGLE = "A proposal at the traced width, not a measurement. Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn.";
 
 export const CANVAS_SENTENCE =
@@ -1465,9 +1468,9 @@ export const CANVAS_SENTENCE =
 export const CANVAS_SENTENCE_NO_ANGLE = NO_ANGLE;
 
 /**
- * The same four claims at full length, for the page's "How this was made" disclosure. The band gets the short form because
- * the band costs drawing: it is set at body size, and every row it takes comes off the photograph's height. Nothing is lost,
- * because the long form is one disclosure away for the reader who wants it.
+ * The same four claims at full length, for the page's "How this was made" disclosure. The band gets the short form: it is a
+ * band, not a document, and the long form is one disclosure away for the reader who wants the whole of it. The band's share
+ * of the frame is reported on every render and is not a limit, so the short form is not shortened to fit anything.
  */
 export const CANVAS_SENTENCE_LONG =
   "An anatomical proposal at the traced width, not a measurement of the tooth; the drawn incisal line's angle to this image's horizontal is measured in degrees from this frame's own pixels, which need no scale; millimetres are absent because the frame has none, and the crowns it did not resolve are not drawn.";
@@ -1998,16 +2001,16 @@ export function panelLayout(
   sentence = CANVAS_SENTENCE,
   tag: string | null = null,
 ): PanelLayout {
-  // the band's padding follows the frame's height, not its width: the budget it has to fit is a share of the height, and a
-  // wide, short frame has less of it to give
+  // the band's padding follows the frame's height, not its width: the band sits under the photograph, so the space around the
+  // caption is a share of the photograph rather than of the card, which keeps it from looking loose on a wide, short frame
   const pad = Math.max(10, Math.round(style.height * 0.023));
   const avail = style.width - pad * 2;
   // body size on the card, in the pixels the reader actually gets: the panel is drawn at the frame's own resolution and shown
   // at the card's width, so the number that decides whether this reads as body text or small print is the size after the
   // card scales it. Given the scale, the caption is drawn at the CSS size divided by it; without one it falls back to a
   // fraction of the drawn width, which is that same arithmetic with the scale guessed.
-  // It does not shrink to fit the band: if the sentence needs more rows than the budget allows, the sentence is too long
-  // and the layout says so, because smaller type is the one thing that is not allowed to give.
+  // It does not shrink to fit a shorter band and the sentence is not cut to buy rows: the panel is width-driven and a taller
+  // band lengthens the page, so the caption is the one thing on the card that is never traded away.
   const cardScale = style.body && style.body.displayWidth > 0 ? style.body.displayWidth / style.width : null;
   const captionSize =
     style.body && cardScale && style.body.cssPx > 0
