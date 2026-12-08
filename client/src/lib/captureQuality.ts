@@ -56,6 +56,23 @@ export interface CaptureQuality {
   acceptable: boolean;
 }
 
+/**
+ * THE REFUSAL SENTENCE FOR A FAILED CAPTURE, and it exists even when the gate recorded no reason.
+ *
+ * studio.tsx built this inline and required `reasons.length > 0`, so a capture that failed a check and said nothing produced no
+ * refusal and the design was drawn on a rejected frame. That is the one failure shape in this product that fails OPEN: every
+ * other defect here prints a wrong number or a wrong refusal, and a reader can see those. This one draws an outline on a frame
+ * the gate rejected, which is rule 2 and rule 3 at once.
+ *
+ * So: a failed check with nothing said is still a failure. The sentence says that rather than the panel drawing.
+ */
+export function captureRefusalText(q: CaptureQuality | null | undefined): string | null {
+  if (!q || q.acceptable) return null;
+  return q.reasons.length
+    ? `The photo checks did not pass: ${q.reasons.join("; ")}. No design is drawn on this photo.`
+    : "The photo checks did not pass and recorded no reason, so no design is drawn on this photo. A check that fails without saying why is still a failure, and a design drawn on a rejected frame is the one error a reader cannot see past.";
+}
+
 /** Engineering limits. Conservative by design. */
 export const CAPTURE_LIMITS = {
   /** Variance of the 4-neighbour Laplacian, measured on the frame scaled to 640 px wide, below this is treated as soft.

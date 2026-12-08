@@ -73,6 +73,7 @@ import { conditionsLine, type CaptureConditions } from "@/lib/captureGuide";
 import { SessionPanel } from "@/components/SessionPanel";
 import type { ShotReading } from "@/lib/sessionReport";
 import type { GuideShot } from "@/components/LiveCam";
+import { captureRefusalText } from "@/lib/captureQuality";
 import { evaluateCapture, type CaptureQuality } from "@/lib/captureQuality";
 
 /* ------------------------------------------------------------------ text */
@@ -1284,9 +1285,9 @@ export default function Studio() {
   // sentence is the design step's head line and the design panel's refusal: computed once here, read by both. A
   // verdict that does not exist (no quality yet) is not a failure, so the report and the panel fixtures, which have
   // no capture verdict at all, keep drawing exactly as they did.
-  const captureRefusal = quality && !quality.acceptable && quality.reasons.length
-    ? `The photo checks did not pass: ${quality.reasons.join("; ")}. No design is drawn on this photo.`
-    : null;
+  // ONE SENTENCE, FROM lib, AND IT DOES NOT DEPEND ON THE GATE HAVING EXPLAINED ITSELF. This required `reasons.length > 0`,
+  // so a capture that failed a check and recorded no reason produced no refusal and the design was drawn on a rejected frame.
+  const captureRefusal = captureRefusalText(quality);
 
   useEffect(() => {
     document.documentElement.lang = lang;
