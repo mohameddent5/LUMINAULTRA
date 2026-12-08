@@ -123,7 +123,7 @@ export function cantRefusedRowAr(): { label: string; value: string; note: string
  * direction. Digits stay Western in both locales, as they do everywhere else in the Arabic strings, and the Arabic comma
  * separates the list so a right-to-left sentence does not carry a left-to-right list separator.
  */
-export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; resolution?: string | null; lang?: UiLang }): string {
+export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; resolution?: string | null; designRefused?: string | null; lang?: UiLang }): string {
   const lang = o.lang ?? uiLang();
   const sep = lang === "ar" ? "، " : ", ";
   const head = o.acceptable ? (lang === "ar" ? "تم التحقق من الالتقاط" : "Capture verified") : lang === "ar" ? "التقاط منخفض الثقة" : "Low-confidence capture";
@@ -138,7 +138,9 @@ export function shareFooterText(o: { acceptable: boolean; tier: string; capReaso
   const none = o.nothingTraced ? noOutlinesLine(lang) : "";
   // The analysis resolution travels with the card under its own name, so it cannot be read as the confidence letter.
   const res = o.resolution ? o.resolution : "";
-  return [head, conf, consent, cse, count, refused, none, res].filter(Boolean).join("  |  ");
+  // A card may not carry a design the panel refused, so it carries the reason the design is missing instead.
+  const noDesign = o.designRefused ? o.designRefused : "";
+  return [head, conf, consent, cse, count, refused, none, res, noDesign].filter(Boolean).join("  |  ");
 }
 
 /**
@@ -159,6 +161,23 @@ export function noOutlinesLine(lang: UiLang = uiLang()): string {
 export function resolutionLineText(px: number | null | undefined, lang: UiLang = uiLang()): string {
   if (!px) return lang === "ar" ? "التحليل عند: غير مُسجَّل" : "Analysis at: not recorded";
   return lang === "ar" ? `التحليل عند ${px} بكسل` : `Analysis at ${px} px`;
+}
+
+/**
+ * Why no design is drawn at all. His ruling: a design drawn from a placement the system did not accept is not a design, and
+ * showing one is worse than showing nothing. So the surface names the tooth that holds it up and the action that fixes it,
+ * and the same sentence travels to the Share card so the card cannot draw what the panel refused.
+ */
+export function designRefusedLine(o: { fdi: number | null; width?: boolean }, lang: UiLang = uiLang()): string {
+  if (o.width) {
+    return lang === "ar"
+      ? "لا يُرسم أي تصميم من هذا الوضع: فحص العرض فشل، فلا يوجد مرجع عرض مُتحقَّق منه. اضبط المحيطات في لوحة حدود الأسنان حتى يُقبل المرجع، ثم يُرسم التصميم من وضع قبله النظام."
+      : "No design is drawn from this placement: the width check failed, so no verified width reference exists. Set the outlines in the Tooth outlines panel until the reference is accepted, and the design is drawn from a placement the system accepted.";
+  }
+  const fdi = o.fdi ?? 0;
+  return lang === "ar"
+    ? `لا يُرسم أي تصميم من هذا الوضع: محيط السن ${fdi} غير مُتحقَّق منه، والفحص لا يقبله. ضع السن ${fdi} في لوحة حدود الأسنان، ثم يُرسم التصميم من وضع قبله النظام.`
+    : `No design is drawn from this placement: the outline of tooth ${fdi} is not verified, so the check does not accept it. Place tooth ${fdi} in the Tooth outlines panel, and the design is drawn from a placement the system accepted.`;
 }
 
 /** The caption over the per-tooth table. */

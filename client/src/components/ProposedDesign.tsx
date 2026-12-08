@@ -4,7 +4,7 @@ import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, t
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
-import { correctionRefusedText } from "@/lib/withholdText";
+import { correctionRefusedText, designRefusedLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
@@ -34,6 +34,18 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // refused. The set below is the union of both, so no surface can withhold less than the table does.
   const refusedList = useMemo(() => Array.from(new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? []), ...withheld, ...failedAll])).sort((a, b) => a - b), [rv, withheld, failedAll]);
   const withheldKey = refusedList.join(",");
+  // The placement's own check decides whether a design is drawn at all. A refused tooth, or a width reference that could not
+  // be established, means the placement was not accepted: this panel then says so and names the tooth instead of drawing.
+  // His ruling: a design drawn from a placement the system refused is not a design, and showing one is the thing he called
+  // unacceptable. The label "proposal, not a result" is not a substitute for the refusal.
+  const gate = useMemo(() => {
+    if (refusedList.length) return { fdi: refusedList[0], width: false };
+    if (d && rv && rv.reference.state === "widths_refused") return { fdi: null, width: true };
+    return null;
+  }, [refusedList, d, rv]);
+  const gateSentence = useMemo(() => (gate ? designRefusedLine({ fdi: gate.fdi, width: gate.width }) : ""), [gate]);
+  // The same refusal reaches the export state, so the Share card and the report cannot draw what this panel refused.
+  useEffect(() => { designExport.refused = gate ? { fdi: gate.fdi, width: gate.width, sentence: gateSentence } : null; return () => { designExport.refused = null; }; }, [gateSentence]);
   const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);
   // A correction tells a dentist what to do to enamel, so a refused tooth gets no row at all: no number, no direction, no
   // amount, and a line saying the measurement was refused.
@@ -84,6 +96,14 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // THE COUNT GATE: a case whose own lists disagree about which teeth it has is not drawn. The chips name teeth, and a name
   // is exactly what a disagreeing count cannot support.
   if (d.count?.disagree) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{d.count.reason}</p></section>;
+  // Nothing is drawn on a refused placement: no canvas, no export button, no corrections list. The sentence names the tooth
+  // that holds the design up and the action that fixes it, and it reads as a refusal rather than a test notice.
+  if (gate) return (
+    <section className={`${card} space-y-2`} data-testid="proposed-design">
+      <h3 className="text-xl font-semibold">Design</h3>
+      <p role="alert" className="text-sm text-amber-200" data-testid="design-refused">{gateSentence}</p>
+    </section>
+  );
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
     <section className="space-y-2 pt-1" data-testid="proposed-design">

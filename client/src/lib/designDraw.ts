@@ -10,7 +10,7 @@ const CROWN_WH_CLAMP_ON = true;
 type G = CanvasRenderingContext2D;
 
 /** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
-export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: number; sy: number; sw: number; sh: number } | null } = { canvas: null, crop: null };
+export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: number; sy: number; sw: number; sh: number } | null; refused: { fdi: number | null; width?: boolean; sentence: string } | null } = { canvas: null, crop: null, refused: null };
 
 /**
  * Teeth whose outline the width check refused. NO OUTLINE OF AN UNVERIFIED TOOTH IS DRAWN AS A FINDING ON ANY SURFACE:

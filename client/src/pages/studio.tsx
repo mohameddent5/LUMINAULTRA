@@ -1810,7 +1810,7 @@ export default function Studio() {
   // one string, so what the dentist sees before sending is exactly what goes out, and the count line comes from the same count
   // object the Design, Tracing and Report surfaces read rather than from a copy of the sentence.
   const patientFooter = useMemo(
-    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), lang: lang === "ar" ? "ar" : "en" }),
+    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), designRefused: designExport.refused?.sentence ?? null, lang: lang === "ar" ? "ar" : "en" }),
     [quality, tier, gradeCap, caseId, gradeInfo, nothingTraced, analysisRes, lang],
   );
 
@@ -1823,6 +1823,8 @@ export default function Studio() {
 
   /* outputs */
   const composite = (): HTMLCanvasElement | null => {
+    // A refused placement draws no design anywhere, so the Share card cannot composite one from a canvas that refused it.
+    if (designExport.refused) return null;
     const o0 = originalRef.current;
     const a0 = designExport.canvas || afterRef.current;
     const { o, a } = o0 && a0 ? cropBoth(o0, a0) : { o: o0 as HTMLCanvasElement, a: a0 as HTMLCanvasElement };
