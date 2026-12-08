@@ -111,6 +111,44 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         const gate = crownGate(walls);
         return { width: g.width, height: g.height, walls, shared: sharedVerdicts(walls), gate, summary: gateSummary(gate) };
       };
+      // Whether the image actually supports each part of an outline: the luminance gradient across the contour's own normal at
+      // every point, summarised by region. A point with no edge under it was interpolated, whatever any tier says about it, so
+      // this separates a silhouette boundary from a shading contour without needing a ground truth to compare against.
+      (window as unknown as { __outline?: () => unknown }).__outline = () => {
+        const g = toGray((src as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, src.width, src.height));
+        const lum = new Float32Array(g.width * g.height);
+        for (let i = 0; i < lum.length; i++) lum[i] = g.data[i];
+        const set = d.teeth.filter((t) => t.real && t.real.length >= 3 && isDesignTooth(t.fdi));
+        return set.map((t) => {
+          const pts = t.real as Pt[];
+          const n = pts.length;
+          const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+          const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+          const w = x1 - x0, h = y1 - y0;
+          const at = (p: Pt, dx: number, dy: number) => {
+            const X = Math.round(p.x + dx), Y = Math.round(p.y + dy);
+            if (X < 1 || Y < 1 || X >= g.width - 1 || Y >= g.height - 1) return null;
+            return lum[Y * g.width + X];
+          };
+          const resp = pts.map((p, i) => {
+            const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+            let nx = -(b.y - a.y), ny = b.x - a.x;
+            const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+            const l = at(p, -nx * 2, -ny * 2), r = at(p, nx * 2, ny * 2);
+            return l === null || r === null ? 0 : Math.abs(r - l) / 4;
+          });
+          const region = (pred: (q: Pt) => boolean) => {
+            const v = pts.map((q, i) => [q, resp[i]] as const).filter(([q]) => pred(q)).map(([, v2]) => v2).sort((a, b) => a - b);
+            return v.length ? { n: v.length, med: +v[Math.floor(v.length / 2)].toFixed(1), mean: +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) } : { n: 0, med: 0, mean: 0 };
+          };
+          return {
+            fdi: t.fdi, box: { x0, x1, y0, y1, w, h }, n,
+            left: region((q) => q.x <= x0 + w * 0.2), right: region((q) => q.x >= x1 - w * 0.2),
+            cervical: region((q) => q.y <= y0 + h * 0.33), incisal: region((q) => q.y >= y1 - h * 0.33),
+            all: region(() => true),
+          };
+        });
+      };
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
       // a reference. Debug only, like the measurements above.
       (window as unknown as { __drawPanel?: () => string }).__drawPanel = () => {
