@@ -180,6 +180,17 @@ export function designRefusedLine(o: { fdi: number | null; width?: boolean }, la
     : `No design is drawn from this placement: the outline of tooth ${fdi} is not verified, so the check does not accept it. Place tooth ${fdi} in the Tooth outlines panel, and the design is drawn from a placement the system accepted.`;
 }
 
+/**
+ * The capture gate. When the cervical margin is behind the lip, the crown has no height, so it cannot carry a height, a ratio
+ * or a design form. This says that in the terms a dentist uses and names the action, rather than leaving a shorter crown that
+ * reads as a measurement.
+ */
+export function cervicalNotVisibleLine(lang: UiLang = uiLang()): string {
+  return lang === "ar"
+    ? "الخط اللثوي غير مرئي على هذه الصورة: الشفة تغطي الثلث العنقي من الأسنان الأمامية. لذلك لا يُطبع طول تاج ولا نسبة عرض إلى ارتفاع ولا يُرسم شكل تصميم. أعد التصوير مع إبعاد الشفة عن اللثة."
+    : "The gingival margin is not visible on this photo: the lip covers the cervical third of the front teeth. So no crown height, no width-over-height ratio and no design form is drawn. Retake the photo with the lip retracted clear of the gum.";
+}
+
 /** The caption over the per-tooth table. */
 export function tableCaption(calibrated: boolean, lang: UiLang = uiLang()): string {
   return lang === "ar"

@@ -6,7 +6,7 @@ import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDra
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { edgeField, support, supportSides, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
-import { correctionRefusedText, designRefusedLine } from "@/lib/withholdText";
+import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
@@ -150,6 +150,8 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     <section className={`${card} space-y-2`} data-testid="proposed-design">
       <h3 className="text-xl font-semibold">Design</h3>
       <p role="alert" className="text-sm text-amber-200" data-testid="design-refused">{gateSentence}</p>
+      {/* The capture gate, separately from the placement refusal: two different causes, two different actions for the dentist. */}
+      {d && !d.gumShown && <p className="text-sm text-amber-200" data-testid="cervical-not-visible">{cervicalNotVisibleLine()}</p>}
     </section>
   );
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
