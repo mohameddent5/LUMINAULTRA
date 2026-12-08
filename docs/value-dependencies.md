@@ -438,7 +438,18 @@ Everything else is a failure. The check should run over the surfaces the pass co
 grade line, the cap reason, the refusal lines, the corrections list, the Share card and the PDF text, in Arabic mode, on one clean
 frame and one refusing case.
 
-**Not started.** It is a test plus the strings it finds, and it comes after the PDF line and the import in the queue.
+**Done: `npm run test:arabic`, wired into `npm test`.** Two passes over one allowlist. The first calls every Arabic string
+`withholdText.ts` returns with representative inputs, including a share card that carries a refused list, a detected tooth with
+no row, a nothing-traced case, a cap reason, a case id and the resolution line at once. The second reads every `.ts`/`.tsx`
+under `client/src`, drops `${...}` interpolation holes with a brace walker (what a hole holds is data the surface interpolates,
+not a word it prints), and scans the 182 Arabic string literals that remain. It sweeps a planted English word first and exits
+non-zero if that is not flagged, so a green run is a check and not an empty loop.
+
+The allowlist is written down in the test with a reason per entry: PNG, SVG, PDF, FDI, mm, px, PD, and the grade letters A, B, C
+(notation, printed in both locales, explained on the grade line). Case ids are dropped as data before the scan.
+
+What it does not cover, and cannot: a value interpolated from the resolver, such as the machine reason string inside the cant
+row, is still English in Arabic mode. That is recorded at `cantRefusedRowAr()` and is the remaining gap, not a passing check.
 
 ## The PDF resolution line is placed by inheritance, not inspected
 
