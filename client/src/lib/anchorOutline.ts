@@ -79,6 +79,13 @@ export interface FormParams {
   /** how far the cervical margin's centre rises above its corners, as a share of height */
   scallop: number;
   /**
+   * How steeply the proximal surface leaves the contact on its way to the cervical margin, as a slope in normalised crown
+   * height. 1.0 would be a straight taper; above 1 the surface tucks in just under the contact and then flattens as it meets
+   * the cervical line, which is the S a real crown has through the contact rather than a straight line with a corner. It is
+   * a shape, not a fit to any frame.
+   */
+  col: number;
+  /**
    * How much higher the DISTAL incisal corner sits than the mesial one, as a share of the crown's height. A central's
    * distal corner is the shorter of the two, and the same asymmetry runs the other way round on the other side of the
    * midline, which is why the form is placed with a distal side rather than mirrored by the caller.
@@ -89,15 +96,19 @@ export interface FormParams {
 export const FORMS: Record<ToothKind, FormParams> = {
   // A central: widest just above the contacts, narrowing to about three quarters of the incisal width at the gum, a
   // broad curved incisal edge, the distal corner the shorter of the two.
-  central: { neck: 0.7, widest: 0.26, edge: 0.92, dip: 0.09, corner: 0.85, scallop: 0.03, skew: 0.05 },
+  central: { neck: 0.7, widest: 0.26, edge: 0.92, dip: 0.09, corner: 0.85, scallop: 0.09, col: 1.7, skew: 0.05 },
   // A lateral: slimmer at the gum, a more curved edge, and a stronger corner asymmetry.
-  lateral: { neck: 0.64, widest: 0.3, edge: 0.84, dip: 0.14, corner: 0.6, scallop: 0.04, skew: 0.08 },
+  lateral: { neck: 0.64, widest: 0.3, edge: 0.84, dip: 0.14, corner: 0.6, scallop: 0.1, col: 1.7, skew: 0.08 },
   // A canine: strongly tapered to a single cusp well below the corners, the edge much narrower than the body.
-  canine: { neck: 0.55, widest: 0.34, edge: 0.42, dip: 0.3, corner: 0.35, scallop: 0.05, skew: 0.04 },
+  canine: { neck: 0.55, widest: 0.34, edge: 0.42, dip: 0.3, corner: 0.35, scallop: 0.12, col: 1.6, skew: 0.04 },
 };
 
-/** Half-width at height t (0 incisal, 1 cervical) for a form, in units of the widest half-width. */
-function halfAt(p: FormParams, t: number): number {
+/**
+ * Half-width at height t (0 incisal, 1 cervical) for a form, in units of the widest half-width. Exported so the checks can
+ * ask the shape itself rather than a sampled polygon: the peak of the width is not on a sample point, and a slope measured
+ * off the nearest sample says more about the sampling than about the shape.
+ */
+export function halfAt(p: FormParams, t: number): number {
   const c = Math.max(0, Math.min(1, t));
   if (c <= p.widest) {
     const u = p.widest > 1e-6 ? c / p.widest : 1;
@@ -106,7 +117,14 @@ function halfAt(p: FormParams, t: number): number {
     return p.edge + (1 - p.edge) * s;
   }
   const u = p.widest < 1 - 1e-6 ? (c - p.widest) / (1 - p.widest) : 1;
-  const s = u * u * (3 - 2 * u);
+  // ABOVE THE CONTACT the surface is not a straight taper. It leaves the contact steeply, tucks in toward the embrasure, and
+  // then flattens as it meets the cervical line: that is the S a real crown has through the contact. A cubic Hermite with a
+  // steep start slope (col) and a shallow end slope (0.2) gives it, stays monotone, and joins the widest point and the
+  // cervical margin without a kink. A straight taper is col = 1, and a smoothstep (the previous shape) is col = 0.
+  const startSlope = p.col;
+  const endSlope = 0.2;
+  const s =
+    startSlope * (u * u * u - 2 * u * u + u) + (-2 * u * u * u + 3 * u * u) + endSlope * (u * u * u - u * u);
   return 1 + (p.neck - 1) * s;
 }
 
@@ -118,12 +136,16 @@ function halfAt(p: FormParams, t: number): number {
 export function formOutline(kind: ToothKind, n = 12, distalSide: -1 | 1 = 1): Pt[] {
   const p = FORMS[kind];
   const out: Pt[] = [];
+  // The height normaliser: the cervical margin's centre sits this far from the incisal plane in form space, and y is divided
+  // by it at the end so that 1 is the highest point of the margin. The incisal edge's own dip and skew are multiplied by it
+  // first, so those two stay exact shares of the crown's height rather than shares of the height less the scallop.
+  const my = 1 + p.scallop;
   // The incisal edge: a curve that dips below its corners, with the distal corner raised by the form's skew. At the
   // mesial corner the edge sits on the incisal plane; at the distal corner it is skew of the crown's height above it.
   const edgeY = (u: number): number => {
     const dip = -p.dip * (1 - Math.pow(Math.abs(u), 2 / Math.max(0.15, p.corner)));
     const raise = p.skew * ((u * distalSide + 1) / 2);
-    return dip + raise;
+    return (dip + raise) * my;
   };
   // 1. incisal edge, left to right
   for (let i = 0; i <= n; i++) {
@@ -135,7 +157,8 @@ export function formOutline(kind: ToothKind, n = 12, distalSide: -1 | 1 = 1): Pt
     const t = i / (n * 2);
     out.push({ x: halfAt(p, t), y: t });
   }
-  // 3. cervical margin, right to left, its centre higher (in form space, further from the incisal edge)
+  // 3. cervical margin, right to left, its centre higher (in form space, further from the incisal edge) by the form's own
+  // scallop, which is the arc up toward the root rather than a flat line across the tooth
   for (let i = 1; i <= n; i++) {
     const u = 1 - (2 * i) / n;
     out.push({ x: u * halfAt(p, 1), y: 1 + p.scallop * (1 - u * u) });
@@ -145,9 +168,12 @@ export function formOutline(kind: ToothKind, n = 12, distalSide: -1 | 1 = 1): Pt
     const t = i / (n * 2);
     out.push({ x: -halfAt(p, t), y: t });
   }
-  // The sampled widest point can land a hair inside 1, so the form is normalised to span exactly [-1, 1] across.
+  // The sampled widest point can land a hair inside 1, so the form is normalised to span exactly [-1, 1] across. The height
+  // is normalised the same way: divided by the margin's own rise so that y runs from the incisal plane (0) to the highest
+  // point of the cervical margin (1). Every parameter above is then exactly the share of the crown's height it says it is,
+  // which is what lets a test compare a dip or a skew against `height` and mean it.
   const mx = Math.max(...out.map((q) => Math.abs(q.x)));
-  return mx > 0 ? out.map((q) => ({ x: q.x / mx, y: q.y })) : out;
+  return mx > 0 ? out.map((q) => ({ x: q.x / mx, y: q.y / my })) : out;
 }
 
 /** Normalised bounds of a form: the box a scaled copy fills exactly. */
@@ -174,9 +200,9 @@ export function placeForm(
   const n = o.n ?? 12;
   const pts = formOutline(kind, n, o.distalSide ?? 1);
   const sx = o.width / 2;
-  // `height` is the crown's full height, from the incisal plane to the highest point of the cervical margin, so the form's
-  // own cervical scallop is inside it rather than added on top of it.
-  const sy = o.height / (1 + FORMS[kind].scallop);
+  // `height` is the crown's full height, from the incisal plane to the highest point of the cervical margin. The form's own
+  // y is already normalised to that span (formOutline divides out the cervical scallop), so the scale is the height itself.
+  const sy = o.height;
   const cs = Math.cos(o.axisRad);
   const sn = Math.sin(o.axisRad);
   return pts.map((q) => {

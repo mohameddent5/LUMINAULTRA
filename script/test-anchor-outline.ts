@@ -22,6 +22,7 @@ import {
   formOutline,
   parabola,
   placeForm,
+  halfAt,
   apertureSplit,
   insidePolygon,
   type Pt,
@@ -88,7 +89,8 @@ for (const kind of ["central", "lateral", "canine"] as const) {
     const uu = -1 + (2 * i) / n;
     edgeMin = Math.min(edgeMin, -pf.dip * (1 - Math.pow(Math.abs(uu), 2 / Math.max(0.15, pf.corner))) + pf.skew * ((uu + 1) / 2));
   }
-  const dipPx = -edgeMin * (height / (1 + pf.scallop));
+  // the edge's dip is a share of the crown's own height: formOutline scales the edge by the same normaliser it divides out
+  const dipPx = -edgeMin * height;
   ok(near(b.y1 - anchor.y, dipPx, 0.5), `${kind}: the edge dips ${(b.y1 - anchor.y).toFixed(2)} px below the plane against ${dipPx.toFixed(2)}`);
   // rotation keeps the tooth's own width: measured along its own axis, not across the screen
   const rot = (20 * Math.PI) / 180;
@@ -274,6 +276,66 @@ ok(trace.teeth.every((t, i) => near(t.incisal.y, refs.incisal[i].y, 1e-9)), "tra
   ok(only.clipped.includes(2), "the tooth the aperture is round is not reported as clipped");
   ok(only.outside.includes(0) && only.outside.includes(5), "teeth far outside the aperture are not reported as outside it");
   ok(!only.outside.includes(2), "the tooth the aperture is round is also reported as outside it");
+}
+
+// 9. CURVATURE. Two shapes the references asked for and a rectangle does not have: the proximal surface tucks in under the
+// contact before it meets the cervical line, and the cervical line arcs up toward the root instead of running flat.
+{
+  let CENTRAL_CURVATURE: { hMid: number; hTaper: number; inside: number; inward: number; height: number } | null = null;
+  for (const kind of ["central", "lateral", "canine"] as const) {
+    const f = FORMS[kind];
+    const n = 24;
+    const pts = formOutline(kind, n);
+    const width = 160;
+    const height = width / DECLARED_W_OVER_H;
+    const placed = placeForm(kind, { incisal: { x: 0, y: 0 }, width, height, axisRad: 0, n, distalSide: 1 });
+    // The widest point of the right side, and the RIGHT END of the cervical margin: the corner is the margin's outermost
+    // point, not its highest one, which is the centre and the zenith.
+    const right = placed.filter((q) => q.x > 0);
+    const widest = right.reduce((a, b) => (b.x > a.x ? b : a), right[0]);
+    // The cervical margin is a run of the polygon in a known place: the incisal edge is the first n+1 points, the right side
+    // the next 2n, and the margin the n+1 after that, so the corner is the first of them and the centre is its middle.
+    // the incisal edge is the first n+1 points, the right side the next 2n (its last point IS the cervical corner), then the
+    // margin's own n points, so the run from the right corner to the left one is n+1 points
+    const margin = placed.slice(n + 2 * n, n + 2 * n + n + 1);
+    const cervicalCorner = margin[0];
+    ok(margin.length === n + 1, `${kind}: the cervical margin run has ${margin.length} points, expected ${n + 1}`);
+    ok(near(cervicalCorner.x, width / 2 * f.neck, 1), `${kind}: the cervical corner is at x ${cervicalCorner.x.toFixed(1)} against ${(width / 2 * f.neck).toFixed(1)} for a neck of ${f.neck}`);
+    // every point between them, on the outline, ordered by height: the surface is concave inward when it lies inside the
+    // chord that joins the two ends
+    const between = right
+      .filter((q) => q.y < widest.y - 1 && q.y > cervicalCorner.y + 1)
+      .sort((a, b) => b.y - a.y);
+    let inward = 0;
+    for (const q of between) {
+      const t = (q.y - widest.y) / (cervicalCorner.y - widest.y);
+      const chordX = widest.x + (cervicalCorner.x - widest.x) * t;
+      inward = Math.max(inward, chordX - q.x);
+    }
+    ok(between.length >= 4, `${kind}: only ${between.length} points between the widest point and the cervical corner, so the surface cannot be judged`);
+    ok(inward > width * 0.01, `${kind}: the proximal surface lies ${inward.toFixed(2)} px inside the chord from the contact to the cervical corner on a ${width} px wide crown, which is too straight to be an S`);
+    // The S itself, asked of the shape rather than of a sampled polygon: at the midpoint between the contact and the cervical
+    // margin the half-width has to sit at least 5 per cent inside a straight taper between the same two ends. A taper is the
+    // reference, so this separates an S from a straight line without naming a pixel count that could be tuned to a frame.
+    const midT = (f.widest + 1) / 2;
+    const hMid = halfAt(f, midT);
+    const hTaper = 1 + (f.neck - 1) * 0.5;
+    const inside = 1 - hMid / hTaper;
+    ok(inside > 0.05, `${kind}: at the midpoint the half-width is ${(inside * 100).toFixed(1)} per cent inside a straight taper, which reads as a taper rather than an S`);
+    if (kind === "central") CENTRAL_CURVATURE = { hMid, hTaper, inside, inward, height };
+    // the cervical line's centre against its corners: the arc up toward the root
+    const centre = margin[Math.floor(n / 2)];
+    const rise = cervicalCorner.y - centre.y;
+    ok(rise > 6, `${kind}: the cervical line rises ${rise.toFixed(1)} px from its corner to its centre on a ${height.toFixed(0)} px tall crown, which reads as a flat line`);
+    ok(near(rise, (height * f.scallop) / (1 + f.scallop), 1.5), `${kind}: the cervical line rises ${rise.toFixed(1)} px, expected ${((height * f.scallop) / (1 + f.scallop)).toFixed(1)} px from a scallop of ${f.scallop}`);
+    if (kind === "central") {
+      console.log(
+        `curvature: central half-width at the midpoint ${hMid.toFixed(3)} against a taper's ${hTaper.toFixed(3)} ` +
+          `(${(inside * 100).toFixed(1)} per cent inside), proximal surface ${inward.toFixed(2)} px inside its chord on a ` +
+          `${width} px crown, cervical line rises ${rise.toFixed(1)} px on a ${height.toFixed(0)} px crown`,
+      );
+    }
+  }
 }
 
 if (fail.length) {
