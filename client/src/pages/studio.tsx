@@ -1,6 +1,7 @@
 import { LogoMark, Wordmark } from "@/components/Logo";
 import Hero from "@/components/Hero";
 import { lesionFlags, INVESTIGATIONAL } from "@/lib/lesionFlags";
+import { marginVerdict } from "@/lib/captureMargin";
 import { StabilityCheck } from "@/components/StabilityCheck";
 import { stabilityNote, type StabilityResult } from "@/lib/stability";
 import { gumLineCheck } from "@/lib/gumLine";
@@ -1999,7 +2000,7 @@ export default function Studio() {
       // One resolved object for the whole report: the width column, its reference and the named message all read from it.
       resolved: resolveFromDesign({ design: d3 ?? { teeth: [] } }),
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
-      captureLine: `Photo capture: the four checks it makes are sharpness, even lighting, resolution and mouth framing; ${quality?.acceptable ? "all four passed" : "at least one did not pass, treat as a rough idea"}. It does not check the gum margin, the lip or the gingival display, so a passed capture is not a claim that the crowns are fully visible.${cond && typeof cond.sharpness === "number" && cond.sharpness < 3 ? ` Focus reading is low (${cond.sharpness}); the photo may be soft, and only the edge-energy test passed.` : ""} Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
+      captureLine: `Photo capture: the four checks it makes are sharpness, even lighting, resolution and mouth framing; ${quality?.acceptable ? "all four passed" : "at least one did not pass, treat as a rough idea"}. It does not check the gum margin, the lip or the gingival display, so a passed capture is not a claim that the crowns are fully visible.${cond && typeof cond.sharpness === "number" && cond.sharpness < 3 ? ` Focus reading is low (${cond.sharpness}); the photo may be soft, and only the edge-energy test passed.` : ""} Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""} ${marginVerdict(d3).sentence}`,
           resolutionLine: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"),
       scaleLine: sc, consentRecorded: !!consentAt.current, calibrated: !!d3 && d3.scaleTag === "calibrated", compact,
     });
