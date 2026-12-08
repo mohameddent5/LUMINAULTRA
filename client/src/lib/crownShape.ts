@@ -108,10 +108,10 @@ export interface CrownProportions {
   taper?: number;
   /** depth of the incisal dome below the edge's corners, share of the crown height; default keeps the plate */
   dome?: number;
-  /** how the wall leaves the widest point: above it toward the neck (default 1.25, larger is a harder shoulder) */
-  upperExp?: number;
-  /** and below it toward the incisal corners (default 0.62, smaller flares out faster) */
-  lowerExp?: number;
+  /** exponent of the incisal edge curve: 2 is a parabola, higher is flatter in the middle with tighter corners */
+  edgeExp?: number;
+  /** how strongly the mesio-incisal corner is sharpened against the disto-incisal one (default 0.28) */
+  shearGain?: number;
   /**
    * Which way the mesial side lies across the crown: -1 toward -x, +1 toward +x, 0 for a symmetric edge. The mesio-incisal
    * corner is the sharper of the two and the disto-incisal corner rounder and slightly higher, and that asymmetry is the
@@ -191,13 +191,15 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
   const local: P2[] = [];
   // 1. incisal edge, left to right: a dome, its centre below the corners
   const mesial = prof && typeof prof.mesial === "number" ? Math.max(-1, Math.min(1, prof.mesial)) : 0;
+  const edgeExp = prof && typeof prof.edgeExp === "number" ? Math.max(1.2, Math.min(3, prof.edgeExp)) : 1.5;
+  const shearGain = prof && typeof prof.shearGain === "number" ? Math.max(0, Math.min(1, prof.shearGain)) : 0.28;
   for (let i = 0; i <= n; i++) {
     const u = -1 + (2 * i) / n;
     // the dome, sheared so the corner on the mesial side sits sharper (lower) and the distal corner higher and rounder
-    const shear = mesial * 0.28 * u;
+    const shear = mesial * shearGain * u;
     // the edge is a flatter curve that turns down more steeply at its ends (a superellipse, exponent 1.5) instead of a
     // parabola, so each incisal corner reads as a corner with a radius rather than as a wall meeting a flat edge
-    const dome = dip * (1 - Math.pow(Math.abs(u), 1.5));
+    const dome = dip * (1 - Math.pow(Math.abs(u), edgeExp));
     local.push({ x: u * edgeHalf * hw, y: dome * (1 - shear) - mesial * 0.035 * h * u });
   }
   // 2. up the right side: out to the widest point, then in to the cervical neck
