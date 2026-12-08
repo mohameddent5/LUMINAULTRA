@@ -40,7 +40,8 @@ RG, VF = 72, 120
 # the smallest tooth. With the mean-difference estimator it sits at the tenth percentile of
 # the 21 published points and refuses 4 of them, which is where a refusal threshold belongs.
 ROWS_PER_LEVEL, SLOPE_MIN, SAT_MAX = 1.5, 0.35, 0.90
-SLOPE_WINDOW = 5   # rows either side; every slope printed carries this window
+SLOPE_WINDOW = 5   # rows either side
+SLOPE_EST = 'mean of successive differences'   # the estimator, printed beside every slope
 FRAME_SPAN = (0.05, 0.95)   # the threshold must sit inside this quantile span of the frame's R-G
 
 im = Image.open(FRAME).convert('RGB'); W, H = im.size; px = im.load()
@@ -136,7 +137,8 @@ print(f'FRAME CHECK {FRAME}: tooth-band R-G median {med}, 5th {lo}, 95th {hi}, t
 # ---- per-tooth, held-out columns, with binding test and refusals ----
 SPENT = {t: {int(round(tr[t]['X0'] + f*(tr[t]['X1']-tr[t]['X0']))) for f in (0.2,0.5,0.8)} for t in tr}
 print('\nHELD-OUT COLUMNS ONLY (outside the 21 spent points and their 12-column guard bands)')
-print('fdi  held  exact  med|d|  bind:colour floor both  undetermined sat  med conf  p90 conf')
+print(f'fdi  held  exact  med|d|  bind:colour floor both  undetermined sat  med conf  p90 conf')
+print(f'  (undetermined = |slope| < {SLOPE_MIN}, slope = {SLOPE_EST} over +-{SLOPE_WINDOW} rows)')
 tot = 0
 for t in sorted(tr, key=lambda k: -int(k)):
     d = tr[t]; curve = {int(k): v for k, v in d['curve'].items()}
