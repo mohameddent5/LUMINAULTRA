@@ -85,6 +85,22 @@ def margin(x, top, bot):
             # exact zeros and then a jump to 1.00. That "hole" was the estimator, not the image.
             # This estimator reproduces the renderer's published distribution on the 21 points:
             # median 1.60, p10 0.30, max 2.80, 4 of 21 below 0.35.
+            #
+            # RECORD OF A WITHDRAWN CLAIM. Commit 7188c2c states that the colour test does not
+            # determine the row on 29 per cent of reference columns. That figure came from a
+            # four-row window, which on an eight-bit channel quantises at 0.25 levels per row,
+            # so anything under one level of change read as exactly 0.00 and six columns piled
+            # up at zero. Being local does not fix resolution: the two defects are unrelated.
+            # With this ten-row estimator the figures are 4 of 21 reference points and 14 per
+            # cent of the 991 traced columns, per tooth 23 at 46, 14 at 40, 22 at 10, 12 at 7,
+            # 11 at 7, 13 at 6, 21 at 2. The 29 per cent figure is SUPERSEDED, not reconciled.
+            #
+            # THE HEADLINE IS THE BINDING TEST, not a slope. It is a direct count with no window
+            # and no threshold in it: on 11, 53 columns bind on the colour crossing, 8 on the
+            # floor alone, 26 on both; on 23, 24 of 27 scored columns bind on the floor. So the
+            # colour test does not determine the row on a minority of columns overall, but the
+            # columns it does not determine are concentrated on two teeth, and on 23 the
+            # brightness floor decides the row.
             vals = [(rg(x, k+1) - rg(x, k)) for k in range(max(y0, y-SLOPE_WINDOW), min(y1, y+SLOPE_WINDOW+1))]
             slope = statistics.fmean(vals) if vals else 0.0
             # Not a slow ramp: a flat R-G across the crossing means the colour test does not
