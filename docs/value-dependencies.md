@@ -289,3 +289,13 @@ end to end, because no frame in hand mixes resolutions and the app has no switch
 512 through the existing `dbgSamAttemptFail` hook, but the per-tooth fit only runs when a tooth is edited by hand, so producing
 the mixed case needs a scripted edit, not just a forced ladder. Also owed: the saved-case migration itself (a case with no
 resolution field is pre-guard), and the same line on the Share card and the PDF, which still carry only the grade.
+
+### The forced-512 attempt, 2026-12-08, build 249e182
+
+The finder was pushed to the third plan with the existing `dbgSamAttemptFail` hook (two simulated attempt failures), clinical-sample
+at 8.5 mm. Result: the case reports **"Analysis at 512 px"**, so the case-level value follows the ladder and the step-down lines are
+recorded on it. The trace step then shows no per-tooth table and no sentence at all, because the 512 reading produced no traced
+contours and the panel returns nothing when there are none. So the mixed-resolution refusal is still undriven: the gate did not fire
+on this run, and it could not, because no fit ran. Two things follow, both recorded rather than fixed here: the mixed case needs a
+scripted tooth edit after a forced ladder, and a case with no traced contours shows an empty panel instead of a sentence, which is a
+separate silence on the same step.
