@@ -66,6 +66,36 @@ The reference refuses 26 of those rows and this walk refuses none of them.
 The tail is real and is not hidden by the 96.2: 3.2 per cent of rows are more than 2 px out, and
 ten rows are more than 10 px out, to -23 and +13. The sides are not uniformly good.
 
+## Coverage of that score, which is narrower than "the sides"
+
+The 96.2 per cent is over the rows the reference covers, and the reference stops at the contour's
+bottom row: 236-355 on 13, 224-312 on 23, and the equivalent on the rest. The canines' lower sides,
+from the mask bottom down to the incisal edge, are **outside the score entirely**: 39 rows on 13
+left, 47 on 13 right, 36 on 23 left, 41 on 23 right. A reader who takes 96.2 per cent as a statement
+about all sides of all teeth will believe more than was measured.
+
+`script/side-walk-extension.py` runs the same walk past the mask bottom. Nothing there is scored,
+because no row-by-row reference exists, so the output is a column per row labelled unverified:
+
+| side | rows | contrast, median | min | max | what it is |
+| --- | --- | --- | --- | --- | --- |
+| 23 right | 41 | +79.0 | +2.0 | +96.7 | an unambiguous dark line, as the renderer's extension reports |
+| 23 left | 36 | +10.7 | +0.3 | +44.0 | intermittent, as reported |
+| 13 left | 39 | +34.0 | +5.0 | +43.0 | present then fading, as reported |
+| 13 right | 47 | **-22.7** | -76.3 | -9.0 | **no line, and the walk reports one anyway** |
+
+On 13 right below the mask bottom the contrast is negative on all 47 rows, which is what "there is
+no boundary here" looks like, and the walk still returns a column on every one of them and calls 44
+of them a **contact minimum**. That is a false positive of exactly the kind the drawing must not
+receive, and it is the single most useful thing the side work found: the walk cannot tell a line
+from the darkest shading in a window that has no line in it.
+
+**The sign of the contrast does not fix it.** Over the 1742 rows that have a reference, 76 rows
+(4.4 per cent) have contrast at or below zero and are 98.7 per cent correct (1 row wrong of 76),
+against 3.2 per cent wrong among the positive ones. A sign test would refuse 76 rows that are
+almost all right, and it would catch the one stretch where it happens to fire. That is a fit, not a
+capability, so it is not in the code.
+
 **The confidence column is not reproduced.** `contrast_levels` is off by a median of -10.6 to -29.4
 levels under every definition tried (enamel 10 px inside the bbox column, enamel 10 px inside the
 row span, 10 px inside the found boundary, max in window, with V as mean, luma, max and min). It is
