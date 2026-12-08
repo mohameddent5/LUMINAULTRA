@@ -3,6 +3,7 @@
  * Run: npm run test:resolution
  */
 import { resolutionVerdict, resolutionLine, EMPTY_RESOLUTION, type AnalysisResolution } from "../client/src/lib/analysisResolution";
+import { noOutlinesLine, shareFooterText } from "../client/src/lib/withholdText";
 
 let fails = 0;
 const ok = (cond: boolean, what: string) => { if (!cond) { fails++; console.error("FAIL:", what); } else console.log("ok:", what); };
@@ -25,6 +26,16 @@ ok(resolutionLine(same) === "Analysis at 1024 px", "the line prints the resoluti
 ok(resolutionLine(EMPTY_RESOLUTION) === "Analysis at: not recorded", "the line says so when nothing is recorded");
 ok(resolutionLine(mixed) === "Analysis at 512 px", "the line prints the case's own resolution, not the stage's");
 ok(JSON.stringify(resolutionVerdict(same)) === JSON.stringify(resolutionVerdict(same)), "the verdict is deterministic");
+
+// The silence rule: a case that reaches a surface with nothing traced prints a reason in both locales, and the card carries it.
+const en = noOutlinesLine("en"), ar = noOutlinesLine("ar");
+ok(/no tooth outline/.test(en) && /add the teeth by hand/.test(en), "the empty-case sentence names the cause and what to do");
+ok(ar.length > 40 && !/[A-Za-z]{4}/.test(ar), "the empty-case sentence exists in Arabic and carries no English words");
+ok(en !== ar, "the two locales are different strings");
+const card = shareFooterText({ acceptable: false, tier: "C", refused: [], detectedNotMeasured: [], nothingTraced: true, lang: "en" });
+ok(card.includes(en), "the share card carries the reason when nothing is traced");
+const card2 = shareFooterText({ acceptable: false, tier: "C", refused: [22], detectedNotMeasured: [], lang: "en" });
+ok(!card2.includes(en) && card2.includes("No measurement for 22"), "a card with a refused tooth is unchanged by the new line");
 
 if (fails) { console.error(fails + " failing"); process.exit(1); }
 console.log("resolution: all checks pass");

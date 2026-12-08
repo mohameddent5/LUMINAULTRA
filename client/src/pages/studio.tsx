@@ -10,7 +10,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign } from "@/lib/resolvedValues";
-import { countLine, gradeCapLine, gradeCapReason, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
+import { countLine, gradeCapLine, gradeCapReason, noOutlinesLine, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
 import { resolutionFrom, resolutionLine, resolutionVerdict, type AnalysisResolution } from "@/lib/analysisResolution";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
@@ -1786,11 +1786,11 @@ export default function Studio() {
         if (typeof wp === "number" && Number.isFinite(wp)) measured[`${t.fdi} width vs reference (percent)`] = wp;
         if (typeof wh === "number" && Number.isFinite(wh)) measured[`${t.fdi} width / crown height`] = wh;
       }
-      return { reason: why.length ? why.join("; ") : null, refusedCx, measured, refused: Array.from(new Set([...refused, ...notFound])).sort((a, b) => a - b), detectedNotMeasured: count.detectedNotMeasured };
+      return { reason: why.length ? why.join("; ") : null, refusedCx, measured, refused: Array.from(new Set([...refused, ...notFound])).sort((a, b) => a - b), detectedNotMeasured: count.detectedNotMeasured, tracedNone: rv.teeth.length === 0 };
     } catch {
       // FAIL CLOSED: a resolver failure used to return no reason, which reads as "nothing wrong" and left the grade
       // uncapped. It now carries a reason, so the tier is capped and the page says the check itself failed.
-      return { reason: "the grade check could not run on this photo", refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[], detectedNotMeasured: [] as number[] };
+      return { reason: "the grade check could not run on this photo", refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[], detectedNotMeasured: [] as number[], tracedNone: false };
     }
   }, [engine, region, analysis, photoVersion, lang]);
   const gradeCap = gradeInfo.reason;
@@ -1800,7 +1800,9 @@ export default function Studio() {
   // gets its own line, and the boxes the finder still had are named as boxes.
   const readRefused = /reading ended with no usable tooth row|pass \d+x\d+: refused/.test(msg);
   const finderBoxes = (engine?.teeth ?? []).filter((x) => x.incisalDown).length;
-  const gradeLine = readRefused ? readRefusedLine(finderBoxes, lang) : gradeCap ? gradeCapLine(gradeCap, lang) : "";
+  // A case with nothing traced prints the reason on every surface that would otherwise be blank, never an empty panel.
+  const nothingTraced = !!gradeInfo.tracedNone && !readRefused;
+  const gradeLine = nothingTraced ? noOutlinesLine(lang) : readRefused ? readRefusedLine(finderBoxes, lang) : gradeCap ? gradeCapLine(gradeCap, lang) : "";
   const tier = gradeCap || readRefused ? ("C" as const) : tierOf(quality, engine, !!analysis?.close);
   const levelWord = t.levelOf[Math.min(4, Math.floor(level * 5))];
 
@@ -1808,8 +1810,8 @@ export default function Studio() {
   // one string, so what the dentist sees before sending is exactly what goes out, and the count line comes from the same count
   // object the Design, Tracing and Report surfaces read rather than from a copy of the sentence.
   const patientFooter = useMemo(
-    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, lang: lang === "ar" ? "ar" : "en" }),
-    [quality, tier, gradeCap, caseId, gradeInfo, lang],
+    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, lang: lang === "ar" ? "ar" : "en" }),
+    [quality, tier, gradeCap, caseId, gradeInfo, nothingTraced, lang],
   );
 
   /* compare slider */

@@ -123,7 +123,7 @@ export function cantRefusedRowAr(): { label: string; value: string; note: string
  * direction. Digits stay Western in both locales, as they do everywhere else in the Arabic strings, and the Arabic comma
  * separates the list so a right-to-left sentence does not carry a left-to-right list separator.
  */
-export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; lang?: UiLang }): string {
+export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; lang?: UiLang }): string {
   const lang = o.lang ?? uiLang();
   const sep = lang === "ar" ? "، " : ", ";
   const head = o.acceptable ? (lang === "ar" ? "تم التحقق من الالتقاط" : "Capture verified") : lang === "ar" ? "التقاط منخفض الثقة" : "Low-confidence capture";
@@ -134,7 +134,20 @@ export function shareFooterText(o: { acceptable: boolean; tier: string; capReaso
   // tooth that no row can use instead of carrying its own copy of the sentence. His ruling: Share reads the count object.
   const count = countLine(o.detectedNotMeasured ?? [], lang);
   const refused = o.refused.length ? (lang === "ar" ? `لا قياس للأسنان ${o.refused.join(sep)}: لم يتم التحقق من المحيط` : `No measurement for ${o.refused.join(sep)}: outline not verified`) : "";
-  return [head, conf, consent, cse, count, refused].filter(Boolean).join("  |  ");
+  // A card for a case with nothing traced must carry the reason, not a footer that only says low confidence.
+  const none = o.nothingTraced ? noOutlinesLine(lang) : "";
+  return [head, conf, consent, cse, count, refused, none].filter(Boolean).join("  |  ");
+}
+
+/**
+ * The sentence a surface prints when a case reaches it with nothing traced. His rule: a refusal that says nothing is the one
+ * shape of failure that is not allowed, because an empty panel reads to a dentist as the app being broken rather than the frame
+ * being unusable. So this names the cause and what to do about it, in both locales, from the same table as every other refusal.
+ */
+export function noOutlinesLine(lang: UiLang = uiLang()): string {
+  return lang === "ar"
+    ? "لم يرسم الفاحص أي حدّ سنّ على هذه الصورة، لذلك لا يوجد صف ولا رقم. أعد التصوير والخط اللثوي والأسنان أوضح، أو أضف الأسنان بيدك من لوحة حدود الأسنان."
+    : "The finder drew no tooth outline on this photo, so there is no row and no number. Retake the photo with the gum line and the teeth clearer, or add the teeth by hand in the Tooth outlines panel.";
 }
 
 /** The caption over the per-tooth table. */

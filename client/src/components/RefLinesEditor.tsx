@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
 import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang, type RefusalState } from "@/lib/withholdText";
 import { resolutionVerdict } from "@/lib/analysisResolution";
+import { noOutlinesLine } from "@/lib/withholdText";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -303,7 +304,8 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
       {(() => {
         const dd = tableDesign;
         const tr = dd?.traced || [];
-        if (!tr.length) return null;
+        // A refusal that says nothing is the one shape of failure not allowed: an empty panel reads as a broken app.
+        if (!tr.length) return <p className="text-sm" data-testid="traced-none">{noOutlinesLine()}</p>;
         if (!rvTable) return <p className="text-sm" data-testid="traced-refused">The outline check did not run on this case, so no per-tooth table is shown.</p>;
         // RULING 6, ONE RESOLUTION PER CASE: a case whose stages ran at different resolutions prints no row, because a number
         // from a 512 detection refined at 1024 still carries the 512 placement error. The verdict is data on the case object.
