@@ -29,7 +29,8 @@ export function getWithheldFdi(): Set<number> {
 
 /**
  * Designer-style overlay for the proposed design: thin consistent strokes with a soft dark halo so they read on any photo,
- * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
+ * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), the measured gum margin points where the frame
+ * resolved one, RED proportion guides and label chips. No gum line is drawn: see the note at the top of the body.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
  */
 export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }, addReduce = false, clean = false) {
