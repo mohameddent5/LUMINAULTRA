@@ -516,7 +516,7 @@ section("2c. the noise floor changes wording, never the verdict");
   check("a boundary under the noise floor is called absent from the frame", line(under).includes("behind the lip"), line(under));
   check("a boundary over it is called present and too flat to place", line(over).includes("too flat to place"), line(over));
   check("the note follows the same floor: no boundary found at 2 levels", note(under).includes("no boundary was found"), note(under));
-  check("...and at 4 levels the note says the margin is in the frame", note(over).includes("gingival margin is in the frame"), note(over));
+  check("...and at 4 levels the note says where the visible crown ends", note(over).includes("the visible crown ends there"), note(over));
   check(
     "and the verdict is the same either side, so the floor never decides pass or fail",
     statusOf(under, "boundariesVisible") === statusOf(over, "boundariesVisible"),
@@ -684,7 +684,7 @@ section("absent is not the same as not found");
   );
   // This real capture's centrals are proportionally short, and both of their margins are in the frame at 10 and 9 levels.
   // The gate records the proportion and refuses nothing on it: the condition is that the boundary is visible, and it is.
-  const shortNotes = notesOf(v, "boundariesVisible").filter((n) => n.includes("proportionally short"));
+  const shortNotes = notesOf(v, "boundariesVisible").filter((n) => n.includes("of its width tall"));
   check(
     "the clinical frame's short centrals are recorded as a note",
     shortNotes.some((n) => n.includes("11")) && shortNotes.some((n) => n.includes("21")),

@@ -1448,9 +1448,10 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
         found && offset !== null
           ? `The visible crown of ${c.label} measures ${c.heightOverWidth.toFixed(2)} of its width tall where ` +
             `${positionName} is ${reference.toFixed(2)}, and the tallest crowns in this frame read ${rowUpper.toFixed(2)}. ` +
-            `A boundary sits ${Math.abs(offset)} px ${offset > 0 ? "below" : "above"} the placed top edge, so the gingival ` +
-            "margin is in the frame and this crown is proportionally short. That is the anatomy, not the capture, so it is " +
-            "recorded here and does not refuse the frame."
+            `A boundary sits ${offset === 0 ? "at the placed top edge" : `${Math.abs(offset)} px ${offset > 0 ? "below" : "above"} it`}, so the visible ` +
+            "crown ends there. Whether that is the crown's own proportion or the lip covering part of it is not something " +
+            "this ratio can tell, and neither would be a capture fault on its own. Recorded as a note: no retake follows " +
+            "from it."
           : `The visible crown of ${c.label} measures ${c.heightOverWidth.toFixed(2)} of its width tall where ` +
             `${positionName} is ${reference.toFixed(2)}, the tallest crowns in this frame read ${rowUpper.toFixed(2)}, and no ` +
             `boundary was found within ${windowPx} px of the placed top edge, so this crown may be cut off above. Recorded ` +
