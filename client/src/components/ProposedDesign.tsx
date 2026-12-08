@@ -139,6 +139,15 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         const gate = crownGate(walls);
         return { width: g.width, height: g.height, walls, shared: sharedVerdicts(walls), gate, summary: gateSummary(gate) };
       };
+      // Debug only: an UNMARKED crop of the frame around a wall's column, for reading the valley row by eye, blind to where the
+      // detector put it. Scaled 6x with nearest-neighbour; source row = y0 + py / 6, source column = x - half + px / 6.
+      (window as unknown as { __wallCrop?: (x: number, y0: number, y1: number, half?: number) => string }).__wallCrop = (x, y0, y1, half = 30) => {
+        const k = 6, c = document.createElement("canvas");
+        c.width = half * 2 * k; c.height = Math.max(1, Math.round((y1 - y0) * k));
+        const g2 = c.getContext("2d")!; g2.imageSmoothingEnabled = false;
+        g2.drawImage(src as HTMLCanvasElement, x - half, y0, half * 2, y1 - y0, 0, 0, c.width, c.height);
+        return c.toDataURL("image/png");
+      };
       // Whether the image actually supports each part of an outline. Two measures, both along the contour's own normal, both
       // reported with the window they were computed in so a number never travels without it:
       //   edge - |L(p - o*n) - L(p + o*n)| / (2o), at o = 2 and o = 3, because two people measuring the same thing at

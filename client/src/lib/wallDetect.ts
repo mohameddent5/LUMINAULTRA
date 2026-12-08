@@ -26,6 +26,23 @@ export type WallPt = { x: number; y: number };
  */
 export type WallClass = "contact" | "step" | "rejected" | "none";
 
+export type ValleyRow = {
+  /** absolute row in working pixels */
+  y: number;
+  /** how far below both sides the column is at that row, in luma */
+  depth: number;
+  /** the rows over which the dip stays at or above half its peak, so a reader sees how sharp the localisation is */
+  halfRows: [number, number];
+  /** a second peak of at least 0.9 of the first, more than 4 rows away: the row is not unique and must not be drawn from */
+  ambiguous: boolean;
+  /** rows down from the topmost point of this crown's own traced contour */
+  fromCrownTop: number;
+  /** rows up from the lowest point of this crown's traced contour (the incisal edge) */
+  fromIncisal: number;
+  crownHeight: number;
+  origin: "working pixels; fromCrownTop from this crown's own traced top, fromIncisal from its own traced lowest point";
+};
+
 export type Wall = {
   x: number;
   strength: number;
@@ -43,6 +60,14 @@ export type Wall = {
   y: number;
   /** the rows the column score was averaged over, so the y travels with the extent it was measured on */
   band: { y0: number; y1: number };
+  /**
+   * Where along the wall the contact's dark valley is deepest, measured row by row on the found column. Present only for a
+   * contact. It is a MEASUREMENT of this frame, added beside `y` (the band's middle), which it does not replace or change.
+   * Every number carries its origin: rows are working pixels, `fromCrownTop` counts down from the topmost point of this
+   * crown's own traced contour, `fromIncisal` counts up from the lowest point of it (the incisal edge). A row with no origin
+   * is not printed.
+   */
+  valley?: ValleyRow;
   wallClass: WallClass;
   /** one short clause a person can read: why this wall took the class it took */
   why: string;
@@ -149,6 +174,24 @@ export function findWalls(fdi: number, pts: WallPt[], gy: Float32Array, w: numbe
     const n = Math.max(1, mags.length);
     return { med: median(mags), consistency: Math.abs(sign) / n };
   };
+  // The valley row: per-row dip on the found column, the same side-versus-column contrast the polarity test uses, taken one row at a
+  // time and smoothed over three rows. It adds a measurement; it changes no class, no threshold and no x.
+  const valleyRow = (darkX: number): ValleyRow | undefined => {
+    const rowsY: number[] = [], dips: number[] = [];
+    for (let y = band.y0; y < band.y1; y++) {
+      const L = lum[y * w + Math.max(0, darkX - 6)] ?? 0, R = lum[y * w + Math.min(w - 1, darkX + 6)] ?? 0, C = lum[y * w + darkX] ?? 0;
+      rowsY.push(y); dips.push(Math.min(L, R) - C);
+    }
+    if (dips.length < 5) return undefined;
+    const sm = dips.map((_, i) => { const a = Math.max(0, i - 1), b = Math.min(dips.length - 1, i + 1); let t = 0; for (let k = a; k <= b; k++) t += dips[k]; return t / (b - a + 1); });
+    let pk = 0; for (let i = 1; i < sm.length; i++) if (sm[i] > sm[pk]) pk = i;
+    let a = pk, b = pk;
+    while (a > 0 && sm[a - 1] >= sm[pk] / 2) a--;
+    while (b < sm.length - 1 && sm[b + 1] >= sm[pk] / 2) b++;
+    const ambiguous = sm.some((v, i) => Math.abs(i - pk) > 4 && v >= 0.9 * sm[pk] && (i === 0 || v >= sm[i - 1]) && (i === sm.length - 1 || v >= sm[i + 1]));
+    const y = rowsY[pk];
+    return { y, depth: sm[pk], halfRows: [rowsY[a], rowsY[b]], ambiguous, fromCrownTop: y - y0, fromIncisal: y1 - y, crownHeight: y1 - y0, origin: "working pixels; fromCrownTop from this crown's own traced top, fromIncisal from its own traced lowest point" };
+  };
   const searchSide = (prior: number, mid: number): Wall => {
     const lo = Math.round(mid - bw * search), hi = Math.round(mid + bw * search);
     const cols: { x: number; s: number }[] = [];
@@ -204,7 +247,7 @@ export function findWalls(fdi: number, pts: WallPt[], gy: Float32Array, w: numbe
       why = `a ${(st.med).toFixed(1)} luma step on ${pct}% of the rows, but ${distinct.length} edges share the window`;
     }
     else { wallClass = "rejected"; why = `neither a dip nor a sustained step (${amp.toFixed(1)} luma, ${pct}% of rows)`; }
-    return { x: best.x, y: Math.round((band.y0 + band.y1) / 2), band: { y0: band.y0, y1: band.y1 }, strength: best.s, found, polarity, contrast: amp, offsetPrior: best.x - prior, offsetMid: best.x - mid, wallClass, why };
+    return { x: best.x, y: Math.round((band.y0 + band.y1) / 2), band: { y0: band.y0, y1: band.y1 }, strength: best.s, found, polarity, contrast: amp, offsetPrior: best.x - prior, offsetMid: best.x - mid, wallClass, why, ...(wallClass === "contact" ? { valley: valleyRow(darkX) } : {}) };
   };
   return { fdi, left: searchSide(leftPrior, midLeft), right: searchSide(rightPrior, midRight), band };
 }
