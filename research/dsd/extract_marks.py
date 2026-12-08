@@ -44,6 +44,7 @@ KEYS = {
     "incisal_red":    dict(h=(345, 373), s=0.45, resid=14.0),
     "zenith_yellow":  dict(h=(40, 75),   s=0.75, resid=30.0),
     "midline_green":  dict(h=(80, 160),  s=0.40, resid=14.0),
+    "aperture_purple": dict(h=(262, 292), s=0.45, resid=14.0),
 }
 
 
@@ -167,6 +168,16 @@ def analyse(path, overlay_dir=None):
     zeniths = [c for c in comps(yellow) if 12 <= c["area"] <= 900 and c["w"] <= 34 and c["h"] <= 34 and c["fill"] <= 0.62]
 
     incisal = comps(clean(bridge(masks["incisal_red"]), 80))
+    # the mouth aperture: one closed purple contour round the lip opening, when it is drawn
+    ap = clean(bridge(masks["aperture_purple"]), 400, close_iter=2)
+    aperture = None
+    if ap.any():
+        filled = ndimage.binary_fill_holes(ap)
+        enclosed = int(filled.sum() - ap.sum())
+        ys, xs = np.nonzero(ap)
+        aperture = dict(px=int(ap.sum()), enclosed_px=enclosed,
+                        bbox=[int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
+                        closed=bool(enclosed >= 5000))
     margins = comps(clean(bridge(masks["margin_magenta"]), 200, close_iter=3))
     midlines = comps(clean(masks["midline_green"], 60))
 
@@ -176,7 +187,8 @@ def analyse(path, overlay_dir=None):
                teeth=[dict(x0=c["x0"], y0=c["y0"], w=c["w"], h=c["h"], area=c["area"]) for c in drawn],
                closed_list=closed,
                contact_list=contacts,
-               zenith_list=[dict(x0=c["x0"], y0=c["y0"], w=c["w"], h=c["h"]) for c in zeniths])
+               zenith_list=[dict(x0=c["x0"], y0=c["y0"], w=c["w"], h=c["h"]) for c in zeniths],
+               aperture=aperture)
 
     why = []
     if not drawn:
