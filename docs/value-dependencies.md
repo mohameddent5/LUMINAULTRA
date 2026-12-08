@@ -316,3 +316,25 @@ Tooth outlines panel." beside "Analysis at 512 px". Artefact: `/downloads/no-out
 **Owed, kept current.** (1) The mixed-resolution refusal driven end to end, which needs a scripted tooth edit after a forced
 ladder so a fit actually runs. (2) The Share card and the PDF carrying the resolution line; today they carry the grade and, with
 this change, the nothing-traced reason. (3) The saved-case migration, where a case with no resolution field is pre-guard.
+
+### The count gate driven on a clean frame, 2026-12-08, build ddd38a4
+
+The gate had only ever been seen on an annotated frame, because no clean frame in hand makes a case's own lists disagree about
+which teeth it has. `localStorage dbgCountDisagree = "1"` forces that state, and the switch can only add a refusal: it never
+removes one and never prints a number. Driven on clinical-sample at 8.5 mm, build ddd38a4 with the served stamp asserted, the
+whole surface reads:
+
+- the per-tooth table prints the reason instead of rows ("This case's own lists disagree about which teeth it has (test drive),
+  so no row and no design is printed"), zero rows;
+- the design panel refuses with the same sentence;
+- the grade line carries it and caps the grade below "usable with care" because the check could not be completed;
+- the resolution line still prints ("Analysis at 1024 px"), so the two case-level facts do not collide.
+
+One defect found and fixed while driving it: the forced reason carried its own full stop and the grade line appends one, which
+printed a doubled stop, the same cosmetic class he called out before. The reason now has no trailing stop (commit ddd38a4).
+
+Artefact: `/downloads/count-gate-ddd38a4.png`. It is the sentence as rendered, cropped to the line, not the whole panel; the panel
+crop failed twice and the record says so rather than showing a picture that claims more than it shows.
+
+**The drive is synthetic and the record says so.** Nothing about a real frame is claimed: this proves the gate's surface prints a
+reason and no row when the case disagrees with itself, not that any clean frame in hand disagrees.
