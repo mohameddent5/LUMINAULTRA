@@ -69,6 +69,22 @@ const frameSelector = arg("frame", "");
 const refusedExtra = new Set(
   arg("refused", "").split(",").map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0),
 );
+/**
+ * The highest point on each tooth where the photograph shows enamel, as `11:238,21:226` in source pixels. The panel
+ * cannot read it off a contour, so the caller states it; every part of the form above it is drawn broken. A tooth with no
+ * entry gets a wholly broken outline, because then nothing is known about where its gum is.
+ */
+const enamelTop = new Map(
+  arg("enamel-top", "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .map((v) => {
+      const [fdi, y] = v.split(":");
+      return [Number(fdi), Number(y)];
+    })
+    .filter(([fdi, y]) => Number.isFinite(fdi) && Number.isFinite(y)),
+);
 const cervicalTruncated = new Set(
   arg("cervical-truncated", "").split(",").map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0),
 );
@@ -93,6 +109,7 @@ if (Array.isArray(contours.frames)) {
       points: t.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
       refused: t.verified === false || refusedInSentence.includes(t.fdi) || refusedExtra.has(t.fdi),
       cervicalTruncated: cervicalTruncated.has(t.fdi),
+      enamelTopY: enamelTop.has(t.fdi) ? enamelTop.get(t.fdi) : (t.enamelTopY ?? null),
     }));
   const skipped = (pick.teeth ?? []).filter((t) => !Array.isArray(t.points) || t.points.length < 5);
   if (skipped.length) console.error("no contour: " + skipped.map((t) => t.fdi + (t.reason ? " (" + t.reason + ")" : "")).join(", "));
@@ -102,6 +119,7 @@ if (Array.isArray(contours.frames)) {
     points: t.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
     refused: refusedExtra.has(t.fdi),
     cervicalTruncated: cervicalTruncated.has(t.fdi),
+    enamelTopY: enamelTop.has(t.fdi) ? enamelTop.get(t.fdi) : (t.enamelTopY ?? null),
   }));
 }
 

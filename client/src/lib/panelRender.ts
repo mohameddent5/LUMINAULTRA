@@ -20,7 +20,7 @@
  */
 
 import type { CrownKind } from "./crownShape";
-import { crownPoly, fitCrown } from "./crownShape";
+import { refineTilt, crownPoly, fitCrown } from "./crownShape";
 
 export type Pt = { x: number; y: number };
 
@@ -33,6 +33,13 @@ export type ToothContour = {
    * the tooth is unverified instead of pretending a clean arch.
    */
   refused?: boolean;
+  /**
+   * The highest point on this tooth where the photograph actually shows enamel, in source pixels. Everything above it is
+   * lip or gum, and the outline is drawn broken there. It comes from the same detection that refuses the height, because
+   * the panel cannot read it off a contour: a lip over the margin looks like a margin in the trace. When it is absent the
+   * whole outline is drawn broken, because then nothing is known about where this tooth's gum is.
+   */
+  enamelTopY?: number | null;
   /**
    * The frame does not show this crown's cervical margin: the lip covers it, or it is off the edge of the picture. The
    * panel then draws the cervical end of the form broken, because a solid cervical line there would be a margin the
@@ -328,6 +335,12 @@ type Crown = {
    * tooth's measured lean. The form is still drawn, at that angle: refusing the number, keeping the drawing, naming the tier.
    */
   leanAtLimit: boolean;
+  /** the tilt the estimator and the refinement disagree about: drawn at the estimate, marked as not resolved */
+  leanUnresolved: boolean;
+  /** highest point of visible enamel on this tooth, source px; null when the caller did not supply one */
+  enamelTop: number | null;
+  /** outside the design set (FDI 11-23): drawn as its own trace, never as a form */
+  outsideDesignSet: boolean;
   /** the top and bottom of the part of the crown the frame actually shows */
   visibleTop: number;
   visibleBottom: number;
@@ -343,7 +356,7 @@ type Crown = {
  * comes to a point with a distal slope. The measured width and height only set the scale and the placement.
  */
 /** The lean the fit will believe, in degrees. crownShape clamps to this; within half a degree of it the drawn angle is the clamp. */
-const TILT_LIMIT_DEG = 6;
+/* the tilt clamp itself lives in crownShape.fitCrown: a ragged mask must not be able to send the form sideways */
 
 const ANATOMY: Record<
   Crown["kind"],
@@ -390,16 +403,19 @@ export function crownOf(
   refused = false,
   cervicalTruncated = false,
   mesial = 0,
+  enamelTopY: number | null = null,
 ): Crown | null {
   if (!contour || contour.length < 5) return null;
   const measured = smoothRing(resampleClosed(contour, 288), sigmaPx);
   const kind = kindOf(fdi);
-  const fit = refused || kind === "other" ? null : fitCrown(contour);
+  const fit = refused || kind === "other" || !inDesignSet(fdi) ? null : fitCrown(contour);
   let ring = measured;
   let proposed = false;
   let placedFit: Crown["formFit"] = null;
   let unresolvedHeight = false;
   let tooTruncated = false;
+  let leanAtLimit = false;
+  let leanUnresolved = false;
   if (fit) {
     // the form is placed inside the measured crown exactly: width from the contacts, height from the gingival margin to
     // the incisal edge. Its proportions are not "corrected" here, because a corrected height is a proposal growing into
@@ -424,12 +440,19 @@ export function crownOf(
     // stop drawing, it is a reason to say on the panel which parts are measured and which are proposed. What is forbidden
     // is a number that was not measured, not the drawing.
     {
-      const formFit = unresolvedHeight ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : fit;
+      const base = unresolvedHeight ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : { ...fit };
+      // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window. A refinement that
+      // wants to leave that window is not a better estimate, it is the trace and the form disagreeing about the lean, so
+      // the drawn angle stays the estimate and the crown says the lean is unresolved rather than returning a bound.
+      const refined = refineTilt(base, kind as CrownKind, { ...anat, mesial }, measured);
+      const formFit = { ...base, tiltDeg: refined.tiltDeg };
       const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
       if (poly.length > 8) {
         ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
         proposed = true;
         placedFit = formFit;
+        leanAtLimit = fit.tiltClamped;
+        leanUnresolved = refined.atWindowEdge || fit.tiltClamped;
       }
       // past this share the form is mostly proposal, which the caption says in words rather than hiding
       tooTruncated = grown > formH * 0.4;
@@ -524,12 +547,57 @@ export function crownOf(
     formFit: proposed ? placedFit : null,
     unresolvedHeight: proposed && unresolvedHeight,
     tooTruncated,
-    leanAtLimit: !!fit && Math.abs(fit.tiltDeg) >= TILT_LIMIT_DEG - 0.5,
+    leanAtLimit,
+    leanUnresolved,
+    enamelTop: enamelTopY,
+    outsideDesignSet: !inDesignSet(fdi),
     visibleTop: fit ? fit.cy - fit.h / 2 : y0,
     visibleBottom: fit ? fit.cy + fit.h / 2 : y1,
     contour,
     cervicalFlag: cervicalTruncated,
   };
+}
+
+/**
+ * The design set: the six front crowns, FDI 11 to 23. A tooth outside it is drawn as its own trace and never as a form -
+ * the form is a proposal about a front crown, and drawing one on a first premolar would put a design on a tooth nobody
+ * asked to design.
+ */
+export const DESIGN_SET = [11, 12, 13, 21, 22, 23];
+function inDesignSet(fdi: number): boolean {
+  return DESIGN_SET.includes(fdi);
+}
+
+/**
+ * Cut a closed ring at one height into runs that each lie entirely above or below it. Used to draw the outline solid over
+ * enamel the photograph shows and broken above it: the break has to happen where the enamel ends, on the two walls, not
+ * as a horizontal cut across the crown.
+ */
+function cutRuns(ring: Pt[], yLevel: number): { pts: Pt[]; below: boolean }[] {
+  const n = ring.length;
+  const seq: { p: Pt; below: boolean }[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = ring[i], b = ring[(i + 1) % n];
+    const ab = a.y >= yLevel, bb = b.y >= yLevel;
+    seq.push({ p: a, below: ab });
+    if (ab !== bb) {
+      const t = (yLevel - a.y) / (b.y - a.y);
+      const c = { x: a.x + t * (b.x - a.x), y: yLevel };
+      seq.push({ p: c, below: ab });
+      seq.push({ p: c, below: bb });
+    }
+  }
+  const runs: { pts: Pt[]; below: boolean }[] = [];
+  for (const s of seq) {
+    const last = runs[runs.length - 1];
+    if (last && last.below === s.below) last.pts.push(s.p);
+    else runs.push({ pts: [s.p], below: s.below });
+  }
+  if (runs.length > 1 && runs[0].below === runs[runs.length - 1].below) {
+    const last = runs.pop() as { pts: Pt[]; below: boolean };
+    runs[0].pts = [...last.pts, ...runs[0].pts];
+  }
+  return runs;
 }
 
 /** The photograph, dimmed and slightly desaturated, so white line work reads over enamel without competing with it. */
@@ -573,28 +641,39 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
     pathThrough(ctx, c.ring, true, 0.9);
     ctx.stroke();
   };
-  if (!c.truncated.cervical && !c.truncated.incisal) {
+  const dash = [style.lineWidth * 3.4, style.lineWidth * 2.8];
+  const strokeRun = (pts: Pt[], solid: boolean) => {
+    ctx.save();
+    ctx.globalAlpha = solid ? 1 : 0.5;
+    ctx.setLineDash(solid ? [] : dash);
+    ctx.beginPath();
+    pathThrough(ctx, pts, false, 0.9);
+    ctx.stroke();
+    ctx.restore();
+  };
+  // a form is solid only over enamel the photograph actually shows. Above the highest point on THIS tooth where enamel is
+  // visible the outline is broken: a solid line up there asserts a gum line the frame never resolved, which is the same
+  // defect as printing a height. Where the caller supplied no such point, nothing is known about this tooth's gum, so the
+  // whole outline is broken rather than guessed.
+  if (c.enamelTop === null) {
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    ctx.setLineDash(dash);
     stroke();
+    ctx.restore();
     ctx.restore();
     return;
   }
-  // an end of this crown is not in the frame - the lip covers the cervical margin, or the incisal edge is off the
-  // picture. That end is drawn broken: a solid line there would claim a margin the photograph never showed.
-  const shown = Math.max(1, c.visibleBottom - c.visibleTop);
-  const band = shown * 0.16;
-  ctx.save();
-  ctx.globalAlpha = 0.5;
-  ctx.setLineDash([style.lineWidth * 3.4, style.lineWidth * 2.8]);
-  stroke();
-  ctx.restore();
-  const top = c.visibleTop + (c.truncated.cervical ? band : -8);
-  const bottom = c.visibleBottom - (c.truncated.incisal ? band : -8);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(c.x0 - 14, top, c.width + 28, Math.max(1, bottom - top));
-  ctx.clip();
-  stroke();
-  ctx.restore();
+  const runs = cutRuns(c.ring, c.enamelTop);
+  for (const r of runs) if (!r.below) strokeRun(r.pts, false);
+  // the incisal end can still run off the picture, and that end is broken too
+  const solidParts: Pt[][] = [];
+  for (const r of runs) {
+    if (!r.below) continue;
+    if (!c.truncated.incisal) solidParts.push(r.pts);
+    else for (const q of cutRuns(r.pts, c.visibleBottom)) if (!q.below) solidParts.push(q.pts);
+  }
+  for (const pts of solidParts) strokeRun(pts, true);
   ctx.restore();
 }
 
@@ -802,8 +881,8 @@ export function drawMarks(ctx: CanvasRenderingContext2D, c: Crown, style: PanelS
  * is the most the fit will believe, not the tooth's measured lean. It is a mark on the tooth, not on the panel, so one
  * leaning crown does not put a warning on its neighbours.
  */
-export function drawLeanLimit(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle) {
-  if (!c.leanAtLimit || !c.proposed) return;
+export function drawLeanLimit(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle, showTicks = true) {
+  if (!c.leanUnresolved || !c.proposed || !showTicks) return;
   const span = spanAtT(c, 0.78);
   if (!span) return;
   ctx.save();
@@ -946,7 +1025,9 @@ export function renderPanel(
   drawPhoto(ctx, opts.image, style);
   const sigma = Math.max(3, style.width * 0.008);
   const built = opts.teeth
-    .map((t) => crownOf(t.fdi, t.points, sigma, t.refused === true, t.cervicalTruncated === true, 0))
+    .map((t) =>
+      crownOf(t.fdi, t.points, sigma, t.refused === true, t.cervicalTruncated === true, 0, t.enamelTopY ?? null),
+    )
     .filter((c): c is Crown => !!c)
     .sort((a, b) => a.cx - b.cx);
   // the corner asymmetry needs the midline, which is only known once every crown is placed, so the proposed crowns are
@@ -956,7 +1037,7 @@ export function renderPanel(
   const crowns = built.map((c) => {
     if (!c.proposed) return c;
     const side = c.cx < (mid0 ?? c.cx) ? -1 : 1;
-    return crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side) ?? c;
+    return crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side, c.enamelTop) ?? c;
   });
   if (crowns.length === 0) return;
   // a crown whose box runs into the picture's edge is cut by the frame, not by the tooth: mark that end truncated
@@ -986,7 +1067,11 @@ export function renderPanel(
   for (const c of proposed) drawAnatomy(ctx, c, style, midline ?? c.cx);
   for (const c of crowns) drawOutline(ctx, c, style);
   for (const c of proposed) drawMarks(ctx, c, style);
-  for (const c of proposed) drawLeanLimit(ctx, c, style);
+  // a mark on every crown is not a distinction: when the lean is unresolved on every drawn crown the caption says it once
+  // and the per-crown ticks come off, and they go back on the moment it is unresolved on some and not others
+  const leanMarked = proposed.filter((c) => c.leanUnresolved);
+  const everyCrownMarked = leanMarked.length > 0 && leanMarked.length === proposed.length;
+  for (const c of proposed) drawLeanLimit(ctx, c, style, !everyCrownMarked);
   drawContacts(ctx, proposed, style);
   drawMidline(ctx, proposed, style);
   // said on the panel, in words: where the frame never resolved the cervical margin, the height drawn is the tooth type's,
@@ -994,17 +1079,23 @@ export function renderPanel(
   if (
     proposed.some((c) => c.unresolvedHeight) ||
     crowns.some((c) => c.tooTruncated) ||
-    crowns.some((c) => c.leanAtLimit)
+    leanMarked.length > 0
   ) {
     ctx.save();
     ctx.fillStyle = style.colours.caption;
     ctx.textBaseline = "bottom";
     const far = crowns.some((c) => c.tooTruncated);
-    const lean = crowns.some((c) => c.leanAtLimit);
+    const leanAll = everyCrownMarked;
+    const leanSome = leanMarked.length > 0 && !everyCrownMarked;
     const base = far
       ? "width and incisal edge measured; crown height anatomical, not measured - this frame shows too little of these crowns to measure it"
       : "width and incisal edge measured; crown height anatomical, not measured - this frame does not show the gingival margin";
-    const line = lean ? `${base}; lean at the limit of what this fit accepts, marked on those crowns` : base;
+    const lean = leanAll
+      ? "; lean not resolved on these crowns"
+      : leanSome
+        ? "; lean not resolved on the marked crowns"
+        : "";
+    const line = base + lean;
     // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
     const left = Math.round(style.width * 0.012);
     const avail = style.width - left * 2;

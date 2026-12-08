@@ -24,6 +24,10 @@ export interface CrownFit {
   h: number;
   /** long-axis tilt, degrees, positive = incisal end leans image-right. Limited to +-6 deg so a ragged mask cannot send it sideways. */
   tiltDeg: number;
+  /** the estimator's own tilt, before the clamp: what the contour says, whether or not it is believable */
+  tiltPrincipalDeg: number;
+  /** true when the estimator wanted an angle past the clamp, so tiltDeg is the limit rather than the estimate */
+  tiltClamped: boolean;
 }
 
 export type CrownKind = "central" | "lateral" | "canine";
@@ -51,6 +55,61 @@ export const CROWN_EDGE_CURVE = 0.05;
 
 const DEG = Math.PI / 180;
 
+/**
+ * The crown's own long-axis tilt, in degrees from vertical, from the second-moment principal axes of the filled
+ * contour. Positive = the incisal end leans image-right.
+ *
+ * This is the number the form is stood on, so it has to be defined on any closed contour and cheap. Two things make it
+ * behave: the moments are area moments of the FILLED contour, so a ragged edge counts by the area it encloses rather than
+ * by where its vertices happen to land, and the long axis is the axis PERPENDICULAR to the major one whenever the crown
+ * is wider than it is tall. That second point is not a detail: an anterior crown is wider than it is tall, so its major
+ * axis lies ACROSS the tooth, and taking the major axis as the long axis measured a horizontal line and called it a
+ * vertical one, which is why every crown used to come back at the clamp.
+ */
+export function principalTiltDeg(pts: readonly P2[]): number | null {
+  if (!pts || pts.length < 8) return null;
+  const n = pts.length;
+  let A = 0, cx = 0, cy = 0;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], q = pts[(i + 1) % n];
+    const cr = p.x * q.y - q.x * p.y;
+    A += cr;
+    cx += (p.x + q.x) * cr;
+    cy += (p.y + q.y) * cr;
+  }
+  A *= 0.5;
+  if (Math.abs(A) < 1e-6) return null;
+  cx /= 6 * A;
+  cy /= 6 * A;
+  let ixx = 0, iyy = 0, ixy = 0;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], q = pts[(i + 1) % n];
+    const cr = p.x * q.y - q.x * p.y;
+    ixx += (p.y * p.y + p.y * q.y + q.y * q.y) * cr;
+    iyy += (p.x * p.x + p.x * q.x + q.x * q.x) * cr;
+    ixy += (p.x * q.y + 2 * p.x * p.y + 2 * q.x * q.y + q.x * p.y) * cr;
+  }
+  ixx /= 12 * A;
+  iyy /= 12 * A;
+  ixy /= 24 * A;
+  const cxx = iyy - cx * cx;
+  const cyy = ixx - cy * cy;
+  const cxy = ixy - cx * cy;
+  const major = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+  let bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
+  for (const p of pts) {
+    if (p.x < bx0) bx0 = p.x;
+    if (p.x > bx1) bx1 = p.x;
+    if (p.y < by0) by0 = p.y;
+    if (p.y > by1) by1 = p.y;
+  }
+  const longAxis = bx1 - bx0 >= by1 - by0 ? major + Math.PI / 2 : major;
+  let tilt = longAxis / DEG - 90;
+  while (tilt > 90) tilt -= 180;
+  while (tilt <= -90) tilt += 180;
+  return tilt;
+}
+
 /** Fit a crown to a closed contour: rotated bounding box for position and size, principal axis (clamped) for tilt. */
 export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
   if (!pts || pts.length < 8) return null;
@@ -60,17 +119,89 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const w = x1 - x0, h = y1 - y0;
   if (!(w > 2 && h > 2)) return null;
-  // principal axis in the rotated frame; +y is "down" (toward the incisal edge) in photo coordinates
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-  let sxx = 0, syy = 0, sxy = 0;
-  for (const p of rot) { const dx = p.x - mx, dy = p.y - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
-  let th = 0.5 * Math.atan2(2 * sxy, sxx - syy); // angle of the major axis from +x
-  let ax = Math.cos(th), ay = Math.sin(th);
-  if (ay < 0) { ax = -ax; ay = -ay; } // point "down" in photo space
-  const tilt = Math.max(-6, Math.min(6, Math.atan2(ax, ay) / DEG));
+  const principal = principalTiltDeg(rot);
+  const rawTilt = principal === null ? 0 : principal;
+  const tilt = Math.max(-6, Math.min(6, rawTilt));
   // back to photo coordinates
   const b = rowAngleDeg * DEG, cb = Math.cos(b), sb = Math.sin(b);
-  return { cx: mx * cb - my * sb, cy: mx * sb + my * cb, w, h, tiltDeg: tilt };
+  return {
+    cx: mx * cb - my * sb,
+    cy: mx * sb + my * cb,
+    w,
+    h,
+    tiltDeg: tilt,
+    tiltPrincipalDeg: rawTilt,
+    tiltClamped: Math.abs(rawTilt) > 6,
+  };
+}
+
+/** Inside a closed polygon, by ray casting. */
+function insidePoly(poly: readonly P2[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Refine the tilt inside a small window around the principal-axis estimate: the tilt whose form covers the traced crown
+ * best wins. The search is deliberately not allowed to wander. If the best tilt sits on the edge of the window, the trace
+ * and the form disagree about the lean by more than the window, so the caller reports the lean unresolved instead of
+ * drawing a number the evidence did not give. A flat optimum inside the window is a resolved tilt: a symmetric crown
+ * genuinely has almost no lean, and saying so is the point.
+ */
+export function refineTilt(
+  fit: CrownFit,
+  kind: CrownKind,
+  prof: CrownProportions | undefined,
+  measured: readonly P2[],
+  windowDeg = 2,
+): { tiltDeg: number; refinedDeg: number; atWindowEdge: boolean } {
+  const principal = fit.tiltDeg;
+  const lo = Math.max(-6, principal - windowDeg);
+  const hi = Math.min(6, principal + windowDeg);
+  const flat = { tiltDeg: principal, refinedDeg: principal, atWindowEdge: false };
+  if (!(hi > lo)) return flat;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of measured) {
+    if (p.x < x0) x0 = p.x;
+    if (p.x > x1) x1 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.y > y1) y1 = p.y;
+  }
+  const cells: P2[] = [];
+  const nx = 34, ny = 34;
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const x = x0 + ((i + 0.5) * (x1 - x0)) / nx;
+      const y = y0 + ((j + 0.5) * (y1 - y0)) / ny;
+      if (insidePoly(measured, x, y)) cells.push({ x, y });
+    }
+  }
+  if (cells.length < 20) return flat;
+  const n = Math.max(4, Math.round((hi - lo) / 0.25));
+  let best = principal, bestScore = -1, bestIdx = -1;
+  let bestInner = -1;
+  for (let i = 0; i <= n; i++) {
+    const t = lo + ((hi - lo) * i) / n;
+    const poly = crownPoly({ ...fit, tiltDeg: t }, kind, 16, prof);
+    let hit = 0;
+    for (const c of cells) if (insidePoly(poly, c.x, c.y)) hit += 1;
+    const score = hit / cells.length;
+    if (i > 0 && i < n && score > bestInner) bestInner = score;
+    if (score > bestScore + 1e-9) {
+      bestScore = score;
+      best = t;
+      bestIdx = i;
+    }
+  }
+  // only an edge that is clearly better than every interior tilt counts as a disagreement; a flat optimum that happens to
+  // peak on the boundary by a hair is a resolved tilt
+  const atEdge = (bestIdx === 0 || bestIdx === n) && bestScore - bestInner > 0.004;
+  return { tiltDeg: atEdge ? principal : best, refinedDeg: best, atWindowEdge: atEdge };
 }
 
 /**

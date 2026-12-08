@@ -86,14 +86,41 @@ in the frame for that to be anything but a tall tooth drawn into the lip, the pa
 The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
 never sit outside their crown.
 
-## Lean: drawn at the limit, and marked
+## Lean: estimated, then checked, and marked when it is not resolved
 
-The fitted tilt is clamped, because a mask with a torn edge can tilt a fit arbitrarily. A crown whose fitted tilt reaches
-the clamp is therefore not reported as resolved in lean. It is still drawn, at the clamped angle rather than upright,
-and the crown carries a short navy tick across each side wall in the incisal third: this is the most lean the fit will
-believe, and it is at its limit. The mark sits on the tooth, not on the panel, so a case with one leaning crown does not
-refuse the other three, and it is placed where the embrasure opens so it touches neither the contacts nor the zenith dash
-and the red incisal mark at the two ends. The caption says it in words.
+The form is stood on the crown's own long axis, so the tilt has to be a real estimate. It comes from the second-moment
+principal axes of the filled contour: area moments, so a ragged edge counts by the area it encloses rather than by where
+its vertices land, and the long axis is the axis perpendicular to the major one, because an anterior crown is wider than
+it is tall and its major axis lies across the tooth. The previous code took the major axis itself as the long axis, which
+measured a horizontal line and called it vertical, and returned the clamp on every crown.
+
+The optimiser then refines the tilt inside a two-degree window around that estimate, taking the angle whose form covers
+the traced crown best. It is not allowed to wander: if the best angle sits on the edge of the window, the trace and the
+form disagree about the lean and the crown is marked unresolved rather than given a number the evidence did not support.
+A flat optimum inside the window is a resolved tilt, and a near-zero lean on a symmetric crown is a real answer.
+
+The clamp stays, because a ragged mask must not be able to send the form sideways. A crown whose estimate reaches it is
+drawn at the clamped angle, never upright, and is marked: a short navy tick across each side wall in the incisal third,
+where the embrasure opens, so the mark touches neither the contacts nor the zenith dash and the red incisal mark at the
+two ends. A mark on every crown is not a distinction, so when the lean is unresolved on every drawn crown the caption
+says it once and the per-crown ticks come off; they go back on the moment it is unresolved on some and not others.
 
 `script/fixtures/lean-20deg.json` is a contour rotated twenty degrees about its own centroid, kept as the regression case:
-the fit must clamp it, the crown must still be drawn, and the mark must fire.
+the estimate must clamp it, the crown must still be drawn, and the mark must fire.
+
+## Where the enamel ends
+
+A form is solid only over enamel the photograph actually shows. Above the highest point on that tooth where enamel is
+visible the outline is drawn broken, and the break happens on the two walls where that height crosses them, not as a
+horizontal cut across the crown. That height cannot be read off a contour - a lip over the margin looks like a margin in
+the trace - so it arrives per tooth from the same detection that refuses the crown height:
+
+    --enamel-top 11:238,21:226      highest visible enamel on each tooth, in source pixels
+
+A tooth with no such value gets a wholly broken outline, because then nothing is known about where its gum is. A solid
+line up there would assert a gum line the frame never resolved, which is the same defect as printing a height.
+
+## The design set
+
+Forms are built for the six front crowns, FDI 11 to 23. A tooth outside that set is drawn as its own trace: the form is a
+proposal about a front crown, and drawing one on a premolar would put a design on a tooth nobody asked to design.
