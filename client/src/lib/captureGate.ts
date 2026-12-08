@@ -490,6 +490,18 @@ interface Channels {
  */
 const NOISE_STEP = 3;
 
+/**
+ * The gate's own statement of how precisely it can put a boundary on a soft frame: half the edge's spread, which the focus
+ * check prints per crown (a 9 to 12 px spread is 5 to 6 px of placement error) and which is the error a crown's height
+ * inherits. ONE number, used by two checks: focus quotes the quantity per crown, and the gingival band refuses to judge a
+ * band thinner than it. If this moves, both move.
+ *
+ * It is deliberately not a gingival measurement. A band of tissue thinner than the gate's placement precision is not
+ * evidence either way: too much to say the lip covers the margin, too little to call a visible margin. Saying so is the
+ * honest answer, and it is why the band check has three outcomes and not two.
+ */
+const EDGE_PLACEMENT_ERROR_PX = 5;
+
 /** "1 level" / "9 levels": the reasons are read by a person, and "1 levels" reads as careless. */
 function lv(v: number): string {
   const r = Math.round(v);
@@ -1508,6 +1520,7 @@ function checkBoundaries(
   const incisalFails: CrownMeasure[] = [];
   const apertureRejected: { crown: CrownMeasure; row: number; aboveLip: boolean }[] = [];
   const noGingivalBand: { crown: CrownMeasure; kind: "none" | "enamel"; rows: number; share: number }[] = [];
+  const thinBand: { crown: CrownMeasure; rows: number }[] = [];
   const pushEdgeReasons = (which: "cervical" | "incisal", failed: readonly CrownMeasure[]): void => {
     if (!failed.length) return;
     const step = (c: CrownMeasure): number => (which === "cervical" ? c.cervicalStep : c.incisalStep);
@@ -1619,8 +1632,13 @@ function checkBoundaries(
           measured.bandTissueShare =
             measured.bandTissueShare === null ? band.tissueShare : Math.min(Number(measured.bandTissueShare), band.tissueShare);
           if (band.rows <= 0) {
+            // No rows at all is a measurement of absence: the lip is lying on the crown and the margin is not in the frame.
             rejectedByAperture = true;
             noGingivalBand.push({ crown: c, kind: "none", rows: 0, share: 0 });
+          } else if (band.rows < EDGE_PLACEMENT_ERROR_PX) {
+            // Thinner than the gate can place a boundary to: not evidence either way, so neither a pass nor a refusal.
+            rejectedByAperture = true;
+            thinBand.push({ crown: c, rows: band.rows });
           } else if (band.tissueShare < 0.5) {
             rejectedByAperture = true;
             noGingivalBand.push({ crown: c, kind: "enamel", rows: band.rows, share: band.tissueShare });
@@ -1649,6 +1667,26 @@ function checkBoundaries(
   }
   pushEdgeReasons("cervical", cervicalFails);
   pushEdgeReasons("incisal", incisalFails);
+  // A band too thin to judge is a cannot-run, never a pass: otherwise the gate certifies a margin it cannot see. It is also
+  // noted whenever it happens, because a refusal from another crown would otherwise hide it.
+  if (thinBand.length) {
+    for (const r of thinBand) {
+      unresolved.push(
+        `The band of tissue above ${r.crown.label} is ${r.rows} px, thinner than the ${EDGE_PLACEMENT_ERROR_PX} px this gate ` +
+          "can place a boundary to, so whether the margin is visible there cannot be judged from this frame. Retract the lip " +
+          "a little further so the band is clearly visible, and shoot again.",
+      );
+    }
+    const rows = thinBand.map((r) => r.rows);
+    notes.push(
+      `The band of tissue above ${thinBand.map((r) => r.crown.label).join(", ")} is ` +
+        (Math.min(...rows) === Math.max(...rows)
+          ? `${Math.min(...rows)} px`
+          : `${Math.min(...rows)} to ${Math.max(...rows)} px`) +
+        `, under the ${EDGE_PLACEMENT_ERROR_PX} px this gate can place a boundary to: those crowns are neither passed nor ` +
+        "refused on presence.",
+    );
+  }
   // No gingival band is the plainest refusal this check can give, in the words a dentist would use, and it collapses the
   // same way when it covers half the row or more.
   if (noGingivalBand.length) {

@@ -619,6 +619,37 @@ section("2d. the lip is not a gingival margin, when the caller supplies the mout
     JSON.stringify(tissueMeasured),
   );
 
+  // A band thinner than the gate can place a boundary to is not evidence either way. It must be cannot-run: certifying a
+  // margin from two or three pixels of anything is exactly the false pass this check exists to stop.
+  const thinTop = topY - 3;
+  const thinLine = [
+    { x: 0, y: thinTop },
+    { x: base.frame.width, y: thinTop },
+  ];
+  const thinAperture = {
+    polygon: [...thinLine, { x: base.frame.width, y: base.frame.height }, { x: 0, y: base.frame.height }],
+    upperLipInner: thinLine,
+  };
+  const withThin = clone(base.frame);
+  fillRect(withThin, { x0: 0, y0: thinTop, x1: base.frame.width - 1, y1: topY - 1 }, [200, 120, 120]);
+  const vThin = runCaptureGate({ frame: asFrame(withThin), crowns: base.crowns, aperture: thinAperture });
+  console.log(`     band of 3 px: ${statusOf(vThin, "boundariesVisible")} - ${(reasonsOf(vThin, "boundariesVisible")[0] ?? "").slice(0, 110)}`);
+  check(
+    "a band thinner than the gate's placement precision is cannot-run, not a pass",
+    statusOf(vThin, "boundariesVisible") === "cannot-run",
+    statusOf(vThin, "boundariesVisible"),
+  );
+  check(
+    "and the reason says how thin it is and why it cannot be judged",
+    reasonsOf(vThin, "boundariesVisible").some((r) => r.includes("thinner than the 5 px")),
+    reasonsOf(vThin, "boundariesVisible")[0] ?? "",
+  );
+  check(
+    "and the note records that no crown was passed on it",
+    notesOf(vThin, "boundariesVisible").some((n) => n.includes("neither passed nor refused")),
+    notesOf(vThin, "boundariesVisible").join(" | "),
+  );
+
   const withEnamel = clone(base.frame);
   fillRect(withEnamel, { x0: 0, y0: bandTop, x1: base.frame.width - 1, y1: topY - 1 }, [222, 216, 205]);
   const vEnamel = runCaptureGate({ frame: asFrame(withEnamel), crowns: base.crowns, aperture: bandAperture });
