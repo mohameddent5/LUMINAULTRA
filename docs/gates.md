@@ -226,3 +226,19 @@ The failure is a divergence between two implementations of the same selection, n
 Correction to the previous entry in this file: it said the suite fails at 0fd3bb2 (12-06 06:31). It passes there, because the suite does not exist yet at that commit. The first commit that contains it is 249e182, and it is red there.
 
 It sat at step 47 of 86 in the `npm test` chain, so a full pass stopped 24 steps before the first guard and ran nothing after it. It is quarantined as of a8810a8 so the chain can reach the guards behind it, and stays runnable by hand. The fixture is not refreshed: 19 and 800 stand as the recorded Python output, and refreshing them would bake the TypeScript answer in and delete the only record of the disagreement. See docs/open-items.md.
+
+## The chain aggregates: `npm test` runs every gate and reports all of them
+
+`npm test` is `node script/run-gates.mjs`, and the list it runs is `scripts.gates` in `package.json`, in order, one place. The runner executes every suite, records each exit code, keeps going past a failure, writes each suite's full output to `/tmp/gates/NN-<suite>.log`, and prints a summary naming every failed suite with the last lines of its own output. It exits non-zero if anything failed.
+
+Why it changed: the chain was a `&&` list, so it stopped at the first red suite. On 12-08 it stopped at step 47 of 86 (test:shapeselect) and the four suites wired that night never ran in a full pass, and the same thing had been happening behind test:synthetic, which has been red since a6fb0a2 (12-07 06:17). A chain that stops at the first failure hides every gate behind it.
+
+Two categories, both not green: FAIL (non-zero exit) and SILENT (exit 0 having printed nothing - a pass nobody can read is a skip).
+
+Red and visible in the list, not quarantined: `test:synthetic`, "detector found 12 contacts, expected 7", "detector found 11 crowns, expected 6". It is a detection regression, not a stale expectation, and its first question is what the synthetic fixture's ground truth is - the fixture is an oracle from a commit, like shapeselect's. Open item in docs/open-items.md.
+
+Left out of the list, with the reason here rather than in an exit code:
+
+- `test:visual` does exit 1 when images differ (measured: 4 images differ, "SIZE CHANGED img0..img3.png", exit 1). It is a guard that can fail. It is out because its reference set currently disagrees with the render, so wiring it adds a red that says nothing about tonight's work until someone decides whether the reference or the render is right.
+- `test:realframes` now prints "0 assertions - SKIPPED" and exits 1 when no frame directory is present, so it cannot pass by skipping. It stays out until LUMINA_REAL_FRAMES points at a directory of dumps, because in this environment it would be a red with no information in it.
+- `test:singleresult` was started once and did not finish inside two minutes, so there is no result for it and it is not in the list. A suite nobody has seen finish is not a guard.

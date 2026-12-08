@@ -112,7 +112,11 @@ if (fail.length) {
   process.exit(1);
 }
 if (!ran) {
-  console.log(`test-real-frames: skipped - no real frames in ${dir} (set LUMINA_REAL_FRAMES to a directory of dumps)`);
+  console.log(`test-real-frames: 0 assertions - SKIPPED, no real frames in ${dir} (set LUMINA_REAL_FRAMES to a directory of dumps)`);
+  // A skip is not a pass. With no frames this suite asserts nothing, so it must not look green to a chain: it says
+  // "0 assertions" and exits non-zero. It is left out of the gate list until a frame directory exists, and the reason
+  // is written in docs/gates.md rather than left to whoever reads the exit code.
+  process.exit(1);
 } else {
   console.log(`test-real-frames: ${ran} real frame(s) checked, ${skipped} not present`);
 }
