@@ -4,7 +4,7 @@
 import { IDENTITY_IOU_FLOOR, toothIdentity, type ContactExport } from "./contactExport";
 import type { Pt } from "./contacts";
 
-export type WithheldCode = "unverified" | "not_detected";
+export type WithheldCode = "unverified" | "not_detected" | "no_traced_height";
 export type ReferenceKind = "central_average" | "smile_width_fallback";
 export type Resolved<T> = { value: T } | { withheld: WithheldCode; reason: string };
 
@@ -233,7 +233,7 @@ export function resolveValues(input: {
           : ok
             // The tooth's identity IS verified here; what is missing is a traced crown height. Saying "unverified, overlaps by 1.00" would
             // be false, so the reason names the real cause.
-            ? { withheld: "unverified" as const, reason: `tooth ${t.fdi} has no traced crown height, so its width-over-height is not measured` }
+            ? { withheld: "no_traced_height" as const, reason: `tooth ${t.fdi} has no traced crown height, so its width-over-height is not measured` }
             : blank,
         tiltDeg: ok && t.tiltDeg !== undefined ? { value: t.tiltDeg } : blank,
       };
@@ -325,4 +325,16 @@ export function resolveFromDesign(input: {
     cantDeg: input.cantDeg,
     edgeHeightPct: input.edgeHeightPct,
   });
+}
+
+
+/**
+ * The one place a tooth's width-over-height becomes something a surface acts on. studio's saved "width / crown height" entry and the
+ * drawing label's colour and flag both come from here, so a test of this function is a test of those surfaces, and the two cannot
+ * drift apart. A ratio exists only where the resolver carries one (a traced ratio); a withheld ratio writes no entry and has no
+ * number to judge.
+ */
+export function whSurface(wh: Resolved<number>): { entry: number | null; colour: "amber" | "slate"; checkByEye: boolean } {
+  const v = "value" in wh && typeof wh.value === "number" && Number.isFinite(wh.value) ? wh.value : null;
+  return { entry: v, colour: v !== null && Math.abs(v - 0.75) > 0.12 ? "amber" : "slate", checkByEye: v !== null && (v < 0.5 || v > 1.15) };
 }

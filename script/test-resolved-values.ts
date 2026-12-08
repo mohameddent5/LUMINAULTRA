@@ -1,6 +1,6 @@
 // The one data path: every withholding rule in docs/value-dependencies.md, exercised through resolveValues rather than through a
 // renderer, so the dialog, the PDF and Share cannot each decide differently.
-import { compareReferences, REFERENCE_WORDING, resolveFromDesign, resolveValues } from "../client/src/lib/resolvedValues";
+import { compareReferences, REFERENCE_WORDING, resolveFromDesign, resolveValues, whSurface } from "../client/src/lib/resolvedValues";
 
 let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean, detail = "") => {
@@ -128,5 +128,8 @@ const cappedTraced = resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5, 
 ok("a capped tooth keeps a traced ratio, which comes from a real margin", (cappedTraced.teeth.find((t) => t.fdi === 11)!.wh as { value: number }).value === 0.81);
 const noRatio = resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5, wh: 1.28, heightFrom: "visible part only (lip covers the neck)" }], traced: [{ fdi: 11, wMm: 8.5, wh: null, axisDeg: 2 }], widthAnchor: "central_average" } }).teeth.find((t) => t.fdi === 11)!.wh as { reason?: string };
 ok("a verified tooth with no traced ratio says why, and does not claim its identity failed", !!noRatio.reason && /no traced crown height/.test(noRatio.reason) && !/overlaps/.test(noRatio.reason), JSON.stringify(noRatio));
+ok("the code for a verified tooth with no traced height is its own, not 'unverified'", (noRatio as unknown as { withheld?: string }).withheld === "no_traced_height", JSON.stringify(noRatio));
+ok("whSurface: a withheld ratio writes no entry and flags nothing", whSurface({ withheld: "no_traced_height", reason: "x" }).entry === null && !whSurface({ withheld: "no_traced_height", reason: "x" }).checkByEye);
+ok("whSurface: a real traced ratio is written, amber past the margin, flagged outside 0.5-1.15", whSurface({ value: 0.84 }).entry === 0.84 && whSurface({ value: 0.84 }).colour === "slate" && whSurface({ value: 0.9 }).colour === "amber" && whSurface({ value: 1.3 }).checkByEye);
 console.log(fail ? `${fail} checks failed` : `all resolved-value checks passed (${pass})`);
 process.exit(fail ? 1 : 0);

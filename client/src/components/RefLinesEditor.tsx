@@ -1,5 +1,5 @@
 import { autoDesign } from "@/lib/autoDesign";
-import { resolveFromDesign } from "@/lib/resolvedValues";
+import { resolveFromDesign, whSurface } from "@/lib/resolvedValues";
 import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
@@ -181,11 +181,11 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
         const by = yb + lw * 2.4;
         g.fillStyle = "rgba(15,23,42,0.78)";
         g.fillRect(bx, by, bw2, f2 + 6);
-        const whv = "value" in r.wh ? r.wh.value : null;
-        g.fillStyle = st ? "#e2e8f0" : whv !== null && Math.abs(whv - 0.75) > 0.12 ? "#fcd34d" : "#e2e8f0";
+        const whs = whSurface(r.wh);
+        g.fillStyle = st ? "#e2e8f0" : whs.colour === "amber" ? "#fcd34d" : "#e2e8f0";
         g.fillText(w1, bx + bw2 / 2, by + f2 + 1);
         // No ratio flag on a withheld tooth: there is no number to judge. The band and the flag are the table's own rule.
-        const odd = !st && whv !== null && (whv < 0.5 || whv > 1.15);
+        const odd = !st && whs.checkByEye;
         if (odd) { g.fillStyle = "#f87171"; g.fillText("check by eye", bx + bw2 / 2, by + f2 * 2 + 8); }
         chips.push({ fdi: c.fdi, x: Math.round(bx + bw2 / 2), text: w1 });
       }

@@ -9,7 +9,7 @@ import { studioContactExport, type ContactExport } from "@/lib/contactExport";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
-import { resolveFromDesign } from "@/lib/resolvedValues";
+import { resolveFromDesign, whSurface } from "@/lib/resolvedValues";
 import { countLine, gradeCapLine, gradeCapReason, noOutlinesLine, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
 import { RESOLUTION_RECORD_VERSION, resolutionFrom, resolutionLine, resolutionVerdict, type AnalysisResolution } from "@/lib/analysisResolution";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
@@ -1786,7 +1786,7 @@ export default function Studio() {
       for (const t of count.disagree ? [] : rv.teeth) {
         if (bad.has(t.fdi)) continue;
         const wp = val(t.widthPctMeasured);
-        const wh = val(t.wh);
+        const wh = whSurface(t.wh).entry;
         if (typeof wp === "number" && Number.isFinite(wp)) measured[`${t.fdi} width vs reference (percent)`] = wp;
         if (typeof wh === "number" && Number.isFinite(wh)) measured[`${t.fdi} width / crown height`] = wh;
       }
