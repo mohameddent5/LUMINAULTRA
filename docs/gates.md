@@ -191,3 +191,11 @@ sentence, `resolvedValues` and `toothRowStatus` build it from there, and the rep
 gave rather than a second sentence of its own. The test asserts on the returned strings: not "not found", the outline named,
 the fix carried, and the report and the row agreeing. Proven by injection: restoring `refusalText("not_found")` in
 `widthCell` turns 3 of its 8 assertions red.
+
+`test:ratiotooth` (8 December 2026) gates the boundary between a design entry and a crown. `autoDesign` pushes a tooth
+for every ladder slot it visits, box or no box; a slot with no box carries no `real` contour, and nothing may draw it.
+The test asserts on returned objects: `crownOf` returns null for a missing contour and for one too short to be a ring,
+adding such a tooth to the fixture's contour set does not raise the crown count, the export emits one path per crown and
+no path for the tooth, and a design built with boxes and no photograph is all ratio entries with nothing drawn. Proven by
+injection: relaxing `crownOf`'s `contour.length < 5` guard turns the short-contour assertion red, and relaxing
+`designSvg`'s `ring.length >= 3` filter turns the export assertion red, each one assertion and nothing else.
