@@ -333,7 +333,7 @@ whole surface reads:
 One defect found and fixed while driving it: the forced reason carried its own full stop and the grade line appends one, which
 printed a doubled stop, the same cosmetic class he called out before. The reason now has no trailing stop (commit ddd38a4).
 
-Artefact: `/downloads/count-gate-ddd38a4.png`. It is the sentence as rendered, cropped to the line, not the whole panel; the panel
+Artefact: `/downloads/count-gate-dec8250.png`. It is the sentence as rendered, cropped to the line, not the whole panel; the panel
 crop failed twice and the record says so rather than showing a picture that claims more than it shows.
 
 **The drive is synthetic and the record says so.** Nothing about a real frame is claimed: this proves the gate's surface prints a
