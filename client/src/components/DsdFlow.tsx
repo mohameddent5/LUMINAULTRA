@@ -116,7 +116,9 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     if (a.centrals && a.lines.marks?.upperLip && a.lines.cw) {
       // Gum show is expressed as a share of the central incisor's width, so it depends on 11 and 21 through the same denominator
       // a width does. The reference decides whether that ruler was verified.
-      const rvGum = (() => { try { const dd = autoDesign(input, src, calMm); return dd ? resolveFromDesign({ design: dd }) : null; } catch { return null; } })();
+      // The reference the gum-show row rests on is the flow's own resolution, not a second build: this used to call autoDesign and
+      // resolveFromDesign again inside the rows, which is one more object on the frame and one more chance to disagree.
+      const rvGum = rv;
       const refState = rvGum?.reference.state ?? "widths_refused";
       try {
         const tops = a.centrals.map((t) => gingivalTop(src, input.region.x0 + t.bx, t.bw, input.region.y0 + t.by, t.bh)).filter((v): v is number => v !== null);
@@ -177,8 +179,9 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       f.push({ id: "frames", label: `Frame-to-frame consensus over ${fs.n} camera frames${fs.dropped ? ` (${fs.dropped} outlier frame${fs.dropped > 1 ? "s" : ""} dropped)` : ""}`, value: `eye line ${r1(fs.eye.med)}° ± ${r1(fs.eye.sd)}°, mouth corners ${r1(fs.com.med)}° ± ${r1(fs.com.sd)}°, mid offset ${r1(fs.mid.med)}% ± ${r1(fs.mid.sd)}%, iris size ± ${r1((fs.iris.sd / Math.max(1e-6, fs.iris.med)) * 100)}%`, level: bad ? "check" : "ok", note: "Median over the frames of the smile capture with a robust spread (MAD). Frames more than 3.5 spreads from the median on any measure are dropped first (our own screening choice, tested on synthetic frames only, not on a real camera). A large spread means the head or expression moved, so single-frame angles are not reliable. Spread shows repeatability, not accuracy against the truth." });
       if (bad) for (const x of f) if (x.id === "eye-line" || x.id === "commissure") x.unreliable = `angles vary by more than ${EYE_SD_TOL_DEG}° between frames`;
     }
-    const d = autoDesign(input, src, calMm);
-    if (d) {
+    // The count itself comes from input.teeth; the design is only the gate that says a design exists, so it reads the same
+    // object as everything else here instead of building a third one to ask a yes/no question.
+    if (dd) {
       const w = input.teeth.filter((t) => t.incisalDown).sort((x, y) => x.cx - y.cx);
       f.push({ id: "teeth-found", label: "Upper teeth found", value: `${w.length}`, level: w.length >= 6 ? "ok" : "note", note: "Teeth the automatic outline found; design uses the 6 nearest the midline." });
     }
@@ -198,7 +201,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       const sug = suggestCaptureType({ hasFace: !!input.face, lipGapIris: lo5 && up0 && input.face?.irisPx ? Math.hypot(lo5.x - up0.x, lo5.y - up0.y) / input.face.irisPx : null, clearanceCrowns: clrC });
       const capT = capOverride ?? sug.type;
       f.push({ id: "capture-type", label: "Capture type", value: `${CAPTURE_TYPE_LABEL[capT]}${capOverride ? " (set by you)" : " (suggested)"}`, level: "ok", note: `Heuristic from the face mesh, not a trained classifier: ${sug.basis}. Lip-to-edge clearance ${clrC === null ? "not measurable on this frame (the mesh missed the lower lip or the centrals), so a retractor cannot be ruled out by it" : `${clrC.toFixed(2)} central crown heights`}. A retractor is also suggested when the lower lip sits more than half a central crown height below the incisal edges; when the mesh misses the lip that check cannot run, so pick Retracted yourself in that case. Either way the withholding of smile arc, gum display and lower third follows the type, and this heuristic has no accuracy figure.` });
-      const states = metricStates(f, d, capT, inventoryOf(input));
+      const states = metricStates(f, dd, capT, inventoryOf(input));
       const cov = metricCoverage(states);
       f.push({
         id: "metric-coverage",
