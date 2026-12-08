@@ -88,11 +88,17 @@ never sit outside their crown.
 
 ## Lean: estimated, then checked, and marked when it is not repeatable
 
-The form is stood on the crown's own long axis, so the tilt has to be a real estimate. It comes from the second-moment
-principal axes of the filled contour: area moments, so a ragged edge counts by the area it encloses rather than by where
-its vertices land, and the long axis is the axis perpendicular to the major one, because an anterior crown is wider than
-it is tall and its major axis lies across the tooth. The previous code took the major axis itself as the long axis, which
-measured a horizontal line and called it vertical, and returned the clamp on every crown.
+The form is stood on the crown's own long axis, so the tilt has to be a real estimate. It comes from the two side walls:
+for each height, the midpoint between the left and right wall, and the slope of those midpoints against height is the lean.
+The walls are the best-detected part of a contour and the top boundary is the lip, which is the worst, so the fit uses only
+the lower share of the visible crown and the lip never enters it.
+
+The second-moment principal axis of the filled contour is kept as a cross-check, not as the number. It takes the whole shape
+in, lip included, and a mask that runs from the incisal edge up to the lip is close to square, which is exactly the case
+where a principal axis is ill-conditioned. On the clinical capture the two disagree by eight to nine degrees on both
+centrals with a spread of one to four, so the wall estimate wins, and the moments value is reported as the cross-check it
+is. The previous code took the major axis itself as the long axis, which measured a horizontal line and called it vertical,
+and returned the clamp on every crown.
 
 There is no clamp. A bound that caps a number we can repeat to under two degrees is worse than the runaway it was
 guarding against, because it draws a tooth upright when we know which way it leans. What decides is the estimate's own
@@ -131,6 +137,15 @@ One rule, no legend needed, and it survives being shrunk to fifty pixels:
 
 Where no enamel point was supplied the incisal edge is still solid and everything above it is broken, because nothing else
 about that crown is verified.
+
+## Where the crown is widest
+
+The widest point of a visible crown is a turning point in its width profile, well below the lip, so it needs neither the
+gingival margin nor a scale: it is measurable. It is measured from the traced contour in the crown's own frame, together
+with its repeatability under the same redrawn contours, and used in the form whenever it repeats and is not cut off by the
+lip. Where it does not repeat, the anatomy table's value is used and the caption says so, so a reader knows which of the
+two won. On the clinical capture it does not repeat on any crown: the width profiles of these traces are nearly flat over
+a wide band, so the turning point moves a fifth of the crown height between redraws, and the table keeps the shape.
 
 ## Where the enamel ends
 

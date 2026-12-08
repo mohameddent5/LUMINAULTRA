@@ -185,6 +185,211 @@ export function tiltSpreadDeg(pts: readonly P2[], draws = 12, jitterPx = 1.5, of
   return hi - lo;
 }
 
+/** The midpoint between the two walls at each height, from the incisal end up over `bandShare` of the visible crown. */
+function wallMidpoints(pts: readonly P2[], bandShare: number): { y: number; x: number }[] {
+  const ys = pts.map((p) => p.y);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const visible = y1 - y0;
+  if (!(visible > 4)) return [];
+  const rows: { y: number; x: number }[] = [];
+  const n = pts.length;
+  for (let y = y1 - 2; y >= y0 + 2 + visible * (1 - bandShare); y -= 2) {
+    const cross: number[] = [];
+    for (let j = 0; j < n; j++) {
+      const a = pts[j], b = pts[(j + 1) % n];
+      if (a.y <= y !== b.y <= y) {
+        const t = (y - a.y) / (b.y - a.y);
+        cross.push(a.x + t * (b.x - a.x));
+      }
+    }
+    if (cross.length >= 2) rows.push({ y, x: (Math.min(...cross) + Math.max(...cross)) / 2 });
+  }
+  return rows;
+}
+
+/**
+ * The crown's lean taken from its two side walls: for each height, the midpoint between the left and right wall, and the
+ * slope of those midpoints against height is the lean.
+ *
+ * The walls are the best-detected part of a contour and the top boundary is the lip, which is the worst. A principal axis
+ * takes the whole shape in, lip included, and on a crown that is nearly square - a mask that runs from the incisal edge up
+ * to the lip - that axis is ill-conditioned. So the lean is measured from the walls, over the lower share of the visible
+ * crown only, and the moments estimate is kept as a cross-check rather than as the number.
+ */
+export function wallTiltDeg(pts: readonly P2[], bandShare = 0.75): number | null {
+  if (!pts || pts.length < 8) return null;
+  const rows = wallMidpoints(pts, bandShare);
+  if (rows.length < 6) return null;
+  const my = rows.reduce((a, r) => a + r.y, 0) / rows.length;
+  const mx = rows.reduce((a, r) => a + r.x, 0) / rows.length;
+  let num = 0, den = 0;
+  for (const r of rows) {
+    num += (r.y - my) * (r.x - mx);
+    den += (r.y - my) * (r.y - my);
+  }
+  if (!(den > 0)) return null;
+  return Math.atan(num / den) / DEG;
+}
+
+/** How far the wall-based lean moves when the contour is redrawn, in degrees: the same noise model as the tilt spread. */
+export function wallTiltSpreadDeg(
+  pts: readonly P2[],
+  draws = 10,
+  jitterPx = 1.5,
+  offsetPx = 2,
+  bandShare = 0.75,
+): number | null {
+  const base = wallTiltDeg(pts, bandShare);
+  if (base === null) return null;
+  let cx = 0, cy = 0;
+  for (const p of pts) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= pts.length;
+  cy /= pts.length;
+  let seed = 0x7a1c3d;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  const gauss = () => {
+    const u = Math.max(1e-9, rnd());
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rnd());
+  };
+  let lo = base, hi = base;
+  for (let d = 0; d < draws; d++) {
+    const offset = (rnd() * 2 - 1) * offsetPx;
+    const jitter = jitterPx * (0.5 + rnd());
+    const moved = pts.map((p) => {
+      const dx = p.x - cx, dy = p.y - cy;
+      const len = Math.max(1e-6, Math.hypot(dx, dy));
+      const k = (len + offset) / len;
+      return { x: cx + dx * k + gauss() * jitter, y: cy + dy * k + gauss() * jitter };
+    });
+    const t = wallTiltDeg(moved, bandShare);
+    if (t === null) continue;
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  }
+  return hi - lo;
+}
+
+/** What the traced contour itself says about the crown's silhouette, in the crown's own frame. */
+export interface TraceShape {
+  /** height of the widest point above the incisal end, as a share of the crown height the form will be drawn at */
+  widestAt: number;
+  /** how far that share moved when the contour was redrawn, same units */
+  widestSpread: number;
+  /** height above the incisal end where the wall first reaches nine tenths of its full width, share of crown height */
+  shoulder: number;
+  /** how far the shoulder moved when the contour was redrawn */
+  shoulderSpread: number;
+  /** true when the widest point sits so near the top of the visible crown that the lip may have cut it off */
+  cutByTop: boolean;
+}
+
+/** The width profile of a contour in its own frame: where it is widest and where the wall reaches full width. */
+function profileOf(pts: readonly P2[], tiltDeg: number, crownHeight: number): { widestAt: number; shoulder: number; cutByTop: boolean } | null {
+  if (!pts || pts.length < 8 || !(crownHeight > 1)) return null;
+  let cx = 0, cy = 0;
+  for (const p of pts) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= pts.length;
+  cy /= pts.length;
+  const a = -tiltDeg * DEG, ca = Math.cos(a), sa = Math.sin(a);
+  const rot = pts.map((p) => ({ x: (p.x - cx) * ca - (p.y - cy) * sa, y: (p.x - cx) * sa + (p.y - cy) * ca }));
+  let y0 = Infinity, y1 = -Infinity;
+  for (const p of rot) {
+    if (p.y < y0) y0 = p.y;
+    if (p.y > y1) y1 = p.y;
+  }
+  const visible = y1 - y0;
+  if (!(visible > 4)) return null;
+  const bands: { d: number; w: number }[] = [];
+  const steps = 60;
+  for (let i = 0; i <= steps; i++) {
+    const d = (visible * i) / steps;
+    const y = y1 - d;
+    const cross: number[] = [];
+    for (let j = 0, k = rot.length - 1; j < rot.length; k = j++) {
+      const p = rot[j], q = rot[k];
+      if (p.y <= y !== q.y <= y) {
+        const t = (y - p.y) / (q.y - p.y);
+        cross.push(p.x + t * (q.x - p.x));
+      }
+    }
+    if (cross.length >= 2) bands.push({ d, w: Math.max(...cross) - Math.min(...cross) });
+  }
+  if (bands.length < 8) return null;
+  let widest = bands[0];
+  for (const b of bands) if (b.w > widest.w) widest = b;
+  if (!(widest.w > 1)) return null;
+  let shoulder = widest.d;
+  for (const b of bands) {
+    if (b.w >= widest.w * 0.9) {
+      shoulder = b.d;
+      break;
+    }
+  }
+  return { widestAt: widest.d / crownHeight, shoulder: shoulder / crownHeight, cutByTop: widest.d > visible * 0.85 };
+}
+
+/**
+ * Where the traced crown is actually widest, and where its wall reaches full width, with the repeatability of both.
+ *
+ * The widest point of a visible crown is a turning point in its width profile. It sits well below the lip on an anterior,
+ * so it needs neither the gingival margin nor a scale, and it is measurable: anything about the silhouette that the frame
+ * can show should come from the measurement, and the anatomy table should only supply what the frame cannot.
+ */
+export function traceShape(
+  pts: readonly P2[],
+  tiltDeg: number,
+  crownHeight: number,
+  draws = 10,
+  jitterPx = 1.5,
+  offsetPx = 2,
+): TraceShape | null {
+  const base = profileOf(pts, tiltDeg, crownHeight);
+  if (!base) return null;
+  let cx = 0, cy = 0;
+  for (const p of pts) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= pts.length;
+  cy /= pts.length;
+  let seed = 0x51f3a7;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  const gauss = () => {
+    const u = Math.max(1e-9, rnd());
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rnd());
+  };
+  let wLo = base.widestAt, wHi = base.widestAt, sLo = base.shoulder, sHi = base.shoulder;
+  for (let d = 0; d < draws; d++) {
+    const offset = (rnd() * 2 - 1) * offsetPx;
+    const jitter = jitterPx * (0.5 + rnd());
+    const moved = pts.map((p) => {
+      const dx = p.x - cx, dy = p.y - cy;
+      const len = Math.max(1e-6, Math.hypot(dx, dy));
+      const k = (len + offset) / len;
+      return { x: cx + dx * k + gauss() * jitter, y: cy + dy * k + gauss() * jitter };
+    });
+    const r = profileOf(moved, tiltDeg, crownHeight);
+    if (!r) continue;
+    if (r.widestAt < wLo) wLo = r.widestAt;
+    if (r.widestAt > wHi) wHi = r.widestAt;
+    if (r.shoulder < sLo) sLo = r.shoulder;
+    if (r.shoulder > sHi) sHi = r.shoulder;
+  }
+  return { ...base, widestSpread: wHi - wLo, shoulderSpread: sHi - sLo };
+}
+
 /** Inside a closed polygon, by ray casting. */
 function insidePoly(poly: readonly P2[], x: number, y: number): boolean {
   let inside = false;

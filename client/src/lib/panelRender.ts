@@ -20,7 +20,7 @@
  */
 
 import type { CrownKind } from "./crownShape";
-import { refineTilt, tiltSpreadDeg, crownPoly, fitCrown } from "./crownShape";
+import { refineTilt, tiltSpreadDeg, wallTiltDeg, wallTiltSpreadDeg, traceShape, crownPoly, fitCrown } from "./crownShape";
 
 export type Pt = { x: number; y: number };
 
@@ -338,12 +338,22 @@ type Crown = {
    */
   /** the lean estimate did not survive being traced again: drawn at the estimate, marked, never reported as a number */
   leanUnresolved: boolean;
-  /** the tilt estimate in the frame's own coordinates, before any midline correction */
+  /** the tilt estimate in the frame's own coordinates, before any midline correction; measured from the walls */
   tiltEstimateDeg: number;
+  /** the principal-axis estimate, kept as a cross-check on the wall estimate rather than as the number */
+  tiltMomentDeg: number;
   /** the same estimate measured from the dental midline, which is what decides whether it is believable */
   tiltFromMidlineDeg: number;
   /** a long axis so far from the midline that the mask, not the tooth, is what leans: no form is drawn */
   maskUnusable: boolean;
+  /** where the widest point was taken from: the traced contour, or the anatomy table */
+  shapeFromTrace: boolean;
+  /** the widest point actually drawn, share of the crown height above the incisal edge */
+  widestAtUsed: number;
+  /** what the anatomy table would have used, for the disagreement */
+  widestAtTable: number;
+  /** how far the measured widest point moved when the contour was redrawn; null when it could not be measured */
+  widestSpread: number | null;
   /** highest point of visible enamel on this tooth, source px; null when the caller did not supply one */
   enamelTop: number | null;
   /** true when that point is the trace's box top standing in for the detection's value */
@@ -430,8 +440,13 @@ export function crownOf(
   let leanUnresolved = false;
   let tiltSpread: number | null = null;
   let tiltEstimate = 0;
+  let tiltMoment = 0;
   let tiltFromMidline = 0;
   let maskUnusable = false;
+  let shapeFromTrace = false;
+  let widestAtUsed = 0;
+  let widestAtTable = 0;
+  let widestSpread: number | null = null;
   if (fit) {
     // the form is placed inside the measured crown exactly: width from the contacts, height from the gingival margin to
     // the incisal edge. Its proportions are not "corrected" here, because a corrected height is a proposal growing into
@@ -457,7 +472,12 @@ export function crownOf(
     // is a number that was not measured, not the drawing.
     {
       const base = unresolvedHeight ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : { ...fit };
-      tiltEstimate = base.tiltDeg;
+      // the lean comes from the two side walls, which are the best-detected part of a contour, rather than from a principal
+      // axis that takes the lip in with everything else. The moments estimate is kept as a cross-check.
+      const wallLean = wallTiltDeg(contour);
+      tiltMoment = fit.tiltPrincipalDeg;
+      tiltEstimate = wallLean === null ? tiltMoment : wallLean;
+      base.tiltDeg = tiltEstimate;
       // measured from the dental midline, not from the image edge: a rolled head rotates every crown by the same amount,
       // and that shared rotation is not lean
       tiltFromMidline = tiltEstimate - rollDeg;
@@ -465,13 +485,25 @@ export function crownOf(
       // and that belongs to the trace tier instead of being drawn as a lean
       maskUnusable = Math.abs(tiltFromMidline) > 20;
       if (!maskUnusable) {
+        // where the trace itself puts the widest point, with its own repeatability. Anything about the silhouette the frame
+        // can show comes from the measurement; the table only supplies what the frame cannot. The widest point of a visible
+        // crown is a turning point in its width profile, well below the lip, so it needs neither the margin nor a scale.
+        const shape = traceShape(contour, tiltEstimate, formH);
+        widestAtTable = anat.widestAt;
+        const prof = { ...anat, mesial };
+        if (shape && !shape.cutByTop && shape.widestSpread < 0.05) {
+          prof.widestAt = shape.widestAt;
+          shapeFromTrace = true;
+        }
+        widestSpread = shape ? shape.widestSpread : null;
+        widestAtUsed = prof.widestAt;
         // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window
-        const refined = refineTilt(base, kind as CrownKind, { ...anat, mesial }, measured);
+        const refined = refineTilt(base, kind as CrownKind, prof, measured);
         // the estimate has to survive being traced again: a tilt that moves more than three degrees under a pixel or two of
         // tracing noise is not a measurement, whatever it does to the drawing
-        tiltSpread = tiltSpreadDeg(contour);
+        tiltSpread = wallLean === null ? tiltSpreadDeg(contour) : wallTiltSpreadDeg(contour);
         const formFit = { ...base, tiltDeg: refined.tiltDeg };
-        const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
+        const poly = crownPoly(formFit, kind as CrownKind, 16, prof);
         if (poly.length > 8) {
           ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
           proposed = true;
@@ -575,8 +607,13 @@ export function crownOf(
     tooTruncated,
     leanUnresolved,
     tiltEstimateDeg: tiltEstimate,
+    tiltMomentDeg: tiltMoment,
     tiltFromMidlineDeg: tiltFromMidline,
     maskUnusable,
+    shapeFromTrace,
+    widestAtUsed,
+    widestAtTable,
+    widestSpread,
     enamelTop: enamelTopFromTrace ? Math.min(...measured.map((q) => q.y)) : enamelTopY,
     enamelTopProvisional: enamelTopFromTrace,
     tiltSpread,
@@ -1142,8 +1179,20 @@ export function renderPanel(
         ? "; lean not repeatable on the marked crowns"
         : "";
     const reference = proposed.length ? "; tilt measured from the dental midline, not the image edge" : "";
+    // say which won where the widest point is concerned: the trace where it is stable, the table where it is not
+    const shapeTrace = proposed.some((c) => c.shapeFromTrace && Math.abs(c.widestAtUsed - c.widestAtTable) > 0.1);
+    const shapeTable = proposed.some((c) => !c.shapeFromTrace && c.widestSpread !== null && c.widestSpread >= 0.05);
+    const shapeNote = shapeTrace
+      ? "; the widest point comes from the trace, not the table"
+      : shapeTable
+        ? "; the widest point did not repeat, so the table's shape is used"
+        : "";
     const line =
-      base + (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") + reference + lean;
+      base +
+      (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") +
+      reference +
+      shapeNote +
+      lean;
     // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
     const left = Math.round(style.width * 0.012);
     const avail = style.width - left * 2;
@@ -1153,7 +1202,17 @@ export function renderPanel(
       size -= 1;
       ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
     }
-    ctx.fillText(line, left, style.height - Math.round(style.height * 0.015));
+    // one line if it fits, otherwise two: a caption that runs off the panel edge is not a caption
+    const rows = [line];
+    if (ctx.measureText(line).width > avail) {
+      const cut = line.lastIndexOf("; ");
+      if (cut > 0) rows.splice(0, 1, line.slice(0, cut + 1), line.slice(cut + 2));
+    }
+    const gap = Math.round(size * 1.35);
+    rows.forEach((row, i) => {
+      const y = style.height - Math.round(style.height * 0.015) - (rows.length - 1 - i) * gap;
+      ctx.fillText(row, left, y);
+    });
     ctx.restore();
   }
 }
