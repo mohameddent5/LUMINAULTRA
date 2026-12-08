@@ -33,6 +33,14 @@ So the panel's green band is not either of the repository's sourced bands. It is
 band's floor and 0.03 above the ideal band's ceiling, which is what a rounded compromise between the two
 would look like if someone had picked one by eye.
 
+## This is the spiky reading he asked to have fixed
+
+The original request on this repository was to fix the spiky readings. This is one. A check that flags every
+normal tooth is not a strict check, it is a broken one: the flag carries no information, so a dentist
+learns in a minute to ignore it, and the one time it matters he is ignoring it too. Worse, the row states a
+number and a colour together, and a colour beside a number reads as a verdict whether or not one was
+intended.
+
 ## The consequence, stated plainly
 
 The natural band starts at 0.86 and the green band ends at 0.85. **Every natural central is therefore

@@ -54,16 +54,23 @@ interface Spec {
   /** the renderer's traced incisal row, null when it drew nothing */
   edge: number | null;
   edgeNote: string;
+  /**
+   * Why this tooth's width is refused, from script/test-tooth-width.ts, or null when both of its
+   * boundaries are contacts. A ratio for a tooth whose width the product will not measure is exactly the
+   * kind of number that survives in a table after its basis has gone, so the ratio is withheld and the
+   * reason printed in its place.
+   */
+  widthRefusal: string | null;
 }
 /** widths: crown-dimensions-9537d200.txt, width med/max columns. edge: the renderer's traced row. */
 const SPEC: Spec[] = [
-  { fdi: "11", cls: "central", widthMed: 224, widthMax: 234, edge: 417, edgeNote: "traced edge 420" },
-  { fdi: "21", cls: "central", widthMed: 222, widthMax: 248, edge: 405, edgeNote: "traced edge 407" },
-  { fdi: "12", cls: "lateral", widthMed: 128, widthMax: 144, edge: 385, edgeNote: "traced edge not recorded" },
-  { fdi: "22", cls: "lateral", widthMed: 109, widthMax: 122, edge: null, edgeNote: "no edge anywhere across its 97 columns" },
-  { fdi: "13", cls: "canine", widthMed: 127, widthMax: 134, edge: 384, edgeNote: "traced edge 385" },
-  { fdi: "23", cls: "canine", widthMed: 165, widthMax: 175, edge: 357, edgeNote: "traced edge 351 flanks / 363 cusp tip" },
-  { fdi: "14", cls: "premolar", widthMed: 74, widthMax: 85, edge: 347, edgeNote: "traced edge 346" },
+  { fdi: "11", cls: "central", widthMed: 224, widthMax: 234, edge: 417, edgeNote: "traced edge 420", widthRefusal: null },
+  { fdi: "21", cls: "central", widthMed: 222, widthMax: 248, edge: 405, edgeNote: "traced edge 407", widthRefusal: "distal embrasure" },
+  { fdi: "12", cls: "lateral", widthMed: 128, widthMax: 144, edge: 385, edgeNote: "traced edge not recorded", widthRefusal: null },
+  { fdi: "22", cls: "lateral", widthMed: 109, widthMax: 122, edge: null, edgeNote: "no edge anywhere across its 97 columns", widthRefusal: "no contact with either neighbour" },
+  { fdi: "13", cls: "canine", widthMed: 127, widthMax: 134, edge: 384, edgeNote: "traced edge 385", widthRefusal: null },
+  { fdi: "23", cls: "canine", widthMed: 165, widthMax: 175, edge: 357, edgeNote: "traced edge 351 flanks / 363 cusp tip", widthRefusal: "mesial embrasure" },
+  { fdi: "14", cls: "premolar", widthMed: 74, widthMax: 85, edge: 347, edgeNote: "traced edge 346", widthRefusal: "distal embrasure" },
 ];
 
 /** detectionPriors.ts:250, printed here so the reference is on the page. */
@@ -88,6 +95,7 @@ interface Line {
   accepted: number;
   cols: number;
   edge: number | null;
+  widthRefusal: string | null;
   widthMed: number;
   widthMax: number;
   boxW: number;
@@ -110,6 +118,7 @@ for (const s of SPEC) {
     accepted: accepted.length,
     cols: Object.keys(t.curve).length,
     edge: s.edge,
+    widthRefusal: s.widthRefusal,
     widthMed: s.widthMed,
     widthMax: s.widthMax,
     boxW: Math.round(t.X1 - t.X0),
@@ -146,6 +155,12 @@ for (const l of lines) {
       console.log(`${pad(l.fdi, 3)}  ${pad(kind, 6)} ${pad("-", 4)} ${pad(l.widthMed, 6)} ${pad("no height", 8)} ${pad("-", 6)} ${pad("-", 8)} ${pad(l.widthMax, 7)} ${pad("no height", 8)}`);
       continue;
     }
+    if (l.widthRefusal) {
+      console.log(
+        `${pad(l.fdi, 3)}  ${pad(kind, 6)} ${pad(h, 4)} ${pad(l.widthMed, 6)} ${pad("no ratio", 8)} ${pad("-", 6)} ${pad("-", 8)} ${pad(l.widthMax, 7)} ${pad("no ratio", 8)}  width refused: ${l.widthRefusal}`
+      );
+      continue;
+    }
     const rm = l.widthMed / h;
     const rx = l.widthMax / h;
     kindRows.push({ fdi: l.fdi, kind, h, wm: rm, wx: rx });
@@ -156,11 +171,12 @@ for (const l of lines) {
 }
 
 console.log("\nDOES THE FULL CORRECTION MOVE THE RATIO TOWARD THE REFERENCE? distance to the ideal band, median width");
+console.log("only teeth whose width the product measures appear: 11, 12 and 13. The other four have a refused");
 console.log("fdi  W/H app  W/H full   d app  d full  moved  (distance 0 means inside the band)");
 let closer = 0;
 let farther = 0;
 for (const l of lines) {
-  if (l.edge === null || Number.isNaN(l.margin)) continue;
+  if (l.edge === null || Number.isNaN(l.margin) || l.widthRefusal) continue;
   const a = l.widthMed / (l.bot - l.top);
   const f = l.widthMed / (l.edge - l.margin);
   const da = bandDist(a, IDEAL_CENTRAL);
@@ -182,6 +198,15 @@ const pairs: [string, string, string][] = [
 for (const [lat, cen, label] of pairs) {
   const L = lines.find((x) => x.fdi === lat)!;
   const C = lines.find((x) => x.fdi === cen)!;
+  if (L.widthRefusal || C.widthRefusal) {
+    // no ratio where the product refuses the width: 22 has no contact with either neighbour and 21's
+    // distal boundary is an embrasure, so this pair has no width to compare and no ratio is printed
+    const why = [L.widthRefusal ? `${lat} ${L.widthRefusal}` : null, C.widthRefusal ? `${cen} ${C.widthRefusal}` : null]
+      .filter(Boolean)
+      .join("; ");
+    console.log(`  ${lat}/${cen}  no ratio: width refused (${why})   (${label})`);
+    continue;
+  }
   const rm = L.widthMed / C.widthMed;
   const rx = L.widthMax / C.widthMax;
   const rb = L.boxW / C.boxW;
