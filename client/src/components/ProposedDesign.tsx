@@ -509,7 +509,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
             });
             band = { width: lay.width, rows: lay.rows, size: lay.captionSize, lineHeight: lay.lineHeight, pad: lay.pad, tag: lay.tag ?? "provisional", tagSize: lay.tagSize, fill: surf ?? "#ffffff", ink: "#1f2937", tagFill: "#b45309", height: lay.bandHeight, wrap: (text, maxPx) => { cv.font = `${lay.captionSize}px sans-serif`; const out: string[] = []; let cur = ""; for (const w of text.split(/\s+/)) { const nx = cur ? `${cur} ${w}` : w; if (cur && cv.measureText(nx).width > maxPx) { out.push(cur); cur = w; } else cur = nx; } if (cur) out.push(cur); return out; } };
           } catch { band = undefined; }
-          const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.scaleTag === "calibrated" ? d.mmPerPx : null, d.scaleTag, refusedFdi, band)], { type: "image/svg+xml" })); l.click();
+          const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.mmPerPx, d.scaleTag, refusedFdi, band)], { type: "image/svg+xml" })); l.click();
         }}>Save outline (SVG)</button>
       </div>
     </section>

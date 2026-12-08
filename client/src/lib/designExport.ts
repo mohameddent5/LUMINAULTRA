@@ -77,14 +77,21 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   const sz = (v: number) => (calib ? v.toFixed(1) : `${Math.round(v / d.mmPerPx)}`);
   const unit = calib ? "mm (caliper calibrated)" : "px (no millimetre scale: not caliper calibrated)";
   const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}${t.heightFrom.startsWith("visible") ? ", height is the visible part only (the lip covers the neck), not a full crown height" : ""}, ${t.extra ? "drawn from this frame's own traced outline, not from the ideal ratios" : t.heightFrom.startsWith("visible") ? "ideal width" : "ideal proposal"}</title></path>`).join("");
-  let bar = "";
-  if (mmPerPx && mmPerPx > 0) { const L = 10 / mmPerPx; bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + L).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
-  else { bar = `<line x1="${pad}" y1="${H - 8}" x2="${pad + 100}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
+  // The bar and its sentence are computed together, so the words cannot describe a length the drawing does not have. A 10 mm bar
+  // is drawn whenever a millimetre scale exists, assumed or calibrated, because a bar in px is something a dentist cannot judge
+  // anything against; the sentence names the scale so the assumption travels with the number.
+  const barMm: number | null = mmPerPx && mmPerPx > 0 ? 10 : null;
+  const barLen = barMm !== null ? barMm / (mmPerPx as number) : 100;
+  const bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + barLen).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`;
+  const barWords =
+    barMm !== null
+      ? `Bar: ${barMm} mm (${calib ? scaleTag || "estimated" : "assumed"} scale).`
+      : "Bar: 100 px, no millimetre scale (not caliper calibrated).";
   // Every label this drawing carries is a row in the band, at the band's own type size: the drawing area holds geometry only.
   const extra = band ? [
     "Estimated outline from ratios, not a simulated result. Dentist must verify.",
         "The long sloping line is the incisal plane and the near-vertical line is the midline.",
-    calib ? `Bar: 10 mm (${scaleTag || "estimated"} scale).` : "Bar: 100 px, no millimetre scale (not caliper calibrated).",
+    barWords,
     ...(hidden.size ? [`Not drawn, outline not verified: ${Array.from(hidden).sort((a, c) => a - c).join(", ")}.`] : []),
   ] : [];
   const wrapW = W - 2 * (band ? band.pad : 0);
