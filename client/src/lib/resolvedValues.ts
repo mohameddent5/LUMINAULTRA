@@ -2,6 +2,7 @@
 // withholding rule for itself. The rules are the table in docs/value-dependencies.md: a value is withheld when any input it
 // depends on is unverified, and the two kinds of blank are different codes.
 import { IDENTITY_IOU_FLOOR, toothIdentity, type ContactExport } from "./contactExport";
+import { noOutlineReason } from "./noOutlineReason";
 import type { Pt } from "./contacts";
 
 export type WithheldCode = "unverified" | "not_detected" | "no_traced_height";
@@ -152,7 +153,7 @@ export type CentralDisagreement = { pctDiff: number | null; levelPct: number | n
 
 const unverifiedReason = (fdi: number, iou: number) =>
   `tooth ${fdi} unverified: its traced outline overlaps the crown it is named for by ${iou.toFixed(2)}, under the ${IDENTITY_IOU_FLOOR} floor, so its outline does not match the proposal`;
-const missingReason = (fdi: number) => `tooth ${fdi} not detected: there is no traced outline for it`;
+const missingReason = (fdi: number) => noOutlineReason(fdi);
 
 export function resolveValues(input: {
   teeth: ToothInput[];

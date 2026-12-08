@@ -218,7 +218,9 @@ export const widthTitle = (r: ResolvedValues) => (r.reference.state === "smile_w
 export const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }) => {
   const rt = r.teeth.find((x) => x.fdi === t.fdi);
   if (!rt) return refusalText("not_read", "en");
-  if ("withheld" in rt.identity) return refusalText(rt.identity.withheld === "not_detected" ? "not_found" : "not_verified", "en");
+  // A withheld width prints the reason the resolved values gave for it, so the page and the resolver cannot describe the same
+  // tooth differently. "not found" was false for a tooth that was found, has a box and a traced row, and no traced outline.
+  if ("withheld" in rt.identity) return rt.identity.withheld === "not_detected" ? rt.identity.reason : refusalText("not_verified", "en");
   const v = rt.widthPctMeasured;
   if ("value" in v) return `${Math.round(v.value)} %`;
   // The identity check above passed, so a width missing from here is missing for a denominator reason, never for the outline.

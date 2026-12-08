@@ -20,6 +20,7 @@
     "test:contactgate": "tsx script/test-contact-gate.ts",
     "test:report": "tsx script/test-dentist-report.ts",
     "test:refusalnote": "tsx script/test-refusal-note.ts",
+    "test:nooutline": "tsx script/test-no-outline-reason.ts",
     "test:capturemargin": "tsx script/test-capture-margin.ts",
     "test:withheld": "tsx script/test-report-withheld.ts",
     "test:maskbox": "tsx script/test-mask-box.ts",

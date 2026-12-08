@@ -16,6 +16,7 @@
  * and 4 and image-left for quadrants 2 and 3.
  */
 import { contactRowsBetween, type Pt } from "./contacts";
+import { noOutlineReasonBare } from "./noOutlineReason";
 
 export type SideCause = "open_embrasure" | "untraced" | null;
 
@@ -129,7 +130,7 @@ export function widthFromOutline(
   const span = widestSpanOf(own);
   const faults = [mesial.reason, distal.reason].filter((r): r is string => r != null);
   if (!span) {
-    return { widthPx: null, rows: 0, rowRange: null, mesial, distal, reason: "the outline has no row with two edges, so it has no width to measure" };
+    return { widthPx: null, rows: 0, rowRange: null, mesial, distal, reason: noOutlineReasonBare() };
   }
   if (faults.length) {
     return { widthPx: null, rows: span.rows, rowRange: span.rowRange, mesial, distal, reason: `no width: ${faults.join("; ")}` };

@@ -182,3 +182,12 @@ the box-fate line and both row-provenance lines copied from the live dump of the
 them passes; a real refusal line must. It replaced a keyword regex over the same log, which would have admitted any later
 line that happened to contain one of its words. Proven by injection: adding "box fate" to the allowlist turns 3 of its 9
 assertions red.
+
+`test:nooutline` (8 December 2026) gates the sentence a tooth gets when it has a box and no traced outline. The state is
+reachable - `realPoly` comes from `maskContour`, which returns null when the mask is small or traces too few points, while
+the traced row is pushed from the box regardless - and three surfaces used to describe it three ways, one of them falsely:
+the report's width cell said "not found" for a tooth that was found. `client/src/lib/noOutlineReason.ts` holds the one
+sentence, `resolvedValues` and `toothRowStatus` build it from there, and the report prints the reason the resolved object
+gave rather than a second sentence of its own. The test asserts on the returned strings: not "not found", the outline named,
+the fix carried, and the report and the row agreeing. Proven by injection: restoring `refusalText("not_found")` in
+`widthCell` turns 3 of its 8 assertions red.
