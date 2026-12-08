@@ -663,6 +663,135 @@ export function measureCrowns(input: GateInput): CrownMeasure[] {
   return out;
 }
 
+/* --------------------------------------------------- boundary support probe */
+
+/**
+ * The boundary support measure, as a probe beside the step. It is not one of the eight clause 2 checks: nothing here
+ * reaches the verdict, and minLitBoundaryStep is unchanged and still what the gate uses.
+ *
+ * It asks a different question from the step. The step asks how much luminance changes across a row; this asks whether
+ * that change belongs to the boundary, by measuring the same signed drop at the contour and again off it, so interior
+ * enamel shading, or a gum that fades into the lip, cannot pass for an edge. At each column of an edge: the mean luma 2
+ * to 6 px inward minus the mean luma 2 to 6 px outward, which is the signed interior-minus-exterior drop. The null is the
+ * same measurement 8 px further inward and 8 px further outward: on a real edge the drop at the contour is much larger
+ * than either, and on smooth shading all three are equal. Support is the contour drop minus the larger of the two nulls,
+ * in levels, and it is signed: a negative support means the crown is darker than what lies beyond the edge, so there is
+ * no enamel boundary there to find.
+ *
+ * The sampled window is inset by max(8, 12% of the crown's width) on each side, so it cannot step onto a neighbour. The
+ * 2 to 6 px offsets and the 8 px nulls are the specification's; the inset is chosen to keep the window inside the crown
+ * on the drawn row's 4 px gaps. No floor is applied and none is proposed: that is a calibration job for the protocol
+ * frames, not for this frame.
+ */
+export interface BoundaryProbe {
+  label: string;
+  columns: number;
+  cervicalDrop: number | null;
+  cervicalNull: number | null;
+  cervicalSupport: number | null;
+  incisalDrop: number | null;
+  incisalNull: number | null;
+  incisalSupport: number | null;
+  /** The best supported row inside the same window the step searches, and how far it sits from the placed edge, in the
+   *  direction the crown lies. On a region that is a rectangle rather than a contour, the placed edge can be several
+   *  pixels off the anatomy, and the null then lands on the real edge and inverts the sign; this recovers the edge. */
+  cervicalBestSupport: number | null;
+  cervicalBestOffsetPx: number | null;
+  incisalBestSupport: number | null;
+  incisalBestOffsetPx: number | null;
+}
+
+function dropAlong(ch: Channels, x0: number, x1: number, row: number, inward: 1 | -1): number[] {
+  const out: number[] = [];
+  for (let x = x0; x < x1; x += 1) {
+    let inside = 0;
+    let outside = 0;
+    let n = 0;
+    for (let k = 2; k <= 6; k += 1) {
+      const yi = row + inward * k;
+      const yo = row - inward * k;
+      if (yi < 0 || yi >= ch.height || yo < 0 || yo >= ch.height) continue;
+      inside += ch.luma[yi * ch.width + x] as number;
+      outside += ch.luma[yo * ch.width + x] as number;
+      n += 1;
+    }
+    if (n === 0) continue;
+    out.push(inside / n - outside / n);
+  }
+  return out;
+}
+
+function supportAt(ch: Channels, region: CrownRegion, edge: "cervical" | "incisal"): {
+  drop: number | null;
+  null: number | null;
+  support: number | null;
+  columns: number;
+  bestSupport: number | null;
+  bestOffsetPx: number | null;
+} {
+  const x0 = Math.max(0, Math.floor(region.x0));
+  const y0 = Math.max(0, Math.floor(region.y0));
+  const x1 = Math.min(ch.width - 1, Math.floor(region.x1));
+  const y1 = Math.min(ch.height - 1, Math.floor(region.y1));
+  const widthPx = x1 - x0;
+  const heightPx = y1 - y0;
+  if (!(widthPx >= 8)) return { drop: null, null: null, support: null, columns: 0, bestSupport: null, bestOffsetPx: null };
+  const inset = Math.max(8, Math.round(widthPx * 0.12));
+  const cx0 = x0 + inset;
+  const cx1 = x1 - inset;
+  if (cx1 - cx0 < 4) return { drop: null, null: null, support: null, columns: 0, bestSupport: null, bestOffsetPx: null };
+  const inward: 1 | -1 = edge === "cervical" ? 1 : -1;
+  const row = edge === "cervical" ? y0 : y1;
+  const at = (r: number): { drop: number; nullLevel: number; support: number } | null => {
+    const contour = dropAlong(ch, cx0, cx1, r, inward);
+    if (contour.length < 4) return null;
+    const inShift = dropAlong(ch, cx0, cx1, r + inward * 8, inward);
+    const outShift = dropAlong(ch, cx0, cx1, r - inward * 8, inward);
+    const drop = median(contour);
+    const nullLevel = Math.max(inShift.length ? Math.abs(median(inShift)) : 0, outShift.length ? Math.abs(median(outShift)) : 0);
+    return { drop, nullLevel, support: drop - nullLevel };
+  };
+  const here = at(row);
+  if (!here) return { drop: null, null: null, support: null, columns: 0, bestSupport: null, bestOffsetPx: null };
+  const search = Math.max(4, Math.round(heightPx * GATE_LIMITS.boundarySearchShare));
+  let best: { support: number; offset: number } | null = null;
+  for (let d = -search; d <= search; d += 1) {
+    const hit = at(row + d);
+    if (!hit) continue;
+    if (!best || hit.support > best.support) best = { support: hit.support, offset: d * inward };
+  }
+  return {
+    drop: here.drop,
+    null: here.nullLevel,
+    support: here.support,
+    columns: dropAlong(ch, cx0, cx1, row, inward).length,
+    bestSupport: best ? best.support : null,
+    bestOffsetPx: best ? best.offset : null,
+  };
+}
+
+export function boundaryProbe(input: GateInput): BoundaryProbe[] {
+  const ch = channelsOf(input.frame);
+  return input.crowns.map((region, i) => {
+    const c = supportAt(ch, region, "cervical");
+    const n = supportAt(ch, region, "incisal");
+    return {
+      label: typeof region.fdi === "number" && Number.isFinite(region.fdi) ? String(region.fdi) : `#${i + 1}`,
+      columns: Math.min(c.columns, n.columns),
+      cervicalDrop: c.drop,
+      cervicalNull: c.null,
+      cervicalSupport: c.support,
+      incisalDrop: n.drop,
+      incisalNull: n.null,
+      incisalSupport: n.support,
+      cervicalBestSupport: c.bestSupport,
+      cervicalBestOffsetPx: c.bestOffsetPx,
+      incisalBestSupport: n.bestSupport,
+      incisalBestOffsetPx: n.bestOffsetPx,
+    };
+  });
+}
+
 /* ------------------------------------------------------------------ checks */
 
 const CONDITIONS: Record<CheckId, string> = {
@@ -705,6 +834,17 @@ export function vsLimit(value: number, limit: number, dp = 0): string {
 /** The same rule for a share printed as a percentage against a percentage limit. */
 function pctVs(value: number, limit: number): string {
   return `${vsLimit(value * 100, limit * 100)}%`;
+}
+
+/** A share carried to four decimals. One decimal of a share is ten percentage points: 0.2264 printed as 0.2 reads as a
+ *  smaller miss than it was, while the sentence beside it says 23%, so the field and the sentence disagree about the same
+ *  measurement. The value is rounded once, here, and both read the rounded one. */
+const share4 = (v: number): number => (Number.isFinite(v) ? Math.round(v * 10000) / 10000 : v);
+
+/** The share as a percentage at one decimal of a percentage point, escalating to two when one decimal would print the
+ *  limit itself. Takes the share the field carries, so the two cannot drift apart. */
+function sharePctText(share: number, limit: number): string {
+  return `${vsLimit(share * 100, limit * 100, 1)}%`;
 }
 
 function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]): GateCheck {
@@ -1011,19 +1151,20 @@ function checkPerspective(crowns: CrownMeasure[]): GateCheck {
       continue;
     }
     compared += 1;
-    const asym = Math.abs(left.widthPx - right.widthPx) / ((left.widthPx + right.widthPx) / 2);
+    const asymRaw = Math.abs(left.widthPx - right.widthPx) / ((left.widthPx + right.widthPx) / 2);
+    const asym = share4(asymRaw);
     if (asym > worst) worst = asym;
-    if (asym > GATE_LIMITS.maxSideAsymmetry) {
+    if (asymRaw > GATE_LIMITS.maxSideAsymmetry) {
       const wider = left.widthPx > right.widthPx ? left : right;
       reasons.push(
-        `The crowns are ${pctVs(asym, GATE_LIMITS.maxSideAsymmetry)} wider on one side: ${wider.label} reads ${Math.round(wider.widthPx)} px and its ` +
+        `The crowns are ${sharePctText(asym, GATE_LIMITS.maxSideAsymmetry)} wider on one side: ${wider.label} reads ${Math.round(wider.widthPx)} px and its ` +
           `homologue reads ${Math.round(Math.min(left.widthPx, right.widthPx))} px. The camera is off the midline, so the ` +
           "two sides are not comparable. Reshoot square to the face, centred on the dental midline.",
       );
     }
   }
   measured.pairsCompared = compared;
-  measured.worstAsymmetry = compared ? round1(worst) : null;
+  measured.worstAsymmetry = compared ? worst : null;
 
   // The incisal line across the row: a camera above or below the incisal plane bends it into an arc.
   const withEdges = crowns.filter((c) => c.incisalOffsetPx !== null);
@@ -1129,12 +1270,12 @@ function checkLighting(crowns: CrownMeasure[]): GateCheck {
   if (!crowns.length) {
     return { id: "lighting", condition: CONDITIONS.lighting, status: "cannot-run", measured, reasons: ["No crown region could be measured, so the lighting cannot be judged."] };
   }
-  const clippedWorst = Math.max(...crowns.map((c) => c.clippedShare));
-  measured.worstClippedShare = round1(clippedWorst * 1000) / 1000;
+  const clippedWorst = Math.max(...crowns.map((c) => share4(c.clippedShare)));
+  measured.worstClippedShare = clippedWorst;
   for (const c of crowns) {
     if (c.clippedShare > GATE_LIMITS.maxClippedShare) {
       reasons.push(
-        `A specular highlight covers ${pctVs(c.clippedShare, GATE_LIMITS.maxClippedShare)} of ${c.label} and clips to white. It erases whatever ` +
+        `A specular highlight covers ${sharePctText(share4(c.clippedShare), GATE_LIMITS.maxClippedShare)} of ${c.label} and clips to white. It erases whatever ` +
           "boundary lies under it, so that crown cannot be measured. Move the light off the camera axis, diffuse it, or " +
           "shoot from the other side of the patient.",
       );
@@ -1144,12 +1285,13 @@ function checkLighting(crowns: CrownMeasure[]): GateCheck {
   if (levels.length >= 2) {
     const med = median(levels);
     const spread = (Math.max(...levels) - Math.min(...levels)) / med;
-    measured.enamelSpread = round1(spread * 1000) / 1000;
+    const spreadShown = share4(spread);
+    measured.enamelSpread = spreadShown;
     if (spread > GATE_LIMITS.maxEnamelSpread) {
       const bright = crowns.filter((c) => c.enamelLevel === Math.max(...levels)).map((c) => c.label)[0] ?? "one crown";
       const dark = crowns.filter((c) => c.enamelLevel === Math.min(...levels)).map((c) => c.label)[0] ?? "another";
       reasons.push(
-        `The enamel is ${pctVs(spread, GATE_LIMITS.maxEnamelSpread)} brighter on ${bright} than on ${dark} (${Math.round(Math.max(...levels))} against ` +
+        `The enamel is ${sharePctText(spreadShown, GATE_LIMITS.maxEnamelSpread)} brighter on ${bright} than on ${dark} (${Math.round(Math.max(...levels))} against ` +
           `${Math.round(Math.min(...levels))} levels). The light is not even across the six, so a boundary that is clear ` +
           "on one side is lost on the other. Move the light to the midline and above the camera.",
       );

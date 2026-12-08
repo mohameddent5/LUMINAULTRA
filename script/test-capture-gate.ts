@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import {
   GATE_LIMITS,
+  boundaryProbe,
   measureCrowns,
   runCaptureGate,
   type CaptureFrame,
@@ -852,6 +853,140 @@ function syntheticFixtureCrowns(): CrownRegion[] {
 
 /* ------------------------------------------------------------------ report */
 
+
+section("a measured field and the sentence beside it print the same value");
+{
+  const pctIn = (reason: string): number => Number(/([\d.]+)%/.exec(reason)?.[1] ?? NaN);
+  // A crown narrowed by 23 px reads 89 against 112, which is 22.9%: a share carried to one decimal is 0.2 (twenty per
+  // cent) while the sentence beside it says 23%. The field has to carry the number the sentence carries.
+  const narrow = clone(base.frame);
+  const c13 = base.crowns[0] as CrownRegion;
+  for (let y = c13.y0; y < c13.y1; y += 1) for (let x = c13.x0; x < c13.x0 + 23; x += 1) put(narrow, x, y, ...GUM);
+  const narrowed: CrownRegion[] = [{ ...c13, x0: c13.x0 + 23 }, ...base.crowns.slice(1)];
+  const vp = runCaptureGate({ frame: asFrame(narrow), crowns: narrowed });
+  const asymCheck = vp.checks.find((c) => c.id === "perspective")!;
+  const asymReason = asymCheck.reasons.find((r) => r.includes("wider on one side")) ?? "";
+  const asymField = asymCheck.measured.worstAsymmetry as number;
+  check("a narrowed crown: perspective fails", asymCheck.status === "fail", asymCheck.status);
+  check(
+    "the asymmetry field is not rounded to a tenth of a share",
+    Math.abs(asymField - Math.round(asymField * 10) / 10) > 1e-9,
+    `field ${asymField}`,
+  );
+  check(
+    "the asymmetry field and the sentence print the same value",
+    Math.abs(pctIn(asymReason) - asymField * 100) <= 0.05,
+    `field ${(asymField * 100).toFixed(1)}% against sentence "${asymReason.slice(0, 46)}..."`,
+  );
+
+  // Uneven light across the row: each pixel kept at 0.62 to 1.0 of its own value, so the boundaries stay as sharp as they
+  // were and only the brightness across the row changes.
+  const uneven = clone(base.frame);
+  for (let y = 0; y < uneven.height; y += 1) {
+    for (let x = 0; x < uneven.width; x += 1) {
+      const k = 0.62 + 0.38 * (x / (uneven.width - 1));
+      const [r, g, b] = get(uneven, x, y);
+      put(uneven, x, y, Math.round(r * k), Math.round(g * k), Math.round(b * k));
+    }
+  }
+  const vu = runCaptureGate({ frame: asFrame(uneven), crowns: base.crowns });
+  const light = vu.checks.find((c) => c.id === "lighting")!;
+  const spreadReason = light.reasons.find((r) => r.includes("brighter on")) ?? "";
+  const spreadField = light.measured.enamelSpread as number;
+  check("uneven light: lighting fails on the spread", spreadReason.length > 0, light.reasons[0] ?? "");
+  check(
+    "the spread field is not rounded to a tenth of a share",
+    Math.abs(spreadField - Math.round(spreadField * 10) / 10) > 1e-9,
+    `field ${spreadField}`,
+  );
+  check(
+    "the spread field and the sentence print the same value",
+    Math.abs(pctIn(spreadReason) - spreadField * 100) <= 0.05,
+    `field ${(spreadField * 100).toFixed(1)}% against sentence "${spreadReason.slice(0, 46)}..."`,
+  );
+  // And the same frame is the witness that an uneven spread is not the same thing as a flattened boundary: the light is
+  // uneven by construction, the edges are untouched, and the boundary check still passes.
+  check(
+    "uneven light alone does not flatten the boundary",
+    statusOf(vu, "boundariesVisible") === "pass",
+    statusOf(vu, "boundariesVisible"),
+  );
+
+  // A glint covering just over four per cent of one crown: 4.9% of the measured area, printed as 4% by a whole percent.
+  const glint = clone(base.frame);
+  const c21 = base.crowns[3] as CrownRegion;
+  const gx0 = Math.round((c21.x0 + c21.x1) / 2) - 13;
+  const gy0 = Math.round((c21.y0 + c21.y1) / 2) - 13;
+  fillRect(glint, { x0: gx0, y0: gy0, x1: gx0 + 26, y1: gy0 + 26 }, [255, 255, 255]);
+  const vg = runCaptureGate({ frame: asFrame(glint), crowns: base.crowns });
+  const gl = vg.checks.find((c) => c.id === "lighting")!;
+  const clipReason = gl.reasons.find((r) => r.includes("specular highlight")) ?? "";
+  const clipField = gl.measured.worstClippedShare as number;
+  check("a small glint: lighting fails on the clipped share", clipReason.length > 0, gl.reasons[0] ?? "");
+  check(
+    "the clipped-share field and the sentence print the same value",
+    Math.abs(pctIn(clipReason) - clipField * 100) <= 0.05,
+    `field ${(clipField * 100).toFixed(2)}% against sentence "${clipReason.slice(0, 46)}..."`,
+  );
+}
+
+section("boundary support: an edge is not a shading gradient");
+{
+  // A smooth ramp with no edge anywhere. The step reads a change at every row, because a gradient is a change; the probe
+  // reads none, because the same drop appears eight pixels away. This is the case the step cannot separate, and it is the
+  // reason the probe has a null built into it.
+  const ramp: RgbFrame = { data: new Uint8Array(120 * 120 * 3), width: 120, height: 120, channels: 3 };
+  for (let y = 0; y < 120; y += 1) {
+    const v = Math.max(0, Math.min(255, 60 + 3.3 * (y - 40)));
+    for (let x = 0; x < 120; x += 1) {
+      const i = (y * 120 + x) * 3;
+      ramp.data[i] = v;
+      ramp.data[i + 1] = v;
+      ramp.data[i + 2] = v;
+    }
+  }
+  const rc: CrownRegion[] = [{ fdi: 11, x0: 30, y0: 45, x1: 90, y1: 75 }];
+  const rm = measureCrowns({ frame: asFrame(ramp), crowns: rc });
+  const rp = boundaryProbe({ frame: asFrame(ramp), crowns: rc });
+  check(
+    "a ramp: the step reads a boundary where there is none",
+    (rm[0]?.cervicalStep ?? 0) >= GATE_LIMITS.minBoundaryStep,
+    `step ${(rm[0]?.cervicalStep ?? 0).toFixed(1)} against the ${GATE_LIMITS.minBoundaryStep} a boundary needs`,
+  );
+  check(
+    "a ramp: the probe reads no support",
+    Math.abs(rp[0]?.cervicalSupport ?? 99) <= 2,
+    `support ${(rp[0]?.cervicalSupport ?? 99).toFixed(1)}`,
+  );
+
+  const dp = boundaryProbe({ frame: asFrame(base.frame), crowns: base.crowns });
+  check(
+    "the drawn row: every cervical edge is supported",
+    dp.every((c) => (c.cervicalSupport ?? -1) > 60),
+    `weakest support ${Math.min(...dp.map((c) => c.cervicalSupport ?? -1)).toFixed(1)}`,
+  );
+
+  // The same real frame at full and at a quarter of its own contrast: support falls with the light, which is what a floor
+  // would read. The best supported row in the window is used, because these regions are rectangles and a rectangle edge
+  // can sit several pixels off the anatomy.
+  const cli = decodePng("client/public/samples/clinical-sample.png");
+  const cc = clinicalCrowns();
+  const full = boundaryProbe({ frame: asFrame(cli), crowns: cc });
+  const quarter = boundaryProbe({ frame: asFrame(flattenContrast(cli, 0.25)), crowns: cc });
+  const bestOf = (ps: typeof full): number => Math.max(...ps.map((p2) => p2.cervicalBestSupport ?? -Infinity));
+  check("a real frame at full contrast: the gum line is supported", bestOf(full) > 10, `best ${bestOf(full).toFixed(1)}`);
+  check(
+    "the same frame at a quarter contrast: the support falls below half",
+    bestOf(quarter) < bestOf(full) / 2,
+    `${bestOf(quarter).toFixed(1)} against ${bestOf(full).toFixed(1)}`,
+  );
+  const vProbe = runCaptureGate({ frame: asFrame(base.frame), crowns: base.crowns });
+  check(
+    "the probe is not one of the eight checks and does not reach the verdict",
+    vProbe.verdict === "pass" && vProbe.checks.length === 8,
+    `${vProbe.verdict}, ${vProbe.checks.length} checks`,
+  );
+}
 
 section("gate counts");
 const rows: { name: string; verdict: GateVerdict }[] = [
