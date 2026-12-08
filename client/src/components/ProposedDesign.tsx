@@ -196,7 +196,21 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           };
           return { fdi: r.fdi, cols, lowest: [0, 1, 2, 3].map((d) => rgb(low.x, low.y + d)) };
         });
-        return { size: [W, H], rows, profiles, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
+        // Every canvas on the page, its size, and the pixel at each tooth's lowest point: the polygon's frame against each
+        // canvas's frame, so a units mistake shows as a number rather than an argument.
+        const canvases = Array.from(document.querySelectorAll("canvas")).map((c) => {
+          let px: unknown = null;
+          try {
+            const g2 = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+            const lo = rows[1] ? { x: 386, y: 318 } : null;
+            if (lo && lo.x < c.width && lo.y < c.height) {
+              const k = (lo.y * c.width + lo.x) * 4;
+              px = { at: [lo.x, lo.y], rgb: [g2.data[k], g2.data[k + 1], g2.data[k + 2]] };
+            }
+          } catch (e) { px = String(e).slice(0, 60); }
+          return { w: c.width, h: c.height, px };
+        });
+        return { size: [W, H], rows, profiles, canvases, bbox: d.bbox, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
       };
       (window as unknown as { __wallCrop?: (x: number, y0: number, y1: number, half?: number) => string }).__wallCrop = (x, y0, y1, half = 30) => {
         const k = 6, c = document.createElement("canvas");
