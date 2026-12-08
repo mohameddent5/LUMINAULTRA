@@ -12,6 +12,7 @@ import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, place
 import { designSvg } from "@/lib/designExport";
 import { renderPanel, type ToothContour } from "@/lib/panelRender";
 import { enamelTopOf } from "@/lib/enamelTop";
+import { toPhotoSpace, type PanelSpace } from "@/lib/panelSpace";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
 export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, withheld = [] }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; withheld?: number[] }) {
@@ -206,12 +207,27 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       // The same objects the surfaces are given, plus the verdict in the shape the harness reads: a bare widthVerification field
       // is ignored there and every crown would come back unverified, which is a difference between two drawings that looks like
       // a defect in one of them.
-      (window as unknown as { __panelInputs?: () => unknown }).__panelInputs = () =>
+      // These numbers are in the page's own canvas space and they now say so. The panel's pixels are the photograph's,
+      // and the two boxes are not the same: a harness that reads these rows as photo pixels draws the whole panel at
+      // 81 per cent scale, which reads as "the app's contour is in the wrong place" rather than as a unit error. So the
+      // export names its space, and the photo-space export goes through the one named conversion, which throws when the
+      // boxes cannot be reconciled instead of scaling by a constant that is right for this photograph only.
+      const panelSpace: PanelSpace = { name: "working", width: src.width, height: src.height };
+      const harnessTeeth = () =>
         panelTeeth.map((t) => ({
           ...t,
           verified: t.widthVerification === "verified",
           edgeSupport: edge?.get(t.fdi) ? { within3px: edge.get(t.fdi)!.frac3, medianPx: edge.get(t.fdi)!.median } : null,
         }));
+      (window as unknown as { __panelInputs?: () => unknown }).__panelInputs = () => ({ space: panelSpace, teeth: harnessTeeth() });
+      (window as unknown as { __panelInputsPhoto?: (w: number, h: number) => unknown }).__panelInputsPhoto = (
+        width: number,
+        height: number,
+      ) => {
+        const photo: PanelSpace = { name: "photo", width, height };
+        const out = toPhotoSpace(harnessTeeth(), panelSpace, photo);
+        return { space: photo, kx: out.kx, ky: out.ky, teeth: out.teeth };
+      };
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
       // a reference. Debug only, like the measurements above.
       (window as unknown as { __drawPanel?: () => string }).__drawPanel = () => {

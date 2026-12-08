@@ -56,6 +56,16 @@ const outWidth = width || src.w;
 const height = Math.round((outWidth * src.h) / src.w);
 const photoB64 = readFileSync(photoPath).toString("base64");
 const contours = JSON.parse(readFileSync(contoursPath, "utf8"));
+// A number does not say which pixels it is in. The page's canvas is not the photograph's, and a display-space row read as a
+// photo-space one draws the whole panel at 81 per cent scale - which looks like a contour in the wrong place, not like a
+// unit error. An input that names its space must name the photograph's; anything else is refused here, not rescaled.
+const inputSpace = contours && contours.space;
+if (inputSpace && inputSpace.name !== "photo") {
+  console.error(
+    `refusing: the contours are in ${inputSpace.name} space ${inputSpace.width}x${inputSpace.height}; this harness draws in the photograph's own pixels ${src.w}x${src.h}. Convert them with toPhotoSpace and pass the result.`,
+  );
+  process.exit(3);
+}
 const frameSelector = arg("frame", "");
 /**
  * Crowns whose cervical margin the frame does not show, as a comma list of FDIs. The panel cannot read that off a
@@ -212,6 +222,11 @@ if (Array.isArray(contours.frames)) {
     enamelTopFromTrace,
   }));
 }
+// The harness never derives a boundary. It takes the enamel top the page measured, and where there is none it says so
+// loudly rather than inventing one from the contour's box: a derived boundary is exactly what the check would then be
+// compared against, and two estimates grown from one source cannot check each other.
+const withoutTop = teeth.filter((t) => t.enamelTopY == null).map((t) => t.fdi);
+if (withoutTop.length) console.error(`no enamel top supplied for ${withoutTop.join(", ")}: the harness does not derive one`);
 
 /**
  * Bundle the renderer and its relative imports into one script: strip each file's types, drop the import statements and
