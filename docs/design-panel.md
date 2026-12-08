@@ -18,8 +18,18 @@ deliberately absent.
    points; it is resampled by arc length, smoothed with a Gaussian whose sigma is in pixels of the frame, and stroked as
    one closed cubic. Nothing is drawn from the raw sampled points.
 4. **A vertical contact line** in each interproximal, between the two outlines.
-5. **One smooth incisal arc** through the crowns' actual incisal edges, in its own colour.
-6. **The midline**, one vertical line at the contact between the two centrals.
+5. **A dashed incisal plane** fitted by least squares to every incisal edge point of the crowns that are drawn, in its
+   own colour and labelled provisional: it is a guide drawn from traced edges, and the dash and the word both say so. A
+   guide is not a tooth, so the rule against drawing what the frame did not verify does not reach it. The fit is over the
+   edge points themselves, not two corners: a line through two corners moves when you choose different ones, and the
+   corner-to-corner chord sat 10 to 14 px below one crown's left edge and 2 to 4 px above the other's right edge. The
+   dashes span the points the fit was taken over, so the line stops where the traced edges stop. The expansion names the
+   method and the count - "fitted to all N incisal edge points of the two drawn crowns" - and carries its cant in degrees,
+   because an angle needs no scale in the frame and is the one number here that is not an assumption. A two-midpoint
+   method, one midpoint per crown, is computed as a check on that number; when the two disagree materially the expansion
+   gives both angles and says they differ, rather than quoting the friendlier one.
+6. **The midline**, dotted and confined to the band between the crowns' enamel tops and their incisal edges, never over
+   the lips: a solid pale line down a photograph of a face reads as a crease.
 
 No numbers. No millimetres, no rulers, no percentages, no offsets.
 
@@ -42,7 +52,6 @@ The marks, one colour each, because one colour cannot carry two meanings:
 
 | mark | what it says |
 | --- | --- |
-| a short red stroke along the incisal edge | the edge is traced on this frame |
 | a short dark navy dash above the cervical margin | the margin is where the frame shows it, not the lip |
 | two short navy ticks along the axis, at each wall, in the incisal third | the lean did not repeat; the angle drawn is the most the fit will believe |
 
@@ -104,6 +113,12 @@ right tooth - and compares the result with `panelMarks`. A mark on a crown that 
 crown with an incisal mark that is not drawn, or the wrong number of lean ticks fails the run with the FDI and the
 coordinates. `--marks-debug` prints the crowns and the blobs it found, which is how the guard defect below was settled: on
 the guard frame the canine is not drawn and carries nothing, so no form was drawn for it.
+
+A third check is the one that took a measurement from the reader to catch: the incisal edge of every drawn crown has to be
+white. The contour is one closed white shape, and a guide drawn along the edge in another colour replaces it rather than
+sitting beside it, which is exactly what a thin green edge curve did - the white bottom edge went green and the shape
+stopped being closed and white. Every column across the crown's own ring in the band around its incisal edge must carry a
+white pixel, and the run fails naming the FDI and the first bare columns.
 
 A second check renders the panel again with the outline and the anatomy in sentinel colours and fails if any of it lands
 above the highest visible enamel on any crown, because that is where a form built to the tooth type's height will go if the
@@ -177,8 +192,12 @@ margin being unknown is the one thing this panel must not imply. An open top can
 where the photograph stops - and the expansion carries the height. Where too little of a crown is in the frame for the form
 to be anything but a tall tooth drawn into the lip, the panel refuses the form and leaves the crown bare.
 
-The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
+The anatomy and the incisal plane are both positioned off the form's own ring, so they move with it and
 never sit outside their crown.
+
+The incisal plane is the one drawn guide whose position is a statistic rather than a geometric construction, so it says how
+much of the edge it was built from. The count is the number of traced incisal edge points across the crowns that are drawn,
+which is why it changes when a crown leaves the drawn set, and why the panel states it rather than assuming it.
 
 ## Lean: estimated, then checked, and marked when it is not repeatable
 

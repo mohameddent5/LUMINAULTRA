@@ -13,7 +13,7 @@
  *   3. one smooth closed outline per crown, constant weight;
  *   4. each tooth's long axis, inside the crown;
  *   5. a vertical contact line in each interproximal, between the two outlines;
- *   6. one smooth incisal arc through the actual incisal edges, in its own colour;
+ *   6. a dashed incisal plane through the incisal edges of the crowns that are drawn, labelled provisional;
  *   7. the midline.
  *
  * NO NUMBERS. No millimetres, no rulers, no percentages, no offsets. This panel is a drawing.
@@ -29,8 +29,9 @@ export type ToothContour = {
   points: Pt[];
   /**
    * The detection side's verdict on this placement. true = verified, false = refused, undefined = no verdict was
-   * captured. A refused crown is not drawn as a proposal at all: its measured contour is drawn dashed, so the panel says
-   * the tooth is unverified instead of pretending a clean arch.
+   * captured. A refused crown is drawn as nothing at all: no outline, no dashed trace, no faint version, no tint, no mark.
+   * An outline is a finding and a dashed one is still an outline, so the photograph is left alone where the panel has no
+   * finding and the refusal is stated in the expansion by FDI. See crownIsDrawn.
    */
   refused?: boolean;
   /**
@@ -77,7 +78,6 @@ export type PanelStyle = {
     contact: string;
     midline: string;
     anatomy: string;
-    mark: string;
     zenith: string;
     /** the width mark: this crown's width is traced but not verified against the enamel boundary */
     verify: string;
@@ -96,7 +96,6 @@ export const DEFAULT_STYLE: PanelStyle = {
     contact: "#ffffff",
     midline: "#cfeff3",
     anatomy: "#ffffff",
-    mark: "#d9503f",
     zenith: "#2f3a86",
     verify: "#eda63a",
     caption: "#e8e2d8",
@@ -755,17 +754,10 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  if (!c.proposed) {
-    // no proposal for this crown: what is drawn is its own trace, lighter, and dashed when the placement was refused, so
-    // the panel shows an unverified tooth as unverified instead of hiding it or drawing a design over it
-    ctx.strokeStyle = style.colours.outline;
-    ctx.globalAlpha = c.refused || c.maskUnusable || c.shapeImplausible ? 0.45 : 0.7;
-    ctx.lineWidth = style.lineWidth * 0.7;
-    if (c.refused || c.maskUnusable || c.shapeImplausible) ctx.setLineDash([8, 7]);
-    ctx.beginPath();
-    pathThrough(ctx, c.measured, true, 0.9);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  // no branch for a crown the panel does not draw: a refused or unproposed crown is drawn as nothing at all, and the
+  // dashed trace that used to stand in for it is gone rather than left here for a caller to reach. The only caller is
+  // renderPanel, and it passes drawn crowns only, so this is the one path and it has nothing to fall back to.
+  if (!crownIsDrawn(c)) {
     ctx.restore();
     return;
   }
@@ -807,11 +799,9 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   // above it broken, because nothing else about that crown is verified.
   const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
   const topY = c.enamelTop === null ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
-  // the part of the form above the highest visible enamel is a proposal standing in for a margin the frame does not show,
-  // and it is drawn as a short broken stub a few pixels above that point, never as the rest of the arc. The form is built
-  // to the tooth type's height at the measured width, which on a frame where the lip covers the margin can be most of a
-  // crown taller than the part the photograph shows; drawing all of it put an outline on the upper lip and doubled the
-  // apparent height of those crowns, and a reader who calls that wrong is right.
+  // the form is built to the tooth type's height at the measured width, which on a frame where the lip covers the margin
+  // can be most of a crown taller than the part the photograph shows. Drawing all of it put an outline and its anatomy on
+  // the upper lip and doubled the apparent height of those crowns; a reader who called that wrong was right.
   // and it stops there. No stub, no dashes, nothing across the crown above that line: a flat broken line over a crown
   // reads as a gingival margin, and the margin being unknown is the one thing this panel must not imply. An open top
   // cannot be misread - it says the drawing stops where the photograph stops - and the expansion carries the height.
@@ -832,7 +822,7 @@ function fineLine(ctx: CanvasRenderingContext2D, pts: Pt[], style: PanelStyle, a
   ctx.save();
   ctx.strokeStyle = style.colours.anatomy;
   ctx.globalAlpha = alpha;
-  ctx.lineWidth = Math.max(0.7, style.lineWidth * 0.4);
+  ctx.lineWidth = Math.max(0.6, style.lineWidth * 0.3);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -856,7 +846,8 @@ export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   // in the tooth's own frame: f runs from the cervical end to the incisal end along the long axis, u across the crown
   // between its two walls at that height, so the anatomy follows a tilted tooth and never leaves the outline
   const at = (f: number) => spanAtT(c, f);
-  const alpha = 0.5;
+  // quieter than the boundary: the outline is a finding, the surface lines are a description of it
+  const alpha = 0.34;
   ctx.save();
   ctx.beginPath();
   pathThrough(ctx, c.ring, true);
@@ -987,34 +978,10 @@ export function drawMarks(ctx: CanvasRenderingContext2D, c: Crown, style: PanelS
   };
   ctx.save();
   ctx.lineCap = "round";
-  // the red stroke, just outside the incisal edge, on the edge's own curvature: taken from the outline's own points at
-  // the incisal end, because the span at that end is too thin to sample across and came back empty there
-  const proj = c.ring.map((p) => (p.x - c.cx) * c.axis.x + (p.y - c.cy) * c.axis.y);
-  const pmax = Math.max(...proj);
-  const edge: { v: number; p: Pt }[] = [];
-  c.ring.forEach((p, i) => {
-    if (proj[i] < pmax - c.height * 0.1) return;
-    const v = (p.x - c.cx) * c.normal.x + (p.y - c.cy) * c.normal.y;
-    edge.push({ v, p });
-  });
-  if (edge.length >= 2) {
-    edge.sort((a, b) => a.v - b.v);
-    const v0 = edge[0].v, v1 = edge[edge.length - 1].v;
-    const lo = v0 + (v1 - v0) * 0.28, hi = v0 + (v1 - v0) * 0.72;
-    const red = edge.filter((e) => e.v >= lo && e.v <= hi).map((e) => e.p);
-    if (red.length >= 2) {
-      ctx.strokeStyle = style.colours.mark;
-      ctx.lineWidth = style.lineWidth * 2.2;
-      ctx.beginPath();
-      red.forEach((q, i) => {
-        const x = q.x + c.axis.x * style.lineWidth * 1.8;
-        const y = q.y + c.axis.y * style.lineWidth * 1.8;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-    }
-  }
+  // no per-crown mark and no second copy of the edge: the contour IS the traced edge on this panel, so a curve along it in
+  // another colour draws the same shape twice and replaces the white bottom edge rather than sitting beside it. When the
+  // proposal becomes a second shape on the page, an arc that differs from it earns its place; until then it is the outline
+  // in green.
   // the dark dash above the zenith, only where the frame shows that margin
   if (c.truncated.cervical) {
     ctx.restore();
@@ -1176,19 +1143,131 @@ export function drawContacts(ctx: CanvasRenderingContext2D, crowns: Crown[], sty
   ctx.restore();
 }
 
-/** One smooth incisal arc through the actual incisal edges, in its own colour. */
+/** Every incisal edge point of a drawn crown: the ring points inside the incisal sixth of its height. */
+export function incisalEdgePoints(c: Crown): Pt[] {
+  const proj = c.ring.map((p) => (p.x - c.cx) * c.axis.x + (p.y - c.cy) * c.axis.y);
+  let peak = 0;
+  for (let i = 1; i < proj.length; i++) if (proj[i] > proj[peak]) peak = i;
+  const cut = proj[peak] - c.height * 0.06;
+  return c.ring.filter((_, i) => proj[i] >= cut);
+}
+
+/** Least squares through a set of points, as a slope and an intercept in panel pixels (y grows downwards). */
+function fitLine(pts: Pt[]): { m: number; b: number } | null {
+  const n = pts.length;
+  if (n < 2) return null;
+  const sx = pts.reduce((a, p) => a + p.x, 0);
+  const sy = pts.reduce((a, p) => a + p.y, 0);
+  const sxx = pts.reduce((a, p) => a + p.x * p.x, 0);
+  const sxy = pts.reduce((a, p) => a + p.x * p.y, 0);
+  const den = n * sxx - sx * sx;
+  if (!den) return null;
+  const m = (n * sxy - sx * sy) / den;
+  return { m, b: (sy - m * sx) / n };
+}
+
+/**
+ * The incisal plane, fitted by least squares to every incisal edge point of the crowns that are drawn - not to two
+ * corners, because a line through two arbitrary corners is not a fit: choose different corners and the angle changes. The
+ * span is the fit's own data, the leftmost edge point to the rightmost.
+ */
+export function incisalPlaneFit(crowns: Crown[]): { m: number; b: number; count: number; x0: number; x1: number } | null {
+  const pts = crowns.flatMap((c) => incisalEdgePoints(c));
+  const fit = fitLine(pts);
+  if (!fit) return null;
+  return {
+    ...fit,
+    count: pts.length,
+    x0: Math.min(...pts.map((p) => p.x)),
+    x1: Math.max(...pts.map((p) => p.x)),
+  };
+}
+
+/** The cant in degrees, positive when the plane rises to the right. Degrees need no scale in the frame. */
+export function incisalPlaneCant(crowns: Crown[]): number | null {
+  const fit = incisalPlaneFit(crowns);
+  if (!fit) return null;
+  return (-Math.atan(fit.m) * 180) / Math.PI;
+}
+
+/**
+ * The same cant by the two-midpoint method, which is the standard clinical way to state an incisal plane: one midpoint per
+ * drawn crown's incisal edge, and the line through them. Reported beside the fitted angle when the two differ, because a
+ * number that moves with the method is worth knowing before anyone quotes it.
+ */
+export function incisalPlaneCantByMidpoints(crowns: Crown[]): number | null {
+  const mids: Pt[] = [];
+  for (const c of crowns) {
+    const pts = incisalEdgePoints(c);
+    if (!pts.length) continue;
+    mids.push({
+      x: pts.reduce((a, p) => a + p.x, 0) / pts.length,
+      y: pts.reduce((a, p) => a + p.y, 0) / pts.length,
+    });
+  }
+  const fit = fitLine(mids);
+  if (!fit) return null;
+  return (-Math.atan(fit.m) * 180) / Math.PI;
+}
+
+/**
+ * The incisal plane: one line through the incisal edges of the crowns that are drawn, in its own colour.
+ *
+ * It is dashed because it is provisional - a line drawn from traced edges, not a plane measured on the patient - and it
+ * runs between the badges and stops there, because past the last drawn crown there is no edge it is a plane through. It
+ * carries the word as well as the dash: the dash says it to anyone who knows the convention, and the word says it to
+ * everyone else. A guide is not a tooth, so the rule against drawing what the frame did not verify does not reach it.
+ */
 export function drawIncisalArc(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
-  const pts = [...crowns].sort((a, b) => a.cx - b.cx).map((c) => c.incisal);
-  if (pts.length < 3) return;
+  const ordered = [...crowns].sort((a, b) => a.cx - b.cx);
+  // two edges are enough for a plane; the spline needs three, so two drawn crowns get the straight line between them
+  if (ordered.length < 2) return;
+  const fit = incisalPlaneFit(ordered);
+  if (!fit) return;
+  // across the fit's own span, from its leftmost edge point to its rightmost, pulled in a couple of pixels at each end so
+  // the line does not sit on the outline it starts from. It stays inside the drawn set.
+  const inset = Math.max(2, style.lineWidth * 1.1);
+  const xa = fit.x0 + inset;
+  const xb = fit.x1 - inset;
+  const pts = [
+    { x: xa, y: fit.m * xa + fit.b },
+    { x: xb, y: fit.m * xb + fit.b },
+  ];
   ctx.save();
   ctx.strokeStyle = style.colours.arc;
   ctx.lineWidth = Math.max(1.4, style.lineWidth * 0.85);
   ctx.lineJoin = "round";
-  ctx.lineCap = "round";
+  ctx.lineCap = "butt";
   ctx.globalAlpha = 0.95;
+  ctx.setLineDash([style.lineWidth * 3.2, style.lineWidth * 2.6]);
   ctx.beginPath();
-  pathThrough(ctx, pts, false, 0.65);
+  if (pts.length === 2) {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[1].x, pts[1].y);
+  } else {
+    pathThrough(ctx, pts, false, 0.65);
+  }
   ctx.stroke();
+  ctx.setLineDash([]);
+  // the word, set clear of the line and of the crowns it joins
+  const size = Math.max(10, Math.round(style.height * 0.019));
+  ctx.font = "600 " + size + "px system-ui, -apple-system, sans-serif";
+  ctx.textBaseline = "top";
+  const label = "provisional";
+  const w = ctx.measureText(label).width;
+  // under the last badge rather than under the middle: the midline runs down the middle of the panel and a word set on it
+  // is a word with a line through it
+  const last = pts[pts.length - 1];
+  const midY = Math.max(...pts.map((p) => p.y));
+  const x = Math.max(4, Math.min(style.width - w - 4, last.x - w / 2));
+  // clear of the line and of the badges that sit on it, and legible over the lower teeth: a soft dark edge, the same
+  // trick the outlines use to hold on enamel
+  const y = Math.min(style.height - size - 6, midY + Math.round(size * 1.9));
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 3;
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = style.colours.arc;
+  ctx.fillText(label, x, y);
   ctx.restore();
 }
 
@@ -1212,17 +1291,33 @@ export function midlineX(crowns: Crown[]): number | null {
   return bx;
 }
 
-/** The midline: one vertical line at the dental midline. */
+/**
+ * The midline, dotted and confined to the crowns it is a midline between. A solid pale line the full height of the frame
+ * runs over the upper lip, the contact, the lower lip and the chin, and reads as a crease down a photograph of a face -
+ * the first thing the eye lands on, and not something this panel is saying.
+ */
 export function drawMidline(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
   const bx = midlineX(crowns);
-  if (bx === null) return;
+  if (bx === null || !crowns.length) return;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const c of crowns) {
+    const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
+    const crownTop = c.enamelTop === null ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
+    top = Math.min(top, crownTop);
+    bottom = Math.max(bottom, c.y1);
+  }
+  if (!isFinite(top) || !isFinite(bottom)) return;
+  const pad = style.lineWidth * 1.5;
   ctx.save();
   ctx.strokeStyle = style.colours.midline;
   ctx.globalAlpha = 0.45;
   ctx.lineWidth = Math.max(1, style.lineWidth * 0.5);
+  ctx.lineCap = "butt";
+  ctx.setLineDash([Math.max(2, style.lineWidth * 1.1), Math.max(3, style.lineWidth * 2.2)]);
   ctx.beginPath();
-  ctx.moveTo(bx, 0);
-  ctx.lineTo(bx, style.height);
+  ctx.moveTo(bx, top - pad);
+  ctx.lineTo(bx, bottom + pad);
   ctx.stroke();
   ctx.restore();
 }
@@ -1456,6 +1551,46 @@ export function panelCaveats(crowns: Crown[]): PanelCaveat[] {
       text: "Tilt is measured from the dental midline, not the image edge, so a rolled head is not read as lean on every tooth at once.",
       fdi: [],
     });
+  }
+  if (drawn.length >= 2) {
+    const words = ["none", "one", "two", "three", "four", "five", "six"];
+    const fit = incisalPlaneFit(drawn);
+    out.push({
+      id: "incisal-plane-from-drawn",
+      tier: "method",
+      text:
+        "The incisal plane is fitted by least squares to all " +
+        (fit ? fit.count : 0) +
+        " incisal edge points of the " +
+        (words[drawn.length] ?? String(drawn.length)) +
+        " crowns that are drawn, not to two corners: a line through two corners moves when you choose different ones.",
+      fdi: drawn.map((c) => c.fdi).sort((a, b) => a - b),
+    });
+    const cant = incisalPlaneCant(drawn);
+    const mid = incisalPlaneCantByMidpoints(drawn);
+    if (cant !== null) {
+      const deg = Math.abs(cant);
+      const head =
+        deg < 0.05
+          ? "The incisal plane runs level across the crowns that are drawn, from that fit."
+          : "The incisal plane " + (cant > 0 ? "rises" : "falls") + " " + deg.toFixed(1) + " degrees to the right, from that fit.";
+      const tail =
+        mid === null
+          ? ""
+          : Math.abs(mid - cant) >= 0.3
+            ? " By the two-midpoint method, one midpoint per crown, it is " +
+              Math.abs(mid).toFixed(1) +
+              " degrees " +
+              (mid > 0 ? "rising" : "falling") +
+              "; the two differ, which is worth knowing before quoting either."
+            : " The two-midpoint method, one midpoint per crown, gives the same angle.";
+      out.push({
+        id: "incisal-plane-cant",
+        tier: "traced",
+        text: head + tail + " Degrees need no scale in the frame, which is why this is the one number here that is not an assumption.",
+        fdi: drawn.map((c) => c.fdi).sort((a, b) => a - b),
+      });
+    }
   }
   const partlyVerified = inSet.filter((c) => c.widthVerification === "partial").map((c) => c.fdi).sort((a, b) => a - b);
   if (partlyVerified.length)

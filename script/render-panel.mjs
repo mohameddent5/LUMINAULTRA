@@ -258,7 +258,7 @@ console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMet
  */
 async function geometryRun() {
   const geoPath = path.join(tmpdir(), "panel-geo.mjs");
-  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE };\n");
+  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn };\n");
   const mod = await import(geoPath);
   const noop = () => {};
   const stub = new Proxy(
@@ -280,7 +280,8 @@ async function geometryRun() {
   const style = Object.assign({ width: outWidth, height: height }, styleObj);
   const caveats = mod.renderPanel(stub, { image: {}, teeth, style, onCrowns: (c) => { crowns = c; } });
   const colours = Object.assign({}, mod.DEFAULT_STYLE.colours, styleObj.colours || {});
-  return { caveats, crowns, marks: mod.panelMarks(crowns), colours };
+  const drawn = crowns.filter((c) => mod.crownIsDrawn(c)).map((c) => c.fdi);
+  return { caveats, crowns, drawn, marks: mod.panelMarks(crowns), colours };
 }
 
 /** Decode an 8-bit, non-interlaced PNG. Chrome's screenshot is exactly that; anything else fails loudly. */
@@ -526,7 +527,6 @@ function checkMarks(pngPath, facts) {
   const img = decodePng(readFileSync(pngPath));
   const bars = markMask(img, facts.colours.verify);
   const navy = markMask(img, facts.colours.zenith);
-  const red = markMask(img, facts.colours.mark);
   const wantBar = new Set(facts.marks.width);
   const wantLean = new Set(facts.marks.lean);
   const wantForm = new Set(facts.marks.form);
@@ -554,7 +554,13 @@ function checkMarks(pngPath, facts) {
   };
 
   const barBlobs = assign(components(bars, img.width, img.height), 12, (b) => b.w >= 10 && b.w >= b.h);
-  const formBlobs = assign(components(red, img.width, img.height), 20, (b) => b.w >= 10 && b.w >= b.h * 2);
+  // the incisal edge is drawn heavier than the walls in the outline's own colour, so it is not a separable blob: check the
+  // stroke's thickness at the middle of each crown that carries a form, and check that no red is anywhere on the panel -
+  // red on a tooth reads as inflammation, and nothing on this panel is a finding about disease
+  const red = markMask(img, "#d9503f", 40);
+  let redCount = 0;
+  for (let i = 0; i < red.length; i++) redCount += red[i];
+  if (redCount > 0) problems.push(redCount + " red pixels on the panel: red is not used on this surface");
 
   for (const fdi of wantBar)
     if (!barBlobs.byFdi.has(fdi))
@@ -563,14 +569,34 @@ function checkMarks(pngPath, facts) {
     if (!wantBar.has(fdi))
       problems.push("FDI " + fdi + ": width bar found at " + b.x + "," + b.y + " (" + b.w + "x" + b.h + ") but panelMarks says it carries none");
   for (const b of barBlobs.orphans) problems.push("width bar at " + b.x + "," + b.y + " (" + b.w + "x" + b.h + ") belongs to no crown");
-  for (const fdi of wantForm)
-    if (!formBlobs.byFdi.has(fdi))
-      problems.push("FDI " + fdi + ": no incisal mark in the pixels, but panelMarks says a form was drawn for it");
-  for (const [fdi, b] of formBlobs.byFdi)
-    if (!wantForm.has(fdi))
-      problems.push("FDI " + fdi + ": incisal mark found at " + b.x + "," + b.y + " (" + b.w + "x" + b.h + ") but panelMarks says no form was drawn");
-  for (const b of formBlobs.orphans) problems.push("incisal mark at " + b.x + "," + b.y + " (" + b.w + "x" + b.h + ") belongs to no crown");
-
+  // the incisal edge of every drawn crown is white. The contour is one closed white shape, and a guide drawn along the edge
+  // in another colour replaces it rather than sitting beside it - which is what happened, and took a measurement from you
+  // to catch. Every column across the crown must have a white pixel in the band around its incisal edge.
+  const white = markMask(img, "#ffffff", 26);
+  for (const fdi of facts.drawn ?? []) {
+    const c = facts.crowns.find((k) => k.fdi === fdi);
+    if (!c) continue;
+    const y0 = Math.max(0, Math.floor(c.y1) - 9);
+    const y1 = Math.min(img.height - 1, Math.ceil(c.y1) + 9);
+    // the span of the crown's own ring in that band, not its bounding box: the box reaches to the walls, which are not in
+    // the incisal band at all, and columns there would fail for a reason that has nothing to do with the edge
+    const band = (c.ring ?? []).filter((p) => p.y >= c.y1 - 9 && p.y <= c.y1 + 9);
+    if (band.length < 2) continue;
+    const x0 = Math.max(0, Math.floor(Math.min(...band.map((p) => p.x))) + 1);
+    const x1 = Math.min(img.width - 1, Math.ceil(Math.max(...band.map((p) => p.x))) - 1);
+    const bare = [];
+    for (let x = x0; x <= x1; x++) {
+      let hit = false;
+      for (let y = y0; y <= y1 && !hit; y++) if (white[y * img.width + x]) hit = true;
+      if (!hit) bare.push(x);
+    }
+    if (bare.length)
+      problems.push(
+        "FDI " + fdi + ": the incisal edge is not white at x=" + bare.slice(0, 6).join(",") +
+          (bare.length > 6 ? " (+" + (bare.length - 6) + " more)" : "") + " - " + bare.length + " of " +
+          (x1 - x0 + 1) + " columns in the band y=" + y0 + "-" + y1,
+      );
+  }
   const ticks = mergeTicks(components(navy, img.width, img.height));
   if (ticks.length !== wantLean.size * 2)
     problems.push(
