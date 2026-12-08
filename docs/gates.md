@@ -8,13 +8,14 @@ A check that nothing runs is not a gate, it is a comment. Every file under `scri
 
 A gate that needs a model file, a browser or patient photographs does not go in the default chain, because a chain that is slow or flaky stops being run. It gets its own script name and the reason is written here and at the top of the file.
 
-## In the chain (79 files)
+## In the chain (80 files)
 
 Run by `npm test`, transitively through the `test:*` scripts.
 
 ```
 test-arabic.ts
 test-export-geometry.ts
+test-footer-one-name.ts
 test-calibration.ts
 test-capture-margin.ts
 test-capture-quality.ts

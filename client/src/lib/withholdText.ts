@@ -123,27 +123,58 @@ export function cantRefusedRowAr(): { label: string; value: string; note: string
  * direction. Digits stay Western in both locales, as they do everywhere else in the Arabic strings, and the Arabic comma
  * separates the list so a right-to-left sentence does not carry a left-to-right list separator.
  */
-export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; resolution?: string | null; designRefused?: string | null; designDrawn?: number[]; designWithheld?: number[]; lang?: UiLang }): string {
+export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; resolution?: string | null; designRefused?: string | null; designDrawn?: number[]; designWithheld?: number[]; cardLayer?: string | null; lang?: UiLang }): string {
   const lang = o.lang ?? uiLang();
   const sep = lang === "ar" ? "، " : ", ";
   const head = o.acceptable ? (lang === "ar" ? "تم التحقق من الالتقاط" : "Capture verified") : lang === "ar" ? "التقاط منخفض الثقة" : "Low-confidence capture";
   const conf = lang === "ar" ? `(الثقة ${o.tier}${o.capReason ? `، محدودة: ${o.capReason}` : ""})` : `(confidence ${o.tier}${o.capReason ? `, capped: ${o.capReason}` : ""})`;
   const consent = lang === "ar" ? "تم تسجيل الموافقة" : "Consent recorded";
   const cse = o.caseId ? (lang === "ar" ? `الحالة ${o.caseId}` : `Case ${o.caseId}`) : "";
+  // The design segment is chosen from what was DRAWN, not from what was refused: a card whose picture carries crowns may not
+  // say no design is drawn, and a card with no crowns must still name the reason. His wording, verbatim.
+  const drawn = (o.designDrawn ?? []).slice().sort((a, b) => a - b);
+  const allWithheld = (o.designWithheld ?? []).slice().sort((a, b) => a - b);
+  // The sentence for a frame that draws nothing names the tooth that stopped it, and that tooth can be the same one the width
+  // check's segment names: on the clinical sample both say 13. The sentence is fixed wording, so the earlier segment yields and
+  // does not name it again. A crown is named once, wherever the first sentence that names it happens to be.
+  const offDesignLayer = o.cardLayer === "traced" || o.cardLayer === "map";
+  const noDesignText = drawn.length || offDesignLayer ? "" : o.designRefused ?? "";
+  const inNoDesign = new Set<number>(fdisIn(noDesignText));
+  const refusedList = drawn.length ? o.refused : o.refused.filter((f) => !inNoDesign.has(f));
+  const detectedList = drawn.length ? o.detectedNotMeasured ?? [] : (o.detectedNotMeasured ?? []).filter((f) => !inNoDesign.has(f));
   // The count line comes from countLine(), the same function the grade reason uses, so the patient card names the detected
   // tooth that no row can use instead of carrying its own copy of the sentence. His ruling: Share reads the count object.
-  const count = countLine(o.detectedNotMeasured ?? [], lang);
-  const refused = o.refused.length ? (lang === "ar" ? `لا قياس للأسنان ${o.refused.join(sep)}: لم يتم التحقق من المحيط` : `No measurement for ${o.refused.join(sep)}: outline not verified`) : "";
+  const count = countLine(detectedList, lang);
+  const refused = refusedList.length ? (lang === "ar" ? `لا قياس للأسنان ${refusedList.join(sep)}: لم يتم التحقق من المحيط` : `No measurement for ${refusedList.join(sep)}: outline not verified`) : "";
   // A card for a case with nothing traced must carry the reason, not a footer that only says low confidence.
   const none = o.nothingTraced ? noOutlinesLine(lang) : "";
   // The analysis resolution travels with the card under its own name, so it cannot be read as the confidence letter.
   const res = o.resolution ? o.resolution : "";
-  // The design segment is chosen from what was DRAWN, not from what was refused: a card whose picture carries crowns may not
-  // say no design is drawn, and a card with no crowns must still name the reason. His wording, verbatim.
-  const drawn = (o.designDrawn ?? []).slice().sort((a, b) => a - b);
-  const withheld = (o.designWithheld ?? []).slice().sort((a, b) => a - b);
-  const noDesign = drawn.length && withheld.length ? designDrawnLine(drawn, withheld, lang) : drawn.length ? "" : o.designRefused ? o.designRefused : "";
-  return [head, conf, consent, cse, count, refused, none, res, noDesign].filter(Boolean).join("  |  ");
+  // ONE NAME PER TOOTH. Every withheld crown is named exactly once across the footer, and no crown is named in two segments: a
+  // card that says "No measurement for 13" and then "13, 22 and 23 are withheld" reads as two complaints about one tooth. So the
+  // segments that already name a crown are collected first, and the design segments only carry what is left.
+  const base = [head, conf, consent, cse, count, refused, none, res].filter(Boolean);
+  const named = new Set<number>(fdisIn(base.join(" ")));
+  const remaining = allWithheld.filter((f) => !named.has(f));
+  let design = "";
+  if (offDesignLayer) {
+    // The footer describes what is visible on the card. A card showing the traced outlines or the add/reduce map does not show the
+    // design layer at all, so it says so, and the withheld crowns it has not named yet are still named once, after it.
+    design = designNotShownLine(o.cardLayer as "traced" | "map", lang);
+    const rest = allWithheld.filter((f) => !named.has(f) && !fdisIn(design).includes(f));
+    if (rest.length) design = [design, designWithheldLine(rest, lang)].filter(Boolean).join("  |  ");
+  } else if (drawn.length) {
+    // Drawn and withheld: the drawn teeth first, then the withheld ones this card has not already named.
+    design = remaining.length ? designDrawnLine(drawn, remaining, lang) : "";
+  } else {
+    // Nothing drawn: the sentence for the reason that stopped it stays exactly as it was, and the withheld crowns it does not
+    // name still get named, in their own segment after it. They used to vanish.
+    design = noDesignText;
+    for (const f of fdisIn(design)) named.add(f);
+    const rest = remaining.filter((f) => !named.has(f));
+    if (rest.length) design = [design, designWithheldLine(rest, lang)].filter(Boolean).join("  |  ");
+  }
+  return [...base, design].filter(Boolean).join("  |  ");
 }
 
 /**
@@ -171,6 +202,27 @@ export function resolutionLineText(px: number | null | undefined, lang: UiLang =
  * showing one is worse than showing nothing. So the surface names the tooth that holds it up and the action that fixes it,
  * and the same sentence travels to the Share card so the card cannot draw what the panel refused.
  */
+/** The FDI numbers a string names, so the footer can see which teeth it has already spoken about. */
+const fdisIn = (s: string): number[] => (s.match(/\b(1[1-9]|2[1-9]|3[0-9])\b/g) ?? []).map(Number);
+
+/**
+ * What the card shows when it is not showing the design layer. His rule: the footer describes what is visible on the card, so a
+ * traced-outline or add/reduce card says the design layer is not shown, and names the layer it does show.
+ */
+export function designNotShownLine(layer: "traced" | "map", lang: UiLang = uiLang()): string {
+  if (lang === "ar") return layer === "traced" ? "لا تُعرَض طبقة التصميم: تعرض هذه البطاقة المحيطات المرسومة من الصورة." : "لا تُعرَض طبقة التصميم: تعرض هذه البطاقة خريطة الإضافة والتقليل.";
+  return layer === "traced" ? "The design layer is not shown: this card shows the traced outlines." : "The design layer is not shown: this card shows the add/reduce map.";
+}
+
+/** The share card's segment for withheld crowns the card has not named yet, when nothing is drawn. */
+export function designWithheldLine(withheld: number[], lang: UiLang = uiLang()): string {
+  if (!withheld.length) return "";
+  const list = (a: number[]) =>
+    a.length <= 1 ? a.join("") : lang === "ar" ? `${a.slice(0, -1).join("، ")} و${a[a.length - 1]}` : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`;
+  if (lang === "ar") return `${list(withheld)} محجوبة.`;
+  return `${list(withheld)} ${withheld.length === 1 ? "is" : "are"} withheld.`;
+}
+
 /**
  * The share card's design segment when some crowns were drawn and some withheld. It goes to whoever receives the card, not to
  * the operator, so it names no panel and gives no instruction: the drawn teeth first, the withheld ones second, in the word the

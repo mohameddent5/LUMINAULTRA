@@ -1866,7 +1866,7 @@ export default function Studio() {
     return () => window.removeEventListener("lumina:design-drawn", bump);
   }, []);
   const patientFooter = useMemo(
-    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), designRefused: designExport.refused?.sentence ?? null, designDrawn: designExport.drawn, designWithheld: designExport.withheld, lang: lang === "ar" ? "ar" : "en" }),
+    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), designRefused: designExport.refused?.sentence ?? null, designDrawn: designExport.drawn, designWithheld: designExport.withheld, cardLayer: designExport.layer, lang: lang === "ar" ? "ar" : "en" }),
     [quality, tier, gradeCap, caseId, gradeInfo, nothingTraced, analysisRes, lang, designDrawnVersion],
   );
 

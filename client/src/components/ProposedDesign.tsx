@@ -557,6 +557,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => crownIsDrawn(c) && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); designExport.drawn = drawnCrowns.current.map((c) => c.fdi); } });
     else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
     designExport.withheld = refusedList.slice();
+    designExport.layer = layer;
     try { window.dispatchEvent(new Event("lumina:design-drawn")); } catch { /* no window (server render) */ }
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
     // A machine-readable signal that this panel has finished drawing, so an automated check waits for the render rather than for a
