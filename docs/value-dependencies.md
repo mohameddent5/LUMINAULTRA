@@ -439,3 +439,25 @@ grade line, the cap reason, the refusal lines, the corrections list, the Share c
 frame and one refusing case.
 
 **Not started.** It is a test plus the strings it finds, and it comes after the PDF line and the import in the queue.
+
+## The PDF resolution line is placed by inheritance, not inspected
+
+**Owed visual check.** The report resolution line sits at `client/src/lib/dentistReport.ts:171`, immediately after the capture
+line, drawn by the same `wrap()` with the same margins (`M`, `W - 2*M`) and its own 26 px leading (the capture line above it wraps
+at 30 px). The capture line is known to sit clear of the metric table because the table block closes and advances `y` before the
+"Capture and consistency" heading is drawn. The line's placement is therefore inherited from a known-good line rather than seen:
+no rendered page has been inspected with the resolution line on it.
+
+Four capture routes were tried on the built app and all failed: wrong selector; a correct selector that timed out on
+clinical-sample; a run where the click on "Dentist report" succeeded but `img[data-testid="report-img"]` never appeared in 45 s;
+and a fourth run with a popup listener plus a click on the Report tab, where the button click itself timed out (40 s), no popup
+opened and no image was produced. The report control does not resolve at that point in the flow from a scripted click.
+
+**A headless route is the cheap fix and is not available yet.** `dentistReport.ts` draws to a `CanvasRenderingContext2D` from a
+plain input object, so a node script with the same input would render the page without the browser. `require('canvas')` fails in
+this environment (no node-canvas) and installing is not permitted, so that route needs either a canvas implementation or a
+browser-side call into the drawing function exposed for test. Until then the PDF line stays an owed visual check, and the
+placement claim above is a code-level claim, not an inspected one.
+
+Judged on no frame. If someone later re-checks this, the frame to use is a normal case with a resolution line:
+`/downloads/image-f0805b96.jpg` (1280x824, clean, 5 teeth) was the intended frame, not clinical-sample.
