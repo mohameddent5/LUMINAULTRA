@@ -39,6 +39,8 @@ export function openPathD(pts: P2[]): string {
  * sentence is the same defect as a caption drawn over the crowns, one file later.
  */
 export type ExportBand = {
+  /** the panel's own output width: the caption rows were wrapped to it, so the band is drawn at that width or the sentence overflows */
+  width: number;
   rows: string[];
   size: number;
   lineHeight: number;
@@ -55,7 +57,11 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   // A tooth whose outline the width check refused is not drawn here and carries no values in its title: this export is a
   // fourth surface, and an SVG title is still a number a dentist can read.
   const hidden = withheld ?? new Set<number>();
-  const pad = 20, b = d.bbox, W = b.x1 - b.x0 + 2 * pad, H = b.y1 - b.y0 + 2 * pad;
+  const pad = 20, b = d.bbox;
+  // The band's rows were wrapped to the panel's own width, so the outline is drawn at least that wide: a narrower frame would
+  // clip the sentence at the right edge, which is the overflow this band exists to stop.
+  const W = Math.max(b.x1 - b.x0 + 2 * pad, band ? band.width : 0);
+  const H = b.y1 - b.y0 + 2 * pad;
   const ox = b.x0 - pad, oy = b.y0 - pad;
   const tr = (p: P2): P2 => ({ x: p.x - ox, y: p.y - oy });
   const line = (a: P2, c: P2, col: string, dash = "") => { const p = tr(a), q = tr(c); return `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}" stroke="${col}" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`; };
