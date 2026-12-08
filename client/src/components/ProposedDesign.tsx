@@ -17,9 +17,11 @@ import { enamelTopOf } from "@/lib/enamelTop";
 import { toPhotoSpace, type PanelSpace } from "@/lib/panelSpace";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
-export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, withheld = [] }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; withheld?: number[] }) {
+export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, withheld = [], shared }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; withheld?: number[]; shared?: { design: ReturnType<typeof autoDesign>; rv: ReturnType<typeof resolveFromDesign> | null } }) {
   const [fit, setFit] = useState(getDesignFit());
-  const d = useMemo(() => autoDesign(input, src, calMm, ratioSet, fit), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet, fit]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The one design the flow built, when the flow built one: same arguments, so this is the same object and not a second one.
+  const own = useMemo(() => autoDesign(input, src, calMm, ratioSet, fit), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet, fit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const d = shared ? shared.design : own;
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
   const [showPhoto, setShowPhoto] = useState(false);
   const [showReal, setShowReal] = useState(false);
@@ -36,7 +38,8 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // indistinguishable from "nothing was refused": every surface downstream then drew every tooth and declared nothing.
   // Now a failure refuses every tooth the design carries, so the failure is visible instead of silent.
   const rvFailed = useRef(false);
-  const rv = useMemo(() => { try { const r = d ? resolveFromDesign({ design: d }) : null; rvFailed.current = !!d && !r; return r; } catch { rvFailed.current = true; return null; } }, [d]);
+  const ownRv = useMemo(() => { try { const r = d ? resolveFromDesign({ design: d }) : null; rvFailed.current = !!d && !r; return r; } catch { rvFailed.current = true; return null; } }, [d]);
+  const rv = shared ? shared.rv : ownRv;
   const failedAll = useMemo(() => (rvFailed.current && d ? d.teeth.map((t) => t.fdi) : []), [d, rv]);
   // The refusal is decided once for the whole flow and passed in: this component used to recompute it from its own design
   // object, which disagreed with the Trace table on the same frame and exported an SVG that drew the two teeth the table

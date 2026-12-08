@@ -264,9 +264,19 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
   const traceContours = useMemo(() => { try { const dd = autoDesign(input, src, calMm); return dd ? tracedContours(dd).map((t) => t.pts) : null; } catch { return null; } }, [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
   // One refusal list for the whole flow, computed from the same design call the Trace table uses, so the design step and the
   // SVG it exports withhold exactly what the table withholds. Refusal state should live in one place, not per surface.
-  const withheldFdi = useMemo(() => {
-    try { const dd = autoDesign(input, src, calMm); if (!dd) return [] as number[]; const r = resolveFromDesign({ design: dd }); return Array.from(new Set([...r.unverified, ...r.notDetected])).sort((a, b) => a - b); } catch { return [] as number[]; }
+  // ONE DESIGN, ONE RESOLVE, ONE RESULT. His ruling: one result feeds the verdict, the panel and the table. This is that one
+  // build for the panel and for the withheld list it is handed: autoDesign(input, src, calMm) with the defaults the panel was
+  // already passing (ratioSet "red75", the module's own fit), resolved once. The table keeps its own two designs for now,
+  // because it deliberately resolves one with the refusal included and one without; collapsing those is a behaviour change
+  // and is named as remaining duplication rather than made here.
+  const shared = useMemo(() => {
+    try {
+      const design = autoDesign(input, src, calMm);
+      if (!design) return { design: null, rv: null };
+      return { design, rv: resolveFromDesign({ design }) };
+    } catch { return { design: null, rv: null }; }
   }, [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm]); // eslint-disable-line react-hooks/exhaustive-deps
+  const withheldFdi = useMemo(() => (shared.rv ? Array.from(new Set([...shared.rv.unverified, ...shared.rv.notDetected])).sort((a, b) => a - b) : []), [shared]);
   const box = `rounded-2xl p-5 space-y-3 ${card}`;
   return (
     <div className="space-y-3" data-testid="dsd-flow">
@@ -277,7 +287,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
         ))}
       </div>
       <div hidden={step !== "trace"} className="space-y-3">{input.captureRefusal ? null : <>{guided && <p className={`text-sm ${muted}`} data-testid="trace-optional">A guided capture does not need any tracing: the design and the measurements are automatic. Open this only to change an outline by hand. Every change is logged and can be undone.</p>}<RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} analysisResolution={analysisResolution} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} caseKey={caseKey} muted={muted} card={card} mouth={mouth || null} refusedCx={input.refusedCx} />}</>}</div>
-      <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} withheld={withheldFdi} /></div>
+      <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} withheld={withheldFdi} shared={shared} /></div>
       <div hidden={step !== "report"}><details className={`${card} rounded-2xl p-3`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Calibrate mm (optional)</summary>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Central incisor width in mm (caliper)
         <input inputMode="decimal" value={calTxt} onChange={(e) => setCalTxt(e.target.value)} className="w-20 rounded-lg px-2 py-1 bg-slate-900 border border-slate-600" data-testid="cal-mm" />
