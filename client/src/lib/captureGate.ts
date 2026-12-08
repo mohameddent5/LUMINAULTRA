@@ -234,7 +234,14 @@ function lv(v: number): string {
 /** A step that is under the floor but rounds up to it reads as a contradiction ("8 levels, under the 8"), so a value
  *  that close to the limit is printed with its decimal. */
 function stepText(v: number): string {
-  return Math.round(v) >= GATE_LIMITS.minBoundaryStep ? `${round1(v)} levels` : lv(v);
+  const shown = vsLimit(v, GATE_LIMITS.minBoundaryStep);
+  return `${shown} ${Number(shown) === 1 ? "level" : "levels"}`;
+}
+
+/** Levels against the lit-boundary floor, with the same rule. */
+function litText(v: number): string {
+  const shown = vsLimit(v, GATE_LIMITS.minLitBoundaryStep);
+  return `${shown} ${Number(shown) === 1 ? "level" : "levels"}`;
 }
 
 function channelsOf(frame: CaptureFrame): Channels {
@@ -662,6 +669,20 @@ const listOf = (labels: string[]): string =>
 const round1 = (v: number): number => (Number.isFinite(v) ? Math.round(v * 10) / 10 : v);
 const pct = (v: number): string => `${Math.round(v * 100)}%`;
 
+/** A measured value printed beside the limit it broke must never round onto that limit: "8 levels, under the 8 a
+ *  boundary needs" contradicts itself inside one sentence, and a reader who catches one stops trusting the rest. When the
+ *  printed form would equal the limit, print one more decimal instead. Exported for the test, which checks each unit at
+ *  its boundary. */
+export function vsLimit(value: number, limit: number, dp = 0): string {
+  const plain = value.toFixed(dp);
+  return Number(plain) === Number(limit.toFixed(dp)) ? value.toFixed(dp + 1) : plain;
+}
+
+/** The same rule for a share printed as a percentage against a percentage limit. */
+function pctVs(value: number, limit: number): string {
+  return `${vsLimit(value * 100, limit * 100)}%`;
+}
+
 function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]): GateCheck {
   const reasons: string[] = [];
   const measured: Record<string, number | string | null> = {
@@ -696,13 +717,13 @@ function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]
       if (ratio > widest) widest = ratio;
       if (ratio > GATE_LIMITS.maxWidthRatioToMedian) {
         reasons.push(
-          `${c.label} has one region ${Math.round(c.widthPx)} px wide, ${ratio.toFixed(1)} times the row's median ` +
+          `${c.label} has one region ${Math.round(c.widthPx)} px wide, ${vsLimit(ratio, GATE_LIMITS.maxWidthRatioToMedian, 1)} times the row's median ` +
             `${Math.round(med)} px: two crowns are not separated there. Separate them at the contact, or reshoot with ` +
             "the contact in focus.",
         );
       } else if (ratio < GATE_LIMITS.minWidthRatioToMedian) {
         reasons.push(
-          `${c.label} has one region ${Math.round(c.widthPx)} px wide, ${ratio.toFixed(1)} times the row's median ` +
+          `${c.label} has one region ${Math.round(c.widthPx)} px wide, ${vsLimit(ratio, GATE_LIMITS.minWidthRatioToMedian, 1)} times the row's median ` +
             `${Math.round(med)} px: that is part of a crown, not a crown. Place the region on the whole visible crown.`,
         );
       }
@@ -785,7 +806,7 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
     }
     const lo = Math.min(...failed.map(step));
     const hi = Math.max(...failed.map(step));
-    const span = Math.round(lo) === Math.round(hi) ? stepText(lo) : `${round1(lo)} to ${lv(hi)}`;
+    const span = Math.round(lo) === Math.round(hi) ? stepText(lo) : `${vsLimit(lo, GATE_LIMITS.minBoundaryStep, 1)} to ${stepText(hi)}`;
     const count = failed.length === crowns.length ? `all ${crowns.length}` : `${failed.length} of the ${crowns.length}`;
     const labels = failed.map((c) => c.label).join(", ");
     reasons.push(
@@ -844,7 +865,7 @@ function checkNotObscured(crowns: CrownMeasure[]): GateCheck {
   for (const c of crowns) {
     if (c.darkBandShare > GATE_LIMITS.minOccluderShare) {
       reasons.push(
-        `A dark band crosses ${c.label}: ${pct(c.darkBandShare)} of its height is markedly darker than the enamel ` +
+        `A dark band crosses ${c.label}: ${pctVs(c.darkBandShare, GATE_LIMITS.minOccluderShare)} of its height is markedly darker than the enamel ` +
           "around it. Either the lip or a finger is lying on the crown, or a shadow is cutting across it. Move the light " +
           "off the camera axis; if the lip is on the crown, retract it and shoot again.",
       );
@@ -865,7 +886,7 @@ function checkResolution(crowns: CrownMeasure[]): GateCheck {
     if (c.widthPx < GATE_LIMITS.minCrownWidthPx) {
       reasons.push(
         `${c.label} is ${Math.round(c.widthPx)} px wide. A crown needs at least ${GATE_LIMITS.minCrownWidthPx} px for its ` +
-          `interproximal boundaries to be identified; at ${Math.round(c.widthPx)} px one pixel of placement error is ` +
+          `interproximal boundaries to be identified; at ${vsLimit(c.widthPx, GATE_LIMITS.minCrownWidthPx)} px one pixel of placement error is ` +
           `${(100 / c.widthPx).toFixed(1)}% of the width before any other error. Move closer until the six crowns span at ` +
           `least ${GATE_LIMITS.minCrownWidthPx * 6} px, or raise the camera's resolution.`,
       );
@@ -904,7 +925,7 @@ function checkFocus(crowns: CrownMeasure[]): GateCheck {
             "measurable enough to compare it with"
           : `where ${sharpestLabel} changes in ${round1(sharpest)} px`;
       reasons.push(
-        `${c.label}'s incisal edge is spread over ${round1(c.incisalEdgeWidthPx)} px, ${comparison}. That is either ` +
+        `${c.label}'s incisal edge is spread over ${vsLimit(c.incisalEdgeWidthPx, GATE_LIMITS.maxEdgeWidthPx)} px, ${comparison}. That is either ` +
           `defocus or an edge running against something of the same brightness, and either way it cannot be placed to ` +
           `better than about ${Math.round(c.incisalEdgeWidthPx / 2)} px, which is the error the crown's height inherits. ` +
           "Tap to focus on that crown, or move back about 5 cm so the whole front six sits in one focal plane.",
@@ -945,7 +966,7 @@ function checkPerspective(crowns: CrownMeasure[]): GateCheck {
     if (asym > GATE_LIMITS.maxSideAsymmetry) {
       const wider = left.widthPx > right.widthPx ? left : right;
       reasons.push(
-        `The crowns are ${pct(asym)} wider on one side: ${wider.label} reads ${Math.round(wider.widthPx)} px and its ` +
+        `The crowns are ${pctVs(asym, GATE_LIMITS.maxSideAsymmetry)} wider on one side: ${wider.label} reads ${Math.round(wider.widthPx)} px and its ` +
           `homologue reads ${Math.round(Math.min(left.widthPx, right.widthPx))} px. The camera is off the midline, so the ` +
           "two sides are not comparable. Reshoot square to the face, centred on the dental midline.",
       );
@@ -976,7 +997,7 @@ function checkPerspective(crowns: CrownMeasure[]): GateCheck {
     measured.incisalArcShare = round1(share * 1000) / 1000;
     if (share > GATE_LIMITS.maxIncisalArc) {
       reasons.push(
-        `The incisal line bows by ${pct(share)} of the row's width: the camera is above or below the incisal plane, so ` +
+        `The incisal line bows by ${pctVs(share, GATE_LIMITS.maxIncisalArc)} of the row's width: the camera is above or below the incisal plane, so ` +
           "the vertical dimensions are foreshortened unevenly across the row. Shoot level with the incisal edges.",
       );
     }
@@ -1063,7 +1084,7 @@ function checkLighting(crowns: CrownMeasure[]): GateCheck {
   for (const c of crowns) {
     if (c.clippedShare > GATE_LIMITS.maxClippedShare) {
       reasons.push(
-        `A specular highlight covers ${pct(c.clippedShare)} of ${c.label} and clips to white. It erases whatever ` +
+        `A specular highlight covers ${pctVs(c.clippedShare, GATE_LIMITS.maxClippedShare)} of ${c.label} and clips to white. It erases whatever ` +
           "boundary lies under it, so that crown cannot be measured. Move the light off the camera axis, diffuse it, or " +
           "shoot from the other side of the patient.",
       );
@@ -1078,7 +1099,7 @@ function checkLighting(crowns: CrownMeasure[]): GateCheck {
       const bright = crowns.filter((c) => c.enamelLevel === Math.max(...levels)).map((c) => c.label)[0] ?? "one crown";
       const dark = crowns.filter((c) => c.enamelLevel === Math.min(...levels)).map((c) => c.label)[0] ?? "another";
       reasons.push(
-        `The enamel is ${pct(spread)} brighter on ${bright} than on ${dark} (${Math.round(Math.max(...levels))} against ` +
+        `The enamel is ${pctVs(spread, GATE_LIMITS.maxEnamelSpread)} brighter on ${bright} than on ${dark} (${Math.round(Math.max(...levels))} against ` +
           `${Math.round(Math.min(...levels))} levels). The light is not even across the six, so a boundary that is clear ` +
           "on one side is lost on the other. Move the light to the midline and above the camera.",
       );
@@ -1090,7 +1111,7 @@ function checkLighting(crowns: CrownMeasure[]): GateCheck {
   if (Number.isFinite(rowMedian) && rowMedian > 0 && rowMedian < GATE_LIMITS.minLitBoundaryStep) {
     // The whole row is flat: one reason for the frame, not one per crown, because the fix is the light, not a crown.
     reasons.push(
-      `Every boundary in this frame is flat: the strongest change across any crown's edges is ${lv(rowMedian)}, ` +
+      `Every boundary in this frame is flat: the strongest change across any crown's edges is ${litText(rowMedian)}, ` +
         `where a lit boundary changes by ${GATE_LIMITS.minLitBoundaryStep} or more. The light is either too ` +
         "diffuse to model the enamel or coming from too far off axis. Move the light in and above the camera, and shoot " +
         "again so the edges of the crowns stand out from the gum and from the dark of the mouth.",
@@ -1103,7 +1124,7 @@ function checkLighting(crowns: CrownMeasure[]): GateCheck {
       if (share < weakest) weakest = share;
       if (own < GATE_LIMITS.minLitBoundaryStep || share < GATE_LIMITS.minBoundaryStepShareOfRow) {
         reasons.push(
-          `The light has flattened the boundary on ${c.label}: it changes by ${lv(own)} where the rest of ` +
+          `The light has flattened the boundary on ${c.label}: it changes by ${litText(own)} where the rest of ` +
             `the row changes by ${Math.round(rowMedian)}. Either that crown is in shadow or a reflection sits on it, so ` +
             "its edge cannot be found in the pixels. Even the light across the six and shoot again.",
         );

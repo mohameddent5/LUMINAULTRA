@@ -29,7 +29,7 @@ import {
   type CrownRegion,
   type GateVerdict,
 } from "../client/src/lib/captureGate";
-import { OUT_OF_PLANE_WITNESS } from "../client/src/lib/captureGate";
+import { OUT_OF_PLANE_WITNESS, vsLimit } from "../client/src/lib/captureGate";
 
 let passed = 0;
 let failed = 0;
@@ -601,6 +601,57 @@ section("a real fixture row passes: the gate does not refuse a good frame");
     check(`${c.id} passes on the real 20 px/mm fixture`, c.status === "pass", `${c.status}: ${c.reasons[0] ?? ""}`);
   }
   check("the real fixture's verdict is pass", v.verdict === "pass", v.verdict);
+}
+
+section("a value printed beside the limit it broke never reads as the limit");
+{
+  // The rule itself, at each unit the reasons use. A value that rounds onto its own limit is printed with one decimal.
+  check("levels: a step just under the 8 floor keeps its decimal", vsLimit(7.8, 8) === "7.8", vsLimit(7.8, 8));
+  check("levels: a step clear of the floor prints whole", vsLimit(9.2, 8) === "9", vsLimit(9.2, 8));
+  check("levels: the singular survives", vsLimit(1, 8) === "1", vsLimit(1, 8));
+  check("pixels: a width just under the 90 floor keeps its decimal", vsLimit(89.6, 90) === "89.6", vsLimit(89.6, 90));
+  check("pixels: a width clear of the floor prints whole", vsLimit(37, 90) === "37", vsLimit(37, 90));
+  check("percent: a share just over a 4% ceiling keeps its decimal", vsLimit(4.04, 4) === "4.0", vsLimit(4.04, 4));
+  check("times: a ratio just over a 1.5 ceiling keeps its decimal", vsLimit(1.51, 1.5, 1) === "1.51", vsLimit(1.51, 1.5, 1));
+  check("times: a ratio clear of the ceiling keeps one decimal", vsLimit(2.0, 1.5, 1) === "2.0", vsLimit(2.0, 1.5, 1));
+
+  // ...and end to end, on a frame where the measurement lands inside the band the rule exists for. The measured value is
+  // printed either way, because outside that band the assertion cannot bite and saying so is better than implying it did.
+  const printsValue = (reason: string, value: number, limit: number, unit: string): boolean => {
+    const whole = Math.round(value);
+    return reason.includes((whole === Math.round(limit) ? value.toFixed(1) : String(whole)) + unit);
+  };
+
+  const band = clone(base.frame);
+  const c1 = base.crowns[1] as CrownRegion;
+  const bandTop = Math.round(c1.y1 - 0.3 * (c1.y1 - c1.y0));
+  fillRect(band, { x0: c1.x0 - 6, y0: bandTop, x1: c1.x1 + 6, y1: bandTop + 18 }, [55, 45, 48]);
+  const bandV = runCaptureGate({ frame: asFrame(band), crowns: base.crowns });
+  const bandShare = measureCrowns({ frame: asFrame(band), crowns: base.crowns }).find((m) => m.fdi === 12)?.darkBandShare ?? 0;
+  const bandReason = reasonsOf(bandV, "notObscured")[0] ?? "";
+  console.log(`     band 18 px on 12: dark band ${(bandShare * 100).toFixed(2)}%, reason: ${bandReason.slice(0, 64)}`);
+  check(
+    "a dark band just over the 12% floor does not print as the floor",
+    printsValue(bandReason, bandShare * 100, GATE_LIMITS.minOccluderShare * 100, "%"),
+    `${(bandShare * 100).toFixed(2)}%: ${bandReason}`,
+  );
+
+  const spot = clone(base.frame);
+  const c2 = base.crowns[3] as CrownRegion;
+  const w = Math.round((c2.x1 - c2.x0) * 0.6);
+  const h = Math.max(4, Math.round((0.036 * (c2.x1 - c2.x0) * (c2.y1 - c2.y0)) / w));
+  const spotX = Math.round((c2.x0 + c2.x1) / 2 - w / 2);
+  const spotY = Math.round((c2.y0 + c2.y1) / 2 - h / 2);
+  fillRect(spot, { x0: spotX, y0: spotY, x1: spotX + w, y1: spotY + h }, [252, 252, 252]);
+  const spotV = runCaptureGate({ frame: asFrame(spot), crowns: base.crowns });
+  const spotShare = measureCrowns({ frame: asFrame(spot), crowns: base.crowns }).find((m) => m.fdi === 21)?.clippedShare ?? 0;
+  const spotReason = reasonsOf(spotV, "lighting").find((r) => r.includes("specular")) ?? "";
+  console.log(`     spot ${w}x${h} on 21: clipped ${(spotShare * 100).toFixed(2)}%, reason: ${spotReason.slice(0, 64)}`);
+  check(
+    "a clipped share just over the 4% ceiling does not print as the ceiling",
+    printsValue(spotReason, spotShare * 100, GATE_LIMITS.maxClippedShare * 100, "%"),
+    `${(spotShare * 100).toFixed(2)}%: ${spotReason}`,
+  );
 }
 
 section("every check has a witness: a frame on which it fails");
