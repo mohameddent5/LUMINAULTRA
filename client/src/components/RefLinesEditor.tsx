@@ -16,7 +16,7 @@ type Key = "ipl" | "mid" | "com" | "dmid" | "inc";
 const COL: Record<Key, string> = { ipl: "#e2e8f0", mid: "#e2e8f0", com: "#fcd34d", dmid: "#f472b6", inc: "#38bdf8" };
 const NAME: Record<Key, string> = { ipl: "Eye line", mid: "Facial midline", com: "Mouth corners", dmid: "Dental midline", inc: "Incisal plane" };
 
-export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analysisResolution }: { analysisResolution?: import("@/lib/analysisResolution").AnalysisResolution | null; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; caseKey: string; muted: string; card: string }) {
+export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analysisResolution, shared }: { analysisResolution?: import("@/lib/analysisResolution").AnalysisResolution | null; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; caseKey: string; muted: string; card: string; shared?: { design: ReturnType<typeof autoDesign> | null; rv: ReturnType<typeof resolveFromDesign> | null } }) {
   // One resolved object for this panel: the width chips, the table, the cant and the refusal wording all read it, so a tooth
   // the table refuses cannot print a number or a cant up here. The language comes from the same table the toggle writes.
   const lang = uiLang();
@@ -36,9 +36,14 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
   // printed a cant measured off those same refused teeth. Same defect as the report surfaces, in a smaller place.
   const tableDesign = useMemo(() => { try { return autoDesign(input, src, calMm); } catch (e) { console.error("reflines table design failed:", e); return null; } }, [input, src, calMm]);
   const rvTable = useMemo(() => {
+    // THE TABLE'S VERDICT AND HEIGHT COME FROM THE FLOW'S ONE RESOLVED OBJECT when the flow has one: the same design and the
+    // same resolution the design panel and the report read, so the three surfaces cannot disagree about a tooth. The width
+    // chips above keep their own stripped design (refusedCx undefined), which is deliberate and is the only thing this file
+    // still builds for itself. The fallback below is for a caller that hands no shared object - the harness and the fixtures.
+    if (shared) return shared.rv;
     if (!tableDesign) return null;
     try { return resolveFromDesign({ design: tableDesign }); } catch (e) { console.error("reflines table resolver failed:", e); return null; }
-  }, [tableDesign]);
+  }, [tableDesign, shared]);
   const refusedCx = useMemo(() => {
     if (!rv || !design) return input.refusedCx ?? [];
     const bad = new Set([...rv.unverified, ...rv.notDetected]);
