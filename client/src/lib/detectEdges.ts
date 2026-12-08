@@ -72,7 +72,7 @@ export type Detect = {
   /** what it took for enamel, at quarter resolution, so the page can show its work */
   maskSmall: { w: number; h: number; step: number; data: Uint8Array };
   /** what the read was made of: thresholds and block counts, for checking the read rather than showing it */
-  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[]; endsOutside?: number[]; colOn?: number[] };
+  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[]; endsOutside?: number[]; colOn?: number[]; depthCut?: number; flankCells?: number; shallow?: number[][]; disagree?: number[][]; cfCut?: number };
 };
 
 function emptyDetect(note: string): Detect {
@@ -737,21 +737,69 @@ function detectCore(
       return best;
     };
     const twoSided = (g: number): boolean => sideRun(g, -1) >= 0.5 * crownCells && sideRun(g, 1) >= 0.5 * crownCells;
+    // DEPTH. A local minimum of a smoothed profile is not a contact. The profile is a median luminance per column rounded
+    // to whole levels, so on a photograph a one-level wobble is a local minimum, and on the plate the same is true of the
+    // shading either side of a drawn shadow: a valley list with no depth test offers every one of them. What separates a
+    // contact from that wobble is how far the column sits below the enamel on either side of it - its prominence, read as
+    // the higher of the two flanks' maxima minus the column's own value, over matched offsets up to half a crown height
+    // each side. The floor is Otsu's split of this frame's own prominences, so it is the frame's number and not one I
+    // chose: a bright frame and a dim frame are read on their own terms, and nothing here is set to admit any frame.
+    const flankCells = Math.max(2, Math.round(crownCells / 2));
+    const prominence = (i: number): number => {
+      let lmax = -Infinity;
+      let rmax = -Infinity;
+      for (let k = 1; k <= flankCells; k++) {
+        if (i - k >= 0) lmax = Math.max(lmax, sm[i - k]);
+        if (i + k < nCol) rmax = Math.max(rmax, sm[i + k]);
+      }
+      if (!Number.isFinite(lmax) || !Number.isFinite(rmax)) return 0;
+      return Math.min(lmax, rmax) - sm[i];
+    };
+    const prom = valleys.map(prominence);
+    const depthCut = valleys.length >= 4 ? otsuCut(new Float32Array(prom)) : 0;
+    // The other side of this stage: the mask can break at a real contact, and the enamel either side of it is then still
+    // there in the pixels while the mask says there is none, which drops a real contact. So when the mask cannot answer,
+    // the same question is asked of the pixels at the same matched offsets: is the profile enamel-bright there, by the
+    // band's own Otsu cut of its luminance (winCut). Both answers are the frame's own.
+    const enamelCut = otsuCut(new Float32Array(prof));
+    const pixelFlank = (g: number, dir: -1 | 1): boolean => {
+      for (let d = 1; d <= flankCells; d++) {
+        const c = g + dir * d;
+        if (c >= 0 && c < nCol && sm[c] >= enamelCut) return true;
+      }
+      return false;
+    };
+    const twoSidedPx = (g: number): boolean => pixelFlank(g, -1) && pixelFlank(g, 1);
     const contactRule = (globalThis as any).__lumContactSides !== 0;
     const sides: number[][] = [];
-    // every valley the profile offers, with its enamel either side, so a candidate that never reached the search can be
-    // seen and named: this is how "the correct seven are not in the candidate set" is answered rather than guessed.
-    const allValleys: number[][] = valleys.map((v) => [x0Px + v * step, sideRun(v, -1), sideRun(v, 1), Math.round(sm[v])]);
+    const shallow: number[][] = [];
+    // every valley the profile offers, with its enamel either side, its prominence, and which test gave it enamel on both
+    // sides, so a candidate that never reached the search can be seen and named: this is how "the correct seven are not in
+    // the candidate set" is answered rather than guessed.
+    const allValleys: number[][] = valleys.map((v, i) => [
+      x0Px + v * step,
+      sideRun(v, -1),
+      sideRun(v, 1),
+      Math.round(sm[v]),
+      Math.round(prom[i] * 10) / 10,
+      twoSided(v) ? 1 : 0,
+      twoSidedPx(v) ? 1 : 0,
+    ]);
     // The floor keeps two candidates apart, but it does not decide WHICH of a neighbouring pair is the contact: read left
     // to right the darker of the two wins and the other is gone for good. So the same floor is applied three ways - left
     // to right, right to left, and darkest first without the ends - and the union is what the width search is offered.
     // Which of those columns carry the front six is then the fit's decision on the papers' ranges, not this stage's.
-    const admissible = valleys.filter((v) => {
-      if (contactRule && !twoSided(v)) {
+    const admissible: number[] = [];
+    valleys.forEach((v, i) => {
+      if (contactRule && !(twoSided(v) || twoSidedPx(v))) {
         sides.push([x0Px + v * step, sideRun(v, -1), sideRun(v, 1)]);
-        return false;
+        return;
       }
-      return true;
+      if (!(prom[i] >= depthCut)) {
+        shallow.push([x0Px + v * step, Math.round(prom[i] * 10) / 10]);
+        return;
+      }
+      admissible.push(v);
     });
     const greedy = (order: number[], withEnds: boolean): number[] => {
       const out: number[] = withEnds ? [0, nCol - 1] : [];
@@ -767,6 +815,28 @@ function detectCore(
     kept.sort((a, b) => a - b);
     const x1Px = Math.min(width, e1 * step);
     let all = kept.map((i) => (i === 0 ? x0Px : i === nCol - 1 ? x1Px : x0Px + i * step + (step >> 1)));
+    // SECOND OPINION, NOT A GATE. contactFractions asks the same question of the pixels at full resolution: along the
+    // column, what share of the rows is darker than the enamel either side of it. It gets its own Otsu cut from this
+    // frame's own values, and it is reported beside the depth test rather than fused with it into one score: where the two
+    // disagree, the disagreement is the finding, and neither is allowed to overrule the other silently.
+    const valleyPx = valleys.map((v) => (v === 0 ? x0Px : v === nCol - 1 ? x1Px : x0Px + v * step + (step >> 1)));
+    const cfAll = contactFractions(data, width, height, valleyPx);
+    const cfFinite = cfAll.filter((v) => Number.isFinite(v));
+    const cfCut = cfFinite.length >= 4 ? otsuCut(new Float32Array(cfFinite)) : NaN;
+    const disagree: number[][] = [];
+    valleys.forEach((v, i) => {
+      const depthSays = prom[i] >= depthCut;
+      const cfSays = Number.isFinite(cfCut) && Number.isFinite(cfAll[i]) ? cfAll[i] >= cfCut : NaN;
+      if (cfSays === true && depthSays) return;
+      if (cfSays === false && !depthSays) return;
+      disagree.push([
+        x0Px + v * step,
+        Math.round(prom[i] * 10) / 10,
+        Number.isFinite(cfAll[i]) ? Math.round(cfAll[i] * 100) / 100 : NaN,
+        depthSays ? 1 : 0,
+        cfSays === true ? 1 : cfSays === false ? 0 : -1,
+      ]);
+    });
     // Pass two can refuse the band's two extent edges as candidates. They are placed where the enamel mask stops, which
     // is a crown outline only when the mask stops at the crown: on a frame whose mask also covers the beard the outer
     // interval runs from a lip corner to a tooth. Excluding them is only ever done in the second pass, and only kept if
@@ -916,7 +986,7 @@ function detectCore(
       heightPx: crownH,
       note,
       maskSmall: { w: sw, h: sh, step, data: m2 },
-      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded, endsPink, endsRefused, endsH, endsOutside, colOn },
+      debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded, endsPink, endsRefused, endsH, endsOutside, colOn, depthCut, flankCells, shallow, disagree, cfCut },
     };
   };
   const readBand = (): Detect | null => {
@@ -1047,6 +1117,10 @@ function detectCore(
     if (withValid.length) return withSpread(twoPass(withValid[0].d));
     const fit = cands.find((d) => anySubset(d.boundaries, width));
     if (fit) return fit;
+    // No refusal here. A frame that yields three contacts reports three contacts: going silent is
+    // indistinguishable from a detector that works, and refusing a photograph is the capture
+    // gate's job, with reasons a dentist can check. The detector says what it found, including how
+    // little it found.
     return cands.reduce((a, b) => (b.boundaries.length > a.boundaries.length ? b : a));
   };
 
