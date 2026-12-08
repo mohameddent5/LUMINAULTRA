@@ -112,7 +112,10 @@ console.log("\nC. the report: the slot is named, and the misnaming cannot come b
   ok("the string the defect printed is not in it", !/22 lateral/i.test(s[0]), s[0]);
   ok("and the traced list cannot produce that string either", !/22 lateral/i.test(toothList(traced.map((t) => t.fdi), traced)));
   ok("the withheld list carries the slot as well", withheldItems(d).some((i) => /no tooth named at the upper left lateral position \(22\)/.test(i)), JSON.stringify(withheldItems(d)));
-  ok("the band's sentence list carries it", withheldSentences(d).some((i) => /No tooth is named at the upper left lateral position/.test(i)));
+  // THE SPLIT: the band names the position and the clinical consequence once, and the numbers print in the full-details view.
+  ok("the band's paragraph list does not repeat the refusal", !withheldSentences(d).some((i) => /No tooth is named/.test(i)) && unresolvedSentences(d).length === 1, JSON.stringify(withheldSentences(d)));
+  const listEntry = withheldItems(d).filter((i) => /no tooth named/.test(i));
+  ok("the list carries one clinical entry for the overlapping pair, with no pixels or shares in it", listEntry.length === 1 && /overlap each other/.test(listEntry[0]) && !/\d+ px|tolerance|floor/.test(listEntry[0]), JSON.stringify(listEntry));
   ok("the screen note carries it", /No tooth named at the upper left lateral position \(22\)/.test(withheldBrowserNote(d) ?? ""), String(withheldBrowserNote(d)));
   ok("a design with no refused slot says nothing about one", unresolvedSentences({ ...(d as object), unresolved: [] } as AutoDesign).length === 0 && !(withheldBrowserNote({ ...(d as object), unresolved: [], traced: traced.map((t) => ({ ...t, heightNotPlaced: false })), gumShown: true } as AutoDesign) ?? "").includes("No tooth named"));
 

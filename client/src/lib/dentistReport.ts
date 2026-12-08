@@ -29,9 +29,31 @@ export const unresolvedWhy = (u: AutoDesign["unresolved"][number]) => {
   return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", and ")} and ${parts[parts.length - 1]}`;
 };
 
-/** The list form, beside the other withheld rows: what is missing and where, in one line. */
+/**
+ * The list form, in the words a dentist reads: which position could not be named, and why, without the pixels, the shares
+ * or the thresholds. A pair that overlaps is one entry, because one cause is one thing to look at, and it says the
+ * consequence: neither of the two can be identified. The numbers behind it are in unresolvedSentences, printed in the
+ * full-details view where a reader who wants the mechanism can find it.
+ */
 export function unresolvedItems(d: AutoDesign | null): string[] {
-  return (d?.unresolved ?? []).map((u) => `no tooth named at ${slotPlace(u.fdi)}: the contour there ${unresolvedWhy(u)}`);
+  const us = d?.unresolved ?? [];
+  const out: string[] = [];
+  const done = new Set<number>();
+  for (const u of us) {
+    if (done.has(u.fdi)) continue;
+    // The pair is named from the row itself, not from whether both slots were recorded: one slot is refused because it
+    // overlaps the other, and that is true whether or not the other one also failed a test.
+    const partnerFdi = u.overlapWith === null || u.overlapWith === undefined ? null : u.overlapWith;
+    if (partnerFdi !== null) {
+      done.add(u.fdi);
+      done.add(partnerFdi);
+      out.push(`no tooth named at ${slotPlace(u.fdi)} or ${slotPlace(partnerFdi)}: their outlines overlap each other, so neither can be identified`);
+    } else {
+      done.add(u.fdi);
+      out.push(`no tooth named at ${slotPlace(u.fdi)}: the outline found there is not the shape that position implies`);
+    }
+  }
+  return out;
 }
 
 /** The printed sentence, one per refused slot, so a hole in the list can never be read as a tooth that was not there. */
@@ -102,7 +124,7 @@ export function withheldBrowserNote(d: AutoDesign | null): string | null {
   // why, and a wrong cause sends the dentist to fix the wrong thing.
   const lip = !d.gumShown && g.not_placed.length > 0;
   // A refused slot is named on the screen too: a list that simply has one tooth fewer reads as a finder that missed one.
-  for (const u of d.unresolved ?? []) parts.push(`No tooth named at ${slotPlace(u.fdi)}: the contour there ${unresolvedWhy(u)}.`);
+  for (const s of unresolvedItems(d)) parts.push(s.charAt(0).toUpperCase() + s.slice(1) + ".");
   if (!parts.length && !lip) return null;
   // "not measured on every tooth" is false when it is measured on none, which is the common case on a frame where the lip
   // covers the gum. A reader who checks "every" and finds none stops believing the rest of the note.
@@ -139,7 +161,6 @@ export function withheldSentences(d: AutoDesign | null): string[] {
       `On ${toothList(g.out_of_proportion, d.traced)} the margin was found, but the height it gives is out of proportion to the width of the same crown, so one of the two edges bounding that crown was read on the wrong structure. ` +
         `${g.out_of_proportion.length > 1 ? "Their widths stand" : "Its width stands"}. Check the neck and the biting edge of ${toothList(g.out_of_proportion, d.traced)} in Trace.`,
     );
-  out.push(...unresolvedSentences(d));
   return out;
 }
 
@@ -371,7 +392,11 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       : "No check on this page was refused: every row in the table above was measured on this photo. " + goalLine,
     M, y, W - 2 * M, 30,
   );
+  // The numbers behind a refused slot belong in the full-details view, not in the band: the band names the position and the
+  // clinical consequence, and here the pixels, the shares and the thresholds print with their denominators for a reader who
+  // wants the mechanism. Same fields, one sentence each, so the two cannot disagree about which slot or which number.
   for (const s2 of withheldSentences(d)) y = wrap(x, s2, M, y, W - 2 * M, 30);
+  if (!i.compact) for (const s2 of unresolvedSentences(d)) y = wrap(x, s2, M, y, W - 2 * M, 26);
   y += 20;
 
   head("Capture and consistency");
@@ -609,6 +634,16 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
       x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
       const names = Array.from(refusedCard).sort((a, b) => a - b).join(", ");
       y = wrap(x, `Not verified, no measurement printed: ${names}. The outline was not confirmed, so no width, W/H or axis tilt is given for ${refusedCard.size === 1 ? "that tooth" : "those teeth"}.`, M, y, W - 2 * M, 26);
+      y += 16;
+    }
+    // A one-page card that lists four teeth where six were found reads as a finder that missed two. The clinical entry for
+    // each position that could not be named prints here, in the same words the full report's list uses; the pixels, the
+    // shares and the thresholds stay in the full-details view, where a reader who wants the mechanism goes.
+    const notNamed = withheldItems(d).filter((s2) => /no tooth named/.test(s2));
+    if (notNamed.length) {
+      x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
+      const slots = (d.unresolved ?? []).length;
+      y = wrap(x, `Could not be named: ${notNamed.map((s2) => s2.replace(/^no tooth named at /, "")).join("; ")}. No width, height or axis tilt is printed for ${slots === 1 ? "it" : "them"}.`, M, y, W - 2 * M, 26);
       y += 16;
     }
     // An outline is drawn dashed when we do not trust it. The card used to leave the reader to guess why, so it says it:
