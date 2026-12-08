@@ -498,6 +498,16 @@ export interface CrownProportions {
   /** how strongly the mesio-incisal corner is sharpened against the disto-incisal one (default 0.28) */
   shearGain?: number;
   /**
+   * A slight waist: how much narrower the crown is at one height than the bell alone would make it, as a share of the
+   * widest width, and where that height sits (0 at the incisal edge, 1 at the cervical end). His plates show it on every
+   * tooth he draws - widest at the contacts, a little narrower below them, then broad again at the incisal edge - and a
+   * single skewed bell cannot make that shape, which is why the forms read as rounded tiles.
+   */
+  waistDepth?: number;
+  waistAt?: number;
+  /** how wide the waist is, share of the crown height; a narrow waist reads as a pinch, a wide one as a long taper */
+  waistSpread?: number;
+  /**
    * Which way the mesial side lies across the crown: -1 toward -x, +1 toward +x, 0 for a symmetric edge. The mesio-incisal
    * corner is the sharper of the two and the disto-incisal corner rounder and slightly higher, and that asymmetry is the
    * strongest single cue that separates a tooth from a box.
@@ -550,15 +560,17 @@ export function crownProportions(pts: readonly P2[], bands = 16): CrownProportio
 export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof?: CrownProportions): P2[] {
   const { w, h } = f;
   const hw = w / 2;
-  const tp = prof && typeof prof.taper === "number" ? Math.max(0.05, Math.min(0.3, prof.taper)) : CROWN_CERVICAL_TAPER;
+  const tp = prof && typeof prof.taper === "number" ? Math.max(0.05, Math.min(0.45, prof.taper)) : CROWN_CERVICAL_TAPER;
+  // the incisal dip: a canine's cusp by default, but the tooth type's own value when the table supplies one. The constant is
+  // the fallback for callers that draw a crown without a table entry (the test harness, a shape probe), not an override.
   const dip =
-    (kind === "canine" ? CROWN_CANINE_DIP : prof && typeof prof.dome === "number" ? prof.dome : CROWN_EDGE_CURVE * 2) * h;
+    (prof && typeof prof.dome === "number" ? prof.dome : kind === "canine" ? CROWN_CANINE_DIP : CROWN_EDGE_CURVE * 2) * h;
   // half-width at height t (t = 0 at the incisal edge, 1 at the cervical end), in units of the half-width
   const widestAt = prof ? Math.max(WIDEST_AT_RANGE[0], Math.min(WIDEST_AT_RANGE[1], prof.widestAt)) : CROWN_WIDEST_AT;
   // a canine ends in a single cusp: its edge is much narrower than the body, and the cusp reaches further down than a
   // central's dome. His plates draw 13 and 23 that way; with the shared proportions they came out as rounded corners.
   const edgeHalfRaw = prof ? Math.max(EDGE_HALF_RANGE[0], Math.min(EDGE_HALF_RANGE[1], prof.edgeHalf)) : CROWN_EDGE_HALF;
-  const edgeHalf = kind === "canine" ? Math.min(edgeHalfRaw, CROWN_CANINE_EDGE_HALF) : edgeHalfRaw;
+  const edgeHalf = prof ? edgeHalfRaw : kind === "canine" ? Math.min(edgeHalfRaw, CROWN_CANINE_EDGE_HALF) : edgeHalfRaw;
   // ONE continuous width profile over the height, with no piecewise join. A skewed bell: the max sits where the anatomy
   // puts it, and its two tails are set by the two anatomical widths - the incisal edge and the neck - so the silhouette
   // has no straight band and no seam where the curvature changes.
@@ -571,10 +583,19 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
     const c = Math.max(0, Math.min(1, x));
     return c * c * (3 - 2 * c);
   };
+  const waistDepth = prof && typeof prof.waistDepth === "number" ? Math.max(0, Math.min(0.30, prof.waistDepth)) : 0;
+  const waistAt = prof && typeof prof.waistAt === "number" ? Math.max(0.05, Math.min(0.90, prof.waistAt)) : 0.40;
+  const waistSpread = prof && typeof prof.waistSpread === "number" ? Math.max(0.08, Math.min(0.35, prof.waistSpread)) : 0.16;
   const halfAt = (t: number) => {
     // the falloff is itself a smooth function of t, so the profile is smooth across the peak as well as at the ends
     const sg = s1 + (s2 - s1) * smoothstep(t);
-    return Math.exp(-0.5 * Math.pow((t - peak) / Math.max(1e-4, sg), 2));
+    const bell = Math.exp(-0.5 * Math.pow((t - peak) / Math.max(1e-4, sg), 2));
+    // and one more term on top of it: the waist. A bell is monotonic either side of its peak, so it cannot be widest at
+    // the contacts, narrower just below them, and broad again at the incisal edge. His drawn centrals are exactly that,
+    // and without this term the form is 0.97 of its widest width where he draws 0.90 and 0.86.
+    if (!(waistDepth > 0)) return bell;
+    const waist = 1 - waistDepth * Math.exp(-0.5 * Math.pow((t - waistAt) / waistSpread, 2));
+    return bell * waist;
   };
   const local: P2[] = [];
   // 1. incisal edge, left to right: a dome, its centre below the corners

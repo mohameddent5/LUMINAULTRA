@@ -389,24 +389,35 @@ const ANATOMY: Record<
     ratio: number;
     edgeExp: number;
     shearGain: number;
+    waistAt: number;
+    waistDepth: number;
+    waistSpread: number;
   }
 > = {
   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
   // hidden does not get squeezed into a box shaped by the part of it the frame happens to show.
-  // The central's numbers come from his own plate (image-d4acdf68), not from a textbook. His two drawn centrals were
-  // extracted as outlines, and these five values are the fit of the form's own rendered width profile to the width profile
-  // he draws, measured through this same code path so the smoothing is inside the fit. What changed and why: his incisal
-  // edge is broad and nearly flat across and turns down only at the corners (edgeExp 2.0 -> 2.8, dome 0.16 -> 0.08), it
-  // stays about 0.88 of the widest width almost to the edge (edgeHalf 0.76 -> 0.83), his neck is narrower than the table
-  // held (taper 0.26 -> 0.31), and his widest point sits higher (0.42 -> 0.60). Width at nine tenths of the height went
-  // from 0.68 of the widest to 0.85 against his 0.88-0.90; that was the largest single error on the form. One residual is
-  // left and is honest: his profile has a slight waist at six tenths of the height (0.90 and 0.86 of the widest on the two
-  // crowns) and a single skewed bell cannot make one, so the form stays 0.97 there. His two crowns also disagree by 0.14 at
-  // three quarters of the height, which is the noise floor of the extraction.
-  central: { widestAt: 0.6, edgeHalf: 0.83, taper: 0.31, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22 },
-  lateral: { widestAt: 0.42, edgeHalf: 0.82, taper: 0.22, dome: 0.19, ratio: 0.73, edgeExp: 2.3, shearGain: 0.14 },
-  canine: { widestAt: 0.34, edgeHalf: 0.4, taper: 0.2, dome: 0.26, ratio: 0.76, edgeExp: 1.8, shearGain: 0.55 },
-  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2 },
+  // The shape numbers for all three types are fitted to his own drawings, not taken from a textbook. Two of his plates
+  // carry outlines: image-d4acdf68, six white outlines on one arch, and image-b073d815, nine coloured ones on another. The
+  // fit compares the form's own rendered width profile, measured through this code path so the ring smoothing is inside it,
+  // with the profile he draws at six heights from the cervical end to the incisal edge.
+  // Sample sizes, because they are small and it matters: 4 centrals (both centrals of the white plate, and the two on the
+  // coloured plate that straddle the middle of the photograph), 1 lateral (the crown immediately mesial to a central on the
+  // coloured plate), 2 canines (the two narrowest, at the ends of that arch). The lateral rests on a single drawing.
+  // What the fit says: his incisal edge is broad and nearly flat across and turns down only at the corners (edgeExp 2.8 on
+  // a central), his necks are much narrower than the table held (taper 0.35 central, 0.50 canine), and his canines are not
+  // the sharp point the old constants assumed: a narrow neck, a shallow cusp and a comparatively broad incisal end
+  // (edgeHalf 0.60, dome 0.08, edgeExp 1.2). Worst residual against his line, in points of the crown width: 6 to 11 on the
+  // centrals and the lateral, 7 to 10 on the canines.
+  // The waist term is small on purpose. His white-plate centrals narrow to 0.90 and 0.86 of their widest width at six
+  // tenths of the height and widen again toward the edge, which is the shape a single bell cannot make; his coloured-plate
+  // centrals read 0.99 and 0.97 there, with no waist at all. The fitted depth of 0.04 is what the four drawings support
+  // between them, and the form still reads 0.96 where the white plate draws 0.86.
+  // Not fitted here: the width-to-height ratio, the corner shear and the mesial asymmetry, which need more drawings than
+  // these three plates carry.
+  central: { widestAt: 0.52, edgeHalf: 0.88, taper: 0.35, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22, waistAt: 0.31, waistDepth: 0.04, waistSpread: 0.16 },
+  lateral: { widestAt: 0.28, edgeHalf: 0.85, taper: 0.31, dome: 0.14, ratio: 0.73, edgeExp: 2.2, shearGain: 0.14, waistAt: 0.27, waistDepth: 0.01, waistSpread: 0.16 },
+  canine: { widestAt: 0.38, edgeHalf: 0.60, taper: 0.50, dome: 0.08, ratio: 0.76, edgeExp: 1.2, shearGain: 0.55, waistAt: 0.41, waistDepth: 0.00, waistSpread: 0.16 },
+  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2, waistAt: 0.4, waistDepth: 0.06, waistSpread: 0.16 },
 };
 
 function kindOf(fdi: number): Crown["kind"] {

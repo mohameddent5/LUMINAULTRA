@@ -164,3 +164,36 @@ the lip it is the lip.
 
 Forms are built for the six front crowns, FDI 11 to 23. A tooth outside that set is drawn as its own trace: the form is a
 proposal about a front crown, and drawing one on a premolar would put a design on a tooth nobody asked to design.
+
+## The form's shape comes from his drawings
+
+The silhouette began as a textbook shape with two free proportions. It is now fitted to his own hand. Two of his plates
+carry outlines: six white ones on one arch (`image-d4acdf68`) and nine coloured ones on another (`image-b073d815`). For
+each tooth type, the form's own rendered width profile is compared with the profile he draws at six heights from the
+cervical end down to the incisal edge, and the table's numbers are chosen to minimise that difference. The comparison runs
+through the same code path that draws the panel, so the ring smoothing is inside the fit rather than outside it.
+
+The sample is small and the count belongs next to the numbers. Four centrals: both centrals of the white plate, and the
+two on the coloured plate that straddle the middle of the photograph. One lateral: the crown immediately mesial to a
+central on the coloured plate. Two canines: the two narrowest crowns, at the ends of that arch. The lateral rests on a
+single drawing and is the weakest row in the table; if the other five plates arrive, it is the first thing to refit.
+
+Worst residual against his line, in points of the crown width: six to eleven on the centrals and the lateral, seven to ten
+on the canines. Before the fit the central was twenty points too narrow at nine tenths of its height, which is the error
+that made the forms read as rounded tiles, and eleven points too wide at six tenths.
+
+His contours are widest at the contacts, slightly narrower below them, and broad again at the incisal edge, which a single
+skewed bell cannot draw: a bell is monotonic either side of its peak. So the width profile carries a waist term as well.
+Its depth is small, 0.04 of the widest width, because his drawings disagree about it: the two white-plate centrals narrow
+to 0.90 and 0.86 at six tenths of their height, and the two coloured-plate centrals read 0.99 and 0.97 there with no waist
+at all. Four drawings support a slight waist and no more, and the form still reads 0.96 where the white plate draws 0.86.
+
+Not fitted, because these plates cannot carry it: the width-to-height ratio, the corner shear and the mesial asymmetry.
+
+Where the numbers come from has a resolution, and it is a few percent of the crown width rather than a pixel. His white
+line work runs from about 195 to 250 in brightness along its length, so at every threshold it breaks into dozens to
+hundreds of fragments, and the incisal arc and the gum arc he draws across the plate connect what is left into one
+component spanning all six crowns; no component there is a closed ring. Those outlines are therefore taken as a per-row
+envelope inside a window set per crown, and the top third of that envelope steps in and out by up to ten pixels where a
+neighbouring line runs close. His coloured outlines have no interior lines and do separate into closed rings by hue, but
+they touch at the contacts, so they are split by hue before they are labelled.
