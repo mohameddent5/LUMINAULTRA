@@ -307,6 +307,8 @@ type Crown = {
   kind: "central" | "lateral" | "canine" | "other";
   /** which ends of the form the frame does not show, so the outline there is broken instead of solid */
   truncated: { cervical: boolean; incisal: boolean };
+  /** the fitted box the form was placed in, kept so the corner asymmetry can be set once the midline is known */
+  formFit: { cx: number; cy: number; w: number; h: number; tiltDeg: number } | null;
 };
 
 /**
@@ -315,11 +317,16 @@ type Crown = {
  * junction of the middle and incisal thirds, with a domed incisal edge; a lateral is narrower and more rounded; a canine
  * comes to a point with a distal slope. The measured width and height only set the scale and the placement.
  */
-const ANATOMY: Record<Crown["kind"], { widestAt: number; edgeHalf: number; taper: number; dome: number }> = {
-  central: { widestAt: 0.34, edgeHalf: 0.76, taper: 0.22, dome: 0.11 },
-  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.18, dome: 0.14 },
-  canine: { widestAt: 0.3, edgeHalf: 0.4, taper: 0.2, dome: 0.22 },
-  other: { widestAt: 0.36, edgeHalf: 0.8, taper: 0.16, dome: 0.12 },
+const ANATOMY: Record<
+  Crown["kind"],
+  { widestAt: number; edgeHalf: number; taper: number; dome: number; ratio: number }
+> = {
+  // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
+  // hidden does not get squeezed into a box shaped by the part of it the frame happens to show.
+  central: { widestAt: 0.34, edgeHalf: 0.76, taper: 0.22, dome: 0.11, ratio: 0.8 },
+  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.18, dome: 0.14, ratio: 0.73 },
+  canine: { widestAt: 0.3, edgeHalf: 0.4, taper: 0.2, dome: 0.22, ratio: 0.76 },
+  other: { widestAt: 0.36, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82 },
 };
 
 function kindOf(fdi: number): Crown["kind"] {
@@ -353,6 +360,7 @@ export function crownOf(
   const fit = refused || kind === "other" ? null : fitCrown(contour);
   let ring = measured;
   let proposed = false;
+  let placedFit: Crown["formFit"] = null;
   if (fit) {
     // the form is placed inside the measured crown exactly: width from the contacts, height from the gingival margin to
     // the incisal edge. Its proportions are not "corrected" here, because a corrected height is a proposal growing into
@@ -362,10 +370,25 @@ export function crownOf(
     // SHAPE FROM ANATOMY, SIZE FROM MEASUREMENT. The contour sets position, width, height and lean; the silhouette is
     // what that tooth type looks like. Nothing about the silhouette is read off the trace, because the trace is a box
     // and following it is what produced boxes: the form tapers to its neck even where the trace does not.
-    const poly = crownPoly(fit, kind as CrownKind, 16, ANATOMY[kind]);
-    if (poly.length > 8) {
-      ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
-      proposed = true;
+    // the measured height is a lower bound wherever the frame did not resolve the cervical margin, so the form takes the
+    // anatomical height for the measured width when that is taller, and the part above the measured crown is drawn as not
+    // resolved rather than as a solid edge
+    const anat = ANATOMY[kind];
+    // the anatomical height is not applied yet: growing the form above the measured crown moves the anatomy, the marks and
+    // the arc with it, which is the next increment rather than a one-line change. Until then the form keeps the measured
+    // height, and the width/height ratio stays an upper bound wherever the margin is hidden.
+    const formH = fit.h;
+    const grown = 0;
+    // where the frame resolved too little of the crown, an anatomical height would be invention: no form at all, and the
+    // crown is drawn as its own trace instead
+    if (grown <= formH * 0.45) {
+      const formFit = grown > 1 ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : fit;
+      const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial: 0 });
+      if (poly.length > 8) {
+        ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
+        proposed = true;
+        placedFit = formFit;
+      }
     }
   }
   let x0 = Infinity;
@@ -454,6 +477,7 @@ export function crownOf(
     axisLength: span,
     kind: kindOf(fdi),
     truncated: { cervical: cervicalTruncated, incisal: false },
+    formFit: proposed ? placedFit : null,
   };
 }
 
@@ -848,6 +872,14 @@ export function renderPanel(
   // the midline is needed by the anatomy (which side the mesial ridge sits on), so it is resolved before drawing and
   // drawn last, over the outlines
   const midline = midlineX(proposed);
+  // second pass: the corner asymmetry needs the midline, which is only known once every crown is placed. The mesio-incisal
+  // corner is the sharper one, so which corner that is depends on which side of the midline the tooth sits.
+  for (const c of proposed) {
+    if (!c.formFit) continue;
+    const mesial = c.cx < (midline ?? c.cx) ? -1 : 1;
+    const poly = crownPoly(c.formFit, c.kind as CrownKind, 16, { ...ANATOMY[c.kind], mesial });
+    if (poly.length > 8) c.ring = smoothRing(resampleClosed(poly, 288), sigma);
+  }
   drawIncisalArc(ctx, proposed, style);
   for (const c of proposed) drawAnatomy(ctx, c, style, midline ?? c.cx);
   for (const c of crowns) drawOutline(ctx, c, style);

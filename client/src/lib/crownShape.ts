@@ -108,6 +108,12 @@ export interface CrownProportions {
   taper?: number;
   /** depth of the incisal dome below the edge's corners, share of the crown height; default keeps the plate */
   dome?: number;
+  /**
+   * Which way the mesial side lies across the crown: -1 toward -x, +1 toward +x, 0 for a symmetric edge. The mesio-incisal
+   * corner is the sharper of the two and the disto-incisal corner rounder and slightly higher, and that asymmetry is the
+   * strongest single cue that separates a tooth from a box.
+   */
+  mesial?: number;
 }
 
 /** Bounds for the per-tooth fit: outside these a mask is telling us about a shadow or a neighbour, not about a crown. */
@@ -167,7 +173,13 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
   };
   const local: P2[] = [];
   // 1. incisal edge, left to right: a dome, its centre below the corners
-  for (let i = 0; i <= n; i++) { const u = -1 + (2 * i) / n; local.push({ x: u * edgeHalf * hw, y: dip * (1 - u * u) }); }
+  const mesial = prof && typeof prof.mesial === "number" ? Math.max(-1, Math.min(1, prof.mesial)) : 0;
+  for (let i = 0; i <= n; i++) {
+    const u = -1 + (2 * i) / n;
+    // the dome, sheared so the corner on the mesial side sits sharper (lower) and the distal corner higher and rounder
+    const shear = mesial * 0.28 * u;
+    local.push({ x: u * edgeHalf * hw, y: dip * (1 - u * u) * (1 - shear) - mesial * 0.035 * h * u });
+  }
   // 2. up the right side: out to the widest point, then in to the cervical neck
   for (let i = 1; i <= n * 2; i++) { const t = i / (n * 2); local.push({ x: halfAt(t) * hw, y: -h * t }); }
   // 3. cervical end, right to left, highest at the centre (the zenith)
