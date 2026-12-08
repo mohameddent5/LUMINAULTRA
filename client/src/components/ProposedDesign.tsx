@@ -210,7 +210,35 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           } catch (e) { px = String(e).slice(0, 60); }
           return { w: c.width, h: c.height, px };
         });
-        return { size: [W, H], rows, profiles, canvases, bbox: d.bbox, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
+        // The gap line, measured and not chosen: per column, from the crown's mid height downward, the largest drop in luma and
+        // the row it happens on, with the luma above and below it. No threshold is applied here; the numbers are the evidence.
+        const luma = (x: number, y: number) => { const k = (y * W + x) * 4; return (D[k] + D[k + 1] + D[k + 2]) / 3; };
+        const gaps = set.map((t) => {
+          const xs = t.real!.map((q) => q.x), ys = t.real!.map((q) => q.y);
+          const top = Math.round(Math.min(...ys)), bot = Math.round(Math.max(...ys));
+          const bottomAt = new Map<number, number>();
+          for (const q of t.real!) { const c = Math.round(q.x); if (!bottomAt.has(c) || q.y > bottomAt.get(c)!) bottomAt.set(c, q.y); }
+          const mid = Math.round((top + bot) / 2);
+          const drops: { x: number; row: number; drop: number; above: number; below: number }[] = [];
+          for (const [c, b] of bottomAt) {
+            if (c < 0 || c >= W) continue;
+            let best = { row: -1, drop: 0, above: 0, below: 0 };
+            for (let y = mid; y < Math.min(b, H - 2); y++) {
+              const a2 = luma(c, y), d2 = luma(c, y + 1);
+              if (a2 - d2 > best.drop) best = { row: y, drop: a2 - d2, above: Math.round(a2), below: Math.round(d2) };
+            }
+            if (best.row >= 0) drops.push({ x: c, ...best });
+          }
+          drops.sort((p1, p2) => p1.drop - p2.drop);
+          const med = (v: number[]) => (v.length ? v.slice().sort((p1, p2) => p1 - p2)[v.length >> 1] : null);
+          return {
+            fdi: t.fdi, top, bot, cols: drops.length,
+            dropMed: med(drops.map((q) => q.drop)), aboveMed: med(drops.map((q) => q.above)), belowMed: med(drops.map((q) => q.below)),
+            rowMed: med(drops.map((q) => q.row)),
+            best: drops.slice(-3).map((q) => ({ x: q.x, row: q.row, drop: q.drop, above: q.above, below: q.below })),
+          };
+        });
+        return { size: [W, H], rows, profiles, gaps, canvases, bbox: d.bbox, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
       };
       (window as unknown as { __wallCrop?: (x: number, y0: number, y1: number, half?: number) => string }).__wallCrop = (x, y0, y1, half = 30) => {
         const k = 6, c = document.createElement("canvas");
