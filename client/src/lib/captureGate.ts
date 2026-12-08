@@ -1,0 +1,1155 @@
+/**
+ * Clause 2 of the six-tooth contract: the capture quality gate.
+ *
+ * The contract's own words (clause 2): before segmentation, evaluate whether all six teeth are visible, whether both
+ * gingival and incisal boundaries are visible, whether any tooth is significantly obscured, whether the image
+ * resolution is sufficient for boundary localization, whether the six crowns are sufficiently in focus, whether camera
+ * perspective distortion is within acceptable limits, whether the six teeth are excessively rotated relative to the
+ * frontal plane, and whether lighting obscures tooth boundaries. And the last line, which is the requirement this
+ * module exists to satisfy: "Return specific retake reasons rather than silently accepting inadequate images."
+ *
+ * WHERE THIS SITS. The gate runs on the frame and on the crown regions that detection (or the dentist's own marks)
+ * already placed, BEFORE any segmentation exists. It is therefore not allowed to read a mask, and it never returns one.
+ * It is its own surface: nothing here feeds the detector, the segmenter or the report, and no value it computes is
+ * added to the measurement pipeline. The caller decides what to do with the verdict.
+ *
+ * WHAT A REGION IS. A region is a bounding box around one crown: where a crown is believed to be, not a contour. Clause
+ * 1 of the contract is why this module never treats the box as anatomy: every number below is measured from the pixels
+ * inside the box, and a region is only ever evidence of where to look.
+ *
+ * ABSENT IS NOT THE SAME AS NOT FOUND. Every check returns one of three states, and the three are never merged:
+ *   "pass"       the condition was measured and holds;
+ *   "fail"       the condition was measured and is violated, with a reason a dentist can act on;
+ *   "cannot-run" the frame does not carry the evidence the check needs (a missing crown on one side, walls that are not
+ *                lines, an edge too low in contrast to judge focus). A check that cannot run NEVER reports a pass: the
+ *                overall verdict is "incomplete", which is a refusal to certify, not an acceptance.
+ *
+ * THRESHOLDS. Every limit is an engineering choice stated as a named constant, calibrated on the frames in this repo
+ * (script/test-capture-gate.ts prints the measured values for each one) and NOT validated against labelled defective
+ * clinical photographs, which the repo does not have. Two of the limits are anchored on published crown proportions
+ * rather than on taste: central 11.9 mm over 9.0 mm, lateral 10.6 over 7.0, canine 11.5 over 8.0, the same table
+ * detectEdges.ts uses.
+ */
+
+export type CheckId =
+  | "sixVisible"
+  | "boundariesVisible"
+  | "notObscured"
+  | "resolution"
+  | "focus"
+  | "perspective"
+  | "rotation"
+  | "lighting";
+
+/** One crown's region: a bounding box in pixels. `fdi` is used only to name the tooth in a reason. */
+export interface CrownRegion {
+  fdi?: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Pixels, row-major, 3 (RGB) or 4 (RGBA) channels. No canvas, no DOM: the gate is pure so a threshold can be shown to fail. */
+export interface CaptureFrame {
+  data: ArrayLike<number>;
+  width: number;
+  height: number;
+  channels: number;
+}
+
+export interface GateInput {
+  frame: CaptureFrame;
+  crowns: readonly CrownRegion[];
+}
+
+export const GATE_LIMITS = {
+  /** Six crowns, one region each. */
+  needed: 6,
+  /** A region wider than this multiple of the row's median width is two crowns that were not separated. Anatomy puts a
+   *  canine at 0.89 of a central and a lateral at 0.78, so a legitimate row stays well under 1.5. */
+  maxWidthRatioToMedian: 1.5,
+  /** ...and narrower than this multiple is a fragment, not a crown. */
+  minWidthRatioToMedian: 0.5,
+  /** Two regions overlapping by more than this share of the narrower one are the same crown placed twice. */
+  maxRegionOverlap: 0.2,
+  /** Levels of change (luma or pinkness, whichever is larger) across a boundary before the boundary is called visible.
+   *  Presence only. The sharp fixture reads 46 to 57; the clinical sample's gum line reads 7.5 to 9.6 under the lip. */
+  minBoundaryStep: 8,
+  /** Levels of change below which the light, not the anatomy, has flattened the boundary: a lit boundary reads 46 or
+   *  more on the fixture, the same frame at a quarter of its contrast reads 12 to 14. */
+  minLitBoundaryStep: 15,
+  /** How far from the placed edge a real boundary may sit before the placement is called wrong, as a share of crown height. */
+  boundarySearchShare: 0.1,
+  /** Visible crown height over width, as a share of the position's published ratio, below which the cervical third is
+   *  not in the frame. 11/21 on the clinical sample read 0.51 and 0.53 of the published central ratio. */
+  minHeightRatioShare: 0.7,
+  /** ...and the same test within the row: a crown under this share of the row's own upper-quartile height-over-width is
+   *  cut off relative to the neighbours it is standing next to. */
+  minHeightRatioShareOfRow: 0.75,
+  /** A contiguous dark band this share of the crown's height, this much darker than the enamel around it, is an occluder. */
+  minOccluderShare: 0.12,
+  occluderDropShare: 0.45,
+  /** Crown width in pixels below which the interproximal boundaries cannot be identified. The app's own evidence: 13 px
+   *  teeth produced unusable outlines, and captureGuide accepts a mouth at 300 px, which is about 45 px a crown. */
+  minCrownWidthPx: 90,
+  /** Incisal edge spread, in pixels, above which the crown is out of focus. Sharp fixture 3 px, the same frame blurred
+   *  at sigma 3 reads 9 px, one crown blurred at sigma 4 reads 12 px. */
+  maxEdgeWidthPx: 8,
+  /** ...and the same relative to the row: this multiple of the row's median edge width is out of focus beside its neighbours. */
+  maxEdgeWidthRatioToRow: 2,
+  /** A boundary must change by this much for focus to be judged at all: on a flattened edge the width measures the
+   *  contrast, not the focus, so the check says it cannot run rather than guessing. */
+  minAmplitudeForFocus: 20,
+  /** Left against right width difference, as a share of their mean, above which the camera is off the midline. */
+  maxSideAsymmetry: 0.15,
+  /** Sagitta of the incisal line, as a share of the row's width, above which the camera is above or below the incisal plane. */
+  maxIncisalArc: 0.05,
+  /** Degrees of rotation (a crown's own axis tilted, or its two walls converging) above which the crown is turned away
+   *  from the frontal plane. A canine's natural inclination sits under this. */
+  maxRotationDeg: 15,
+  /** Share of its cervical width a crown may lose by its incisal quarter before it is called turned away from the camera.
+   *  The drawn row and the real fixture are parallel-walled; a crown whose walls close by 22 px over 145 px reads 20%. */
+  minWidthTaperShare: 0.18,
+  /** Pixels an embrasure may change width from the gum line to the incisal edge before the crown is called turned. Both
+   *  embrasures beside a turned crown change in opposite directions; a row's natural embrasures change together, which
+   *  is why the test is against the row's own median for that side and not against zero. */
+  minEmbrasureWedgePx: 8,
+  /** The darkest line along a wall must be this much darker than the best line 12 degrees away, or the wall is not an
+   *  edge at all and its angle is noise. */
+  minWallContrast: 8,
+  /** A wall is only a wall when its darkest-column path is this straight: median residual in pixels, and rows fitted. */
+  maxWallResidualPx: 1.2,
+  minWallRows: 15,
+  /** Share of a crown clipped to white, above which a specular highlight has erased whatever it covers. A small glint
+   *  (2% on the clinical sample) is not this; the blown-highlight fixture covers 42% of one crown. */
+  maxClippedShare: 0.04,
+  /** A boundary this much weaker than the row's median has been flattened by the light. Lit gum line 55 levels, a
+   *  25%-contrast copy 12 to 14, so the row-relative floor is a quarter of the median. */
+  minBoundaryStepShareOfRow: 0.25,
+  /** Spread of enamel brightness across the row, as a share of its median, above which the light is not even. */
+  maxEnamelSpread: 0.25,
+} as const;
+
+/**
+ * The frame that would turn the out-of-plane rotation measurement into a gate, so it can be asked for once instead of
+ * being rediscovered every time someone reads the limitation below.
+ *
+ * One frontal frame of the six, then the same row turned 15 degrees and then 30 degrees about the vertical axis through
+ * one central incisor, with the turn set against a mirror or a plumb line and the angle written down. Three frames with a
+ * known angle behind them are what `minWidthTaperShare` needs. Today the gate measures the taper and refuses to rule on
+ * it, because on a single frame a taper cannot be told from the crown's own shape.
+ */
+export const OUT_OF_PLANE_WITNESS =
+  "one frontal frame plus the same row turned 15 and then 30 degrees about the vertical axis of one central incisor, " +
+  "the turn set against a plumb line or mirror and the angle recorded";
+
+/** Published height over width for the six positions, from the table detectEdges.ts uses. */
+export const PUBLISHED_HEIGHT_OVER_WIDTH: Record<number, number> = {
+  13: 11.5 / 8.0,
+  12: 10.6 / 7.0,
+  11: 11.9 / 9.0,
+  21: 11.9 / 9.0,
+  22: 10.6 / 7.0,
+  23: 11.5 / 8.0,
+};
+/** Fallback when a region carries no FDI: the mean of the six, so a row with no identity is still judged against anatomy. */
+const MEAN_PUBLISHED_RATIO = (11.5 / 8.0 + 10.6 / 7.0 + 11.9 / 9.0 + 11.9 / 9.0 + 10.6 / 7.0 + 11.5 / 8.0) / 6;
+
+export type CheckStatus = "pass" | "fail" | "cannot-run";
+
+export interface GateCheck {
+  id: CheckId;
+  /** The clause 2 condition this check answers, in the contract's words. */
+  condition: string;
+  status: CheckStatus;
+  /** What was measured, for a reviewer. Never used to decide anything downstream. */
+  measured: Record<string, number | string | null>;
+  /** One line per violation, naming the tooth and the change. Empty when the check passed. */
+  reasons: string[];
+}
+
+export interface GateVerdict {
+  /** "pass" only when all eight checks passed. "incomplete" when something could not be measured and nothing failed. */
+  verdict: "pass" | "refuse" | "incomplete";
+  checks: GateCheck[];
+  /** Every failing reason, in check order. This is the retake list. */
+  reasons: string[];
+  /** The reasons that belong to checks which could not run: what the frame does not show, and why. */
+  unresolved: string[];
+  /** Per-check status, for a counter. */
+  counts: Record<CheckStatus, number>;
+}
+
+export interface CrownMeasure {
+  fdi: number | null;
+  label: string;
+  widthPx: number;
+  heightPx: number;
+  heightOverWidth: number;
+  /** Change across the placed top (cervical) edge, in levels, and how far the found boundary sits from the placement. */
+  cervicalStep: number;
+  cervicalOffsetPx: number | null;
+  incisalStep: number;
+  incisalOffsetPx: number | null;
+  /** Spread of the incisal transition in pixels, or null when the edge is too weak to judge. */
+  incisalEdgeWidthPx: number | null;
+  /** Longest contiguous run of rows below the crown's own brightness trend, as a share of its height. */
+  darkBandShare: number;
+  clippedShare: number;
+  /** Signed change in the embrasure's width from the gum line to the incisal edge, on each side of this crown. */
+  embrasureLeftPx: number | null;
+  embrasureRightPx: number | null;
+  /** How much narrower the crown is at its incisal quarter than at its cervical quarter, as a share of the cervical
+   *  width. A crown turned away from the camera closes on itself; a crown facing it does not. */
+  widthTaperShare: number;
+  /** Each wall's angle from vertical, when the wall is a line at all. */
+  wallLeftDeg: number | null;
+  wallRightDeg: number | null;
+  /** Degrees the crown is turned, on whichever evidence was available, and which evidence that was. */
+  rotationDeg: number | null;
+  rotationBasis: "walls" | "embrasure" | null;
+  /** Median enamel level inside the crown, for the row's illumination spread. */
+  enamelLevel: number;
+}
+
+/* ------------------------------------------------------------------ pixels */
+
+interface Channels {
+  luma: Float64Array;
+  pink: Float64Array;
+  width: number;
+  height: number;
+}
+
+/** Luma and pinkness. Pinkness is what separates enamel from gum and lip: it is the red excess over the green/blue mean,
+ *  and on the sharp fixture it changes by 53 levels across the gum line where luma changes by 56 and across the lip
+ *  shadow luma changes by 8. Two channels, because a boundary that is invisible in one is usually plain in the other. */
+/** "1 level" / "9 levels": the reasons are read by a person, and "1 levels" reads as careless. */
+function lv(v: number): string {
+  const r = Math.round(v);
+  return `${r} ${r === 1 ? "level" : "levels"}`;
+}
+
+/** A step that is under the floor but rounds up to it reads as a contradiction ("8 levels, under the 8"), so a value
+ *  that close to the limit is printed with its decimal. */
+function stepText(v: number): string {
+  return Math.round(v) >= GATE_LIMITS.minBoundaryStep ? `${round1(v)} levels` : lv(v);
+}
+
+function channelsOf(frame: CaptureFrame): Channels {
+  const w = Math.floor(frame.width);
+  const h = Math.floor(frame.height);
+  const c = Math.floor(frame.channels);
+  const n = Math.max(0, w * h);
+  const luma = new Float64Array(n);
+  const pink = new Float64Array(n);
+  const d = frame.data;
+  if (n === 0 || c < 3 || d.length < n * c) return { luma, pink, width: Math.max(0, w), height: Math.max(0, h) };
+  for (let i = 0; i < n; i += 1) {
+    const r = d[i * c] as number;
+    const g = d[i * c + 1] as number;
+    const b = d[i * c + 2] as number;
+    luma[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    pink[i] = r - (g + b) / 2;
+  }
+  return { luma, pink, width: w, height: h };
+}
+
+function median(values: number[]): number {
+  if (!values.length) return NaN;
+  const s = [...values].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
+}
+
+function quantile(values: number[], q: number): number {
+  if (!values.length) return NaN;
+  const s = [...values].sort((a, b) => a - b);
+  const i = Math.min(s.length - 1, Math.max(0, Math.round(q * (s.length - 1))));
+  return s[i] as number;
+}
+
+function mean(values: ArrayLike<number>, from = 0, to = values.length): number {
+  let sum = 0;
+  let n = 0;
+  for (let i = from; i < to; i += 1) {
+    const v = values[i] as number;
+    if (Number.isFinite(v)) {
+      sum += v;
+      n += 1;
+    }
+  }
+  return n ? sum / n : NaN;
+}
+
+/* ------------------------------------------------------- boundary detection */
+
+export interface EdgeHit {
+  /** Levels of change across the boundary, the larger of the two channels. */
+  step: number;
+  stepLuma: number;
+  stepPink: number;
+  /** Rows between the placed edge and the boundary that was found. 0 means the placement is on the boundary. */
+  offsetPx: number;
+  /** The row the boundary was found on. */
+  row: number;
+}
+
+/**
+ * The strongest horizontal boundary within `search` rows of `nearRow`, measured as the median over the crown's columns
+ * of the change across it. Median, not mean, because one column crossing a neighbouring tooth's edge must not decide
+ * whether a crown has a gum line.
+ */
+function findEdgeNear(ch: Channels, x0: number, x1: number, nearRow: number, search: number, half = 2): EdgeHit | null {
+  let best: EdgeHit | null = null;
+  for (let d = -search; d <= search; d += 1) {
+    const row = nearRow + d;
+    if (row - half < 0 || row + half >= ch.height) continue;
+    const dL: number[] = [];
+    const dP: number[] = [];
+    for (let x = x0; x < x1; x += 1) {
+      let aboveL = 0;
+      let belowL = 0;
+      let aboveP = 0;
+      let belowP = 0;
+      for (let k = 1; k <= half; k += 1) {
+        aboveL += ch.luma[(row - k) * ch.width + x] as number;
+        belowL += ch.luma[(row + k) * ch.width + x] as number;
+        aboveP += ch.pink[(row - k) * ch.width + x] as number;
+        belowP += ch.pink[(row + k) * ch.width + x] as number;
+      }
+      dL.push(Math.abs(belowL - aboveL) / half);
+      dP.push(Math.abs(belowP - aboveP) / half);
+    }
+    if (!dL.length) continue;
+    const stepLuma = median(dL);
+    const stepPink = median(dP);
+    const step = Math.max(stepLuma, stepPink);
+    if (!Number.isFinite(step)) continue;
+    if (!best || step > best.step) best = { step, stepLuma, stepPink, offsetPx: d, row };
+  }
+  return best;
+}
+
+/**
+ * Spread of the transition at a boundary, in pixels, from 10% to 90% of the change, median over the columns that carry
+ * a change of at least `minAmplitude`. This is the focus measure: defocus widens a boundary in pixels, and unlike a
+ * gradient energy it does not move with the crown's size or its brightness.
+ */
+function edgeWidth(ch: Channels, x0: number, x1: number, row: number, span = 16, minAmplitude = 15): number | null {
+  const widths: number[] = [];
+  for (let x = x0; x < x1; x += 1) {
+    const lo = Math.max(0, row - span);
+    const hi = Math.min(ch.height - 1, row + span);
+    if (hi - lo < 6) continue;
+    const prof: number[] = [];
+    for (let y = lo; y <= hi; y += 1) prof.push(ch.luma[y * ch.width + x] as number);
+    const max = Math.max(...prof);
+    const min = Math.min(...prof);
+    if (!Number.isFinite(max) || !Number.isFinite(min) || max - min < minAmplitude) continue;
+    const norm = prof.map((v) => (v - min) / (max - min));
+    let steepest = 0;
+    let steepestAt = 0;
+    for (let i = 1; i < norm.length; i += 1) {
+      const d = Math.abs((norm[i] as number) - (norm[i - 1] as number));
+      if (d > steepest) {
+        steepest = d;
+        steepestAt = i;
+      }
+    }
+    const from = norm[0] as number;
+    const to = norm[norm.length - 1] as number;
+    let start = steepestAt;
+    while (start > 0 && Math.abs((norm[start] as number) - from) > 0.1) start -= 1;
+    let end = steepestAt;
+    while (end < norm.length - 1 && Math.abs((norm[end] as number) - to) > 0.1) end += 1;
+    widths.push(end - start);
+  }
+  return widths.length ? median(widths) : null;
+}
+
+/**
+ * The longest contiguous run of rows, inside a crown, that sits markedly below the crown's own brightness trend: a lip,
+ * a finger, a shadow band. The trend is a straight line fitted to the row means first, because every crown is darker at
+ * its incisal end than at its cervical end and that slope is not an occluder; what an occluder does is leave the trend.
+ * The threshold is taken from the row's own spread, so a blown highlight (which lifts the middle) cannot make ordinary
+ * enamel look like a band.
+ */
+function darkBandShare(ch: Channels, x0: number, y0: number, x1: number, y1: number): number {
+  const rows: number[] = [];
+  for (let y = y0; y < y1; y += 1) {
+    let sum = 0;
+    let n = 0;
+    for (let x = x0; x < x1; x += 1) {
+      const v = ch.luma[y * ch.width + x] as number;
+      if (Number.isFinite(v)) {
+        sum += v;
+        n += 1;
+      }
+    }
+    if (n) rows.push(sum / n);
+  }
+  if (rows.length < 8) return 0;
+  const n = rows.length;
+  const meanY = (n - 1) / 2;
+  const meanV = mean(rows);
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i += 1) {
+    num += (i - meanY) * ((rows[i] as number) - meanV);
+    den += (i - meanY) ** 2;
+  }
+  const slope = den ? num / den : 0;
+  const residuals = rows.map((v, i) => v - (meanV + slope * (i - meanY)));
+  const spread = quantile(rows, 0.9) - quantile(rows, 0.1);
+  const cut = -Math.max(12, 0.3 * spread);
+  let run = 0;
+  let best = 0;
+  for (const r of residuals) {
+    run = r < cut ? run + 1 : 0;
+    if (run > best) best = run;
+  }
+  return best / n;
+}
+
+/**
+ * One wall as a straight line: the darkest column near a side, row by row, then the median of pairwise slopes so one bad
+ * row cannot tilt the answer, and the median residual so a path that is not a line is refused rather than turned into an
+ * angle. The contrast guard is what stops a crown/gum edge being read as a wall: the chosen line must be this much
+ * darker than the best line 12 degrees away from it.
+ */
+function wallFit(ch: Channels, centre: number, y0: number, y1: number, half: number): { deg: number; residual: number } | null {
+  const rows: number[] = [];
+  const xs: number[] = [];
+  for (let y = y0; y < y1; y += 1) {
+    const a = Math.max(0, centre - half);
+    const b = Math.min(ch.width - 1, centre + half);
+    if (b - a < 6) continue;
+    let ref = 0;
+    for (let x = a; x <= b; x += 1) ref = Math.max(ref, ch.luma[y * ch.width + x] as number);
+    let wsum = 0;
+    let wx = 0;
+    for (let x = a; x <= b; x += 1) {
+      const w = Math.max(0, ref - (ch.luma[y * ch.width + x] as number));
+      wsum += w;
+      wx += w * x;
+    }
+    if (!(wsum > 0)) continue;
+    rows.push(y);
+    xs.push(wx / wsum);
+  }
+  if (rows.length < GATE_LIMITS.minWallRows) return null;
+  const slopes: number[] = [];
+  for (let i = 0; i + 1 < rows.length; i += 1) {
+    for (let j = i + 2; j < rows.length; j += 3) {
+      const dy = (rows[j] as number) - (rows[i] as number);
+      if (dy !== 0) slopes.push(((xs[j] as number) - (xs[i] as number)) / dy);
+    }
+  }
+  if (slopes.length < 5) return null;
+  const m = median(slopes);
+  const intercept = median(xs.map((x, i) => x - m * (rows[i] as number)));
+  const residual = median(xs.map((x, i) => Math.abs(x - (m * (rows[i] as number) + intercept))));
+  if (!(residual <= GATE_LIMITS.maxWallResidualPx)) return null;
+  const midY = (y0 + y1) / 2;
+  const at = (deg: number): number => {
+    const t = Math.tan((deg * Math.PI) / 180);
+    let sum = 0;
+    let count = 0;
+    for (const y of rows) {
+      const x = Math.round(centre + (y - midY) * t);
+      if (x < 0 || x >= ch.width) continue;
+      sum += ch.luma[y * ch.width + x] as number;
+      count += 1;
+    }
+    return count ? sum / count : NaN;
+  };
+  const along = at((Math.atan(m) * 180) / Math.PI);
+  const contrast = Math.max(at((Math.atan(m) * 180) / Math.PI - 12), at((Math.atan(m) * 180) / Math.PI + 12)) - along;
+  if (!(contrast >= GATE_LIMITS.minWallContrast)) return null;
+  return { deg: (Math.atan(m) * 180) / Math.PI, residual };
+}
+
+/**
+ * One embrasure, as the width of the dark run beside a crown at each row. A crown turned in its socket makes the
+ * embrasure beside it wedge-shaped: wide at one end, closed at the other. The change over the crown's height is what is
+ * reported, signed, so two embrasures changing in opposite directions name the crown between them.
+ */
+function embrasure(ch: Channels, centre: number, y0: number, y1: number, half: number): { deltaPx: number; widthPx: number } | null {
+  const rows: number[] = [];
+  const widths: number[] = [];
+  for (let y = y0; y < y1; y += 1) {
+    const a = Math.max(0, centre - half);
+    const b = Math.min(ch.width - 1, centre + half);
+    if (b - a < 6) continue;
+    let ref = 0;
+    let low = Infinity;
+    for (let x = a; x <= b; x += 1) {
+      const v = ch.luma[y * ch.width + x] as number;
+      ref = Math.max(ref, v);
+      low = Math.min(low, v);
+    }
+    if (!(ref - low >= 15)) continue;
+    const cut = ref - 0.35 * (ref - low);
+    let run = 0;
+    let best = 0;
+    for (let x = a; x <= b; x += 1) {
+      run = (ch.luma[y * ch.width + x] as number) < cut ? run + 1 : 0;
+      if (run > best) best = run;
+    }
+    rows.push(y);
+    widths.push(best);
+  }
+  if (rows.length < Math.max(8, Math.round((y1 - y0) * 0.4))) return null;
+  const slopes: number[] = [];
+  for (let i = 0; i + 1 < rows.length; i += 1) {
+    for (let j = i + 3; j < rows.length; j += 3) {
+      const dy = (rows[j] as number) - (rows[i] as number);
+      if (dy !== 0) slopes.push(((widths[j] as number) - (widths[i] as number)) / dy);
+    }
+  }
+  if (slopes.length < 5) return null;
+  const m = median(slopes);
+  return { deltaPx: m * (y1 - y0), widthPx: median(widths) };
+}
+
+/* ------------------------------------------------------------- per-crown */
+
+function labelOf(region: CrownRegion, index: number): string {
+  if (typeof region.fdi === "number" && Number.isFinite(region.fdi)) return String(region.fdi);
+  return `the ${index + 1}${index === 0 ? "st" : index === 1 ? "nd" : index === 2 ? "rd" : "th"} crown from the left`;
+}
+
+function measureOne(ch: Channels, region: CrownRegion, index: number): CrownMeasure | null {
+  const x0 = Math.max(0, Math.floor(region.x0));
+  const y0 = Math.max(0, Math.floor(region.y0));
+  const x1 = Math.min(ch.width - 1, Math.floor(region.x1));
+  const y1 = Math.min(ch.height - 1, Math.floor(region.y1));
+  const widthPx = x1 - x0;
+  const heightPx = y1 - y0;
+  if (!(widthPx >= 8) || !(heightPx >= 8)) return null;
+  const inset = Math.max(2, Math.round(widthPx * 0.06));
+  const cx0 = x0 + inset;
+  const cx1 = x1 - inset;
+  if (cx1 - cx0 < 6) return null;
+  const search = Math.max(4, Math.round(heightPx * GATE_LIMITS.boundarySearchShare));
+
+  const cervical = findEdgeNear(ch, cx0, cx1, y0, search);
+  const incisal = findEdgeNear(ch, cx0, cx1, y1, search);
+  const incisalRow = incisal ? incisal.row : y1;
+  const edgePx = incisal && incisal.step >= GATE_LIMITS.minAmplitudeForFocus ? edgeWidth(ch, cx0, cx1, incisalRow) : null;
+  const band = darkBandShare(ch, cx0, y0, cx1, y1);
+
+  let clipped = 0;
+  let enamelSum = 0;
+  let enamelN = 0;
+  for (let y = y0 + 2; y < y1 - 1; y += 1) {
+    for (let x = cx0; x < cx1; x += 1) {
+      const v = ch.luma[y * ch.width + x] as number;
+      if (!Number.isFinite(v)) continue;
+      if (v >= 250) clipped += 1;
+      enamelSum += v;
+      enamelN += 1;
+    }
+  }
+
+  const wallHalf = Math.min(14, Math.max(10, Math.round(widthPx * 0.09)));
+  const wallRowsFrom = y0 + Math.round(heightPx * 0.22);
+  const wallRowsTo = y1 - Math.round(heightPx * 0.22);
+  const left = wallFit(ch, x0, wallRowsFrom, wallRowsTo, wallHalf);
+  const right = wallFit(ch, x1, wallRowsFrom, wallRowsTo, wallHalf);
+  const embLeft = embrasure(ch, x0, y0 + 6, y1 - 6, wallHalf);
+  const embRight = embrasure(ch, x1, y0 + 6, y1 - 6, wallHalf);
+
+  const bandWidth = (from: number, to: number): number => {
+    const widths: number[] = [];
+    for (let y = Math.max(0, from); y < Math.min(ch.height, to); y += 1) {
+      let ref = 0;
+      let low = Infinity;
+      for (let x = x0; x < x1; x += 1) {
+        const v = ch.luma[y * ch.width + x] as number;
+        ref = Math.max(ref, v);
+        low = Math.min(low, v);
+      }
+      if (!(ref - low >= 15)) {
+        widths.push(x1 - x0);
+        continue;
+      }
+      const cut = (ref + low) / 2;
+      let n = 0;
+      for (let x = x0; x < x1; x += 1) if ((ch.luma[y * ch.width + x] as number) >= cut) n += 1;
+      widths.push(n);
+    }
+    return widths.length ? median(widths) : NaN;
+  };
+  const quarter = Math.max(3, Math.round(heightPx * 0.25));
+  const wTop = bandWidth(y0, y0 + quarter);
+  const wBottom = bandWidth(y1 - quarter, y1);
+  const widthTaperShare = Number.isFinite(wTop) && Number.isFinite(wBottom) && wTop > 0 ? (wTop - wBottom) / wTop : 0;
+
+  let rotationDeg: number | null = null;
+  let rotationBasis: CrownMeasure["rotationBasis"] = null;
+  if (left && right) {
+    const lean = Math.abs((left.deg + right.deg) / 2);
+    const convergence = Math.abs(left.deg - right.deg);
+    rotationDeg = Math.max(lean, convergence);
+    rotationBasis = "walls";
+  }
+
+  return {
+    fdi: typeof region.fdi === "number" && Number.isFinite(region.fdi) ? region.fdi : null,
+    label: labelOf(region, index),
+    widthPx,
+    heightPx,
+    heightOverWidth: heightPx / widthPx,
+    cervicalStep: cervical ? cervical.step : 0,
+    cervicalOffsetPx: cervical ? cervical.offsetPx : null,
+    incisalStep: incisal ? incisal.step : 0,
+    incisalOffsetPx: incisal ? incisal.offsetPx : null,
+    incisalEdgeWidthPx: edgePx,
+    darkBandShare: band,
+    clippedShare: enamelN ? clipped / enamelN : 0,
+    widthTaperShare,
+    embrasureLeftPx: embLeft ? embLeft.deltaPx : null,
+    embrasureRightPx: embRight ? embRight.deltaPx : null,
+    wallLeftDeg: left ? left.deg : null,
+    wallRightDeg: right ? right.deg : null,
+    rotationDeg,
+    rotationBasis,
+    enamelLevel: enamelN ? enamelSum / enamelN : NaN,
+  };
+}
+
+/** The crown measures for a frame, exported so a reviewer can read every number the eight checks used. */
+export function measureCrowns(input: GateInput): CrownMeasure[] {
+  const ch = channelsOf(input.frame);
+  const out: CrownMeasure[] = [];
+  for (let i = 0; i < input.crowns.length; i += 1) {
+    const m = measureOne(ch, input.crowns[i] as CrownRegion, i);
+    if (m) out.push(m);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ checks */
+
+const CONDITIONS: Record<CheckId, string> = {
+  sixVisible: "All six teeth are visible.",
+  boundariesVisible: "Both gingival and incisal boundaries are visible.",
+  notObscured: "No tooth is significantly obscured.",
+  resolution: "Image resolution is sufficient for boundary localization.",
+  focus: "The six crowns are sufficiently in focus.",
+  perspective: "Camera perspective distortion is within acceptable limits.",
+  rotation: "The six teeth are not excessively rotated relative to the frontal plane.",
+  lighting: "Lighting does not obscure tooth boundaries.",
+};
+
+const ORDER: CheckId[] = [
+  "sixVisible",
+  "boundariesVisible",
+  "notObscured",
+  "resolution",
+  "focus",
+  "perspective",
+  "rotation",
+  "lighting",
+];
+
+const listOf = (labels: string[]): string =>
+  labels.length <= 1 ? labels.join("") : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+
+const round1 = (v: number): number => (Number.isFinite(v) ? Math.round(v * 10) / 10 : v);
+const pct = (v: number): string => `${Math.round(v * 100)}%`;
+
+function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]): GateCheck {
+  const reasons: string[] = [];
+  const measured: Record<string, number | string | null> = {
+    regions: regions.length,
+    needed: GATE_LIMITS.needed,
+    medianWidthPx: null,
+    widestRatio: null,
+  };
+  if (regions.length === 0) {
+    reasons.push(
+      "No crown region was placed, so no tooth is visible to the gate. Place one region on each of the six upper front teeth.",
+    );
+    return { id: "sixVisible", condition: CONDITIONS.sixVisible, status: "fail", measured, reasons };
+  }
+  if (regions.length < GATE_LIMITS.needed) {
+    const named = crowns.map((c) => c.label);
+    const missing = [11, 12, 13, 21, 22, 23].filter((fdi) => !crowns.some((c) => c.fdi === fdi));
+    reasons.push(
+      `${regions.length} crown ${regions.length === 1 ? "region was" : "regions were"} placed where six are needed: ` +
+        `${listOf(named)} ${regions.length === 1 ? "has" : "have"} one and ` +
+        `${missing.length ? listOf(missing.map(String)) : "at least one more"} ${missing.length === 1 ? "has" : "have"} none. ` +
+        "Frame the full canine-to-canine span and place one region per crown.",
+    );
+  }
+  const widths = crowns.map((c) => c.widthPx);
+  const med = median(widths);
+  if (Number.isFinite(med) && med > 0) {
+    measured.medianWidthPx = round1(med);
+    let widest = 1;
+    for (const c of crowns) {
+      const ratio = c.widthPx / med;
+      if (ratio > widest) widest = ratio;
+      if (ratio > GATE_LIMITS.maxWidthRatioToMedian) {
+        reasons.push(
+          `${c.label} has one region ${Math.round(c.widthPx)} px wide, ${ratio.toFixed(1)} times the row's median ` +
+            `${Math.round(med)} px: two crowns are not separated there. Separate them at the contact, or reshoot with ` +
+            "the contact in focus.",
+        );
+      } else if (ratio < GATE_LIMITS.minWidthRatioToMedian) {
+        reasons.push(
+          `${c.label} has one region ${Math.round(c.widthPx)} px wide, ${ratio.toFixed(1)} times the row's median ` +
+            `${Math.round(med)} px: that is part of a crown, not a crown. Place the region on the whole visible crown.`,
+        );
+      }
+    }
+    measured.widestRatio = round1(widest);
+  }
+  for (let i = 0; i < regions.length; i += 1) {
+    for (let j = i + 1; j < regions.length; j += 1) {
+      const a = regions[i] as CrownRegion;
+      const b = regions[j] as CrownRegion;
+      const overlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+      const narrower = Math.min(a.x1 - a.x0, b.x1 - b.x0);
+      if (overlap > 0 && narrower > 0 && overlap / narrower > GATE_LIMITS.maxRegionOverlap) {
+        reasons.push(
+          `The regions on ${labelOf(a, i)} and ${labelOf(b, j)} overlap by ${pct(overlap / narrower)} of the narrower ` +
+            "one: the same crown has been placed twice. Place one region per crown.",
+        );
+      }
+    }
+  }
+  return {
+    id: "sixVisible",
+    condition: CONDITIONS.sixVisible,
+    status: reasons.length ? "fail" : "pass",
+    measured,
+    reasons,
+  };
+}
+
+function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]): GateCheck {
+  const reasons: string[] = [];
+  const unresolved: string[] = [];
+  const measured: Record<string, number | string | null> = {
+    weakestCervicalStep: null,
+    weakestIncisalStep: null,
+    shortestHeightOverWidth: null,
+    rowUpperQuartileRatio: null,
+  };
+  if (!crowns.length) {
+    return {
+      id: "boundariesVisible",
+      condition: CONDITIONS.boundariesVisible,
+      status: "cannot-run",
+      measured,
+      reasons: ["No crown region could be measured, so neither boundary can be judged on this frame."],
+    };
+  }
+  const ratios = crowns.map((c) => c.heightOverWidth);
+  const rowUpper = quantile(ratios, 0.75);
+  measured.rowUpperQuartileRatio = round1(rowUpper);
+  measured.shortestHeightOverWidth = round1(Math.min(...ratios));
+  measured.weakestCervicalStep = round1(Math.min(...crowns.map((c) => c.cervicalStep)));
+  measured.weakestIncisalStep = round1(Math.min(...crowns.map((c) => c.incisalStep)));
+
+  // One reason per edge type when half the row or more fails the same way: six lines saying the same thing is how a
+  // dentist stops reading the reasons, and the fix there is the light or the framing, not one crown. A minority failure
+  // keeps its own line, because then that crown is the subject.
+  const searchPx = Math.round(median(crowns.map((c) => c.heightPx)) * GATE_LIMITS.boundarySearchShare);
+  const cervicalFails: CrownMeasure[] = [];
+  const incisalFails: CrownMeasure[] = [];
+  const pushEdgeReasons = (which: "cervical" | "incisal", failed: readonly CrownMeasure[]): void => {
+    if (!failed.length) return;
+    const step = (c: CrownMeasure): number => (which === "cervical" ? c.cervicalStep : c.incisalStep);
+    if (!(crowns.length > 1 && failed.length * 2 >= crowns.length)) {
+      for (const c of failed) {
+        const within = Math.round(c.heightPx * GATE_LIMITS.boundarySearchShare);
+        reasons.push(
+          which === "cervical"
+            ? `The gingival boundary of ${c.label} cannot be placed: the strongest change within ${within} px of its top ` +
+              `edge is ${stepText(c.cervicalStep)}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs before a pixel ` +
+              "can be put on it. Either the gum line is behind the lip or the frame stops above it. Retract the lip and " +
+              "shoot with the whole crown in frame."
+            : `The incisal edge of ${c.label} cannot be placed: the strongest change within ${within} px of its bottom ` +
+              `edge is ${stepText(c.incisalStep)}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs. The edge is ` +
+              "either outside the frame or lost against the lower teeth. Shoot so the incisal edges stand against the " +
+              "dark of the mouth, not against the lower arch.",
+        );
+      }
+      return;
+    }
+    const lo = Math.min(...failed.map(step));
+    const hi = Math.max(...failed.map(step));
+    const span = Math.round(lo) === Math.round(hi) ? stepText(lo) : `${round1(lo)} to ${lv(hi)}`;
+    const count = failed.length === crowns.length ? `all ${crowns.length}` : `${failed.length} of the ${crowns.length}`;
+    const labels = failed.map((c) => c.label).join(", ");
+    reasons.push(
+      which === "cervical"
+        ? `The gingival boundary cannot be placed on ${count} crowns (${labels}): the strongest change within ${searchPx} ` +
+          `px of each top edge is ${span}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs before a pixel can ` +
+          "be put on it. Either the gum line is behind the lip or the frame stops above those crowns. Retract the lip " +
+          "and shoot with the whole crowns in frame."
+        : `The incisal edge cannot be placed on ${count} crowns (${labels}): the strongest change within ${searchPx} px ` +
+          `of each bottom edge is ${span}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs. Those edges are ` +
+          "either outside the frame or lost against the lower teeth. Shoot so the incisal edges stand against the dark " +
+          "of the mouth, not against the lower arch.",
+    );
+  };
+
+  for (const c of crowns) {
+    const published = c.fdi !== null ? PUBLISHED_HEIGHT_OVER_WIDTH[c.fdi] : undefined;
+    const reference = published ?? MEAN_PUBLISHED_RATIO;
+    const relative = Number.isFinite(rowUpper) && rowUpper > 0 ? c.heightOverWidth / rowUpper : 1;
+    const positionName = c.fdi !== null ? `a ${c.fdi === 11 || c.fdi === 21 ? "central" : c.fdi === 12 || c.fdi === 22 ? "lateral" : "canine"} incisor` : "a crown";
+    const short = c.heightOverWidth < GATE_LIMITS.minHeightRatioShare * reference;
+    const shortOfRow = Number.isFinite(rowUpper) && rowUpper > 0 && relative < GATE_LIMITS.minHeightRatioShareOfRow;
+    if (short || shortOfRow) {
+      const where =
+        c.cervicalOffsetPx !== null && Math.abs(c.cervicalOffsetPx) >= 1
+          ? ` The strongest edge near its top sits ${Math.abs(c.cervicalOffsetPx)} px ` +
+            `${c.cervicalOffsetPx > 0 ? "below" : "above"} the placed edge, and changes by ${lv(c.cervicalStep)}, ` +
+            "which is a shadow line rather than a gum line."
+          : "";
+      reasons.push(
+        `The cervical margin is not in the frame on ${c.label}: the visible crown is ${c.heightOverWidth.toFixed(2)} of ` +
+          `its width tall where ${positionName} is ${reference.toFixed(2)} and the tallest crowns in this frame read ` +
+          `${rowUpper.toFixed(2)}.${where} The upper lip is covering the cervical third. Retract the lip, or tip the ` +
+          "patient's head back and shoot slightly upward along the gum line.",
+      );
+    }
+    if (c.cervicalStep < GATE_LIMITS.minBoundaryStep) cervicalFails.push(c);
+    if (c.incisalStep < GATE_LIMITS.minBoundaryStep) incisalFails.push(c);
+    if (c.cervicalOffsetPx === null || c.incisalOffsetPx === null) {
+      unresolved.push(`The placed edges of ${c.label} fall outside the frame, so its boundaries cannot be judged.`);
+    }
+  }
+  pushEdgeReasons("cervical", cervicalFails);
+  pushEdgeReasons("incisal", incisalFails);
+  const status: CheckStatus = reasons.length ? "fail" : unresolved.length ? "cannot-run" : "pass";
+  return { id: "boundariesVisible", condition: CONDITIONS.boundariesVisible, status, measured, reasons: reasons.length ? reasons : unresolved };
+}
+
+function checkNotObscured(crowns: CrownMeasure[]): GateCheck {
+  const reasons: string[] = [];
+  const measured: Record<string, number | string | null> = { worstDarkBandShare: null };
+  if (!crowns.length) {
+    return { id: "notObscured", condition: CONDITIONS.notObscured, status: "cannot-run", measured, reasons: ["No crown region could be measured, so no crown can be called clear."] };
+  }
+  measured.worstDarkBandShare = round1(Math.max(...crowns.map((c) => c.darkBandShare)));
+  for (const c of crowns) {
+    if (c.darkBandShare > GATE_LIMITS.minOccluderShare) {
+      reasons.push(
+        `A dark band crosses ${c.label}: ${pct(c.darkBandShare)} of its height is markedly darker than the enamel ` +
+          "around it. Either the lip or a finger is lying on the crown, or a shadow is cutting across it. Move the light " +
+          "off the camera axis; if the lip is on the crown, retract it and shoot again.",
+      );
+    }
+  }
+  return { id: "notObscured", condition: CONDITIONS.notObscured, status: reasons.length ? "fail" : "pass", measured, reasons };
+}
+
+function checkResolution(crowns: CrownMeasure[]): GateCheck {
+  const reasons: string[] = [];
+  const measured: Record<string, number | string | null> = { narrowestCrownPx: null, floorPx: GATE_LIMITS.minCrownWidthPx };
+  if (!crowns.length) {
+    return { id: "resolution", condition: CONDITIONS.resolution, status: "cannot-run", measured, reasons: ["No crown region could be measured, so resolution cannot be judged."] };
+  }
+  const narrowest = Math.min(...crowns.map((c) => c.widthPx));
+  measured.narrowestCrownPx = narrowest;
+  for (const c of crowns) {
+    if (c.widthPx < GATE_LIMITS.minCrownWidthPx) {
+      reasons.push(
+        `${c.label} is ${Math.round(c.widthPx)} px wide. A crown needs at least ${GATE_LIMITS.minCrownWidthPx} px for its ` +
+          `interproximal boundaries to be identified; at ${Math.round(c.widthPx)} px one pixel of placement error is ` +
+          `${(100 / c.widthPx).toFixed(1)}% of the width before any other error. Move closer until the six crowns span at ` +
+          `least ${GATE_LIMITS.minCrownWidthPx * 6} px, or raise the camera's resolution.`,
+      );
+    }
+  }
+  return { id: "resolution", condition: CONDITIONS.resolution, status: reasons.length ? "fail" : "pass", measured, reasons };
+}
+
+function checkFocus(crowns: CrownMeasure[]): GateCheck {
+  const reasons: string[] = [];
+  const unresolved: string[] = [];
+  const measured: Record<string, number | string | null> = { widestEdgePx: null, rowMedianEdgePx: null, floorPx: GATE_LIMITS.maxEdgeWidthPx };
+  if (!crowns.length) {
+    return { id: "focus", condition: CONDITIONS.focus, status: "cannot-run", measured, reasons: ["No crown region could be measured, so focus cannot be judged."] };
+  }
+  const widths = crowns.map((c) => c.incisalEdgeWidthPx).filter((v): v is number => v !== null);
+  const rowMedian = widths.length ? median(widths) : NaN;
+  measured.rowMedianEdgePx = Number.isFinite(rowMedian) ? round1(rowMedian) : null;
+  measured.widestEdgePx = widths.length ? round1(Math.max(...widths)) : null;
+  const sharpest = widths.length ? Math.min(...widths) : NaN;
+  for (const c of crowns) {
+    if (c.incisalEdgeWidthPx === null) {
+      unresolved.push(
+        `The incisal edge of ${c.label} changes by ${lv(c.incisalStep)}, too little to say whether a soft ` +
+          "edge there is focus or contrast, so its focus cannot be measured.",
+      );
+      continue;
+    }
+    const absolute = c.incisalEdgeWidthPx > GATE_LIMITS.maxEdgeWidthPx;
+    const relative = Number.isFinite(rowMedian) && rowMedian > 0 && c.incisalEdgeWidthPx > GATE_LIMITS.maxEdgeWidthRatioToRow * rowMedian;
+    if (absolute || relative) {
+      const sharpestLabel = crowns.filter((x) => x.incisalEdgeWidthPx === sharpest).map((x) => x.label)[0] ?? "the sharpest crown";
+      const comparison =
+        sharpestLabel === c.label
+          ? `past the ${GATE_LIMITS.maxEdgeWidthPx} px a sharp edge takes, and no other crown in this frame has an edge ` +
+            "measurable enough to compare it with"
+          : `where ${sharpestLabel} changes in ${round1(sharpest)} px`;
+      reasons.push(
+        `${c.label}'s incisal edge is spread over ${round1(c.incisalEdgeWidthPx)} px, ${comparison}. That is either ` +
+          `defocus or an edge running against something of the same brightness, and either way it cannot be placed to ` +
+          `better than about ${Math.round(c.incisalEdgeWidthPx / 2)} px, which is the error the crown's height inherits. ` +
+          "Tap to focus on that crown, or move back about 5 cm so the whole front six sits in one focal plane.",
+      );
+    }
+  }
+  const status: CheckStatus = reasons.length ? "fail" : unresolved.length ? "cannot-run" : "pass";
+  return { id: "focus", condition: CONDITIONS.focus, status, measured, reasons: reasons.length ? reasons : unresolved };
+}
+
+function checkPerspective(crowns: CrownMeasure[]): GateCheck {
+  const reasons: string[] = [];
+  const unresolved: string[] = [];
+  const measured: Record<string, number | string | null> = { pairsCompared: 0, worstAsymmetry: null, incisalArcShare: null };
+  const byFdi = new Map<number, CrownMeasure>();
+  for (const c of crowns) if (c.fdi !== null) byFdi.set(c.fdi, c);
+  const pairs: [number, number][] = [
+    [11, 21],
+    [12, 22],
+    [13, 23],
+  ];
+  let worst = 0;
+  let compared = 0;
+  for (const [a, b] of pairs) {
+    const left = byFdi.get(a);
+    const right = byFdi.get(b);
+    if (!left || !right) {
+      const missing = !left ? a : b;
+      unresolved.push(
+        `The left-right comparison cannot run for ${a}/${b}: ${missing} has no region on this frame, and one side ` +
+          "alone cannot show perspective asymmetry.",
+      );
+      continue;
+    }
+    compared += 1;
+    const asym = Math.abs(left.widthPx - right.widthPx) / ((left.widthPx + right.widthPx) / 2);
+    if (asym > worst) worst = asym;
+    if (asym > GATE_LIMITS.maxSideAsymmetry) {
+      const wider = left.widthPx > right.widthPx ? left : right;
+      reasons.push(
+        `The crowns are ${pct(asym)} wider on one side: ${wider.label} reads ${Math.round(wider.widthPx)} px and its ` +
+          `homologue reads ${Math.round(Math.min(left.widthPx, right.widthPx))} px. The camera is off the midline, so the ` +
+          "two sides are not comparable. Reshoot square to the face, centred on the dental midline.",
+      );
+    }
+  }
+  measured.pairsCompared = compared;
+  measured.worstAsymmetry = compared ? round1(worst) : null;
+
+  // The incisal line across the row: a camera above or below the incisal plane bends it into an arc.
+  const withEdges = crowns.filter((c) => c.incisalOffsetPx !== null);
+  if (withEdges.length >= 3) {
+    const xs = withEdges.map((c, i) => i);
+    const ys = withEdges.map((c) => c.heightPx);
+    const n = ys.length;
+    const meanX = mean(xs);
+    const meanY = mean(ys);
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < n; i += 1) {
+      num += ((xs[i] as number) - meanX) * ((ys[i] as number) - meanY);
+      den += ((xs[i] as number) - meanX) ** 2;
+    }
+    const slope = den ? num / den : 0;
+    const intercept = meanY - slope * meanX;
+    const residual = Math.max(...ys.map((y, i) => Math.abs(y - (slope * (xs[i] as number) + intercept))));
+    const span = Math.max(1, ...crowns.map((c) => c.widthPx)) * crowns.length;
+    const share = residual / span;
+    measured.incisalArcShare = round1(share * 1000) / 1000;
+    if (share > GATE_LIMITS.maxIncisalArc) {
+      reasons.push(
+        `The incisal line bows by ${pct(share)} of the row's width: the camera is above or below the incisal plane, so ` +
+          "the vertical dimensions are foreshortened unevenly across the row. Shoot level with the incisal edges.",
+      );
+    }
+  } else {
+    unresolved.push("Fewer than three crowns carry an incisal edge, so the incisal line cannot be tested for curvature.");
+  }
+
+  const status: CheckStatus = reasons.length ? "fail" : unresolved.length ? "cannot-run" : "pass";
+  return { id: "perspective", condition: CONDITIONS.perspective, status, measured, reasons: reasons.length ? reasons : unresolved };
+}
+
+function checkRotation(crowns: CrownMeasure[]): GateCheck {
+  const reasons: string[] = [];
+  const unresolved: string[] = [];
+  const measured: Record<string, number | string | null> = {
+    worstRotationDeg: null,
+    crownsWithWalls: 0,
+    crownsWithEmbrasures: 0,
+    crownsWithWidthTaper: 0,
+    embrasureMedianLeftPx: null,
+    embrasureMedianRightPx: null,
+  };
+  if (!crowns.length) {
+    return { id: "rotation", condition: CONDITIONS.rotation, status: "cannot-run", measured, reasons: ["No crown region could be measured, so rotation cannot be judged."] };
+  }
+  const lefts = crowns.map((c) => c.embrasureLeftPx).filter((v): v is number => v !== null);
+  const rights = crowns.map((c) => c.embrasureRightPx).filter((v): v is number => v !== null);
+  const medLeft = lefts.length ? median(lefts) : NaN;
+  const medRight = rights.length ? median(rights) : NaN;
+  measured.embrasureMedianLeftPx = Number.isFinite(medLeft) ? round1(medLeft) : null;
+  measured.embrasureMedianRightPx = Number.isFinite(medRight) ? round1(medRight) : null;
+
+  let worst = 0;
+  for (const c of crowns) {
+    let turned: number | null = null;
+    let basis = "";
+    // The evidence is the embrasure, in plane: both embrasures beside the crown changing width in opposite directions, away from the row's
+    // own habit. A row whose embrasures all widen together is anatomy, not rotation, which is why the test is against
+    // the row's median and not against zero.
+    if (c.embrasureLeftPx !== null && c.embrasureRightPx !== null && Number.isFinite(medLeft) && Number.isFinite(medRight)) {
+      measured.crownsWithEmbrasures = (measured.crownsWithEmbrasures as number) + 1;
+      const dl = c.embrasureLeftPx - medLeft;
+      const dr = c.embrasureRightPx - medRight;
+      if (Math.abs(dl) >= GATE_LIMITS.minEmbrasureWedgePx && Math.abs(dr) >= GATE_LIMITS.minEmbrasureWedgePx && Math.sign(dl) !== Math.sign(dr)) {
+        const angle = (Math.atan((Math.abs(dl) + Math.abs(dr)) / 2 / Math.max(1, c.heightPx)) * 180) / Math.PI;
+        if (turned === null || angle > turned) turned = Math.max(angle, GATE_LIMITS.maxRotationDeg);
+        basis = basis || "embrasure";
+      }
+    }
+    if (c.rotationDeg !== null && c.rotationBasis === "walls") measured.crownsWithWalls = (measured.crownsWithWalls as number) + 1;
+    if (Math.abs(c.widthTaperShare) >= GATE_LIMITS.minWidthTaperShare) measured.crownsWithWidthTaper = (measured.crownsWithWidthTaper as number) + 1;
+    if (turned !== null) {
+      if (turned > worst) worst = turned;
+      reasons.push(
+        `${c.label} is turned in its socket: the embrasures beside it change width in opposite directions from the gum ` +
+          `line to the incisal edge (${round1(c.embrasureLeftPx as number)} px on one side against the row's ` +
+          `${round1(medLeft)} px, ${round1(c.embrasureRightPx as number)} px on the other against ${round1(medRight)} px), ` +
+          "which only happens when the crown is turned; the size of the wedge is the evidence, not an angle, because the " +
+          "embrasure closes at one end and its width stops changing there. Its mesiodistal width is foreshortened, so it " +
+          "cannot be compared with the crowns beside it. Turn the patient's head so that crown faces the camera.",
+      );
+    } else if (c.embrasureLeftPx === null || c.embrasureRightPx === null) {
+      unresolved.push(
+        `The rotation of ${c.label} cannot be measured: one of the embrasures beside it is not visible in this frame, so ` +
+          "there is no wedge to measure. A crown turned away from the camera rather than in its socket is not gated at " +
+          "all on one frame: the width taper that would show it cannot be told from the crown's own shape.",
+      );
+    }
+  }
+  measured.worstRotationDeg = worst > 0 ? round1(worst) : null;
+  const status: CheckStatus = reasons.length ? "fail" : unresolved.length ? "cannot-run" : "pass";
+  return { id: "rotation", condition: CONDITIONS.rotation, status, measured, reasons: reasons.length ? reasons : unresolved };
+}
+
+function checkLighting(crowns: CrownMeasure[]): GateCheck {
+  const reasons: string[] = [];
+  const unresolved: string[] = [];
+  const measured: Record<string, number | string | null> = { worstClippedShare: null, enamelSpread: null, weakestBoundaryShare: null };
+  if (!crowns.length) {
+    return { id: "lighting", condition: CONDITIONS.lighting, status: "cannot-run", measured, reasons: ["No crown region could be measured, so the lighting cannot be judged."] };
+  }
+  const clippedWorst = Math.max(...crowns.map((c) => c.clippedShare));
+  measured.worstClippedShare = round1(clippedWorst * 1000) / 1000;
+  for (const c of crowns) {
+    if (c.clippedShare > GATE_LIMITS.maxClippedShare) {
+      reasons.push(
+        `A specular highlight covers ${pct(c.clippedShare)} of ${c.label} and clips to white. It erases whatever ` +
+          "boundary lies under it, so that crown cannot be measured. Move the light off the camera axis, diffuse it, or " +
+          "shoot from the other side of the patient.",
+      );
+    }
+  }
+  const levels = crowns.map((c) => c.enamelLevel).filter((v) => Number.isFinite(v) && v > 0);
+  if (levels.length >= 2) {
+    const med = median(levels);
+    const spread = (Math.max(...levels) - Math.min(...levels)) / med;
+    measured.enamelSpread = round1(spread * 1000) / 1000;
+    if (spread > GATE_LIMITS.maxEnamelSpread) {
+      const bright = crowns.filter((c) => c.enamelLevel === Math.max(...levels)).map((c) => c.label)[0] ?? "one crown";
+      const dark = crowns.filter((c) => c.enamelLevel === Math.min(...levels)).map((c) => c.label)[0] ?? "another";
+      reasons.push(
+        `The enamel is ${pct(spread)} brighter on ${bright} than on ${dark} (${Math.round(Math.max(...levels))} against ` +
+          `${Math.round(Math.min(...levels))} levels). The light is not even across the six, so a boundary that is clear ` +
+          "on one side is lost on the other. Move the light to the midline and above the camera.",
+      );
+    }
+  }
+  const steps = crowns.map((c) => Math.max(c.cervicalStep, c.incisalStep)).filter((v) => Number.isFinite(v));
+  const rowMedian = steps.length ? median(steps) : NaN;
+  let weakest = 1;
+  if (Number.isFinite(rowMedian) && rowMedian > 0 && rowMedian < GATE_LIMITS.minLitBoundaryStep) {
+    // The whole row is flat: one reason for the frame, not one per crown, because the fix is the light, not a crown.
+    reasons.push(
+      `Every boundary in this frame is flat: the strongest change across any crown's edges is ${lv(rowMedian)}, ` +
+        `where a lit boundary changes by ${GATE_LIMITS.minLitBoundaryStep} or more. The light is either too ` +
+        "diffuse to model the enamel or coming from too far off axis. Move the light in and above the camera, and shoot " +
+        "again so the edges of the crowns stand out from the gum and from the dark of the mouth.",
+    );
+  } else {
+    for (const c of crowns) {
+      const own = Math.max(c.cervicalStep, c.incisalStep);
+      if (!(rowMedian > 0)) break;
+      const share = own / rowMedian;
+      if (share < weakest) weakest = share;
+      if (own < GATE_LIMITS.minLitBoundaryStep || share < GATE_LIMITS.minBoundaryStepShareOfRow) {
+        reasons.push(
+          `The light has flattened the boundary on ${c.label}: it changes by ${lv(own)} where the rest of ` +
+            `the row changes by ${Math.round(rowMedian)}. Either that crown is in shadow or a reflection sits on it, so ` +
+            "its edge cannot be found in the pixels. Even the light across the six and shoot again.",
+        );
+      }
+    }
+  }
+  measured.weakestBoundaryShare = Number.isFinite(weakest) ? round1(weakest * 100) / 100 : null;
+  if (!Number.isFinite(rowMedian)) unresolved.push("No boundary could be measured on any crown, so boundary contrast cannot be judged.");
+  const status: CheckStatus = reasons.length ? "fail" : unresolved.length ? "cannot-run" : "pass";
+  return { id: "lighting", condition: CONDITIONS.lighting, status, measured, reasons: reasons.length ? reasons : unresolved };
+}
+
+/* ------------------------------------------------------------------ entry */
+
+/**
+ * The gate. Eight checks, one per condition of clause 2, run in the contract's order. The verdict is a refusal unless
+ * every condition was measured and held: a condition the frame cannot carry is never counted as a pass.
+ */
+export function runCaptureGate(input: GateInput): GateVerdict {
+  const crowns = measureCrowns(input);
+  const regions = input.crowns;
+  const checks: GateCheck[] = [
+    checkSixVisible(regions, crowns),
+    checkBoundaries(regions, crowns),
+    checkNotObscured(crowns),
+    checkResolution(crowns),
+    checkFocus(crowns),
+    checkPerspective(crowns),
+    checkRotation(crowns),
+    checkLighting(crowns),
+  ];
+  // A check with no measured crown behind it cannot have run, whatever it says.
+  if (!crowns.length) {
+    for (const c of checks) {
+      if (c.status === "pass") {
+        c.status = "cannot-run";
+        c.reasons = ["No crown region could be measured on this frame, so this condition was not evaluated."];
+      }
+    }
+  }
+  const counts: Record<CheckStatus, number> = { pass: 0, fail: 0, "cannot-run": 0 };
+  for (const c of checks) counts[c.status] += 1;
+  const reasons = checks.filter((c) => c.status === "fail").flatMap((c) => c.reasons);
+  const unresolved = checks.filter((c) => c.status === "cannot-run").flatMap((c) => c.reasons);
+  const verdict: GateVerdict["verdict"] = counts.fail > 0 ? "refuse" : counts["cannot-run"] > 0 ? "incomplete" : "pass";
+  // The order of the checks is the contract's order; ORDER is the single place that order is written down.
+  void ORDER;
+  return { verdict, checks, reasons, unresolved, counts };
+}

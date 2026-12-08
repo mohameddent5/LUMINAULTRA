@@ -1,0 +1,702 @@
+/**
+ * The clause 2 capture gate, on frames where the answer is known before the gate is asked.
+ *
+ * The rule this file is built to satisfy: a check that cannot fail is not a check. Every one of the eight conditions is
+ * given a frame that violates it, and the test asserts the check FAILS on that frame and PASSES on the unviolated
+ * original of the same frame. The original is the control: it is the same pixels, so a difference in the verdict can
+ * only come from the violation.
+ *
+ * Two kinds of fixture, labelled as such in every case:
+ *   - constructed: a drawn six-crown row, and copies of it with one physical defect applied (blurred, rotated, keystoned,
+ *     blown out, banded, flattened, downsampled, cropped). The defect is real in the pixels; the mouth is drawn.
+ *   - real: the two frames in client/public/samples. The clinical frame's regions are the four hand-fitted contours in
+ *     script/fixtures/panel-clinical-sample.json (its own note: "hand-fitted contours, not a detection result"), so the
+ *     regions are hand-placed there, exactly as a dentist's marks would be.
+ *
+ * Nothing here claims clinical validation: there are no labelled defective clinical photographs in the repo. The limits
+ * are engineering choices, and each one is printed with the value that made it fail.
+ *
+ * Run with: tsx script/test-capture-gate.ts
+ */
+import { readFileSync } from "node:fs";
+import { inflateSync } from "node:zlib";
+import {
+  GATE_LIMITS,
+  measureCrowns,
+  runCaptureGate,
+  type CaptureFrame,
+  type CheckId,
+  type CrownRegion,
+  type GateVerdict,
+} from "../client/src/lib/captureGate";
+import { OUT_OF_PLANE_WITNESS } from "../client/src/lib/captureGate";
+
+let passed = 0;
+let failed = 0;
+const failures: string[] = [];
+
+function check(name: string, condition: boolean, detail = ""): void {
+  if (condition) {
+    passed += 1;
+    console.log(`  ok   ${name}`);
+  } else {
+    failed += 1;
+    failures.push(`${name}${detail ? ` - ${detail}` : ""}`);
+    console.log(`  FAIL ${name}${detail ? ` - ${detail}` : ""}`);
+  }
+}
+
+function section(name: string): void {
+  console.log(`\n== ${name}`);
+}
+
+/* ------------------------------------------------------------------ frames */
+
+interface RgbFrame {
+  data: Uint8Array;
+  width: number;
+  height: number;
+  channels: 3;
+}
+
+/** Minimal PNG reader: 8-bit, non-interlaced, RGB or RGBA. No dependency, so the test runs with tsx alone. */
+function decodePng(path: string): RgbFrame {
+  const buf = readFileSync(path);
+  let p = 8;
+  let width = 0;
+  let height = 0;
+  let depth = 0;
+  let color = 0;
+  const idat: Buffer[] = [];
+  while (p < buf.length) {
+    const len = buf.readUInt32BE(p);
+    const type = buf.toString("ascii", p + 4, p + 8);
+    const chunk = buf.subarray(p + 8, p + 8 + len);
+    if (type === "IHDR") {
+      width = chunk.readUInt32BE(0);
+      height = chunk.readUInt32BE(4);
+      depth = chunk[8] as number;
+      color = chunk[9] as number;
+      if ((chunk[12] as number) !== 0) throw new Error("interlaced png is not supported");
+    } else if (type === "IDAT") idat.push(chunk);
+    else if (type === "IEND") break;
+    p += 12 + len;
+  }
+  const src = color === 2 ? 3 : color === 6 ? 4 : 0;
+  if (!src || depth !== 8) throw new Error(`unsupported png: color type ${color}, depth ${depth}`);
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * src;
+  const out = new Uint8Array(width * height * 3);
+  let prev = new Uint8Array(stride);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)] as number;
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    const cur = new Uint8Array(stride);
+    for (let i = 0; i < stride; i += 1) {
+      const a = i >= src ? (cur[i - src] as number) : 0;
+      const b = prev[i] as number;
+      const c = i >= src ? (prev[i - src] as number) : 0;
+      let v = line[i] as number;
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const pa = Math.abs(b - c);
+        const pb = Math.abs(a - c);
+        const pc = Math.abs(a + b - 2 * c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      cur[i] = v & 0xff;
+    }
+    for (let x = 0; x < width; x += 1) {
+      out[(y * width + x) * 3] = cur[x * src] as number;
+      out[(y * width + x) * 3 + 1] = cur[x * src + 1] as number;
+      out[(y * width + x) * 3 + 2] = cur[x * src + 2] as number;
+    }
+    prev = cur;
+  }
+  return { data: out, width, height, channels: 3 };
+}
+
+const asFrame = (f: RgbFrame): CaptureFrame => ({ data: f.data, width: f.width, height: f.height, channels: 3 });
+const clone = (f: RgbFrame): RgbFrame => ({ data: new Uint8Array(f.data), width: f.width, height: f.height, channels: 3 });
+
+function put(f: RgbFrame, x: number, y: number, r: number, g: number, b: number): void {
+  if (x < 0 || y < 0 || x >= f.width || y >= f.height) return;
+  const i = (y * f.width + x) * 3;
+  f.data[i] = r;
+  f.data[i + 1] = g;
+  f.data[i + 2] = b;
+}
+
+function get(f: RgbFrame, x: number, y: number): [number, number, number] {
+  const i = (y * f.width + x) * 3;
+  return [f.data[i] as number, f.data[i + 1] as number, f.data[i + 2] as number];
+}
+
+/* --------------------------------------------------------------- fixtures */
+
+/**
+ * The drawn row: gum above and below, six ivory crowns, a dark interproximal gap between them, and a hard incisal edge.
+ *
+ * `lean` tilts one crown's two walls by that many degrees, keeping the crown inside its own box: the shape a tooth has
+ * when it is turned in its socket, and it makes the two embrasures beside it wedge-shaped. `taper` closes one crown's
+ * walls toward the incisal edge by that many pixels, which is a crown turned away from the camera. The gaps are painted
+ * before the crowns, so a leaned crown covers the gap it leans over, exactly as it would on a patient.
+ */
+interface Synth {
+  frame: RgbFrame;
+  crowns: CrownRegion[];
+  gapX: number[];
+}
+
+const GUM: [number, number, number] = [196, 120, 126];
+const GUM_LOW: [number, number, number] = [150, 92, 98];
+const CAVITY: [number, number, number] = [110, 62, 66];
+const GAP: [number, number, number] = [58, 38, 40];
+
+function synthRow(opts: { lean?: Record<number, number>; taper?: Record<number, number> } = {}): Synth {
+  const crownW = 112;
+  const crownH = 145;
+  const gap = 4;
+  const marginX = 70;
+  const width = marginX * 2 + crownW * 6 + gap * 5;
+  const topGum = 120;
+  const height = topGum + crownH + 120;
+  const incisalY = topGum + crownH;
+  const f: RgbFrame = { data: new Uint8Array(width * height * 3), width, height, channels: 3 };
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (y < topGum) put(f, x, y, ...GUM);
+      else if (y >= incisalY) put(f, x, y, ...(y >= incisalY + 3 ? GUM_LOW : CAVITY));
+      else put(f, x, y, ...GUM);
+    }
+  }
+  const fdis = [13, 12, 11, 21, 22, 23];
+  const crowns: CrownRegion[] = [];
+  const gapX: number[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const x0 = marginX + i * (crownW + gap);
+    const x1 = x0 + crownW;
+    crowns.push({ fdi: fdis[i] as number, x0, y0: topGum, x1, y1: incisalY });
+    if (i < 5) gapX.push(x1);
+  }
+  for (const gx of gapX) for (let y = topGum; y < incisalY; y += 1) for (let x = gx; x < gx + gap; x += 1) put(f, x, y, ...GAP);
+  for (let i = 0; i < 6; i += 1) {
+    const c = crowns[i] as CrownRegion;
+    const lean = opts.lean?.[i] ?? 0;
+    const taper = opts.taper?.[i] ?? 0;
+    const yc = (c.y0 + c.y1) / 2;
+    const tan = Math.tan((lean * Math.PI) / 180);
+    for (let y = c.y0; y < c.y1; y += 1) {
+      const dy = y - yc;
+      const off = dy * tan;
+      const close = (dy / (crownH / 2)) * taper;
+      const xa = Math.round(c.x0 + off);
+      const xb = Math.round(c.x1 + off - close);
+      const t = (y - c.y0) / crownH;
+      const base = 238 - 36 * t;
+      for (let x = Math.max(c.x0, xa); x < Math.min(c.x1, xb); x += 1) put(f, x, y, Math.round(base), Math.round(base - 3), Math.round(base - 14));
+    }
+  }
+  return { frame: f, crowns, gapX };
+}
+
+function gaussianBlur(f: RgbFrame, sigma: number, rect?: { x0: number; y0: number; x1: number; y1: number }): RgbFrame {
+  const radius = Math.max(1, Math.ceil(sigma * 2.5));
+  const kernel: number[] = [];
+  let sum = 0;
+  for (let i = -radius; i <= radius; i += 1) {
+    const v = Math.exp(-(i * i) / (2 * sigma * sigma));
+    kernel.push(v);
+    sum += v;
+  }
+  const k = kernel.map((v) => v / sum);
+  const out = clone(f);
+  const x0 = rect ? rect.x0 : 0;
+  const x1 = rect ? rect.x1 : f.width - 1;
+  const y0 = rect ? rect.y0 : 0;
+  const y1 = rect ? rect.y1 : f.height - 1;
+  const tmp = new Float64Array(f.width * f.height * 3);
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        let acc = 0;
+        for (let i = -radius; i <= radius; i += 1) {
+          const xx = Math.min(f.width - 1, Math.max(0, x + i));
+          acc += (f.data[(y * f.width + xx) * 3 + c] as number) * (k[i + radius] as number);
+        }
+        tmp[(y * f.width + x) * 3 + c] = acc;
+      }
+    }
+  }
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        let acc = 0;
+        for (let i = -radius; i <= radius; i += 1) {
+          const yy = Math.min(f.height - 1, Math.max(0, y + i));
+          acc += (tmp[(yy * f.width + x) * 3 + c] as number) * (k[i + radius] as number);
+        }
+        out.data[(y * f.width + x) * 3 + c] = Math.max(0, Math.min(255, Math.round(acc)));
+      }
+    }
+  }
+  return out;
+}
+
+function flattenContrast(f: RgbFrame, factor: number, pivot = 150): RgbFrame {
+  const out = clone(f);
+  for (let i = 0; i < out.data.length; i += 1) {
+    out.data[i] = Math.max(0, Math.min(255, Math.round(((out.data[i] as number) - pivot) * factor + pivot)));
+  }
+  return out;
+}
+
+function fillRect(f: RgbFrame, rect: { x0: number; y0: number; x1: number; y1: number }, rgb: [number, number, number]): void {
+  for (let y = rect.y0; y < rect.y1; y += 1) for (let x = rect.x0; x < rect.x1; x += 1) put(f, x, y, ...rgb);
+}
+
+function downsample(f: RgbFrame, factor: number): RgbFrame {
+  const w = Math.floor(f.width / factor);
+  const h = Math.floor(f.height / factor);
+  const out: RgbFrame = { data: new Uint8Array(w * h * 3), width: w, height: h, channels: 3 };
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let dy = 0; dy < factor; dy += 1) {
+        for (let dx = 0; dx < factor; dx += 1) {
+          const sx = x * factor + dx;
+          const sy = y * factor + dy;
+          if (sx >= f.width || sy >= f.height) continue;
+          const [pr, pg, pb] = get(f, sx, sy);
+          r += pr;
+          g += pg;
+          b += pb;
+          n += 1;
+        }
+      }
+      put(out, x, y, Math.round(r / n), Math.round(g / n), Math.round(b / n));
+    }
+  }
+  return out;
+}
+
+/** A keystone warp about the vertical axis: the same crowns, photographed from off the midline. */
+function keystone(f: RgbFrame, k: number): { frame: RgbFrame; mapX: (x: number) => number } {
+  const W = f.width;
+  const out: RgbFrame = { data: new Uint8Array(f.width * f.height * 3), width: f.width, height: f.height, channels: 3 };
+  const forward = (x: number): number => {
+    const t = Math.min(1, Math.max(0, x / W));
+    return W * (t + k * t * (1 - t));
+  };
+  for (let x = 0; x < W; x += 1) {
+    const X = x / W;
+    const t = (-(1 - k) + Math.sqrt((1 - k) * (1 - k) + 4 * k * X)) / (2 * k);
+    const sx = Math.round(t * W);
+    for (let y = 0; y < f.height; y += 1) {
+      const [r, g, b] = get(f, Math.min(f.width - 1, Math.max(0, sx)), y);
+      put(out, x, y, r, g, b);
+    }
+  }
+  return { frame: out, mapX: forward };
+}
+
+function cropBottom(f: RgbFrame, height: number): RgbFrame {
+  const h = Math.min(height, f.height);
+  const out: RgbFrame = { data: new Uint8Array(f.width * h * 3), width: f.width, height: h, channels: 3 };
+  out.data.set(f.data.subarray(0, f.width * h * 3));
+  return out;
+}
+
+/* -------------------------------------------------------------- assertions */
+
+/** With GATE_DEBUG=1, print every number the eight checks used, for a reviewer to read. */
+function dumpMeasures(label: string, frame: RgbFrame, crowns: CrownRegion[]): void {
+  if (!process.env.GATE_DEBUG) return;
+  console.log(`  -- ${label}`);
+  for (const m of measureCrowns({ frame: asFrame(frame), crowns })) {
+    console.log(
+      `     ${m.label} w${m.widthPx} h${m.heightPx} h/w ${m.heightOverWidth.toFixed(2)} taper ${m.widthTaperShare.toFixed(2)} ` +
+        `cerv ${m.cervicalStep.toFixed(1)} inc ${m.incisalStep.toFixed(1)} edge ${m.incisalEdgeWidthPx === null ? "n/a" : m.incisalEdgeWidthPx} ` +
+        `embL ${m.embrasureLeftPx === null ? "n/a" : m.embrasureLeftPx.toFixed(1)} embR ${m.embrasureRightPx === null ? "n/a" : m.embrasureRightPx.toFixed(1)} ` +
+        `wallL ${m.wallLeftDeg === null ? "n/a" : m.wallLeftDeg.toFixed(1)} wallR ${m.wallRightDeg === null ? "n/a" : m.wallRightDeg.toFixed(1)} rot ${m.rotationDeg === null ? "n/a" : m.rotationDeg.toFixed(1)}`,
+    );
+  }
+}
+
+const statusOf = (v: GateVerdict, id: CheckId): string => v.checks.find((c) => c.id === id)?.status ?? "missing";
+const reasonsOf = (v: GateVerdict, id: CheckId): string[] => v.checks.find((c) => c.id === id)?.reasons ?? [];
+
+/**
+ * The shape every check's failing case has: the control passes the check, the violated copy of the same frame fails it,
+ * the failure carries at least one reason, and that reason names the tooth that was violated.
+ */
+function failsOn(label: string, id: CheckId, control: GateVerdict, violated: GateVerdict, mustName?: string): void {
+  check(`${label}: control passes ${id}`, statusOf(control, id) === "pass", `control was ${statusOf(control, id)}`);
+  const status = statusOf(violated, id);
+  check(`${label}: ${id} fails on the violated frame`, status === "fail", `was ${status}`);
+  const reasons = reasonsOf(violated, id);
+  check(`${label}: ${id} says why`, reasons.length > 0, "no reason was returned");
+  if (mustName) {
+    check(`${label}: ${id} names ${mustName}`, reasons.some((r) => r.includes(mustName)), reasons[0] ?? "no reason");
+  }
+  if (process.env.GATE_REPORT) for (const r of reasons) console.log(`       [${id}] ${r}`);
+}
+
+/* -------------------------------------------------------------------- run */
+
+const base = synthRow();
+const baseFrame = asFrame(base.frame);
+const baseVerdict = runCaptureGate({ frame: baseFrame, crowns: base.crowns });
+
+section("the drawn control row passes all eight conditions");
+for (const c of baseVerdict.checks) {
+  check(`${c.id} passes on the control`, c.status === "pass", `${c.status}: ${c.reasons[0] ?? ""}`);
+}
+check("the control's verdict is pass", baseVerdict.verdict === "pass", baseVerdict.verdict);
+
+section("1. all six teeth visible");
+{
+  const five = base.crowns.slice(0, 5);
+  const v = runCaptureGate({ frame: baseFrame, crowns: five });
+  failsOn("one crown without a region", "sixVisible", baseVerdict, v, "23");
+  check("a missing crown is a refusal, not an incomplete", v.verdict === "refuse", v.verdict);
+
+  const merged = clone(base.frame);
+  const gx = base.gapX[2] as number;
+  fillRect(merged, { x0: gx - 1, y0: 121, x1: gx + 5, y1: 264 }, [220, 214, 200]);
+  const regions: CrownRegion[] = base.crowns.filter((c) => c.fdi !== 11);
+  const idx = regions.findIndex((c) => c.fdi === 21);
+  regions[idx] = { fdi: 11, x0: base.crowns[2]!.x0, y0: base.crowns[2]!.y0, x1: base.crowns[3]!.x1, y1: base.crowns[3]!.y1 };
+  const v2 = runCaptureGate({ frame: asFrame(merged), crowns: regions });
+  failsOn("two crowns in one region", "sixVisible", baseVerdict, v2, "11");
+  check("the merged region is named as twice the median", reasonsOf(v2, "sixVisible").some((r) => r.includes("times the row's median")), reasonsOf(v2, "sixVisible")[0] ?? "");
+}
+
+section("2. both gingival and incisal boundaries visible");
+{
+  // The incisal edge is outside the frame: the photograph was taken too low.
+  const cut = cropBottom(base.frame, 258);
+  const crowns = base.crowns.map((c) => ({ ...c, y1: Math.min(c.y1, 257) }));
+  const v = runCaptureGate({ frame: asFrame(cut), crowns });
+  failsOn("incisal edge cropped off", "boundariesVisible", baseVerdict, v, "11");
+  check(
+    "the cropped case says the incisal edge is outside the region",
+    reasonsOf(v, "boundariesVisible").some((r) => r.includes("incisal edge")),
+    reasonsOf(v, "boundariesVisible")[0] ?? "",
+  );
+  // All six fail the same way here, so the reader gets one line that lists the six, not six lines that differ only in a
+  // label. This assertion fails on the version that pushed one reason per crown.
+  const incisalLines = reasonsOf(v, "boundariesVisible").filter((r) => r.includes("incisal edge"));
+  check(
+    "a whole-row incisal failure is one reason, not one per crown",
+    incisalLines.length === 1,
+    `${incisalLines.length} lines mention the incisal edge`,
+  );
+  check(
+    "the collapsed reason names every crown it covers",
+    ["11", "12", "13", "21", "22", "23"].every((l) => (incisalLines[0] ?? "").includes(l)),
+    incisalLines[0] ?? "",
+  );
+}
+
+section("3. no tooth significantly obscured");
+{
+  const f = clone(base.frame);
+  const c = base.crowns[1] as CrownRegion;
+  const bandTop = Math.round(c.y1 - 0.3 * (c.y1 - c.y0));
+  fillRect(f, { x0: c.x0 - 6, y0: bandTop, x1: c.x1 + 6, y1: bandTop + 30 }, [55, 45, 48]);
+  const v = runCaptureGate({ frame: asFrame(f), crowns: base.crowns });
+  failsOn("a band across one crown", "notObscured", baseVerdict, v, "12");
+}
+
+section("4. image resolution sufficient for boundary localization");
+{
+  const small = downsample(base.frame, 3);
+  const crowns = base.crowns.map((c) => ({
+    ...c,
+    x0: Math.round(c.x0 / 3),
+    y0: Math.round(c.y0 / 3),
+    x1: Math.round(c.x1 / 3),
+    y1: Math.round(c.y1 / 3),
+  }));
+  const v = runCaptureGate({ frame: asFrame(small), crowns });
+  failsOn("the same row at a third of the pixels", "resolution", baseVerdict, v, "13");
+  check(
+    "the resolution reason carries the measured width and the floor",
+    reasonsOf(v, "resolution").some((r) => r.includes(String(GATE_LIMITS.minCrownWidthPx))),
+    reasonsOf(v, "resolution")[0] ?? "",
+  );
+}
+
+section("5. the six crowns sufficiently in focus");
+{
+  const c = base.crowns[2] as CrownRegion;
+  const one = gaussianBlur(base.frame, 4, { x0: c.x0 - 8, y0: c.y0 - 8, x1: c.x1 + 8, y1: c.y1 + 8 });
+  const v = runCaptureGate({ frame: asFrame(one), crowns: base.crowns });
+  failsOn("only the centrals out of focus", "focus", baseVerdict, v, "11");
+  check(
+    "the focus reason compares against the sharpest crown in the row",
+    reasonsOf(v, "focus").some((r) => r.includes("where 13 changes in")),
+    reasonsOf(v, "focus")[0] ?? "",
+  );
+
+  const all = gaussianBlur(base.frame, 5);
+  const v2 = runCaptureGate({ frame: asFrame(all), crowns: base.crowns });
+  failsOn("the whole frame out of focus", "focus", baseVerdict, v2, "13");
+}
+
+section("6. camera perspective distortion within limits");
+{
+  const { frame, mapX } = keystone(base.frame, 0.4);
+  const crowns = base.crowns.map((c) => ({ ...c, x0: Math.round(mapX(c.x0)), x1: Math.round(mapX(c.x1)) }));
+  const v = runCaptureGate({ frame: asFrame(frame), crowns });
+  const status = statusOf(v, "perspective");
+  check("keystoned: perspective fails", status === "fail", `was ${status}`);
+  check(
+    "keystoned: the asymmetry is named with both widths",
+    reasonsOf(v, "perspective").some((r) => r.includes("wider on one side")),
+    reasonsOf(v, "perspective")[0] ?? "",
+  );
+}
+
+section("7. the six teeth not excessively rotated");
+{
+  const leaned = synthRow({ lean: { 1: 25 } });
+  dumpMeasures("leaned 25 on 12", leaned.frame, leaned.crowns);
+  const v = runCaptureGate({ frame: asFrame(leaned.frame), crowns: leaned.crowns });
+  failsOn("one crown with both walls leaned 25 degrees", "rotation", baseVerdict, v, "12");
+  check(
+    "the rotation reason names the wedge, which is what was measured",
+    reasonsOf(v, "rotation").some((r) => r.includes("embrasures beside it change width in opposite directions")),
+    reasonsOf(v, "rotation")[0] ?? "",
+  );
+  check(
+    "the leaned crown is the one named, not its neighbours",
+    reasonsOf(v, "rotation").every((r) => r.startsWith("12 ")),
+    reasonsOf(v, "rotation").join(" / "),
+  );
+
+  // A documented limit, asserted so it cannot be forgotten. A crown turned AWAY from the camera closes on itself toward
+  // the incisal edge. The measurement exists (widthTaperShare) but it is not gated: on one frame that taper cannot be
+  // told apart from the crown's own shape, and the repo has no frame with a known out-of-plane rotation to calibrate it
+  // against. So the test records the measurement and the absence of a verdict, rather than claiming the condition.
+  const tapered = synthRow({ taper: { 2: 34 } });
+  dumpMeasures("taper 34 on 11", tapered.frame, tapered.crowns);
+  const v2 = runCaptureGate({ frame: asFrame(tapered.frame), crowns: tapered.crowns });
+  const taperedCrown = measureCrowns({ frame: asFrame(tapered.frame), crowns: tapered.crowns }).find((m) => m.fdi === 11);
+  check(
+    "the taper of a crown closing toward the incisal edge is measured",
+    !!taperedCrown && Math.abs(taperedCrown.widthTaperShare) >= GATE_LIMITS.minWidthTaperShare,
+    taperedCrown ? taperedCrown.widthTaperShare.toFixed(2) : "not measured",
+  );
+  console.log(`     the frame that would unblock it: ${OUT_OF_PLANE_WITNESS}`);
+  check(
+    "the frame that would unblock the gap is named, not left to be rediscovered",
+    OUT_OF_PLANE_WITNESS.includes("15") && OUT_OF_PLANE_WITNESS.includes("plumb"),
+    OUT_OF_PLANE_WITNESS,
+  );
+  check(
+    "out-of-plane rotation is NOT gated on one frame, as documented",
+    statusOf(v2, "rotation") !== "fail",
+    `${statusOf(v2, "rotation")}: if this ever fails, the limitation has been closed and this expectation should be rewritten`,
+  );
+}
+
+section("8. lighting does not obscure tooth boundaries");
+{
+  const f = clone(base.frame);
+  const c = base.crowns[3] as CrownRegion;
+  const cy = Math.round((c.y0 + c.y1) / 2);
+  fillRect(f, { x0: c.x0 + 18, y0: cy - 38, x1: c.x1 - 18, y1: cy + 38 }, [252, 252, 252]);
+  const v = runCaptureGate({ frame: asFrame(f), crowns: base.crowns });
+  failsOn("a blown highlight on one crown", "lighting", baseVerdict, v, "21");
+
+  const flat = flattenContrast(base.frame, 0.08);
+  const v2 = runCaptureGate({ frame: asFrame(flat), crowns: base.crowns });
+  check("flattened light: lighting fails", statusOf(v2, "lighting") === "fail", statusOf(v2, "lighting"));
+  check(
+    "flattened light: the reason says the boundary was flattened",
+    reasonsOf(v2, "lighting").some((r) => r.includes("flat")),
+    reasonsOf(v2, "lighting")[0] ?? "",
+  );
+}
+
+section("absent is not the same as not found");
+{
+  // The clinical frame carries only one complete homologous pair, so the perspective comparison cannot run there.
+  const clinical = decodePng("client/public/samples/clinical-sample.png");
+  const crowns: CrownRegion[] = clinicalCrowns();
+  const v = runCaptureGate({ frame: asFrame(clinical), crowns });
+  if (process.env.GATE_REPORT) {
+    console.log(`     clinical-sample verdict: ${v.verdict}`);
+    for (const r of v.reasons) console.log(`       [refuse] ${r}`);
+    for (const r of v.unresolved) console.log(`       [cannot-run] ${r}`);
+  }
+  check("the clinical frame is refused", v.verdict === "refuse", v.verdict);
+  check("the perspective check cannot run with one side missing", statusOf(v, "perspective") === "cannot-run", statusOf(v, "perspective"));
+  check(
+    "the unresolved list says which comparison could not run",
+    v.unresolved.some((r) => r.includes("left-right comparison cannot run")),
+    v.unresolved[0] ?? "",
+  );
+  check(
+    "a condition that could not run is never reported as a pass",
+    v.checks.every((c) => !(c.status === "cannot-run" && c.reasons.length === 0)),
+    "a cannot-run check came back without a reason",
+  );
+  check(
+    "the clinical frame's cervical thirds are named as missing",
+    reasonsOf(v, "boundariesVisible").some((r) => r.includes("11") && r.includes("cervical margin")),
+    reasonsOf(v, "boundariesVisible")[0] ?? "",
+  );
+
+  // The other half of the rule: 12 is the only crown whose cervical step is under the floor on this frame, so it keeps
+  // its own line, because here the crown is the subject and the rest of the row is fine.
+  const cervicalLines = reasonsOf(v, "boundariesVisible").filter((r) => r.includes("gingival boundary"));
+  check(
+    "one crown's cervical failure keeps its own line",
+    cervicalLines.length === 1 && (cervicalLines[0] ?? "").includes("12"),
+    cervicalLines.join(" | ") || "no per-crown gingival line",
+  );
+  const clinicalIncisal = reasonsOf(v, "boundariesVisible").filter((r) => r.includes("incisal edge"));
+  check(
+    "the clinical frame's three incisal failures collapse to one line",
+    clinicalIncisal.length === 1,
+    `${clinicalIncisal.length} lines: ${clinicalIncisal.join(" | ")}`,
+  );
+
+  // A measured value that rounds up to the floor it broke reads as a contradiction ("8 levels, under the 8"), which is
+  // the line that makes a reader stop trusting the number. 12's cervical step is 7.8 here.
+  check(
+    "no boundary reason prints a value that rounds to the limit it broke",
+    reasonsOf(v, "boundariesVisible").every((r) => !/\bis (\d+) levels?, under the \1\b/.test(r)),
+    reasonsOf(v, "boundariesVisible").find((r) => /\bis (\d+) levels?, under the \1\b/.test(r)) ?? "",
+  );
+
+  const empty = runCaptureGate({ frame: baseFrame, crowns: [] });
+  check("no regions at all is a refusal", empty.verdict === "refuse", empty.verdict);
+  check("no regions: every check reports a state", empty.checks.length === 8 && empty.checks.every((c) => c.status !== "pass"), "a check passed with nothing measured");
+  check("no regions: nothing is reported as pass", empty.counts.pass === 0, JSON.stringify(empty.counts));
+
+  const degenerate = runCaptureGate({ frame: { data: new Uint8Array(4), width: 2, height: 2, channels: 3 }, crowns: [{ x0: 0, y0: 0, x1: 1, y1: 1 }] });
+  check("a 2x2 frame with one tiny region is refused", degenerate.verdict === "refuse", degenerate.verdict);
+  check("a degenerate frame produces no NaN reason", degenerate.reasons.every((r) => !r.includes("NaN")), degenerate.reasons[0] ?? "");
+
+  const outside = runCaptureGate({ frame: baseFrame, crowns: [{ fdi: 11, x0: 5000, y0: 5000, x1: 5100, y1: 5200 }] });
+  check("a region entirely outside the frame is refused", outside.verdict === "refuse", outside.verdict);
+}
+
+section("a real fixture row passes: the gate does not refuse a good frame");
+{
+  const shot = decodePng("client/public/samples/synthetic-20px-per-mm.png");
+  const crowns: CrownRegion[] = syntheticFixtureCrowns();
+  dumpMeasures("real 20 px/mm fixture", shot, crowns);
+  const v = runCaptureGate({ frame: asFrame(shot), crowns });
+  for (const c of v.checks) {
+    check(`${c.id} passes on the real 20 px/mm fixture`, c.status === "pass", `${c.status}: ${c.reasons[0] ?? ""}`);
+  }
+  check("the real fixture's verdict is pass", v.verdict === "pass", v.verdict);
+}
+
+section("every check has a witness: a frame on which it fails");
+{
+  const witnesses: Record<string, number> = {
+    sixVisible: 0,
+    boundariesVisible: 0,
+    notObscured: 0,
+    resolution: 0,
+    focus: 0,
+    perspective: 0,
+    rotation: 0,
+    lighting: 0,
+  };
+  const note = (v: GateVerdict): void => {
+    for (const c of v.checks) if (c.status === "fail") witnesses[c.id] = (witnesses[c.id] ?? 0) + 1;
+  };
+  note(runCaptureGate({ frame: baseFrame, crowns: base.crowns.slice(0, 5) }));
+  note(runCaptureGate({ frame: asFrame(cropBottom(base.frame, 258)), crowns: base.crowns.map((c) => ({ ...c, y1: Math.min(c.y1, 257) })) }));
+  const band = clone(base.frame);
+  const c1 = base.crowns[1] as CrownRegion;
+  const bt = Math.round(c1.y1 - 0.3 * (c1.y1 - c1.y0));
+  fillRect(band, { x0: c1.x0 - 6, y0: bt, x1: c1.x1 + 6, y1: bt + 30 }, [55, 45, 48]);
+  note(runCaptureGate({ frame: asFrame(band), crowns: base.crowns }));
+  note(runCaptureGate({ frame: asFrame(downsample(base.frame, 3)), crowns: base.crowns.map((c) => ({ ...c, x0: Math.round(c.x0 / 3), y0: Math.round(c.y0 / 3), x1: Math.round(c.x1 / 3), y1: Math.round(c.y1 / 3) })) }));
+  const c2 = base.crowns[2] as CrownRegion;
+  note(runCaptureGate({ frame: asFrame(gaussianBlur(base.frame, 4, { x0: c2.x0 - 8, y0: c2.y0 - 8, x1: c2.x1 + 8, y1: c2.y1 + 8 })), crowns: base.crowns }));
+  const ks = keystone(base.frame, 0.4);
+  note(runCaptureGate({ frame: asFrame(ks.frame), crowns: base.crowns.map((c) => ({ ...c, x0: Math.round(ks.mapX(c.x0)), x1: Math.round(ks.mapX(c.x1)) })) }));
+  const leaned = synthRow({ lean: { 1: 25 } });
+  note(runCaptureGate({ frame: asFrame(leaned.frame), crowns: leaned.crowns }));
+  const hl = clone(base.frame);
+  const c3 = base.crowns[3] as CrownRegion;
+  const cy = Math.round((c3.y0 + c3.y1) / 2);
+  fillRect(hl, { x0: c3.x0 + 18, y0: cy - 38, x1: c3.x1 - 18, y1: cy + 38 }, [252, 252, 252]);
+  note(runCaptureGate({ frame: asFrame(hl), crowns: base.crowns }));
+
+  for (const [id, n] of Object.entries(witnesses)) {
+    check(`${id} has at least one failing witness`, n > 0, `${n} witnesses`);
+  }
+}
+
+
+function clinicalCrowns(): CrownRegion[] {
+  const fixture = JSON.parse(readFileSync("script/fixtures/panel-clinical-sample.json", "utf8")) as {
+    teeth: { fdi: number; points: [number, number][] }[];
+  };
+  return fixture.teeth.map((t) => ({
+    fdi: t.fdi,
+    x0: Math.min(...t.points.map((p) => p[0])),
+    y0: Math.min(...t.points.map((p) => p[1])),
+    x1: Math.max(...t.points.map((p) => p[0])),
+    y1: Math.max(...t.points.map((p) => p[1])),
+  }));
+}
+
+function syntheticFixtureCrowns(): CrownRegion[] {
+  // The fixture's own crown edges, read off its column profile: the six gaps sit at 402-410, 538-546, 708-717,
+  // 878-886 and 1014-1022, and the row spans 251 to 1173. Not uniform: the centrals are the widest, as they are on a mouth.
+  const edges = [251, 406, 542, 712, 882, 1018, 1173];
+  const fdis = [13, 12, 11, 21, 22, 23];
+  return fdis.map((fdi, i) => ({ fdi, x0: (edges[i] as number) + 4, y0: 300, x1: (edges[i + 1] as number) - 4, y1: 492 }));
+}
+
+/* ------------------------------------------------------------------ report */
+
+
+section("gate counts");
+const rows: { name: string; verdict: GateVerdict }[] = [
+  { name: "drawn control", verdict: baseVerdict },
+  { name: "clinical-sample (4 hand-fitted crowns)", verdict: runCaptureGate({ frame: asFrame(decodePng("client/public/samples/clinical-sample.png")), crowns: clinicalCrowns() }) },
+  { name: "synthetic-20px-per-mm (6 crowns)", verdict: runCaptureGate({ frame: asFrame(decodePng("client/public/samples/synthetic-20px-per-mm.png")), crowns: syntheticFixtureCrowns() }) },
+];
+const header = ["frame", ...rows[0]!.verdict.checks.map((c) => c.id), "verdict"];
+console.log(header.join(" | "));
+for (const r of rows) {
+  const cells = r.verdict.checks.map((c) => (c.status === "pass" ? "pass" : c.status === "fail" ? "FAIL" : "n/r"));
+  console.log([r.name, ...cells, r.verdict.verdict].join(" | "));
+}
+const totals = { pass: 0, fail: 0, "cannot-run": 0 };
+for (const r of rows) for (const c of r.verdict.checks) totals[c.status] += 1;
+console.log(`checks over ${rows.length} frames: ${totals.pass} pass, ${totals.fail} fail, ${totals["cannot-run"]} cannot-run`);
+console.log(`frames: ${rows.filter((r) => r.verdict.verdict === "pass").length} pass, ${rows.filter((r) => r.verdict.verdict === "refuse").length} refuse, ${rows.filter((r) => r.verdict.verdict === "incomplete").length} incomplete`);
+
+console.log("\nmeasured values, clinical-sample (the frame the gate refuses):");
+for (const m of measureCrowns({ frame: asFrame(decodePng("client/public/samples/clinical-sample.png")), crowns: clinicalCrowns() })) {
+  console.log(
+    `  ${m.label}: ${m.widthPx}x${m.heightPx} px, h/w ${m.heightOverWidth.toFixed(2)}, cervical step ${m.cervicalStep.toFixed(1)} (off ${m.cervicalOffsetPx}), ` +
+      `incisal step ${m.incisalStep.toFixed(1)} (off ${m.incisalOffsetPx}), edge ${m.incisalEdgeWidthPx === null ? "n/a" : m.incisalEdgeWidthPx.toFixed(1)} px, ` +
+      `dark band ${(m.darkBandShare * 100).toFixed(0)}%, clipped ${(m.clippedShare * 100).toFixed(1)}%, rotation ${m.rotationDeg === null ? "n/a" : m.rotationDeg.toFixed(1)} deg`,
+  );
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) {
+  console.log("failures:");
+  for (const f of failures) console.log(`  - ${f}`);
+  process.exit(1);
+}
