@@ -9,7 +9,9 @@
  * The rule asserted: the detected-not-measured line and the not-found line partition the teeth, a tooth appears on at most one
  * of them, and a slot with no box appears on neither while still carrying its own hedge.
  *
- * NOT WIRED into package.json yet: it is red at ad6a10f by design, because it measures the defect rather than the fix.
+ * NOT WIRED into package.json yet: it is red at ad6a10f by design, because it measures the defect rather than the fix. It is
+ * wired in the commit that makes it green - an unwired measurement stops running the moment the defect is fixed, which is
+ * exactly when someone needs to see it stay green.
  *
  * Run with: npx tsx script/test-count-partition.ts
  */
