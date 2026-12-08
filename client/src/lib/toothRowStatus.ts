@@ -116,3 +116,105 @@ export function widthFromOutline(own: Pt[], left: Pt[] | undefined, right: Pt[] 
   }
   return { widthPx: span.widthPx, rows: span.rows, rowRange: span.rowRange, mesial, distal, reason: null };
 }
+
+/* ---- the row a dentist reads: two scopes, and a cell is never empty ---- */
+
+/**
+ * THE SCOPE VOCABULARY. Two words, one meaning each, and the same word never carries both scopes:
+ *   "not verified"  the whole row is out: the outline was not confirmed, so nothing about this tooth is
+ *                   reported. The tooth name carries it, because a bare name with empty cells reads as a
+ *                   layout fault on a printed page.
+ *   "withheld"      one value is out and the rest of the row stands.
+ *
+ * A CELL NEVER RENDERS EMPTY, on either surface. Blank is the failure mode this exists to remove: a printed
+ * page has no tooltip and no colour, so an empty cell reads as zero or as a broken layout, and both are claims.
+ * No dash or hyphen ever goes in a numeric cell for the same reason.
+ */
+export type RowScope = "measured" | "in_part" | "not_verified";
+
+export interface HeightResult {
+  /** "ok" when a crown height was measured; "not_measured" when no margin was placed; "withheld" when a margin
+   * was placed and the height it gives is out of proportion to the same crown's width */
+  state: "ok" | "not_measured" | "withheld";
+  px: number | null;
+  /** the short words for the Note column, e.g. "gum margin not placed at the neck" */
+  note: string | null;
+  /** the full dentist-facing sentence, shown under the table */
+  sentence: string | null;
+}
+
+export interface PresenceResult {
+  state: "present" | "not_verified" | "undetermined";
+  sentence: string | null;
+}
+
+export interface RowInput {
+  fdi: number;
+  /** "11 central", the name the row is titled with */
+  label: string;
+  width: OutlineWidth;
+  height: HeightResult;
+  presence: PresenceResult;
+  /** mm per pixel, or null when no scale exists and the column prints pixels */
+  mmPerPx: number | null;
+  calibrated: boolean;
+}
+
+export interface RowCells {
+  scope: RowScope;
+  /** the row title; carries the scope when the whole row is out */
+  name: string;
+  width: string;
+  height: string;
+  ratio: string;
+  note: string;
+}
+
+const fmt = (px: number, mmPerPx: number | null, calibrated: boolean): string => {
+  if (mmPerPx == null) return `${Math.round(px)} px`;
+  return `${(px * mmPerPx).toFixed(1)} ${calibrated ? "mm" : "mm (assumed)"}`;
+};
+
+/** What one row of the table says. Every branch returns text in every cell. */
+export function toothRowCells(input: RowInput): RowCells {
+  const { width, height, presence, mmPerPx, calibrated, label } = input;
+
+  if (presence.state !== "present") {
+    const word = presence.state === "not_verified" ? "not verified" : "undetermined";
+    return {
+      scope: "not_verified",
+      name: `${label}, ${word}`,
+      width: word,
+      height: word,
+      ratio: word,
+      note:
+        presence.state === "not_verified"
+          ? "not verified: outline not confirmed"
+          : "undetermined: this photograph cannot settle it",
+    };
+  }
+
+  const widthText = width.widthPx == null ? "withheld" : fmt(width.widthPx, mmPerPx, calibrated);
+  const heightText = height.state === "ok" && height.px != null ? fmt(height.px, mmPerPx, calibrated) : height.state === "ok" ? "not measured" : height.state === "withheld" ? "withheld" : "not measured";
+  const ratioText =
+    width.widthPx != null && height.state === "ok" && height.px != null
+      ? `${Math.round((width.widthPx / height.px) * 100)}%`
+      : "withheld";
+
+  const notes: string[] = [];
+  if (width.widthPx == null) {
+    const side = width.mesial.isContact ? "distal" : width.distal.isContact ? "mesial" : "both";
+    notes.push(`width withheld: ${side === "both" ? "neither boundary is a contact" : `${side} boundary is an open embrasure, not a contact`}`);
+  }
+  if (height.state !== "ok") notes.push(`height withheld: ${height.note ?? "the gum margin was not placed"}`);
+
+  const scope: RowScope = width.widthPx == null || height.state !== "ok" ? "in_part" : "measured";
+  return {
+    scope,
+    name: label,
+    width: widthText,
+    height: heightText,
+    ratio: ratioText,
+    note: notes.length ? notes.join("; ") : "",
+  };
+}

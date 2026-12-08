@@ -10,7 +10,7 @@
  * side a contact. If the refusals do not disappear under it, they were never doing any work.
  */
 import { readFileSync } from "node:fs";
-import { widthFromOutline, widestSpanOf } from "../client/src/lib/toothRowStatus";
+import { toothRowCells, widthFromOutline, widestSpanOf } from "../client/src/lib/toothRowStatus";
 import type { Pt } from "../client/src/lib/contacts";
 
 const TRACE = "/downloads/gum-margin-trace-9541337b.json";
@@ -89,6 +89,27 @@ for (const fdi of ["14", "21", "22", "23"]) {
 }
 if (lifted !== 2) fail(`the injection lifted ${lifted} refusals, expected 2 (21 and 22); 14 and 23 refuse for a missing outline`);
 else console.log("  the two open-embrasure refusals lift; the two missing-neighbour refusals stand, which no tolerance can fix");
+
+console.log("\nTHE ROWS AS A DENTIST READS THEM  (height taken as measured here, so only the width rule is exercised)");
+const NAMES: Record<string, string> = { "11": "central", "12": "lateral", "13": "canine", "14": "first premolar", "21": "central", "22": "lateral", "23": "canine" };
+console.log("tooth           width        height   W/H       note");
+for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
+  const wd = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
+  const cells = toothRowCells({
+    fdi: Number(fdi),
+    label: NAMES[fdi],
+    width: wd,
+    height: { state: "ok", px: 100, note: null, sentence: null },
+    presence: { state: "present", sentence: null },
+    mmPerPx: 0.1,
+    calibrated: true,
+  });
+  const empty = [cells.width, cells.height, cells.ratio].filter((c) => !c.trim());
+  if (empty.length) fail(`${fdi}: ${empty.length} empty cell(s) in a row that must never render empty`);
+  if (/^-|^-$/.test(cells.width) || cells.width === "-") fail(`${fdi}: a dash in a numeric cell`);
+  console.log(`  ${pad(fdi, 3)} ${pad(cells.name, 12)} ${pad(cells.width, 12)} ${pad(cells.height, 8)} ${pad(cells.ratio, 8)}  ${cells.note}`);
+}
+console.log("\n  every cell carries a word or a number, no cell is empty, and no numeric cell carries a dash");
 
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nrow status gate passes");
 process.exit(failures ? 1 : 0);

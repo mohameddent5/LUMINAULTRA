@@ -6,6 +6,7 @@ import { autoLines, measureLines, type Finding, type P2, type RefLines, type Scr
 import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang, type RefusalState } from "@/lib/withholdText";
 import { resolutionVerdict } from "@/lib/analysisResolution";
 import { noOutlinesLine } from "@/lib/withholdText";
+import { toothRowCells, widthFromOutline } from "@/lib/toothRowStatus";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -350,12 +351,52 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
           <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">Per-tooth widths and heights</summary><table className="text-sm w-full" data-testid="traced-table">
             <caption className="text-left font-semibold">{tableCaption(cal, lang)}</caption>
             <thead><tr><th className="text-left">Tooth</th><th>Width {cal ? "mm" : "px"}</th><th>Crown height {cal ? "mm" : "px"} (gum step)</th><th>W/H</th><th>Note</th></tr></thead>
-            <tbody>{tr.map((t) => {
-              const blank = why(t.fdi);
-              return (
-                <tr key={t.fdi}><td>{t.fdi} {t.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Likely underestimated: arch curvature foreshortens side teeth in a frontal photo"}>{blank ? blank : `${w(t.wMm)}${t.name === "Central" ? "" : " *"}`}</td><td className="text-center">{blank ? blank : noGum || t.hMm === null ? "not found" : w(t.hMm)}</td><td className="text-center">{blank || noGum || t.wh === null ? "n/a" : `${Math.round(t.wh * 100)}%`}</td><td>{blank ? "" : noGum ? "gingival margin behind the lip: no height, no ratio" : t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : ""}</td></tr>
-              );
-            })}</tbody>
+            <tbody>{(() => {
+              // The width rule needs the tooth's neighbours, so the outlines are put in the order they sit
+              // across the photo once and each tooth's left and right neighbour is read from that order.
+              const outlines = (design?.teeth ?? [])
+                .filter((t) => t.real && t.real.length)
+                .map((t) => ({ fdi: t.fdi, poly: t.real as { x: number; y: number }[] }));
+              const cx = (fdi: number) => {
+                const o = outlines.find((q) => q.fdi === fdi);
+                if (!o || !o.poly.length) return null;
+                return o.poly.reduce((a, q) => a + q.x, 0) / o.poly.length;
+              };
+              const order = [...outlines].filter((o) => o.poly.length).sort((a, b) => (cx(a.fdi) as number) - (cx(b.fdi) as number));
+              const neighbourOf = (fdi: number, side: "left" | "right") => {
+                const i = order.findIndex((o) => o.fdi === fdi);
+                if (i < 0) return undefined;
+                const j = side === "left" ? i - 1 : i + 1;
+                return j >= 0 && j < order.length ? order[j].poly : undefined;
+              };
+              return tr.map((t) => {
+                const blank = why(t.fdi);
+                if (blank) {
+                  // a whole-row refusal fills every cell: a bare name with empty cells reads as a layout fault
+                  return (
+                    <tr key={t.fdi}><td>{t.fdi} {t.name}, not verified</td><td className="text-center">{blank}</td><td className="text-center">{blank}</td><td className="text-center">{blank}</td><td>not verified: outline not confirmed</td></tr>
+                  );
+                }
+                const own = (outlines.find((o) => o.fdi === t.fdi)?.poly ?? []) as { x: number; y: number }[];
+                const wd = widthFromOutline(own, neighbourOf(t.fdi, "left"), neighbourOf(t.fdi, "right"), t.fdi);
+                const cells = toothRowCells({
+                  fdi: t.fdi,
+                  label: `${t.name}`,
+                  width: wd,
+                  height: noGum
+                    ? { state: "not_measured", px: null, note: "gum margin not placed at the neck", sentence: null }
+                    : t.hMm == null
+                      ? { state: "withheld", px: null, note: "gum margin read on the wrong structure", sentence: null }
+                      : { state: "ok", px: t.hMm, note: null, sentence: null },
+                  presence: { state: "present", sentence: null },
+                  mmPerPx: mpp,
+                  calibrated: !!cal,
+                });
+                return (
+                  <tr key={t.fdi}><td>{t.fdi} {cells.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Side teeth read narrow in a frontal photograph because the arch curves away from the camera; not corrected"}>{cells.width}</td><td className="text-center">{cells.height}</td><td className="text-center">{cells.ratio}</td><td>{cells.note || (t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : "")}</td></tr>
+                );
+              });
+            })()}</tbody>
             <tfoot><tr><td colSpan={5} className="break-words" data-testid="traced-reference">{refLine}</td></tr><tr><td colSpan={5} className="break-words" data-testid="design-ratio-constant">The proportional design sets crown height to width over 0.78 for each proposed outline the lip does not cap; an outline capped by the lip shows only the visible part of the crown, and its height is not that ratio. The 0.78 is a design constant, not measured on this patient, so no per-tooth ratio is taken from it.</td></tr><tr><td colSpan={5} className="break-words">* Side teeth read narrow in a frontal photo (arch curvature), not corrected. Boxes are rough (plus or minus 15%). Cast study: Acta Odontol Scand, medicaljournalssweden.se/actaodontologica/article/download/37852/43017/95597</td></tr></tfoot>
           </table></details>
         );
