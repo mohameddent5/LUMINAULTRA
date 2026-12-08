@@ -29,7 +29,7 @@ function countWithDbg<T extends { disagree?: boolean; reason?: string }>(c: T): 
   return c;
 }
 
-export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "visible part only" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
+export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "visible part only" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number; /** whether a detection box existed for this slot: the ladder found a tooth there. False for the extra premolar path, which draws a contour it found rather than a ladder detection. Carried so a missing outline can name which state it is in, not a cause. */ boxed: boolean }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
   teeth: DesignTooth[];
@@ -582,7 +582,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: measuredPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
         noteFate(det, `dropped: ${gate.code}`);
       }
-      teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ boxed: !!det, real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       // The measured width, not the crop box: det.bw carries three pixels of crop margin on each side because the same box
@@ -771,7 +771,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const edge = col.length ? Math.max(...col.map((q) => q.y)) : yb;
         const top = col.length ? Math.min(...col.map((q) => q.y)) : yt;
         noteFate(t, `extra Premolar ${side} ${(side === "R" ? 14 : 24) + k}`);
-        teeth.push({ real: c, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
+        teeth.push({ boxed: false, real: c, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
       });
     }
   }

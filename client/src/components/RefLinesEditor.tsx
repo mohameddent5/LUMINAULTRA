@@ -375,6 +375,8 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                 return o.poly.reduce((a, q) => a + q.x, 0) / o.poly.length;
               };
               const order = [...outlines].filter((o) => o.poly.length).sort((a, b) => (cx(a.fdi) as number) - (cx(b.fdi) as number));
+              // the design tooth's own fact, so a missing outline names its state rather than a cause; a traced row always has one
+              const boxedOf = (fdi: number) => design?.teeth.find((d) => d.fdi === fdi)?.boxed ?? false;
               const neighbourOf = (fdi: number, side: "left" | "right") => {
                 const i = order.findIndex((o) => o.fdi === fdi);
                 if (i < 0) return undefined;
@@ -390,7 +392,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                   );
                 }
                 const own = (outlines.find((o) => o.fdi === t.fdi)?.poly ?? []) as { x: number; y: number }[];
-                const wd = widthFromOutline(own, neighbourOf(t.fdi, "left"), neighbourOf(t.fdi, "right"), t.fdi);
+                const wd = widthFromOutline(own, neighbourOf(t.fdi, "left"), neighbourOf(t.fdi, "right"), t.fdi, boxedOf(t.fdi));
                 const cells = toothRowCells({
                   fdi: t.fdi,
                   label: `${t.name}`,

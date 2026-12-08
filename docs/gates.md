@@ -208,3 +208,11 @@ the refusal is local. Proven by injection: disabling the overlap comparison turn
 names, both fdis still traced); removing the `continue` that skips the traced row turns the traced-rows assertion red. Note for
 the record: this test is not red against db0906c, because that commit already carries the consequence - the wiring landed at
 a4e1ffb - so the assertion it replaces was red on text, not on behaviour.
+
+`test:nooutline` grew to 12 assertions on 8 December 2026, when the single sentence became two states. A slot with a box whose
+contour failed to trace ("the outline did not trace on this photo") and a slot with nothing detected in it ("nothing was
+detected in this slot ... If a tooth is there") are now different sentences, chosen from the design tooth's own `boxed` fact,
+which arrives on `ToothInput` beside `real`. The re-mark half is gone from both: the contour editor's insert gesture fills
+`setManualAdds` / `setManualContours`, which only `designDraw` reads, so re-marking produces a shape and not a width. Proven by
+injection: ignoring `boxed` in the sentence turns "the states differ" and "the empty state says nothing was detected" red;
+dropping the fact in the resolver turns four assertions red, including the re-mark assertion, which then reads the old sentence.

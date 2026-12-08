@@ -52,7 +52,7 @@ const pad = (v: string | number, n: number) => String(v).padStart(n);
 console.log("ROW STATUS GATE  clinical-sample  a width needs two contacts");
 console.log("fdi  widest span  rows  row range     state    what the dentist reads");
 for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
-  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
+  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), true, true);
   const span = widestSpanOf(poly(fdi));
   const state = w.widthPx == null ? "withheld" : "printed";
   console.log(
@@ -62,7 +62,7 @@ for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
 
 console.log("\nWHAT THE GATE EXPECTS");
 for (const [fdi, want] of Object.entries(EXPECT)) {
-  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
+  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), true, true);
   if (want == null) {
     if (w.widthPx != null) fail(`${fdi} should withhold its width, got ${w.widthPx} px`);
     const want = EXPECT_FAULT[fdi];
@@ -79,7 +79,7 @@ console.log(
 console.log("\nINJECTION: force the adjacency tolerance to a million columns, so every traced neighbour is a contact");
 let lifted = 0;
 for (const fdi of ["14", "21", "22", "23"]) {
-  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), 1_000_000);
+  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), true, 1_000_000);
   if (w.widthPx != null) {
     lifted++;
     console.log(`  ${fdi} now prints ${w.widthPx} px with no boundary test, so the adjacency test is what withheld it`);
@@ -95,7 +95,7 @@ const NAMES: Record<string, string> = { "11": "central", "12": "lateral", "13": 
 console.log("tooth           width        height   W/H       note");
 const emptyNote: string[] = [];
 for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
-  const wd = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
+  const wd = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), true, true);
   const cells = toothRowCells({
     fdi: Number(fdi),
     label: NAMES[fdi],
@@ -121,7 +121,7 @@ for (const fdi of ["14", "21", "22", "23"]) {
     const j = side === "left" ? i - 1 : i + 1;
     return j >= 0 && j < order.length ? `${order[j]} ${NAMES[order[j]]}` : undefined;
   };
-  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), 2, { left: sideName("left"), right: sideName("right") });
+  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), true, 2, { left: sideName("left"), right: sideName("right") });
   console.log(`  ${fdi} cell: ${widthCellNote(w)}`);
   console.log(`     ${widthSentence(`${fdi} ${NAMES[fdi]}`, w)}`);
 }
@@ -129,7 +129,7 @@ for (const fdi of ["14", "21", "22", "23"]) {
 console.log("\nTHE DELETED BRANCH CANNOT ARISE: a row never prints a ratio while its height is withheld");
 let ratioLeaks = 0;
 for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
-  const wd = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
+  const wd = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), true, true);
   for (const state of ["ok", "withheld", "not_measured"] as const) {
     const cells = toothRowCells({
       fdi: Number(fdi),
@@ -154,7 +154,7 @@ for (const state of ["withheld", "not_measured"] as const) {
   const cells = toothRowCells({
     fdi: 13,
     label: "13 canine",
-    width: widthFromOutline(poly("13"), neighbour("13", "left"), neighbour("13", "right"), 13),
+    width: widthFromOutline(poly("13"), neighbour("13", "left"), neighbour("13", "right"), 13, true),
     height: { state, px: null, note: "gum margin read on the wrong structure", sentence: null },
     presence: { state: "present", sentence: null },
     mmPerPx: 0.1,

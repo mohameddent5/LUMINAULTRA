@@ -3731,3 +3731,19 @@ the table states a positive number for it: the two are the same lean in opposite
 field now says which convention it is in. The estimator's ACCURACY is a separate question: on the synthetic masks above it
 read -5.4 for a 4 deg lean, and on one built the other way it read -0.5 for a 4 deg lean the other way, so the magnitude
 is not trustworthy on a 40 x 52 px mask and this batch changes no accuracy claim.
+
+## A hand-marked outline is drawn and never measured (recorded 8 December 2026, not fixed)
+
+The contour editor invites a dentist to place an outline where the trace gave none: the armed tap (`insertAt`,
+`client/src/components/ContourEditor.tsx:189`) builds an oval from the row's median width and drops it into a gap between
+detected teeth or past either end, and the add-end buttons (`addEnd`, `:245`) do the same at the ends. Both hand the result to
+`setManualAdds` / `setManualContours` (`client/src/lib/designDraw.ts:295` / `:283`).
+
+Nothing else reads those two values. A grep of `client/src` for `manualAdds|manualContours` returns only `designDraw.ts`, and
+inside it the readers are its own draw path (`:332-336`, `:354`, `:408`). No resolver, no table row and no report cell reads
+them, so an outline a dentist marks by hand produces a drawn shape and no width, no ratio and no correction.
+
+That is a gap between what the app invites and what it returns, and it is recorded here as a product question rather than
+fixed: the honest options are to measure a marked outline (which makes the dentist's own placement a measurement input and
+needs its own validation) or to say on the surface that the mark is for the drawing only. Not changed in the commit that
+recorded this.

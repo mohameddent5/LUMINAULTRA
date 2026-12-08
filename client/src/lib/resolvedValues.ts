@@ -9,7 +9,7 @@ export type WithheldCode = "unverified" | "not_detected" | "no_traced_height";
 export type ReferenceKind = "central_average" | "smile_width_fallback";
 export type Resolved<T> = { value: T } | { withheld: WithheldCode; reason: string };
 
-export type ToothInput = { fdi: number; real?: Pt[]; poly?: Pt[]; /** the proposal's ratio against the app's anchor */ widthRel?: number; /** the traced width in millimetres, the measured column */ wMm?: number; wh?: number; tiltDeg?: number };
+export type ToothInput = { fdi: number; real?: Pt[]; /** whether a detection box existed for this slot, carried beside the outline from the design tooth so the missing-outline sentence names the state instead of a cause */ boxed?: boolean; poly?: Pt[]; /** the proposal's ratio against the app's anchor */ widthRel?: number; /** the traced width in millimetres, the measured column */ wMm?: number; wh?: number; tiltDeg?: number };
 
 export type ResolvedTooth = {
   fdi: number;
@@ -153,7 +153,7 @@ export type CentralDisagreement = { pctDiff: number | null; levelPct: number | n
 
 const unverifiedReason = (fdi: number, iou: number) =>
   `tooth ${fdi} unverified: its traced outline overlaps the crown it is named for by ${iou.toFixed(2)}, under the ${IDENTITY_IOU_FLOOR} floor, so its outline does not match the proposal`;
-const missingReason = (fdi: number) => noOutlineReason(fdi);
+const missingReason = (fdi: number, boxed?: boolean) => noOutlineReason(fdi, boxed === true);
 
 export function resolveValues(input: {
   teeth: ToothInput[];
@@ -227,13 +227,13 @@ export function resolveValues(input: {
     .map((t) => {
       const v = ids.get(t.fdi) as { iou: number; missing: boolean };
       const identity: Resolved<{ iou: number }> = v.missing
-        ? { withheld: "not_detected", reason: missingReason(t.fdi) }
+        ? { withheld: "not_detected", reason: missingReason(t.fdi, t.boxed) }
         : v.iou < IDENTITY_IOU_FLOOR
           ? { withheld: "unverified", reason: unverifiedReason(t.fdi, v.iou) }
           : { value: { iou: v.iou } };
       const ok = "value" in identity;
       const blank: { withheld: WithheldCode; reason: string } = v.missing
-        ? { withheld: "not_detected", reason: missingReason(t.fdi) }
+        ? { withheld: "not_detected", reason: missingReason(t.fdi, t.boxed) }
         : { withheld: "unverified", reason: unverifiedReason(t.fdi, v.iou) };
       return {
         fdi: t.fdi,
@@ -308,7 +308,7 @@ export function resolveValues(input: {
  */
 export function resolveFromDesign(input: {
   design: {
-    teeth: { fdi: number; real?: Pt[]; poly?: Pt[]; widthRel?: number; wh?: number; extra?: boolean; heightFrom?: string }[];
+    teeth: { fdi: number; real?: Pt[]; boxed?: boolean; poly?: Pt[]; widthRel?: number; wh?: number; extra?: boolean; heightFrom?: string }[];
     traced?: { fdi: number; wMm: number; wh: number | null; axisDeg: number | null }[];
     spanPx?: number;
     spanMm?: number;
@@ -330,7 +330,7 @@ export function resolveFromDesign(input: {
     // W/H is carried only from a traced ratio, which comes from a real margin. The proposal's own w/h is crown height = width / 0.78 by
     // construction (0.78 for every ratio tooth, always): a design constant, not an observation of this tooth. Where the lip covers the
     // neck the height is also only the visible part. Neither goes into a list headed as measured.
-    return { fdi: t.fdi, real: t.real, poly: t.poly, widthRel: t.widthRel, wMm: tr?.wMm, wh: tr?.wh ?? undefined, tiltDeg: tr?.axisDeg ?? undefined };
+    return { fdi: t.fdi, real: t.real, boxed: t.boxed, poly: t.poly, widthRel: t.widthRel, wMm: tr?.wMm, wh: tr?.wh ?? undefined, tiltDeg: tr?.axisDeg ?? undefined };
   });
   return resolveValues({
     teeth,

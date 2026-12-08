@@ -118,6 +118,8 @@ export function widthFromOutline(
   left: Pt[] | undefined,
   right: Pt[] | undefined,
   fdi: number,
+  /** the design tooth's own fact: a detection box existed for this slot, so an empty outline is a failed trace and not an empty slot */
+  boxed: boolean,
   touchPx = 2,
   names?: { left?: string; right?: string },
 ): OutlineWidth {
@@ -130,7 +132,7 @@ export function widthFromOutline(
   const span = widestSpanOf(own);
   const faults = [mesial.reason, distal.reason].filter((r): r is string => r != null);
   if (!span) {
-    return { widthPx: null, rows: 0, rowRange: null, mesial, distal, reason: noOutlineReasonBare() };
+    return { widthPx: null, rows: 0, rowRange: null, mesial, distal, reason: noOutlineReasonBare(boxed) };
   }
   if (faults.length) {
     return { widthPx: null, rows: span.rows, rowRange: span.rowRange, mesial, distal, reason: `no width: ${faults.join("; ")}` };
