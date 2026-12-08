@@ -140,6 +140,26 @@ export function widthFromOutline(
   return { widthPx: span.widthPx, rows: span.rows, rowRange: span.rowRange, mesial, distal, reason: null };
 }
 
+/**
+ * WHICH ROW A TOOTH GETS, decided in one place so a test can see it. The per-tooth table listed rows by the design's traced
+ * rows, so a tooth whose contour never traced appeared as "not verified" in every cell (a word that claims a verification was
+ * attempted) and, once such a tooth stopped carrying a traced row, would have dropped out of the table altogether.
+ *   "measured"     the tooth has a traced row: its numbers are printed
+ *   "no_contour"   a detection box exists and no boundary was identified: clause 5's sentence, no number
+ *   "no_detection" nothing was detected in the slot: the hedged sentence, no number
+ *   "refused"      a contour was found and did not pass the identity check
+ *   "not_read"     the case carries no record of this tooth at all
+ */
+export type RowState = "measured" | "no_contour" | "no_detection" | "refused" | "not_read";
+
+export function rowStateOf(identity: unknown, hasTracedRow: boolean): RowState {
+  const id = identity as { notMeasured?: string; withheld?: string } | undefined;
+  if (id && typeof id === "object" && "notMeasured" in id) return id.notMeasured === "no_contour" ? "no_contour" : "no_detection";
+  if (hasTracedRow) return "measured";
+  if (!id) return "not_read";
+  return "refused";
+}
+
 /* ---- the row a dentist reads: two scopes, and a cell is never empty ---- */
 
 /**

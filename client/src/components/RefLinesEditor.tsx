@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
 import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang, type RefusalState } from "@/lib/withholdText";
 import { resolutionVerdict } from "@/lib/analysisResolution";
-import { noOutlinesLine } from "@/lib/withholdText";
-import { toothRowCells, widthFromOutline } from "@/lib/toothRowStatus";
+import { notMeasuredNote, noOutlinesLine } from "@/lib/withholdText";
+import { rowStateOf, toothRowCells, widthFromOutline } from "@/lib/toothRowStatus";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -323,8 +323,6 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
         // The ruling: when the cervical margin is behind the lip, no crown carries a measured height, so no row prints a
         // ratio - whatever path an individual cell's number came through. The height cell says not found and the ratio n/a.
         const noGum = !dd?.gumShown;
-        // A refusal that says nothing is the one shape of failure not allowed: an empty panel reads as a broken app.
-        if (!tr.length) return <p className="text-sm" data-testid="traced-none">{noOutlinesLine()}</p>;
         if (!rvTable) return <p className="text-sm" data-testid="traced-refused">The outline check did not run on this case, so no per-tooth table is shown.</p>;
         // RULING 6, ONE RESOLUTION PER CASE: a case whose stages ran at different resolutions prints no row, because a number
         // from a 512 detection refined at 1024 still carries the 512 placement error. The verdict is data on the case object.
@@ -338,6 +336,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
         // This table's cells and its reference line come from the one resolved object, so a tooth the trace did not find cannot
         // print a width, a crown height or a W/H here while the report withholds it. Nothing else in this file reads it.
         const rv = rvTable;
+        // A refusal that says nothing is the one shape of failure not allowed: an empty panel reads as a broken app. The test is
+        // the case's teeth, not its traced rows: a frame where every box failed to trace still has teeth on it.
+        if (!rv.teeth.length) return <p className="text-sm" data-testid="traced-none">{noOutlinesLine()}</p>;
         const why = (fdi: number) => {
           const t = rv.teeth.find((x) => x.fdi === fdi);
           if (!t) return refusalText("not_read", lang);
@@ -383,18 +384,36 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                 const j = side === "left" ? i - 1 : i + 1;
                 return j >= 0 && j < order.length ? order[j].poly : undefined;
               };
-              return tr.map((t) => {
-                const blank = why(t.fdi);
-                if (blank) {
+              // CLAUSE 5. Where a detection box exists and no anatomical boundary was identified on this frame, the note is the
+              // contract's own sentence, verbatim, instead of a word that only says something is missing. A slot with no box at
+              // all keeps the word: the sentence it gets is the hedged one, which says nothing was detected there.
+              const notMeasuredOf = (fdi: number) => {
+                const id = rv.teeth.find((x) => x.fdi === fdi)?.identity;
+                return id && "notMeasured" in id ? id.notMeasured : null;
+              };
+              // THE ROW LIST IS THE CASE'S TEETH, NOT ITS TRACED ROWS. Every detection used to carry a traced row, so a boxed
+              // tooth with no contour appeared here and read "not verified" in every cell - a word that claims a verification was
+              // attempted. Now that such a tooth has no traced row, listing rows by `traced` would drop it from the table while the
+              // count line still names it. A tooth the case carries gets a row, and the row says which of the two states it is in.
+              return rv.teeth.map((rt) => {
+                const fdi = rt.fdi;
+                const t = tr.find((x) => x.fdi === fdi);
+                const blank = why(fdi);
+                // The row's state is decided by rowStateOf, so the table and its test read one function rather than one branch.
+                const state = rowStateOf(rv.teeth.find((x) => x.fdi === fdi)?.identity, !!t);
+                if (state !== "measured" || !t) {
+                  const nm = notMeasuredOf(fdi);
+                  const label = t?.name ?? dd!.teeth.find((x) => x.fdi === fdi)?.name ?? "";
+                  const word = nm ? "not measured" : blank;
                   // a whole-row refusal fills every cell: a bare name with empty cells reads as a layout fault
                   return (
-                    <tr key={t.fdi}><td>{t.fdi} {t.name}, not verified</td><td className="text-center">{blank}</td><td className="text-center">{blank}</td><td className="text-center">{blank}</td><td>not verified: outline not confirmed</td></tr>
+                    <tr key={fdi}><td>{fdi} {label}, {nm ? "not measured" : "not verified"}</td><td className="text-center">{nm ? notMeasuredNote(nm) : blank}</td><td className="text-center">{word}</td><td className="text-center">{word}</td><td>{notMeasuredNote(nm)}</td></tr>
                   );
                 }
-                const own = (outlines.find((o) => o.fdi === t.fdi)?.poly ?? []) as { x: number; y: number }[];
-                const wd = widthFromOutline(own, neighbourOf(t.fdi, "left"), neighbourOf(t.fdi, "right"), t.fdi, boxedOf(t.fdi));
+                const own = (outlines.find((o) => o.fdi === fdi)?.poly ?? []) as { x: number; y: number }[];
+                const wd = widthFromOutline(own, neighbourOf(fdi, "left"), neighbourOf(fdi, "right"), fdi, boxedOf(fdi));
                 const cells = toothRowCells({
-                  fdi: t.fdi,
+                  fdi,
                   label: `${t.name}`,
                   width: wd,
                   height: noGum
@@ -407,7 +426,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                   calibrated: !!cal,
                 });
                 return (
-                  <tr key={t.fdi}><td>{t.fdi} {cells.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Side teeth read narrow in a frontal photograph because the arch curves away from the camera; not corrected"}>{cells.width}</td><td className="text-center">{cells.height}</td><td className="text-center">{cells.ratio}</td><td>{cells.note}</td></tr>
+                  <tr key={fdi}><td>{fdi} {cells.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Side teeth read narrow in a frontal photograph because the arch curves away from the camera; not corrected"}>{cells.width}</td><td className="text-center">{cells.height}</td><td className="text-center">{cells.ratio}</td><td>{cells.note}</td></tr>
                 );
               });
             })()}</tbody>

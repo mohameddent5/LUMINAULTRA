@@ -34,7 +34,16 @@ const run = (gumTo: number) => {
       },
     }),
   };
-  const tooth = (cx: number, bottom: number, w = 40, h = 52) => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
+  // `mw` is the component's own extent, and this fixture used to leave it out: the traced width then came from the crop box. It
+  // is set EQUAL to the box here so every number this suite asserts stays exactly what it was - the fixture now states the extent
+  // it was always assuming. The mask is what the finder hands over for a detection, and a traced row now needs a contour as well
+  // as an extent; without it this harness produced no rows to inject into, which is a fixture that cannot test its own subject.
+  const fullMask = (w: number, h: number) => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) { data[i * 4] = 232; data[i * 4 + 1] = 226; data[i * 4 + 2] = 214; data[i * 4 + 3] = 255; }
+    return { data, width: w, height: h };
+  };
+  const tooth = (cx: number, bottom: number, w = 40, h = 52) => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, mw: w, full: fullMask(w, h), incisalDown: true });
   // Six crowns that TOUCH, at 40 px each and 40 px apart, so the row's span is six crowns wide. This matters after 8 December
   // 2026: the identity gate (toothNameGate.ts) compares each crown's measured width with the width its slot's reference gives,
   // and on a row of crowns separated by gaps the app anchors that reference on the smile width instead of on the centrals (the

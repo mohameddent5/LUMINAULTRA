@@ -16,7 +16,15 @@ import { autoDesign } from "../client/src/lib/autoDesign";
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean, extra = "") => { if (c) { pass++; console.log(`  ok   ${n}`); } else { fail++; console.log(`  FAIL ${n}${extra ? `: ${extra}` : ""}`); } };
 
-const tooth = (cx: number, bottom: number, w: number, h = 52): any => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
+// This fixture has no photograph, so a tooth used to get a traced row from its box alone. A traced row is a measurement and now
+// needs a contour and a component extent, so each box carries the mask the finder would hand over and an extent equal to the box:
+// every number this suite asserts is unchanged, and the rows it reads are rows a frame could actually produce.
+const fullMask = (w: number, h: number) => {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) { data[i * 4] = 232; data[i * 4 + 1] = 226; data[i * 4 + 2] = 214; data[i * 4 + 3] = 255; }
+  return { data, width: w, height: h };
+};
+const tooth = (cx: number, bottom: number, w: number, h = 52): any => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, mw: w, full: fullMask(w, h), incisalDown: true });
 // right central 11 (280-320) and right lateral 12 (308-352) share 12 px of the narrower 40 px span = 0.30, over the 0.15 tolerance
 const teeth = [tooth(300, 200, 40), tooth(330, 200, 44), tooth(380, 200, 40), tooth(430, 200, 40)];
 const d = autoDesign({ teeth, region: { x0: 0, y0: 0 } } as never);

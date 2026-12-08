@@ -12,6 +12,22 @@
 
 export type UiLang = "en" | "ar";
 
+/**
+ * CLAUSE 5 OF THE WRITTEN CONTRACT, verbatim, and not to be paraphrased or re-punctuated: the em dash is U+2014 with a space
+ * either side, there is no tooth number in it and no trailing advice. It is the whole sentence a dentist sees where a width
+ * would otherwise be.
+ */
+export const NOT_MEASURABLE = "Not measurable on this frame — anatomical boundary could not be reliably identified.";
+
+/**
+ * THE NOTE ON A ROW WHERE NO BOUNDARY WAS IDENTIFIED. Clause 5's sentence is printed where a detection box exists and the
+ * anatomical boundary could not be identified on this frame. A slot where nothing was detected at all is a different state
+ * with its own sentence, so it keeps the word rather than borrowing a sentence about a boundary nothing was found at.
+ */
+export function notMeasuredNote(code: "no_contour" | "no_detection" | null): string {
+  return code === "no_contour" ? NOT_MEASURABLE : "not verified: outline not confirmed";
+}
+
 /** The withholding codes the resolved object uses, plus the two table-only words. */
 export type RefusalState = "not_verified" | "not_found" | "not_read" | "no_reference";
 

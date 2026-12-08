@@ -251,8 +251,12 @@ export function resolveValues(input: {
       // A gate refusal comes first: the position was looked at, a contour was there, and no tooth was named. Reporting that as
       // "no contour identified" would drop the one fact the case has about it. Only a position the gate never judged can be
       // "not measured for want of a contour".
+      // The ordering must not hide the other fact. A slot can be refused by the gate AND have no traced contour, and a reader
+      // told only "the identity check refused it" would take that for a check that ran on a boundary that existed. So when both
+      // hold, the sentence says both.
+      const refusedReason = `no tooth is named at this position: the contour there did not pass the identity check (${t.gateRefused}), so nothing at it is measured${v.missing ? ", and no contour traced there at all" : ""}`;
       const identity: ToothIdentity = t.gateRefused
-        ? { withheld: "unverified", reason: `no tooth is named at this position: the contour there did not pass the identity check (${t.gateRefused}), so nothing at it is measured` }
+        ? { withheld: "unverified", reason: refusedReason }
         : v.missing
         ? { notMeasured: missingCode as NotMeasuredCode, reason: missingReason(t.fdi, t.boxed) }
         : v.iou < IDENTITY_IOU_FLOOR
@@ -260,7 +264,7 @@ export function resolveValues(input: {
           : { value: { iou: v.iou } };
       const ok = "value" in identity;
       const blank: { withheld: WithheldCode; reason: string } = t.gateRefused
-        ? { withheld: "unverified", reason: `no tooth is named at this position: the contour there did not pass the identity check (${t.gateRefused}), so nothing at it is measured` }
+        ? { withheld: "unverified", reason: refusedReason }
         : v.missing
         ? { withheld: missingCode, reason: missingReason(t.fdi, t.boxed) }
         : { withheld: "unverified", reason: unverifiedReason(t.fdi, v.iou) };

@@ -101,7 +101,8 @@
       "test:ratiotooth",
       "test:namegatebehaviour",
       "test:refusalnote",
-      "test:countpartition"
+      "test:countpartition",
+      "test:clause5"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
     "test:scallop": "tsx script/test-scallop.ts",
@@ -198,7 +199,8 @@
     "test:exportgeom": "tsx script/test-export-geometry.ts",
     "test:singleresult": "node script/test-single-result.mjs",
     "test:footernames": "tsx script/test-footer-one-name.ts",
-    "test:countpartition": "tsx script/test-count-partition-inversions.ts"
+    "test:countpartition": "tsx script/test-count-partition-inversions.ts",
+    "test:clause5": "tsx script/test-clause5-nomeasure.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

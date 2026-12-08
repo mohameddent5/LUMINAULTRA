@@ -561,11 +561,19 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       // ---- THE IDENTITY GATE. Two tests, both from what is already in scope here: the contour may not share more than the
       // contact tolerance of the narrower crown's span with a neighbour, and its own measured width must be plausible for this
       // slot against the reference ratios. It is a refusal on a name, never a new measurement: no number on the page moves.
-      const measuredPx = det ? (det.mw ?? det.bw) : 0;
+      // CLAUSE 5, IN TWO PARTS. The number that can reach a page is the component's own extent (det.mw) and nothing else: det.bw
+      // carries about three pixels of crop margin per side because the same box is the crop for the convex fill (smileEngine.ts),
+      // so it is not a measurement of a crown, and a detection with no extent has no width to print.
+      const measuredPx = det?.mw ?? 0;
+      // The identity gate is not a measurement and is not printed as one: it asks whether two BOXES collide (a share, in which
+      // the crop margin cancels) and whether a span is plausible for the slot. It keeps reading the span it was given.
+      const gateSpanPx = det ? (det.mw ?? det.bw) : 0;
+      // No component extent means no width: a zero would print as a measurement of nothing, and the gate cannot judge a span it
+      // was not given. The crop box is never the fallback.
       const gate = det
         ? nameGate({
             slotFdi,
-            widthPx: measuredPx,
+            widthPx: gateSpanPx,
             refPx: W[i],
             span: { x0: det.bx, x1: det.bx + det.bw },
             neighbours: (() => {
@@ -579,7 +587,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
           })
         : null;
       if (gate && !gate.ok) {
-        unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: measuredPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
+        unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: gateSpanPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
         noteFate(det, `dropped: ${gate.code}`);
       }
       teeth.push({ boxed: !!det, real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
@@ -591,6 +599,9 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       // Read above as well, because the identity gate has to see the same number this row prints.
       const dwPx = measuredPx;
       if (gate && !gate.ok) continue; // the contour is not this tooth: no name, no width, no correction from it
+      // A traced row IS a measurement, so it needs a contour. This row was pushed for every detection that passed the name
+      // gate, with no test of realPoly, so a tooth whose outline never traced still printed a width taken from its box.
+      if (!(measuredPx > 0) || !realPoly || realPoly.length < 3) continue;
       const fdi = slotFdi;
       const dw = dwPx * mmPerPx;
       const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
