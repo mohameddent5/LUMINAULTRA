@@ -31,9 +31,17 @@
  * frame's habit is measured, not assumed: on 20261207 the outlines overlap everywhere, 12 and 11 sharing 31
  * columns, so an absolute threshold would call that frame broken for a habit it has on every pair.
  *
+ * A VERDICT THAT RESTS INSIDE ITS OWN RESOLUTION IS NOT A VERDICT. When either half falls within one pixel
+ * of its limit, the answer is undetermined and says which half was close and by how much. On img1 the region
+ * labelled 22 stands 6 columns clear of 21 against a 5.75-column limit on a 23-column-wide tooth at 192x128:
+ * the arithmetic says present and the arithmetic is a quarter of a pixel wide, so the honest answer is that
+ * this frame cannot tell. Reporting present there would be confidence borrowed from a rounding.
+ *
  * WHAT THIS DOES NOT CATCH, stated so nobody reads the verdict as complete: a label filled with a region
  * that is nowhere near the arch at all, overlapping nothing and clear of nothing, passes both halves. That
- * case needs the region's own identity checked, which this test does not do.
+ * case needs the region's own identity checked, which this test does not do. It is a known boundary rather
+ * than an open hole, because such a region has no incisal line, no gum margin and no contact on either side,
+ * so the three measurement rules each refuse it downstream. This test is the first line, not the only one.
  */
 
 export interface Box {
@@ -57,7 +65,7 @@ export interface PresenceInput {
   frameBaseline: number;
 }
 
-export type PresenceState = "present" | "absent";
+export type PresenceState = "present" | "absent" | "undetermined";
 
 export interface ToothPresence {
   fdi: number;
@@ -99,6 +107,19 @@ export function toothPresence(input: PresenceInput): ToothPresence {
   const shares = shared > limit;
   const standsClear = clear > limit;
   const base = { fdi: input.fdi, sharedCols: round(shared), clearCols: round(clear), limitCols: round(limit) };
+  // one pixel of resolution either side of the limit: the verdict would be decided by rounding
+  const sharedNear = Math.abs(shared - limit) <= 1;
+  const clearNear = Math.abs(clear - limit) <= 1;
+  if (sharedNear || clearNear) {
+    const which = [sharedNear ? `overlap ${round(shared)} against ${limit.toFixed(2)}` : null, clearNear ? `clearance ${round(clear)} against ${limit.toFixed(2)}` : null]
+      .filter(Boolean)
+      .join(" and ");
+    return {
+      ...base,
+      state: "undetermined",
+      reason: `the region labelled ${input.fdi} sits inside one pixel of the limit on ${which}, so this frame cannot tell whether it is that tooth. The verdict is withheld rather than rounded into one`,
+    };
+  }
   if (shares && standsClear) {
     return {
       ...base,

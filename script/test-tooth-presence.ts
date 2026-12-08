@@ -109,14 +109,20 @@ for (const file of FILES) {
 
 console.log("\nWHAT THE GATE EXPECTS");
 const ABSENT: Record<string, number[]> = { "clinical-sample.png": [22] };
+/** a frame where the arithmetic lands inside its own resolution, so the gate expects no verdict */
+const UNDETERMINED: Record<string, number[]> = { "img1.png": [22] };
 for (const [frame, per] of results) {
   const want = ABSENT[frame] ?? [];
+  const unsure = UNDETERMINED[frame] ?? [];
   for (const [fdi, state] of per) {
     const shouldBeAbsent = want.includes(fdi);
-    if (shouldBeAbsent && state !== "absent") fail(`${frame}: ${fdi} should be marked absent, got ${state}`);
-    if (!shouldBeAbsent && state === "absent") fail(`${frame}: ${fdi} should be present, got absent`);
+    const shouldBeUndetermined = unsure.includes(fdi);
+    const expected = shouldBeAbsent ? "absent" : shouldBeUndetermined ? "undetermined" : "present";
+    if (state !== expected) fail(`${frame}: ${fdi} should be ${expected}, got ${state}`);
   }
-  console.log(`  ${pad(frame.slice(0, 29), 30)} absent: ${want.length ? want.join(", ") : "none"}`);
+  console.log(
+    `  ${pad(frame.slice(0, 29), 30)} absent: ${want.length ? want.join(", ") : "none"}   undetermined: ${unsure.length ? unsure.join(", ") : "none"}`
+  );
 }
 console.log(failures ? `\n${failures} FAILURE(S)` : "\npresence gate passes");
 process.exit(failures ? 1 : 0);
