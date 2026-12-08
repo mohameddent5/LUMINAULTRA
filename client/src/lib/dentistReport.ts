@@ -11,47 +11,74 @@ import type { AutoDesign } from "./autoDesign";
  * when a margin was placed but the gum line was found on too few teeth to be trusted, heightWithheld when the margin was
  * placed and the height it gives is out of proportion to the same crown's width. A row carries at most one.
  */
-const toothList = (fdis: number[], traced: AutoDesign["traced"]) => {
+export const toothList = (fdis: number[], traced: AutoDesign["traced"]) => {
   const names = fdis.map((f) => `${f} ${(traced.find((t) => t.fdi === f)?.name ?? "tooth").toLowerCase()}`);
   return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 };
 
-export function withheldItems(d: AutoDesign | null): string[] {
-  if (!d) return [];
+/** The one grouping both surfaces read: the printed list and the browser's note, so the two cannot say different things. */
+export function withheldByReason(d: AutoDesign | null) {
+  if (!d) return { not_placed: [] as number[], no_gum_line: [] as number[], out_of_proportion: [] as number[], remainder: 0 };
   const pick = (k: "heightNotPlaced" | "heightNoGumLine" | "heightWithheld") => d.traced.filter((t) => (k === "heightWithheld" ? !!t.heightWithheld : !!t[k])).map((t) => t.fdi);
-  const out: string[] = [];
   const np = pick("heightNotPlaced"), ng = pick("heightNoGumLine"), op = pick("heightWithheld");
-  if (np.length) out.push(`crown height on ${toothList(np, d.traced)} (gum margin not placed at the neck)`);
-  if (ng.length) out.push(`crown height on ${toothList(ng, d.traced)} (gum line not found on enough teeth)`);
-  if (op.length) out.push(`crown height on ${toothList(op, d.traced)} (out of proportion to its own width)`);
+  return { not_placed: np, no_gum_line: ng, out_of_proportion: op, remainder: Math.max(0, d.lenSkipped - (np.length + ng.length + op.length)) };
+}
+
+export function withheldItems(d: AutoDesign | null): string[] {
+  const g = withheldByReason(d);
+  const out: string[] = [];
+  if (g.not_placed.length) out.push(`crown height on ${toothList(g.not_placed, d!.traced)} (gum margin not placed at the neck)`);
+  if (g.no_gum_line.length) out.push(`crown height on ${toothList(g.no_gum_line, d!.traced)} (gum line not found on enough teeth)`);
+  if (g.out_of_proportion.length) out.push(`crown height on ${toothList(g.out_of_proportion, d!.traced)} (out of proportion to its own width)`);
   // d.lenSkipped counts every withheld height. If the rows account for fewer than that, the page says so rather than dropping
   // teeth: a row whose reason was never recorded is still a tooth the dentist is not being shown.
-  const grouped = np.length + ng.length + op.length;
-  if (d.lenSkipped > grouped) out.push(`crown height on ${d.lenSkipped - grouped} further tooth${d.lenSkipped - grouped > 1 ? "s" : ""} (reason not recorded on the row)`);
+  if (g.remainder > 0) out.push(`crown height on ${g.remainder} further tooth${g.remainder > 1 ? "s" : ""} (reason not recorded on the row)`);
   return out;
+}
+
+/**
+ * The one-line note the design screen prints under the canvases. Composed from the same grouping the printed page reads, so
+ * the two surfaces cannot say different things about one tooth. "Crown length" is gone because the table's header says height,
+ * and the out-of-proportion row no longer hides under "the gum edge was unclear", a cause the app has not established for it.
+ */
+export function withheldBrowserNote(d: AutoDesign | null): string | null {
+  if (!d) return null;
+  const g = withheldByReason(d);
+  const parts: string[] = [];
+  if (g.not_placed.length) parts.push(`${toothList(g.not_placed, d.traced)} (gum margin not placed at the neck)`);
+  if (g.no_gum_line.length) parts.push(`${toothList(g.no_gum_line, d.traced)} (gum line not found on enough teeth)`);
+  if (g.out_of_proportion.length) parts.push(`${toothList(g.out_of_proportion, d.traced)} (out of proportion)`);
+  // The lip sentence belongs only where a margin was actually not placed and no gum line was found: a tooth withheld for its
+  // proportion had its margin found, so saying the lip covers the gum would be a cause the app has not established.
+  const lip = !d.gumShown && g.not_placed.length > 0;
+  if (!parts.length && !lip) return null;
+  return (
+    `Crown height is not measured on every tooth${parts.length ? `: ${parts.join("; ")}` : ""}.` +
+    (lip ? " The upper lip covers the gum line in this photograph, so only the visible part of each tooth is drawn." : "") +
+    " No crown-height corrections are listed."
+  );
 }
 
 /** One explanatory sentence per reason in withheldItems, printed where the goal line sits. Same order, same teeth. */
 export function withheldSentences(d: AutoDesign | null): string[] {
   if (!d) return [];
-  const pick = (k: "heightNotPlaced" | "heightNoGumLine" | "heightWithheld") => d.traced.filter((t) => (k === "heightWithheld" ? !!t.heightWithheld : !!t[k])).map((t) => t.fdi);
+  const g = withheldByReason(d);
   const out: string[] = [];
-  const np = pick("heightNotPlaced"), ng = pick("heightNoGumLine"), op = pick("heightWithheld");
-  if (np.length)
+  if (g.not_placed.length)
     out.push(
-      `The gum margin was not placed at the neck on ${toothList(np, d.traced)}, so no crown height is printed for ${np.length > 1 ? "them" : "it"}. ` +
+      `The gum margin was not placed at the neck on ${toothList(g.not_placed, d.traced)}, so no crown height is printed for ${g.not_placed.length > 1 ? "them" : "it"}. ` +
         (d.gumShown ? "" : "The upper lip covers the gum line in this photograph. ") +
-        `${np.length > 1 ? "Their widths stand" : "Its width stands"}, and so does every other tooth's numbers. Retake the photograph with the lip clear of the gum, or place the margin by hand along each neck.`,
+        `${g.not_placed.length > 1 ? "Their widths stand" : "Its width stands"}, and so does every other tooth's numbers. Retake the photograph with the lip clear of the gum, or place the margin by hand along each neck.`,
     );
-  if (ng.length)
+  if (g.no_gum_line.length)
     out.push(
-      `On ${toothList(ng, d.traced)} the margin was placed, but the gum line as a whole was found on too few teeth to be trusted, so no crown height is printed there. ` +
+      `On ${toothList(g.no_gum_line, d.traced)} the margin was placed, but the gum line as a whole was found on too few teeth to be trusted, so no crown height is printed there. ` +
         `Their widths stand. Place the margin by hand on the teeth whose neck is visible, or retake the photograph.`,
     );
-  if (op.length)
+  if (g.out_of_proportion.length)
     out.push(
-      `On ${toothList(op, d.traced)} the margin was found, but the height it gives is out of proportion to the width of the same crown, so one of the two edges bounding that crown was read on the wrong structure. ` +
-        `${op.length > 1 ? "Their widths stand" : "Its width stands"}. Check the neck and the biting edge of ${toothList(op, d.traced)}, and place whichever is wrong by hand.`,
+      `On ${toothList(g.out_of_proportion, d.traced)} the margin was found, but the height it gives is out of proportion to the width of the same crown, so one of the two edges bounding that crown was read on the wrong structure. ` +
+        `${g.out_of_proportion.length > 1 ? "Their widths stand" : "Its width stands"}. Check the neck and the biting edge of ${toothList(g.out_of_proportion, d.traced)}, and place whichever is wrong by hand.`,
     );
   return out;
 }
@@ -88,7 +115,7 @@ export function toothRowCells(
   const bad = refused instanceof Set ? refused : new Set(refused);
   if (bad.has(t.fdi)) return { width: null, wh: null, axis: null };
   return {
-    width: widthCell(r, t, calibrated),
+    width: widthCell(r, t),
     wh: t.wh ? t.wh.toFixed(2) : "no gum margin",
     axis:
       t.axisDeg !== null && t.axisDeg !== undefined
@@ -100,14 +127,15 @@ export function toothRowCells(
 }
 
 /** The width column reads the resolved object and nothing else: its title, its cells and its reference all come from there. */
-const widthTitle = (r: ResolvedValues, calibrated: boolean) =>
-  calibrated ? "Width" : r.reference.state === "smile_width_fallback" ? "Width vs smile width" : "Width vs central";
+// The second width column is the share of the central reference on BOTH paths. On the calibrated path it used to print the
+// millimetre figure, so the same string stood under two headings and the page showed one number twice. The millimetres live
+// in the first column only, where the "est." heading and the note say what they are.
+export const widthTitle = (r: ResolvedValues) => (r.reference.state === "smile_width_fallback" ? "Width vs smile width" : "Width vs central");
 
-export const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }, calibrated: boolean) => {
+export const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }) => {
   const rt = r.teeth.find((x) => x.fdi === t.fdi);
   if (!rt) return refusalText("not_read", "en");
   if ("withheld" in rt.identity) return refusalText(rt.identity.withheld === "not_detected" ? "not_found" : "not_verified", "en");
-  if (calibrated) return `${t.wMm.toFixed(1)} mm`;
   const v = rt.widthPctMeasured;
   if ("value" in v) return `${Math.round(v.value)} %`;
   // The identity check above passed, so a width missing from here is missing for a denominator reason, never for the outline.
@@ -198,7 +226,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   if (d && d.traced.length) {
     head("Teeth as traced (upper, photo-based)");
     x.font = "bold 20px sans-serif"; x.fillStyle = SUB;
-    x.fillText("Tooth", M, y); x.fillText("Width (est.)", M + 330, y); x.fillText(widthTitle(i.resolved, i.calibrated), M + 560, y); x.fillText("W/H", M + 840, y); x.fillText("Axis tilt", M + 1020, y); y += 12;
+    x.fillText("Tooth", M, y); x.fillText("Width (est.)", M + 330, y); x.fillText(widthTitle(i.resolved), M + 560, y); x.fillText("W/H", M + 840, y); x.fillText("Axis tilt", M + 1020, y); y += 12;
     // The column header carries why the column says what it says, so a reader of the column sees it without hunting the page.
     x.font = "18px sans-serif"; y = wrap(x, widthNote(i.resolved, i.calibrated), M, y + 22, W - 2 * M, 22);
     // A refused tooth is not drawn as a finding here either: its width, W/H and tilt cells are blank, not caveated.
@@ -483,7 +511,7 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
   const d = i.design3;
   if (d && d.traced.length) {
     x.fillStyle = SUB; x.font = "bold 20px sans-serif";
-    x.fillText("Tooth", M, y); x.fillText(widthTitle(i.resolved, i.calibrated), M + 300, y); x.fillText("W/H", M + 640, y); x.fillText("Axis tilt", M + 820, y); y += 10;
+    x.fillText("Tooth", M, y); x.fillText(widthTitle(i.resolved), M + 300, y); x.fillText("W/H", M + 640, y); x.fillText("Axis tilt", M + 820, y); y += 10;
     x.font = "18px sans-serif"; y = wrap(x, widthNote(i.resolved, i.calibrated), M, y + 20, W - 2 * M, 22);
     // The one-page card prints no number for a refused tooth either: the three cells stay empty and the line under the
     // table names the teeth. The refusal is read from the resolved object this report already carries.

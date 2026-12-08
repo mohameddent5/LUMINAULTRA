@@ -16,7 +16,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dashedOutlineNote, isMeasuredValue, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell } from "../client/src/lib/dentistReport";
+import { dashedOutlineNote, isMeasuredValue, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthTitle } from "../client/src/lib/dentistReport";
 import { resolveFromDesign } from "../client/src/lib/resolvedValues";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
@@ -88,19 +88,35 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   const t12 = noDenom.teeth.find((t) => t.fdi === 12)!;
   assert.ok("value" in t12.identity, "the outline verified, so nothing about it may be called into question");
   assert.ok("withheld" in t12.widthPctMeasured, "and the width is withheld, because the denominator is what is missing");
-  const cell = widthCell(noDenom, { fdi: 12, wMm: 8.5 }, false);
+  const cell = widthCell(noDenom, { fdi: 12, wMm: 8.5 });
   assert.equal(cell, "no reference", `a missing denominator reads as a missing reference, not as a bad outline: got "${cell}"`);
   assert.notEqual(cell, "not verified", "the cell must not accuse an outline the resolved object verified");
 
   // with the denominator present the same tooth prints its percentage, so the fix did not silence a working cell
   const withDenom = resolveFromDesign({ design: design() });
-  assert.match(widthCell(withDenom, { fdi: 12, wMm: 8.5 }, false), /^\d+ %$/, "a width with a denominator still prints");
+  assert.match(widthCell(withDenom, { fdi: 12, wMm: 8.5 }), /^\d+ %$/, "a width with a denominator still prints");
 
   // a refused column is still a refusal, and it names the reference too
   const refused = resolveFromDesign({ design: design({ refuse: [11, 13] }) });
-  assert.equal(widthCell(refused, { fdi: 12, wMm: 8.5 }, false), "no reference");
+  assert.equal(widthCell(refused, { fdi: 12, wMm: 8.5 }), "no reference");
   // and a refused tooth is named for its own outline, because that is the cause there
-  assert.equal(widthCell(refused, { fdi: 11, wMm: 8.5 }, false), "not verified");
+  assert.equal(widthCell(refused, { fdi: 11, wMm: 8.5 }), "not verified");
+}
+
+// 4. ONE NUMBER, ONE HEADING: the two width columns never print the same string
+{
+  const r = resolveFromDesign({ design: design() });
+  const t = { fdi: 12, wMm: 8.5, wh: 0.8 };
+  const head = widthTitle(r);
+  const cell = (calibrated: boolean) => toothRowCells(r, t, calibrated, []).width;
+  console.log(`\n  the two width columns, printed for both paths:`);
+  console.log(`     heading 1: "Width (est.)"   heading 2: "${head}"`);
+  console.log(`     row 12, uncalibrated: column 1 "8.5 mm", column 2 "${cell(false)}"`);
+  console.log(`     row 12, calibrated:   column 1 "8.5 mm", column 2 "${cell(true)}"`);
+  assert.match(head, /^Width vs (central|smile width)$/, `the second column's heading says it is a share: got "${head}"`);
+  assert.match(cell(true)!, /^\d+ %$/, "the calibrated path prints the share, not a second copy of the millimetres");
+  assert.equal(cell(true), cell(false), "the share does not change with calibration: the reference, not the scale, sets it");
+  assert.notEqual(cell(true), "8.5 mm", "the same string must not stand under two headings");
 }
 
 // 3b. A REFUSED TOOTH'S ROW CARRIES NONE OF THE THREE CELLS
