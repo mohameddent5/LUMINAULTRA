@@ -10,6 +10,22 @@ import { countTeeth, type ToothCount } from "./toothCount";
  * incisal curve following the lower lip, fixed papilla depth, template tooth shapes.
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
+
+/**
+ * TEST DRIVE ONLY, refusal direction only. The count gate refuses a case whose own lists disagree about which teeth it has, and
+ * no clean frame in hand produces that state, so the gate's surface had only ever been seen on an annotated frame. With
+ * localStorage dbgCountDisagree = "1" the count is forced to disagree so the gate can be driven end to end. It can only ever add
+ * a refusal; it never removes one and never prints a number.
+ */
+function countWithDbg<T extends { disagree?: boolean; reason?: string }>(c: T): T {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage.getItem("dbgCountDisagree") === "1") {
+      return { ...c, disagree: true, reason: "This case's own lists disagree about which teeth it has (test drive), so no row and no design is printed." };
+    }
+  } catch { /* private mode */ }
+  return c;
+}
+
 export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
@@ -708,7 +724,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   }
   return {
     extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",
-    teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, correctionsFdi, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, count: countTeeth({ teeth, traced }), traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, correctionsFdi, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, count: countWithDbg(countTeeth({ teeth, traced })), traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
