@@ -1273,6 +1273,46 @@ section("every chosen limit names the evidence it rests on");
   }
 }
 
+section("no reason names a cause the gate cannot distinguish, without the alternative");
+{
+  // The rule: every reason has to be a claim about the photograph that a dentist could check by looking at it. Where a
+  // measurement supports two causes and the gate cannot tell them apart, the reason must offer both, or it sends someone off
+  // to fix something that was never wrong. This scans the module's own reason strings, because a wording regression is
+  // exactly what a fixture-driven test misses: the number stays right while the sentence rots.
+  const src = readFileSync("client/src/lib/captureGate.ts", "utf8");
+  const blocks: string[] = [];
+  let at = 0;
+  while ((at = src.indexOf("reasons.push(", at)) >= 0) {
+    let j = at + "reasons.push(".length;
+    let depth = 1;
+    while (j < src.length && depth > 0) {
+      const ch = src[j];
+      if (ch === "(") depth += 1;
+      else if (ch === ")") depth -= 1;
+      j += 1;
+    }
+    blocks.push(src.slice(at, j));
+    at = j;
+  }
+  check("the reason strings were found and split", blocks.length >= 15, `${blocks.length} reason pushes found`);
+  const pairs: [string, string, string][] = [
+    ["perspective: off the midline or a real asymmetry", "wider on one side", "cannot tell which"],
+    ["sixVisible: a merge or a wide crown", "one span is covering two crowns", "cannot tell which"],
+    ["boundariesVisible: flat light or defocus", "too flat to place", "out of focus"],
+    ["perspective: a tipped camera or uneven incisal edges", "bows by", "uneven"],
+    ["lighting: uneven light or darker enamel", "brighter on", "genuinely darker"],
+  ];
+  for (const [where, cause, alternative] of pairs) {
+    const withCause = blocks.filter((b) => b.includes(cause));
+    check(`${where}: the cause is stated somewhere`, withCause.length > 0, "the cause text is gone: update this guard");
+    check(
+      `${where}: and every reason stating it also offers the alternative`,
+      withCause.every((b) => b.includes(alternative)),
+      (withCause.find((b) => !b.includes(alternative)) ?? "").slice(0, 140),
+    );
+  }
+}
+
 section("gate counts");
 const rows: { name: string; verdict: GateVerdict }[] = [
   { name: "drawn control", verdict: baseVerdict },

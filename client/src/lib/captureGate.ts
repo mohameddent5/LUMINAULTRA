@@ -1300,7 +1300,8 @@ function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   };
   if (regions.length === 0) {
     reasons.push(
-      "No crown region was placed, so no tooth is visible to the gate. Place one region on each of the six upper front teeth.",
+      "No crown region was placed, so the gate has nothing to judge: whether teeth are visible in this frame is not " +
+        "something it can say without regions. Place one region on each of the six upper front teeth.",
     );
     return { id: "sixVisible", condition: CONDITIONS.sixVisible, status: "fail", measured, reasons };
   }
@@ -1347,8 +1348,9 @@ function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]
             ? `the crowns beside it read ${Math.round(beside[0] as number)} px and ${Math.round(beside[1] as number)} px`
             : `the crown beside it reads ${Math.round(beside[0] as number)} px`;
         reasons.push(
-          `${c.label}'s region is ${Math.round(c.widthPx)} px wide where ${besideText}: one span is covering two crowns ` +
-            "there. Separate them at the contact, or reshoot with the contact in focus.",
+          `${c.label}'s region is ${Math.round(c.widthPx)} px wide where ${besideText}: either one span is covering two crowns ` +
+            "there, or this crown is much wider than the ones beside it, and the widths alone cannot tell which. If the " +
+            "contact is visible in the frame, place one region per crown; if it is not, reshoot with the contact in focus.",
         );
       }
       const ratio = c.widthPx / med;
@@ -1525,8 +1527,9 @@ function checkBoundaries(
               `edge is ${stepText(c.cervicalStep)}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs before a pixel ` +
               "can be put on it. " +
               (boundaryPresent(c)
-                ? "The boundary is in the frame and too flat to place, so the light is not modelling the gum line there. " +
-                  "Even the light across the six and shoot again."
+                ? "A boundary is in the frame and too flat to place: either the light is not modelling the gum line there " +
+                  "or the crown is out of focus, and this check cannot tell which. If the frame is sharp elsewhere, even the " +
+                  "light across the six and shoot again."
                 : "Either the gum line is behind the lip or the frame stops above it. Retract the lip and shoot with the " +
                   "whole crown in frame.")
             : `The incisal edge of ${c.label} cannot be placed: the strongest change within ${within} px of its bottom ` +
@@ -1548,8 +1551,9 @@ function checkBoundaries(
           `px of each top edge is ${span}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs before a pixel can ` +
           "be put on it. " +
           (failed.every(boundaryPresent)
-            ? "A boundary is present on every one of them and too flat to place, so the light is not modelling the gum " +
-              "line; the lip is not the cause. Even the light across the six and shoot again."
+            ? "A boundary is present on every one of them and too flat to place, so the lip is not the cause: either the " +
+              "light is not modelling the gum line or the frame is out of focus, and this check cannot tell which. If the " +
+              "frame is sharp elsewhere, even the light across the six and shoot again."
             : "Either the gum line is behind the lip or the frame stops above those crowns. Retract the lip and shoot " +
               "with the whole crowns in frame.")
         : `The incisal edge cannot be placed on ${count} crowns (${labels}): the strongest change within ${searchPx} px ` +
@@ -1749,7 +1753,7 @@ function checkResolution(crowns: CrownMeasure[]): GateCheck {
     if (c.widthPx < GATE_LIMITS.minCrownWidthPx) {
       reasons.push(
         `${c.label} is ${vsLimit(c.widthPx, GATE_LIMITS.minCrownWidthPx)} px wide, under the ` +
-          `${GATE_LIMITS.minCrownWidthPx} px a crown needs before its interproximal boundaries can be identified; at that ` +
+          `${GATE_LIMITS.minCrownWidthPx} px below which this gate will not place an interproximal boundary; at that ` +
           `width one pixel of placement error is ${(100 / c.widthPx).toFixed(1)}% of the crown. If this frame is a ` +
           "downscaled copy of a larger photo, send the original, which may clear it on its own. If the original is this " +
           `size, move closer until the six crowns span at least ${GATE_LIMITS.minCrownWidthPx * 6} px, or raise the ` +
@@ -1833,8 +1837,10 @@ function checkPerspective(crowns: CrownMeasure[]): GateCheck {
       const wider = left.widthPx > right.widthPx ? left : right;
       reasons.push(
         `The crowns are ${sharePctText(asym, GATE_LIMITS.maxSideAsymmetry)} wider on one side: ${wider.label} reads ${Math.round(wider.widthPx)} px and its ` +
-          `homologue reads ${Math.round(Math.min(left.widthPx, right.widthPx))} px. The camera is off the midline, so the ` +
-          "two sides are not comparable. Reshoot square to the face, centred on the dental midline.",
+          `homologue reads ${Math.round(Math.min(left.widthPx, right.widthPx))} px. Either the camera is off the midline or ` +
+          "those two crowns are not a matching pair, and the widths alone cannot tell which. If the face was square to the " +
+          "camera the asymmetry is in the anatomy, not the capture; otherwise reshoot square to the face, centred on the " +
+          "dental midline.",
       );
     }
   }
@@ -1863,8 +1869,9 @@ function checkPerspective(crowns: CrownMeasure[]): GateCheck {
     measured.incisalArcShare = round1(share * 1000) / 1000;
     if (share > GATE_LIMITS.maxIncisalArc) {
       reasons.push(
-        `The incisal line bows by ${pctVs(share, GATE_LIMITS.maxIncisalArc)} of the row's width: the camera is above or below the incisal plane, so ` +
-          "the vertical dimensions are foreshortened unevenly across the row. Shoot level with the incisal edges.",
+        `The incisal line bows by ${pctVs(share, GATE_LIMITS.maxIncisalArc)} of the row's width: either the camera is above or below the incisal ` +
+          "plane or the incisal edges themselves are uneven, and the curvature alone cannot tell which. Shoot level with " +
+          "the incisal edges.",
       );
     }
   } else {
@@ -1967,8 +1974,9 @@ function checkLighting(crowns: CrownMeasure[]): GateCheck {
       const dark = crowns.filter((c) => c.enamelLevel === Math.min(...levels)).map((c) => c.label)[0] ?? "another";
       reasons.push(
         `The enamel is ${sharePctText(spreadShown, GATE_LIMITS.maxEnamelSpread)} brighter on ${bright} than on ${dark} (${Math.round(Math.max(...levels))} against ` +
-          `${Math.round(Math.min(...levels))} levels). The light is not even across the six, so a boundary that is clear ` +
-          "on one side is lost on the other. Move the light to the midline and above the camera.",
+          `${Math.round(Math.min(...levels))} levels). Either the light is not even across the six or that crown's enamel is ` +
+          "genuinely darker, and this check cannot tell which. If the tooth is not discoloured, move the light to the " +
+          "midline and above the camera.",
       );
     }
   }
