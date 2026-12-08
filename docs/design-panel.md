@@ -53,3 +53,24 @@ It does not decide whether a contour is right, and it does not move one. A conto
 the same weight as any other, and the panel makes no claim about it: that verdict belongs to the detection side, which
 states it per tooth. The drawing's shape is therefore exactly as good as the contour it is given, and the report for each
 increment says which crowns are limited by their contour rather than by the drawing.
+
+## What the panel refuses to invent
+
+The panel is a drawing over a measurement, and it says which is which:
+
+- **A proposed form, not a trace.** Each crown is a parametric form of that tooth's type (central, lateral, canine) placed
+  on the measured crown: the contour supplies position, width and height, the tooth type supplies the shape. The raw trace
+  is not drawn where a form exists, because a traced box is not a tooth.
+- **A refused crown is drawn as its own trace, dashed and lighter**, and takes no part in the incisal arc, the contact
+  lines, the midline or the surface anatomy. A refused placement is not a design.
+- **An end of a crown the frame does not show is drawn broken.** Where the lip covers the cervical margin, or the crown
+  runs off the edge of the picture, that end of the outline is dashed instead of solid. The panel never closes a cervical
+  margin the photograph did not show.
+
+Two inputs the panel cannot read off a contour, and so takes from the caller who looked at the frame:
+
+    --refused 13,23                 crowns the detection side refused
+    --cervical-truncated 12,11,21   crowns whose cervical margin the frame does not show
+
+Both are per frame. The contours dump carries a verdict for at most the first refused tooth in its prose, so the rest of
+the refused set arrives as a list.

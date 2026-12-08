@@ -19,9 +19,27 @@
  * NO NUMBERS. No millimetres, no rulers, no percentages, no offsets. This panel is a drawing.
  */
 
+import type { CrownKind } from "./crownShape";
+import { crownPoly, fitCrown } from "./crownShape";
+
 export type Pt = { x: number; y: number };
 
-export type ToothContour = { fdi: number; points: Pt[] };
+export type ToothContour = {
+  fdi: number;
+  points: Pt[];
+  /**
+   * The detection side's verdict on this placement. true = verified, false = refused, undefined = no verdict was
+   * captured. A refused crown is not drawn as a proposal at all: its measured contour is drawn dashed, so the panel says
+   * the tooth is unverified instead of pretending a clean arch.
+   */
+  refused?: boolean;
+  /**
+   * The frame does not show this crown's cervical margin: the lip covers it, or it is off the edge of the picture. The
+   * panel then draws the cervical end of the form broken, because a solid cervical line there would be a margin the
+   * photograph never showed. Set by whoever looked at the frame; the panel never guesses it.
+   */
+  cervicalTruncated?: boolean;
+};
 
 export type PanelStyle = {
   /** Output width in px. The frame keeps the photograph's own aspect. */
@@ -30,7 +48,7 @@ export type PanelStyle = {
   /** One line weight for every outline, in px, at the output width. */
   lineWidth: number;
   photo: { saturate: number; brightness: number; contrast: number };
-  colours: { outline: string; arc: string; contact: string; midline: string; axis: string; anatomy: string };
+  colours: { outline: string; arc: string; contact: string; midline: string; anatomy: string; mark: string; zenith: string };
 };
 
 export const DEFAULT_STYLE: PanelStyle = {
@@ -43,8 +61,9 @@ export const DEFAULT_STYLE: PanelStyle = {
     arc: "#b6e39a",
     contact: "#ffffff",
     midline: "#cfeff3",
-    axis: "#ffffff",
     anatomy: "#ffffff",
+    mark: "#d9503f",
+    zenith: "#2f3a86",
   },
 };
 
@@ -116,6 +135,115 @@ export function smoothRing(ring: Pt[], sigmaPx: number): Pt[] {
   return out;
 }
 
+/**
+ * A periodic uniform cubic B-spline fitted to a closed contour by least squares, with as few control points as the contour
+ * allows: the smallest count whose worst deviation from the trace stays under tol.
+ *
+ * This is what turns a rounded rectangle into a crown. A spline through every sampled point reproduces whatever the trace
+ * did, straight segment and all, because the trace's own corners are data to it; a B-spline with a handful of controls
+ * cannot represent a long straight run, so the curvature is spread over the crown the way it is spread over a real one.
+ * The fit is bounded: it is only accepted while it stays within tol of the contour it was given, so the line does not
+ * wander off the crown to look pretty.
+ */
+export function fitBSpline(ring: Pt[], tol: number): { ctrl: Pt[]; maxDev: number } | null {
+  const m = 240;
+  const samples = resampleClosed(ring, m);
+  const basis = (t: number) => {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return [
+      (1 - 3 * t + 3 * t2 - t3) / 6,
+      (4 - 6 * t2 + 3 * t3) / 6,
+      (1 + 3 * t + 3 * t2 - 3 * t3) / 6,
+      t3 / 6,
+    ];
+  };
+  const evaluate = (ctrl: Pt[], u: number): Pt => {
+    const n = ctrl.length;
+    const x = ((u % n) + n) % n;
+    const i = Math.floor(x);
+    const t = x - i;
+    const w = basis(t);
+    let px = 0;
+    let py = 0;
+    for (let k = 0; k < 4; k++) {
+      const c = ctrl[(i - 1 + k + n * 2) % n];
+      px += c.x * w[k];
+      py += c.y * w[k];
+    }
+    return { x: px, y: py };
+  };
+  for (const n of [10, 14, 18, 24, 32, 48]) {
+    if (n > m / 4) break;
+    // normal equations: A^T A c = A^T b, solved per axis by Gaussian elimination
+    const ata: number[][] = Array.from({ length: n }, () => new Array(n).fill(0));
+    const atbx = new Array(n).fill(0);
+    const atby = new Array(n).fill(0);
+    for (let s = 0; s < m; s++) {
+      const u = (s * n) / m;
+      const i = Math.floor(u);
+      const t = u - i;
+      const w = basis(t);
+      const idx = [0, 1, 2, 3].map((k) => (i - 1 + k + n * 2) % n);
+      for (let a = 0; a < 4; a++) {
+        for (let b = 0; b < 4; b++) ata[idx[a]][idx[b]] += w[a] * w[b];
+        atbx[idx[a]] += w[a] * samples[s].x;
+        atby[idx[a]] += w[a] * samples[s].y;
+      }
+    }
+    const solve = (a0: number[][], rhs: number[]): number[] | null => {
+      const a = a0.map((r) => r.slice());
+      const x = rhs.slice();
+      for (let col = 0; col < n; col++) {
+        let piv = col;
+        for (let r = col + 1; r < n; r++) if (Math.abs(a[r][col]) > Math.abs(a[piv][col])) piv = r;
+        if (Math.abs(a[piv][col]) < 1e-9) return null;
+        [a[col], a[piv]] = [a[piv], a[col]];
+        [x[col], x[piv]] = [x[piv], x[col]];
+        for (let r = 0; r < n; r++) {
+          if (r === col) continue;
+          const f = a[r][col] / a[col][col];
+          if (!f) continue;
+          for (let c = col; c < n; c++) a[r][c] -= f * a[col][c];
+          x[r] -= f * x[col];
+        }
+      }
+      return x.map((v, i) => v / a[i][i]);
+    };
+    const cx = solve(ata, atbx);
+    const cy = solve(ata, atby);
+    if (!cx || !cy) continue;
+    const ctrl = cx.map((v, i) => ({ x: v, y: cy[i] }));
+    let maxDev = 0;
+    for (let s = 0; s < m; s++) {
+      const p = evaluate(ctrl, (s * n) / m);
+      maxDev = Math.max(maxDev, Math.hypot(p.x - samples[s].x, p.y - samples[s].y));
+    }
+    if (maxDev <= tol) return { ctrl, maxDev };
+  }
+  return null;
+}
+
+/** The fitted B-spline stroked as cubic beziers: one continuous curve, no segment of it a straight line. */
+export function pathBSpline(ctx: CanvasRenderingContext2D, ctrl: Pt[]) {
+  const n = ctrl.length;
+  if (n < 4) return;
+  const at = (i: number) => ctrl[((i % n) + n) % n];
+  const p0 = { x: (at(-1).x + 4 * at(0).x + at(1).x) / 6, y: (at(-1).y + 4 * at(0).y + at(1).y) / 6 };
+  ctx.moveTo(p0.x, p0.y);
+  for (let i = 0; i < n; i++) {
+    const b0 = at(i - 1);
+    const b1 = at(i);
+    const b2 = at(i + 1);
+    const b3 = at(i + 2);
+    const c1 = { x: (2 * b1.x + b2.x) / 3, y: (2 * b1.y + b2.y) / 3 };
+    const c2 = { x: (b1.x + 2 * b2.x) / 3, y: (b1.y + 2 * b2.y) / 3 };
+    const p3 = { x: (b1.x + 4 * b2.x + b3.x) / 6, y: (b1.y + 4 * b2.y + b3.y) / 6 };
+    ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p3.x, p3.y);
+  }
+  ctx.closePath();
+}
+
 /** One smooth cubic through the points (Catmull-Rom to bezier handles). No straight segments. */
 export function pathThrough(ctx: CanvasRenderingContext2D, pts: Pt[], closed: boolean, tension = 1) {
   const n = pts.length;
@@ -155,7 +283,13 @@ export function spanAtY(ring: Pt[], y: number): { x0: number; x1: number } | nul
 
 type Crown = {
   fdi: number;
+  /** the proposed crown form, which is what the panel draws */
   ring: Pt[];
+  /** the traced contour this proposal was fitted to, drawn only when the crown is refused or has no form */
+  measured: Pt[];
+  /** false when this crown is drawn as its own trace because there is no proposal for it */
+  proposed: boolean;
+  refused: boolean;
   /** unit vector along the tooth's own long axis, pointing to the incisal edge */
   normal: Pt;
   x0: number;
@@ -171,6 +305,8 @@ type Crown = {
   width: number;
   axisLength: number;
   kind: "central" | "lateral" | "canine" | "other";
+  /** which ends of the form the frame does not show, so the outline there is broken instead of solid */
+  truncated: { cervical: boolean; incisal: boolean };
 };
 
 function kindOf(fdi: number): Crown["kind"] {
@@ -181,11 +317,41 @@ function kindOf(fdi: number): Crown["kind"] {
   return "other";
 }
 
-/** The crown as the drawing needs it: its smoothed ring, its box, its own long axis and the two ends of that axis. */
-export function crownOf(fdi: number, contour: Pt[], sigmaPx: number): Crown | null {
+/**
+ * The crown as the drawing needs it: a proposed crown form placed on the measured crown, its box, its own long axis and
+ * the two ends of that axis.
+ *
+ * The contour is not the outline. It supplies the tooth's position and extent - where the crown sits, how wide it is, how
+ * tall from the gingival margin to the incisal edge, which way it leans - and the outline is a crown form of that tooth's
+ * own type fitted to those numbers: a central, a lateral and a canine each taper and dome differently. That is what the
+ * reference plates draw, and it is why they read as teeth rather than as traced boxes. A refused crown gets no proposal;
+ * its trace is drawn instead, dashed.
+ */
+export function crownOf(
+  fdi: number,
+  contour: Pt[],
+  sigmaPx: number,
+  refused = false,
+  cervicalTruncated = false,
+): Crown | null {
   if (!contour || contour.length < 5) return null;
-  const dense = resampleClosed(contour, 288);
-  const ring = smoothRing(dense, sigmaPx);
+  const measured = smoothRing(resampleClosed(contour, 288), sigmaPx);
+  const kind = kindOf(fdi);
+  const fit = refused || kind === "other" ? null : fitCrown(contour);
+  let ring = measured;
+  let proposed = false;
+  if (fit) {
+    // the form is placed inside the measured crown exactly: width from the contacts, height from the gingival margin to
+    // the incisal edge. Its proportions are not "corrected" here, because a corrected height is a proposal growing into
+    // the lip or over the lower teeth, which is a line in the wrong place.
+    // the form's proportions come from the tooth type, not from the trace: reading the widest point and the edge width
+    // off a boxy contour reproduces the box. The trace supplies position and extent; the type supplies the shape.
+    const poly = crownPoly(fit, kind as CrownKind, 14, { widestAt: 0.42, edgeHalf: kind === "canine" ? 0.58 : 0.72 });
+    if (poly.length > 8) {
+      ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
+      proposed = true;
+    }
+  }
   let x0 = Infinity;
   let x1 = -Infinity;
   let y0 = Infinity;
@@ -249,9 +415,14 @@ export function crownOf(fdi: number, contour: Pt[], sigmaPx: number): Crown | nu
     }
     return c ? { x: mx / c, y: my / c } : { x: cx + axis.x * target, y: cy + axis.y * target };
   };
+  const bs = fitBSpline(ring, Math.max(2.5, (y1 - y0) * 0.022));
   return {
     fdi,
     ring,
+    measured,
+    proposed,
+    refused,
+    ctrl: bs ? bs.ctrl : null,
     normal: { x: -axis.y, y: axis.x },
     x0,
     x1,
@@ -266,6 +437,7 @@ export function crownOf(fdi: number, contour: Pt[], sigmaPx: number): Crown | nu
     width: x1 - x0,
     axisLength: span,
     kind: kindOf(fdi),
+    truncated: { cervical: cervicalTruncated, incisal: false },
   };
 }
 
@@ -281,15 +453,55 @@ export function drawPhoto(ctx: CanvasRenderingContext2D, img: CanvasImageSource,
 /** One crown's outline: a single smooth closed curve at constant weight, with a faint dark edge so it holds on enamel. */
 export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle) {
   ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  if (!c.proposed) {
+    // no proposal for this crown: what is drawn is its own trace, lighter, and dashed when the placement was refused, so
+    // the panel shows an unverified tooth as unverified instead of hiding it or drawing a design over it
+    ctx.strokeStyle = style.colours.outline;
+    ctx.globalAlpha = c.refused ? 0.45 : 0.7;
+    ctx.lineWidth = style.lineWidth * 0.7;
+    if (c.refused) ctx.setLineDash([8, 7]);
+    ctx.beginPath();
+    pathThrough(ctx, c.measured, true, 0.9);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
   ctx.strokeStyle = style.colours.outline;
   ctx.lineWidth = style.lineWidth;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.shadowColor = "rgba(0,0,0,0.45)";
   ctx.shadowBlur = style.lineWidth * 0.8;
+  const stroke = () => {
+    ctx.beginPath();
+    if (c.ctrl) pathBSpline(ctx, c.ctrl);
+    else pathThrough(ctx, c.ring, true, 0.9);
+    ctx.stroke();
+  };
+  if (!c.truncated.cervical && !c.truncated.incisal) {
+    stroke();
+    ctx.restore();
+    return;
+  }
+  // an end of this crown is not in the frame - the lip covers the cervical margin, or the incisal edge is off the
+  // picture. That end is drawn broken: a solid line there would claim a margin the photograph never showed.
+  const band = c.height * 0.16;
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.setLineDash([style.lineWidth * 3.4, style.lineWidth * 2.8]);
+  stroke();
+  ctx.restore();
+  const top = c.y0 + (c.truncated.cervical ? band : -8);
+  const bottom = c.y1 - (c.truncated.incisal ? band : -8);
+  ctx.save();
   ctx.beginPath();
-  pathThrough(ctx, c.ring, true, 0.9);
-  ctx.stroke();
+  ctx.rect(c.x0 - 14, top, c.width + 28, Math.max(1, bottom - top));
+  ctx.clip();
+  stroke();
+  ctx.restore();
   ctx.restore();
 }
 
@@ -342,7 +554,10 @@ export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   const lobe = (f: number, u: number): Pt | null => {
     const m = mid(f);
     if (!m) return null;
-    const v = m.c + (u - 0.5) * 2 * halfMax;
+    // u is the share of the crown's own width at this height: 0.1 is a tenth in from one wall, 0.9 a tenth in from the
+    // other. Measuring against the width here, not against the widest width, is what keeps the anatomy inside a crown
+    // that narrows: against the widest width the lobes pinched to a steeple in the middle.
+    const v = m.c + (u - 0.5) * 2 * m.half;
     return {
       x: c.cervical.x + c.axis.x * (f * c.axisLength) + c.normal.x * v,
       y: c.cervical.y + c.axis.y * (f * c.axisLength) + c.normal.y * v,
@@ -358,26 +573,28 @@ export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   };
 
   if (c.kind === "central" || c.kind === "lateral") {
-    // the outer lobes: one apex in the cervical third, the legs running down and splaying to the incisal third
-    fineLine(ctx, poly([[0.13, 0.5], [0.28, 0.42], [0.5, 0.34], [0.72, 0.3], [0.9, 0.28]]), style, alpha);
-    fineLine(ctx, poly([[0.13, 0.5], [0.28, 0.58], [0.5, 0.66], [0.72, 0.7], [0.9, 0.72]]), style, alpha);
-    // the inner pair: the mesial and distal lobes' own edges, narrower and lower, as the reference draws them
-    fineLine(ctx, poly([[0.34, 0.5], [0.52, 0.45], [0.72, 0.42], [0.88, 0.4]]), style, alpha * 0.85);
-    fineLine(ctx, poly([[0.34, 0.5], [0.52, 0.55], [0.72, 0.58], [0.88, 0.6]]), style, alpha * 0.85);
+    // the two labial lobes: apexes just above the middle, the legs splaying down and out to the incisal corners
+    // each lobe is one arch: up its outer edge to its own apex, back down its inner edge. Two arches, not one V.
+    const arch: [number, number][] = [
+      [0.97, 0.09], [0.86, 0.15], [0.7, 0.24], [0.53, 0.33], [0.4, 0.42],
+      [0.53, 0.45], [0.7, 0.4], [0.86, 0.35], [0.97, 0.31],
+    ];
+    fineLine(ctx, poly(arch), style, alpha);
+    fineLine(ctx, poly(arch.map(([f, u]) => [f, 1 - u] as [number, number])), style, alpha);
+    // the short stroke across the cervical third, which the reference carries on every anterior
+    fineLine(ctx, poly([[0.2, 0.26], [0.2, 0.74]]), style, alpha * 0.8);
   }
   if (c.kind === "central") {
-    // the incisal mamelons: the band and the strokes across it, in the incisal third
-    fineLine(ctx, poly([[0.56, 0.38], [0.56, 0.62]]), style, alpha * 0.9);
-    fineLine(ctx, poly([[0.5, 0.38], [0.5, 0.62]]), style, alpha * 0.9);
-    for (const u of [0.44, 0.5, 0.56]) fineLine(ctx, poly([[0.46, u], [0.72, u]]), style, alpha * 0.9);
+    // the incisal mamelons: three short strokes standing off the incisal edge
+    for (const u of [0.42, 0.5, 0.58]) fineLine(ctx, poly([[0.97, u], [0.86, u]]), style, alpha * 0.9);
     // the mesial marginal ridge, on the side facing the midline
-    const mesial = c.cx < midline ? 0.1 : 0.9;
-    fineLine(ctx, poly([[0.3, mesial], [0.55, mesial]]), style, alpha * 0.8);
+    const mesial = c.cx < midline ? 0.13 : 0.87;
+    fineLine(ctx, poly([[0.3, mesial], [0.62, mesial]]), style, alpha * 0.75);
   }
   if (c.kind === "lateral") {
     // one long labial line with the short fork at the cervical third, as the reference draws a lateral
-    fineLine(ctx, poly([[0.18, 0.5], [0.4, 0.48], [0.62, 0.45], [0.85, 0.43]]), style, alpha);
-    fineLine(ctx, poly([[0.34, 0.5], [0.42, 0.4], [0.52, 0.35]]), style, alpha * 0.8);
+    fineLine(ctx, poly([[0.2, 0.5], [0.45, 0.47], [0.7, 0.44], [0.9, 0.42]]), style, alpha);
+    fineLine(ctx, poly([[0.42, 0.5], [0.5, 0.36], [0.6, 0.28]]), style, alpha * 0.8);
   }
   if (c.kind === "canine") {
     // the labial ridge running from the cervical third to the cusp, and the two short strokes either side of it
@@ -409,6 +626,70 @@ export function spanAtT(c: Crown, f: number): { v0: number; v1: number } | null 
     }
   }
   return lo < hi ? { v0: lo, v1: hi } : null;
+}
+
+/**
+ * The two marks the reference carries on every crown: a short red stroke along the incisal edge, and a short dark dash
+ * above the cervical margin at the zenith. They are drawn from the crown's own frame, so they follow a tilted tooth.
+ */
+export function drawMarks(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle) {
+  if (!c.proposed) return;
+  const span = (f: number) => spanAtT(c, f);
+  const at = (f: number, u: number, out = 0): Pt | null => {
+    const s = span(f);
+    if (!s) return null;
+    const v = s.v0 + (s.v1 - s.v0) * u;
+    return {
+      x: c.cervical.x + c.axis.x * (f * c.axisLength) + c.normal.x * v + c.axis.x * out,
+      y: c.cervical.y + c.axis.y * (f * c.axisLength) + c.normal.y * v + c.axis.y * out,
+    };
+  };
+  ctx.save();
+  ctx.lineCap = "round";
+  // the red stroke, just outside the incisal edge, on the edge's own curvature: taken from the outline's own points at
+  // the incisal end, because the span at that end is too thin to sample across and came back empty there
+  const proj = c.ring.map((p) => (p.x - c.cx) * c.axis.x + (p.y - c.cy) * c.axis.y);
+  const pmax = Math.max(...proj);
+  const edge: { v: number; p: Pt }[] = [];
+  c.ring.forEach((p, i) => {
+    if (proj[i] < pmax - c.height * 0.1) return;
+    const v = (p.x - c.cx) * c.normal.x + (p.y - c.cy) * c.normal.y;
+    edge.push({ v, p });
+  });
+  if (edge.length >= 2) {
+    edge.sort((a, b) => a.v - b.v);
+    const v0 = edge[0].v, v1 = edge[edge.length - 1].v;
+    const lo = v0 + (v1 - v0) * 0.28, hi = v0 + (v1 - v0) * 0.72;
+    const red = edge.filter((e) => e.v >= lo && e.v <= hi).map((e) => e.p);
+    if (red.length >= 2) {
+      ctx.strokeStyle = style.colours.mark;
+      ctx.lineWidth = style.lineWidth * 2.2;
+      ctx.beginPath();
+      red.forEach((q, i) => {
+        const x = q.x + c.axis.x * style.lineWidth * 1.8;
+        const y = q.y + c.axis.y * style.lineWidth * 1.8;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+  }
+  // the dark dash above the zenith, only where the frame shows that margin
+  if (c.truncated.cervical) {
+    ctx.restore();
+    return;
+  }
+  const z0 = at(-0.02, 0.38, -style.lineWidth * 2.2);
+  const z1 = at(-0.02, 0.62, -style.lineWidth * 2.2);
+  if (z0 && z1) {
+    ctx.strokeStyle = style.colours.zenith;
+    ctx.lineWidth = style.lineWidth * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(z0.x, z0.y);
+    ctx.lineTo(z1.x, z1.y);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /** Each tooth's long axis, drawn inside the crown from the cervical margin to just past the incisal edge. */
@@ -531,21 +812,29 @@ export function renderPanel(
   drawPhoto(ctx, opts.image, style);
   const sigma = Math.max(3, style.width * 0.008);
   const crowns = opts.teeth
-    .map((t) => crownOf(t.fdi, t.points, sigma))
+    .map((t) => crownOf(t.fdi, t.points, sigma, t.refused === true, t.cervicalTruncated === true))
     .filter((c): c is Crown => !!c)
     .sort((a, b) => a.cx - b.cx);
   if (crowns.length === 0) return;
+  // a crown whose box runs into the picture's edge is cut by the frame, not by the tooth: mark that end truncated
+  for (const c of crowns) {
+    if (c.y1 >= style.height - 3 || c.x0 <= 3 || c.x1 >= style.width - 3) c.truncated.incisal = true;
+    if (c.y0 <= 3) c.truncated.cervical = true;
+  }
+  // only a crown that carries a proposal takes part in the arc, the contacts, the midline and the anatomy: a refused
+  // placement is not part of a design, and one wrong line through it is worse than a gap
+  const proposed = crowns.filter((c) => c.proposed);
   // one weight for every outline, set against the crowns themselves: the reference draws a line about 1% of crown height
-  const heights = crowns.map((c) => c.height).sort((a, b) => a - b);
+  const heights = (proposed.length ? proposed : crowns).map((c) => c.height).sort((a, b) => a - b);
   const medianHeight = heights[Math.floor(heights.length / 2)];
   style.lineWidth = Math.min(3, Math.max(1.2, medianHeight * 0.0105));
   // the midline is needed by the anatomy (which side the mesial ridge sits on), so it is resolved before drawing and
   // drawn last, over the outlines
-  const midline = midlineX(crowns);
-  drawIncisalArc(ctx, crowns, style);
-  for (const c of crowns) drawAnatomy(ctx, c, style, midline ?? c.cx);
+  const midline = midlineX(proposed);
+  drawIncisalArc(ctx, proposed, style);
+  for (const c of proposed) drawAnatomy(ctx, c, style, midline ?? c.cx);
   for (const c of crowns) drawOutline(ctx, c, style);
-  drawAxes(ctx, crowns, style);
-  drawContacts(ctx, crowns, style);
-  drawMidline(ctx, crowns, style);
+  for (const c of proposed) drawMarks(ctx, c, style);
+  drawContacts(ctx, proposed, style);
+  drawMidline(ctx, proposed, style);
 }

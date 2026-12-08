@@ -57,6 +57,22 @@ const photoB64 = readFileSync(photoPath).toString("base64");
 const contours = JSON.parse(readFileSync(contoursPath, "utf8"));
 const frameSelector = arg("frame", "");
 /**
+ * Crowns whose cervical margin the frame does not show, as a comma list of FDIs. The panel cannot read that off a
+ * contour - a lip over the margin looks like a margin in the trace - so the caller states it, having looked at the frame,
+ * and the cervical end of those forms is drawn broken instead of solid.
+ */
+/**
+ * Crowns the detection side has refused, as a comma list of FDIs. The dump carries a verdict for at most the first one in
+ * its prose, so the rest arrive as a list: a refused crown is drawn as its own trace, dashed, and takes no part in the
+ * arc, the contacts, the midline or the anatomy.
+ */
+const refusedExtra = new Set(
+  arg("refused", "").split(",").map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0),
+);
+const cervicalTruncated = new Set(
+  arg("cervical-truncated", "").split(",").map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0),
+);
+/**
  * Two input shapes: a plain {teeth:[{fdi, points}]} fixture, or the tracer's handset dump
  * {frames:[{frame, sourceWidth, sourceHeight, teeth:[{fdi, points|null, reason}]}]}. Contours in the dump are already in
  * source pixels, so nothing is rescaled here; the frame's own size sets the panel width.
@@ -68,11 +84,15 @@ if (Array.isArray(contours.frames)) {
     contours.frames.find((f) => frameSelector && String(f.frame).includes(frameSelector)) ?? contours.frames[0];
   if (!pick) throw new Error("no frames in the contours file");
   frameMeta = pick;
+  const sentence = String(pick.pipelineRefusal ?? "");
+  const refusedInSentence = [...sentence.matchAll(/tooth\s+(\d{2})/g)].map((m) => Number(m[1]));
   teeth = (pick.teeth ?? [])
     .filter((t) => Array.isArray(t.points) && t.points.length >= 5)
     .map((t) => ({
       fdi: t.fdi,
       points: t.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
+      refused: t.verified === false || refusedInSentence.includes(t.fdi) || refusedExtra.has(t.fdi),
+      cervicalTruncated: cervicalTruncated.has(t.fdi),
     }));
   const skipped = (pick.teeth ?? []).filter((t) => !Array.isArray(t.points) || t.points.length < 5);
   if (skipped.length) console.error("no contour: " + skipped.map((t) => t.fdi + (t.reason ? " (" + t.reason + ")" : "")).join(", "));
@@ -80,11 +100,37 @@ if (Array.isArray(contours.frames)) {
   teeth = (contours.teeth ?? []).map((t) => ({
     fdi: t.fdi,
     points: t.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
+    refused: refusedExtra.has(t.fdi),
+    cervicalTruncated: cervicalTruncated.has(t.fdi),
   }));
 }
 
-const tsSource = readFileSync(path.join(process.cwd(), "client/src/lib/panelRender.ts"), "utf8");
-const jsSource = stripTypeScriptTypes(tsSource, { mode: "strip" });
+/**
+ * Bundle the renderer and its relative imports into one script: strip each file's types, drop the import statements and
+ * the export keywords, and concatenate dependencies first. No bundler, no npm install, and the harness runs the
+ * repository's own modules rather than a copy.
+ */
+function bundle(entry) {
+  const seen = new Set();
+  const parts = [];
+  const visit = (file) => {
+    const abs = path.resolve(file);
+    if (seen.has(abs)) return;
+    seen.add(abs);
+    const raw = readFileSync(abs, "utf8");
+    for (const m of raw.matchAll(/^\s*import[^;]*from\s+["'](\.[^"']+)["'];?/gm)) {
+      const dep = path.resolve(path.dirname(abs), m[1].replace(/\.ts$/, "") + ".ts");
+      visit(dep);
+    }
+    let src = stripTypeScriptTypes(raw, { mode: "strip" });
+    src = src.replace(/^\s*import[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "");
+    src = src.replace(/^export\s+/gm, "");
+    parts.push(src);
+  };
+  visit(entry);
+  return parts.join("\n");
+}
+const jsSource = bundle(path.join(process.cwd(), "client/src/lib/panelRender.ts"));
 // fail loudly on a broken module instead of screenshotting a blank canvas
 const checkPath = path.join(tmpdir(), "panel-check.mjs");
 writeFileSync(checkPath, jsSource);
@@ -102,14 +148,18 @@ img.onload = () => {
   const c = document.getElementById("panel");
   c.width = ${outWidth}; c.height = ${height};
   const ctx = c.getContext("2d");
-  renderPanel(ctx, {
-    image: img,
-    teeth: ${JSON.stringify(teeth)},
-    style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleOverride}),
-  });
-  document.title = "done";
+  try {
+    const summary = renderPanel(ctx, {
+      image: img,
+      teeth: ${JSON.stringify(teeth)},
+      style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleOverride}),
+    });
+    document.title = "done " + JSON.stringify(summary);
+  } catch (e) {
+    document.title = "ERR " + String(e && e.stack ? e.stack : e).slice(0, 400);
+  }
 };
-img.onerror = () => { document.title = "error"; };
+img.onerror = () => { document.title = "ERR image"; };
 img.src = "data:${mime};base64,${photoB64}";
 </script></body></html>`;
 writeFileSync(htmlPath, html);
@@ -124,6 +174,7 @@ execFileSync(
     "--force-device-scale-factor=1",
     "--window-size=" + outWidth + "," + height,
     "--virtual-time-budget=8000",
+    "--enable-logging=stderr",
     "--screenshot=" + outPath,
     "file://" + htmlPath,
   ],
