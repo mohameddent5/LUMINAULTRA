@@ -5,8 +5,9 @@ import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { edgeField, support, supportSides, wallSupport, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
+import { ANTERIOR_DESIGN_SET, isDesignTooth } from "@/lib/designSet";
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
-import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine } from "@/lib/withholdText";
+import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
@@ -44,7 +45,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       const f = edgeField(src);
       const out = new Map<number, { frac3: number; median: number; tier: "verified" | "partial" | "none" }>();
       for (const t of d.teeth) {
-        if (!t.real || t.real.length < 3) continue;
+        if (!t.real || t.real.length < 3 || !isDesignTooth(t.fdi)) continue;
         const sup = support(t.real as Pt[], f.dist, f.width, f.height, [3]);
         const frac3 = sup.frac.within3 ?? 0, median = sup.medianPx;
         const tier = frac3 >= 0.6 && median <= 3 ? "verified" : frac3 > 0.3 && median <= 8 ? "partial" : "none";
@@ -54,7 +55,9 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     } catch { return null; }
   }, [d, src]);
   const edgeNone = useMemo(() => (edge ? Array.from(edge.entries()).filter(([, v]) => v.tier === "none").map(([fdi]) => fdi).sort((a, b) => a - b) : []), [edge]);
-  const refusedList = useMemo(() => Array.from(new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? []), ...withheld, ...failedAll, ...edgeNone])).sort((a, b) => a - b), [rv, withheld, failedAll, edgeNone]);
+  // Only crowns in the design set can be refused by it: a contour outside the set is not a crown that failed, it is a contour the
+  // surface is not about. The set comes from designSet.ts, never from a second local definition.
+  const refusedList = useMemo(() => Array.from(new Set([...(rv?.unverified ?? []), ...(rv?.notDetected ?? []), ...withheld, ...failedAll, ...edgeNone])).filter(isDesignTooth).sort((a, b) => a - b), [rv, withheld, failedAll, edgeNone]);
   const withheldKey = refusedList.join(",");
   // The placement's own check decides whether a design is drawn at all. A refused tooth, or a width reference that could not
   // be established, means the placement was not accepted: this panel then says so and names the tooth instead of drawing.
@@ -117,8 +120,15 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // The denominator is the anterior design set - the six front crowns, FDI 11 to 23 - not every contour the finder produced.
   // A fourth-molar-region contour must not inflate the count, and a tooth outside the design set must not be presented as one of
   // the six. Six when the design has none of them, so the sentence never reads "0 of 0".
-  const anteriorCount = d ? d.teeth.filter((t) => [1, 2, 3].includes(t.fdi % 10)).length : 0;
-  const placementLine = refusedList.length ? placementRefusedListLine(refusedList, Math.max(anteriorCount, 6)) : "";
+  const anteriorCount = d ? d.teeth.filter((t) => isDesignTooth(t.fdi)).length : 0;
+  // The two states are computed separately and never merged: a tooth with no placement at all is an invitation, a tooth that was
+  // placed and failed the check is the system doing its job. One must not stand in for the other.
+  const notPlaced = useMemo(() => (d ? d.teeth.filter((t) => isDesignTooth(t.fdi) && (!t.real || t.real.length < 3)).map((t) => t.fdi).sort((a, b) => a - b) : []), [d]);
+  const placedRejected = useMemo(() => refusedList.filter((fdi) => !notPlaced.includes(fdi)), [refusedList, notPlaced]);
+  const placementLine = [
+    notPlaced.length ? notPlacedLine(notPlaced, Math.max(anteriorCount, 6)) : "",
+    placedRejected.length ? placedRejectedLine(placedRejected, Math.max(anteriorCount, 6)) : "",
+  ].filter(Boolean).join(" ");
   const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);
   // A correction tells a dentist what to do to enamel, so a refused tooth gets no row at all: no number, no direction, no
   // amount, and a line saying the measurement was refused.

@@ -205,6 +205,25 @@ export function placementRefusedListLine(fdis: number[], total: number, lang: Ui
   return `${n} of ${total} crowns are unverified: tooth ${list}. Those teeth are drawn as a dashed trace only, with no design form and no number. Place them in the Tooth outlines panel and their form is drawn from a placement the system accepted.`;
 }
 
+/**
+ * Two states, two sentences, never one standing in for the other. NOT PLACED is the normal state of a fresh case and is an
+ * invitation; PLACED AND REJECTED is the system doing its job and names what to change. A panel that describes the first as the
+ * second is asserting a check that never ran.
+ */
+export function notPlacedLine(fdis: number[], total: number, lang: UiLang = uiLang()): string {
+  const list = fdis.join(lang === "ar" ? "، " : ", ");
+  return lang === "ar"
+    ? `${fdis.length} من ${total} لم يُوضع بعد: السن ${list}. ضعه في لوحة حدود الأسنان ويُرسم شكله من وضعك.`
+    : `${fdis.length} of ${total} crowns have not been placed yet: tooth ${list}. Place it in the Tooth outlines panel and its form is drawn from your placement.`;
+}
+
+export function placedRejectedLine(fdis: number[], total: number, lang: UiLang = uiLang()): string {
+  const list = fdis.join(lang === "ar" ? "، " : ", ");
+  return lang === "ar"
+    ? `${fdis.length} من ${total} وُضعت ولم يجتز الفحص: السن ${list}. تُرسم خطوطها متقطعة، بلا شكل تصميم وبلا رقم. صحّح المحيط في لوحة حدود الأسنان ليُعاد الفحص.`
+    : `${fdis.length} of ${total} crowns were placed and did not pass the check: tooth ${list}. Their outlines are drawn dashed, with no design form and no number. Correct the outline in the Tooth outlines panel and the check runs again.`;
+}
+
 /** The caption over the per-tooth table. */
 export function tableCaption(calibrated: boolean, lang: UiLang = uiLang()): string {
   return lang === "ar"
