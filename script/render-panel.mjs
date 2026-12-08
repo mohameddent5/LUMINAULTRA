@@ -260,6 +260,86 @@ writeFileSync(checkPath, jsSource);
 execFileSync("node", ["--check", checkPath], { stdio: "inherit" });
 
 const dir = mkdtempSync(path.join(tmpdir(), "panel-"));
+/**
+ * The caption at a canvas the panel was not written for. The app crops the frame before it draws, so the same sentence has
+ * less room per row of type there than in the full frame. This draws the caption alone at a set of aspects and asserts that
+ * no ink crosses the right margin, which is the failure a reader would read as a rendering fault.
+ */
+function captionShot(shotPath, W, H) {
+  const htmlPath = path.join(dir, "cap-" + W + "x" + H + ".html");
+  const html = `<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#000}canvas{display:block}</style></head>
+<body><canvas id="cap" width="${W}" height="${H}"></canvas>
+<script type="module">
+${jsSource}
+const c = document.getElementById("cap");
+const ctx = c.getContext("2d");
+ctx.fillStyle = "#2b2b2b";
+ctx.fillRect(0, 0, ${W}, ${H});
+// the longest caption the panel can carry: the standing sentence with the angle clause in it, which is what a frame with
+// two drawn crowns gets
+const SENT = CANVAS_SENTENCE.replace("; millimetres", CANVAS_SENTENCE_CANT + "; millimetres");
+const layout = drawCanvasSentence(ctx, { width: ${W}, height: ${H}, colours: { caption: "#e8e2d8" } }, SENT);
+ctx.fillStyle = "#00ff66";
+ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
+ctx.textBaseline = "top";
+ctx.fillText("canvas " + ${W} + "x" + ${H} + "  size " + layout.size + "  rows " + layout.rows.length, 6, 6);
+</script></body></html>`;
+  writeFileSync(htmlPath, html);
+  const chrome = spawnSync(
+    "google-chrome",
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-sandbox",
+      "--hide-scrollbars",
+      "--force-device-scale-factor=1",
+      "--user-data-dir=" + path.join(dir, "chrome-cap-" + W + "x" + H),
+      "--window-size=" + W + "," + H,
+      "--virtual-time-budget=8000",
+      "--screenshot=" + shotPath,
+      "file://" + htmlPath,
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  if (!existsSync(shotPath)) throw new Error("chrome wrote no caption shot for " + W + "x" + H + " (status " + chrome.status + ")");
+}
+
+if (args.includes("--caption-check")) {
+  const sizes = [
+    [1572, 735],
+    [1200, 900],
+    [900, 1200],
+    [640, 960],
+    [480, 640],
+    [1600, 520],
+  ];
+  let bad = 0;
+  for (const [W, H] of sizes) {
+    const shot = path.join(dir, "caption-" + W + "x" + H + ".png");
+    captionShot(shot, W, H);
+    const img = decodePng(readFileSync(shot));
+    const limit = W - Math.round(W * 0.012);
+    let maxX = -1;
+    let topY = H;
+    for (let y = 0; y < img.height; y++) {
+      for (let x = 0; x < img.width; x++) {
+        const p = (y * img.width + x) * img.channels;
+        // caption ink is bright and near-neutral; the green layout label at the top is neither, so it cannot pass for ink
+        if (img.data[p] > 140 && img.data[p + 1] > 140 && img.data[p + 2] > 140) {
+          if (x > maxX) maxX = x;
+          if (y < topY) topY = y;
+        }
+      }
+    }
+    const over = maxX > limit;
+    if (over) bad += 1;
+    console.log(
+      "caption " + W + "x" + H + ": rightmost ink x=" + maxX + ", margin " + limit + (over ? ", OVERFLOWS by " + (maxX - limit) + "px" : ", fits") + "; highest ink row y=" + topY,
+    );
+  }
+  process.exit(bad ? 1 : 0);
+}
 function renderShot(shotPath, styleJson) {
 const htmlPath = path.join(dir, "panel-" + path.basename(shotPath) + ".html");
 const html = `<!doctype html>
@@ -341,7 +421,7 @@ console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMet
  */
 async function geometryRun(contacts = [], gaps = []) {
   const geoPath = path.join(tmpdir(), "panel-geo.mjs");
-  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions, enamelCapY, caveatsFromPanel };\n");
+  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions, enamelCapY, caveatsFromPanel, CANVAS_SENTENCE, CANVAS_SENTENCE_CANT, drawCanvasSentence };\n");
   const mod = await import(geoPath);
   const noop = () => {};
   const stub = new Proxy(
