@@ -24,6 +24,7 @@ function arg(name: string, fallback: string): string {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 }
 const synthetic = process.argv.includes("--synthetic");
+if (process.env.LUM_DEPTH_FLOOR === "0") (globalThis as any).__lumDepthFloor = 0;
 const photoArgs = arg("photos", "");
 const outPath = arg("out", "");
 

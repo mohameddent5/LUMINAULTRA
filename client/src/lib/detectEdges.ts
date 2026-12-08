@@ -770,7 +770,28 @@ function detectCore(
       return false;
     };
     const twoSidedPx = (g: number): boolean => pixelFlank(g, -1) && pixelFlank(g, 1);
+    // ONE LINE, ONE CONTACT. A drawn contact is a dark line a few columns wide, so the profile can
+    // offer two minima four pixels apart, one on each flank of the same line. Admitting both doubles
+    // the count and every count downstream that reads contacts inherits it. A contact is the
+    // darkest column of its own line, so a candidate is dropped when a darker one sits within two
+    // flank widths of it, and ties go to the left so the choice is deterministic.
+    // the two flanks of one drawn line sit about one profile cell apart; a real contact is many
+    // cells away, so the window is in cells, not crown widths
+    const sameLine = Math.max(1, Math.round(8 / Math.max(1, step)));
+    const darkestOfItsLine = (i: number): boolean => {
+      for (let j = 0; j < valleys.length; j++) {
+        if (j === i) continue;
+        if (Math.abs(valleys[j] - valleys[i]) > sameLine) continue;
+        const mine = sm[valleys[i]];
+        const theirs = sm[valleys[j]];
+        if (theirs < mine || (theirs === mine && valleys[j] < valleys[i])) return false;
+      }
+      return true;
+    };
     const contactRule = (globalThis as any).__lumContactSides !== 0;
+    // The floor is what the comparison is against: `__lumDepthFloor = 0` reads this frame with every
+    // candidate the sides test admits, which is the detector without this stage. Default is on.
+    const depthFloor = (globalThis as any).__lumDepthFloor !== 0;
     const sides: number[][] = [];
     const shallow: number[][] = [];
     // every valley the profile offers, with its enamel either side, its prominence, and which test gave it enamel on both
@@ -795,7 +816,11 @@ function detectCore(
         sides.push([x0Px + v * step, sideRun(v, -1), sideRun(v, 1)]);
         return;
       }
-      if (!(prom[i] >= depthCut)) {
+      if (!darkestOfItsLine(i)) {
+        shallow.push([x0Px + v * step, Math.round(prom[i] * 10) / 10]);
+        return;
+      }
+      if (depthFloor && !(prom[i] >= depthCut)) {
         shallow.push([x0Px + v * step, Math.round(prom[i] * 10) / 10]);
         return;
       }
