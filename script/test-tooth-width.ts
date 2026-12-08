@@ -21,7 +21,14 @@
  */
 import { readFileSync } from "node:fs";
 import { rowContacts, type OutlineTooth, type Pt } from "../client/src/lib/contacts";
-import { measureToothWidth, widthRatio, type BoundaryEvidence, type WidthInput } from "../client/src/lib/toothWidth";
+import {
+  measureToothWidth,
+  widestSpan,
+  widthRatio,
+  type BoundaryEvidence,
+  type RowSpan,
+  type WidthInput,
+} from "../client/src/lib/toothWidth";
 
 const TRACE = "/downloads/gum-margin-trace-9541337b.json";
 const trace = JSON.parse(readFileSync(TRACE, "utf8")) as Record<string, { poly: [number, number][] }>;
@@ -31,6 +38,55 @@ for (const fdi of Object.keys(trace)) {
   outlines.push({ fdi: Number(fdi), poly: trace[fdi].poly.map(([x, y]) => ({ x, y }) as Pt) });
 }
 const contacts = rowContacts(outlines);
+
+/**
+ * Every row of a traced outline, with its leftmost and rightmost column on that row.
+ *
+ * The outline is a closed contour, so the row's edges are where its edges cross that row: a row is scanned
+ * and the crossings taken, rather than reading the vertices, because a vertex row is one row out of many and
+ * reading vertices alone leaves most rows without both edges and reports a zero span on the rest.
+ */
+const ROWS = new Map<string, Map<number, { lo: number; hi: number }>>();
+for (const fdi of Object.keys(trace)) {
+  const poly = trace[fdi].poly;
+  const ys = poly.map(([, y]) => y);
+  const m = new Map<number, { lo: number; hi: number }>();
+  for (let row = Math.floor(Math.min(...ys)); row <= Math.ceil(Math.max(...ys)); row++) {
+    const xs: number[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const [x1, y1] = poly[i];
+      const [x2, y2] = poly[(i + 1) % poly.length];
+      if ((y1 <= row && row < y2) || (y2 <= row && row < y1)) xs.push(x1 + ((row - y1) / (y2 - y1)) * (x2 - x1));
+    }
+    if (xs.length >= 2) m.set(row, { lo: Math.min(...xs), hi: Math.max(...xs) });
+  }
+  ROWS.set(fdi, m);
+}
+
+/** mesial is the image-right side on 11, 12, 13, 14 and the image-left side on 21, 22, 23 */
+const MESIAL_IS_RIGHT: Record<string, boolean> = {
+  "11": true,
+  "12": true,
+  "13": true,
+  "14": true,
+  "21": false,
+  "22": false,
+  "23": false,
+};
+
+/** the outline's own boundary column on every row it has one: the profile the widest span is taken over */
+const profileFor = (fdi: string, side: "mesial" | "distal"): RowSpan[] => {
+  const right = side === "mesial" ? MESIAL_IS_RIGHT[fdi] : !MESIAL_IS_RIGHT[fdi];
+  const out: RowSpan[] = [];
+  for (const [row, e] of ROWS.get(fdi) ?? []) out.push({ row, x: Math.round(right ? e.hi : e.lo) });
+  return out.sort((a, b) => a.row - b.row);
+};
+
+/** the widest row of an outline, so a maximum over rows can be checked against the outline's bounding box */
+const bboxWidth = (fdi: string): number => {
+  const xs = trace[fdi].poly.map(([x]) => x);
+  return Math.max(...xs) - Math.min(...xs);
+};
 
 /** pair key with the smaller fdi first, the order rowContacts reports in. */
 const key = (a: number, b: number) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -114,6 +170,20 @@ const fail = (m: string) => {
 };
 const pad = (v: string | number, n: number) => String(v).padStart(n);
 
+/**
+ * the row of the closest approach between a crown and any of its neighbours: for each contact, both teeth
+ * are recorded, and the smallest gap wins, so the row is the one where the two crowns come closest.
+ */
+const contactRows = new Map<string, { row: number; gapPx: number }>();
+for (const c of contacts) {
+  const row = Math.round(c.contact.y);
+  for (const fdi of [c.a, c.b]) {
+    const k = String(fdi);
+    const cur = contactRows.get(k);
+    if (!cur || c.contact.gapPx < cur.gapPx) contactRows.set(k, { row, gapPx: c.contact.gapPx });
+  }
+}
+
 console.log("WIDTH GATE  clinical-sample, both boundaries must be contacts");
 console.log("fdi  side    neighbour  boundary typing          rows  contact found      x    width");
 const widths: Record<string, ReturnType<typeof measureToothWidth>> = {};
@@ -123,7 +193,7 @@ for (const fdi of Object.keys(SIDES).sort((a, b) => Number(b) - Number(a))) {
     const pair = side.neighbour == null ? null : found.get(key(Number(fdi), side.neighbour));
     const hasContact = pair != null && !pair.separated;
     const x = hasContact ? Math.round(pair.x) : null;
-    const ev: BoundaryEvidence = { ...side.ev, x };
+    const ev: BoundaryEvidence = { ...side.ev, x, profile: profileFor(fdi, name) };
     console.log(
       `${pad(fdi, 3)}  ${pad(name, 6)} ${pad(side.neighbour ?? "-", 9)}  ${pad(side.ev.kind, 20)} ${pad(side.ev.rows, 5)}  ${pad(pair == null ? "none" : pair.separated ? `separated ${pair.gapPx}px` : "yes", 15)} ${pad(x ?? "-", 4)}`
     );
@@ -133,6 +203,7 @@ for (const fdi of Object.keys(SIDES).sort((a, b) => Number(b) - Number(a))) {
   const distal = sideLine("distal", s.distal);
   const input: WidthInput = {
     fdi: Number(fdi),
+    contactRow: contactRows.get(fdi)?.row ?? null,
     mesial,
     distal,
     mesialContact: check(Number(fdi), s.mesial.neighbour),
@@ -140,12 +211,65 @@ for (const fdi of Object.keys(SIDES).sort((a, b) => Number(b) - Number(a))) {
   };
   const w = measureToothWidth(input);
   widths[fdi] = w;
-  console.log(
-    `${pad("", 3)}  -> ${w.state === "ok" ? `width ${w.widthPx} px` : `REFUSED, sides ${w.failedSides.join(" and ")}: ${w.reason}`}\n`
-  );
+  if (w.state === "ok") {
+    console.log(
+      `${pad("", 3)}  -> width ${w.widthPx} px, the widest span over the ${w.widthRows} rows both boundaries were ` +
+        `read on (${w.widthRowRange}); at the closest-gap row ${w.contactRow}, span ${w.contactRowPx} px; ` +
+        `contact points ${w.contactPointPx} px apart, the figure earlier commits called the width\n`
+    );
+  } else {
+    console.log(
+      `${pad("", 3)}  -> REFUSED, sides ${w.failedSides.join(" and ")}: ${w.reason}\n`
+    );
+  }
 }
 
-console.log("WHAT THE GATE EXPECTS, and why each refusal is the point of the module");
+console.log("THE WIDEST SPAN, and the bound that says where the renderer's numbers must come from");
+const EXPECT_WIDEST: Record<string, number> = { "11": 214, "12": 128, "13": 129 };
+const RENDERER: Record<string, number> = { "11": 233, "12": 133, "13": 134 };
+for (const fdi of EXPECT_OK) {
+  const w = widths[fdi];
+  const box = bboxWidth(fdi);
+  if (w.widthPx !== EXPECT_WIDEST[fdi])
+    fail(`${fdi}: widest span ${w.widthPx}, expected ${EXPECT_WIDEST[fdi]}`);
+  if (w.widthPx != null && w.widthPx > box)
+    fail(`${fdi}: widest span ${w.widthPx} exceeds the outline's own bounding box ${box}, which no maximum over rows can do`);
+  if (w.widthPx != null && w.contactRowPx != null && w.contactRowPx > w.widthPx)
+    fail(`${fdi}: the span at the closest-gap row ${w.contactRowPx} exceeds the widest span ${w.widthPx}, which is impossible on one instrument`);
+  console.log(
+    `  ${pad(fdi, 3)} widest ${pad(w.widthPx ?? "-", 4)} over ${pad(w.widthRows, 3)} rows  at closest-gap row ${pad(w.contactRow ?? "-", 4)}: ${pad(w.contactRowPx ?? "-", 4)}  contact points ${pad(w.contactPointPx ?? "-", 4)}  ` +
+      `outline bounding box ${pad(box, 4)}  the renderer's ${pad(RENDERER[fdi], 4)}` +
+      (RENDERER[fdi] > box ? `  <- ${RENDERER[fdi] - box} px wider than the outline itself` : "")
+  );
+}
+console.log(
+  "\n  A maximum over rows cannot exceed the outline's bounding box, so the renderer's three widths are not a\n" +
+    "  maximum over these outlines at any row set. They are measured on a different boundary: the renderer's own\n" +
+    "  mask edges, which run wider than the traced outline. That is the remaining disagreement, and the row set\n" +
+    "  is not it."
+);
+
+console.log(
+  "\n  Both bounds are printed because on this frame the widest row is not always a contact row: the widest\n" +
+    "  span is an upper bound on the crown width and the span at the closest-gap row is a lower bound.\n" +
+    "  Narrowing to rows both sides type a contact gives an empty row set on 11, whose typed ranges 306-341 and\n" +
+    "  375-476 do not overlap, so the inventory's row numbers still need checking against the outline's extent."
+);
+
+console.log("\nINJECTION: the maximum has to do work, so one row must give that row's span and not the answer");
+for (const fdi of EXPECT_OK) {
+  const one = widestSpan(profileFor(fdi, "mesial").slice(0, 1), profileFor(fdi, "distal").slice(0, 1));
+  if (one == null) fail(`${fdi}: a single shared row should still give a span`);
+  else if (one.widthPx === EXPECT_WIDEST[fdi] && one.rows === 1)
+    console.log(`  note ${fdi}: one row happens to equal the widest span (${one.widthPx} px)`);
+}
+const trunc11 = widestSpan(profileFor("11", "mesial").slice(0, 1), profileFor("11", "distal").slice(0, 1));
+console.log(
+  `  11 over its first row only: ${trunc11?.widthPx} px over ${trunc11?.rows} row, against ${EXPECT_WIDEST["11"]} over ` +
+    `${widths["11"].widthRows} rows. The count is reported with the number because they are different claims.`
+);
+
+console.log("\nWHAT THE GATE EXPECTS, and why each refusal is the point of the module");
 for (const fdi of EXPECT_OK) {
   const w = widths[fdi];
   if (w.state !== "ok" || w.widthPx == null) fail(`${fdi} should measure a width, got ${w.state}: ${w.reason}`);
@@ -172,10 +296,16 @@ pair("13", "11", "canine over central, both boundaries contacts");
 pair("22", "21", "lateral over central, the pair the app reports as separated");
 
 console.log(
-  "\n  The published lateral-over-central reference is 0.76 and neither surviving ratio reaches it. That is\n" +
-    "  not a width defect: every boundary behind those two ratios agrees with the app's contact rows to\n" +
-    "  within a pixel, and a 2D width ratio from one close-up frame is not comparable to a ratio taken from\n" +
-    "  casts. The frame cannot settle the proportion and the gate does not pretend it does."
+  "\n  A ratio of two widths cannot validate the widths it is built from: a systematic error in the widths\n" +
+    "  cancels in the ratio. 12/11 agreed to 0.001 between two implementations that were measuring different\n" +
+    "  spans, so that agreement was never evidence and every ratio in this product inherits the limit.\n"
+);
+console.log(
+  "\n  The published lateral-over-central reference is 0.76 and neither surviving ratio reaches it. Both are now\n" +
+    "  measured against a definition, the widest span between the contact areas, rather than against each\n" +
+    "  other, and the remaining disagreement with the renderer is its mask edges running 5 to 17 px wider\n" +
+    "  than the traced outline. A 2D width ratio from one close-up frame is also not comparable to a ratio\n" +
+    "  taken from casts. The frame cannot settle the proportion and the gate does not pretend it does."
 );
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nwidth gate passes");
 process.exit(failures ? 1 : 0);
