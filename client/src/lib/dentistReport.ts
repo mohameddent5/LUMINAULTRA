@@ -9,7 +9,7 @@ export interface DentistReportInput {
   rows: Finding[]; goals: Record<string, string>; sources: Record<string, [string, string]>;
   design3: AutoDesign | null; flags: string[];
   clinic: string; patient: string; caseId: string; date: string;
-  captureLine: string; scaleLine: string; consentRecorded: boolean; /** true only with caliper calibration: the mm column is then a measurement, otherwise it is the assumed 8.5 mm central */ calibrated: boolean;
+  captureLine: string; scaleLine: string; /** the analysis resolution, in its own sentence so it cannot be read as the confidence letter */ resolutionLine?: string | null; consentRecorded: boolean; /** true only with caliper calibration: the mm column is then a measurement, otherwise it is the assumed 8.5 mm central */ calibrated: boolean;
   /** every reported value, resolved once: the width column, its reference and the named message all come from this object */
   resolved: ResolvedValues;
   /** default view: image first, a handful of key numbers, nothing failed or unreliable; false = every row and note */ compact?: boolean;
@@ -168,6 +168,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   head("Capture and consistency");
   x.font = "22px sans-serif"; x.fillStyle = INK;
   y = wrap(x, i.captureLine, M, y, W - 2 * M, 30);
+  if (i.resolutionLine) y = wrap(x, i.resolutionLine, M, y, W - 2 * M, 26);
   for (const r of i.rows.filter((r) => /^(agree|frames|phone-tilt)$/.test(r.id))) y = wrap(x, `${r.label}: ${r.value}`, M, y, W - 2 * M, 30);
   y += 30;
 

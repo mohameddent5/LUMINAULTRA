@@ -1970,6 +1970,7 @@ export default function Studio() {
       resolved: resolveFromDesign({ design: d3 ?? { teeth: [] } }),
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
       captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}.${cond && typeof cond.sharpness === "number" && cond.sharpness < 3 ? ` Focus reading is low (${cond.sharpness}); the photo may be soft, and only the edge-energy test passed.` : ""} Overall confidence ${tier}${gradeCap ? ` (capped: ${gradeCap})` : ""}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
+          resolutionLine: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"),
       scaleLine: sc, consentRecorded: !!consentAt.current, calibrated: !!d3 && d3.scaleTag === "calibrated", compact,
     });
   };
