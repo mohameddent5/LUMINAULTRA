@@ -139,5 +139,25 @@ const acrossSlot = (rows: any[], key: string) => {
 };
 console.log(`poses ${out.length}; central width / corner distance: ${[...new Set(out.map((o) => o.ratio.toFixed(4)))].join(" / ")} across every pose`);
 console.log(`roll and drift: axes against the mouth's own line move by at most ${acrossSlot(rigid, "relAxes").toFixed(3)} deg, incisal anchors above the lower lip by at most ${acrossSlot(rigid, "lipGap").toFixed(3)} px`);
-console.log(`turn 0.15: axes move by ${spread(turn.relAxes.map((v: number) => v - out[0].relAxes[0] + 0)).toFixed(2)} deg against rest (canines ${(turn.relAxes[0] - out[0].relAxes[0]).toFixed(2)} deg), which is the projection, not jitter`);
+// How far ONE slot's axis moved between rest and the turn, which is the question. Measuring the spread of
+// (each slot's turned axis minus the first slot's rest axis) put the fan itself into the answer and printed 20.31 deg for a
+// mouth whose worst tooth moved 0.98 deg: the fan widening under projection is not a tooth moving.
+const perSlot = (row: any, ref: any, key: string) => {
+  let worst = 0;
+  let at = 0;
+  for (let i = 0; i < ref[key].length; i++) {
+    const d = Math.abs(row[key][i] - ref[key][i]);
+    if (d > worst) {
+      worst = d;
+      at = i;
+    }
+  }
+  return { worst, at };
+};
+const fanOf = (row: any) => Math.max(...row.relAxes) - Math.min(...row.relAxes);
+const turnMove = perSlot(turn, out[0], "relAxes");
+console.log(
+  `turn 0.15: no tooth's axis moves more than ${turnMove.worst.toFixed(2)} deg against rest (slot ${turnMove.at}, a canine); ` +
+    `the fan itself widens from ${fanOf(out[0]).toFixed(2)} to ${fanOf(turn).toFixed(2)} deg, which is the projection of a turned arch, not jitter`,
+);
 console.log(`1 px of landmark noise moves the outlines by at most ${worst.toFixed(2)} px (same pose, with and without noise)`);
