@@ -792,6 +792,208 @@ export function boundaryProbe(input: GateInput): BoundaryProbe[] {
   });
 }
 
+/* ------------------------------------------------------- comparing two files */
+
+/** Mean absolute Laplacian of a luma plane: a scale-free measure of how much fine detail an image carries. */
+function meanAbsLaplacian(luma: Float64Array, w: number, h: number): number {
+  let sum = 0;
+  let n = 0;
+  for (let y = 1; y < h - 1; y += 1) {
+    for (let x = 1; x < w - 1; x += 1) {
+      const c = luma[y * w + x] as number;
+      const L =
+        4 * c -
+        (luma[(y - 1) * w + x] as number) -
+        (luma[(y + 1) * w + x] as number) -
+        (luma[y * w + x - 1] as number) -
+        (luma[y * w + x + 1] as number);
+      sum += Math.abs(L);
+      n += 1;
+    }
+  }
+  return n ? sum / n : 0;
+}
+
+/** Area-average resize. Used to bring one frame onto the other's grid before comparing them. */
+function boxResize(luma: Float64Array, w: number, h: number, nw: number, nh: number): Float64Array {
+  const out = new Float64Array(nw * nh);
+  for (let y = 0; y < nh; y += 1) {
+    const y0 = Math.floor((y * h) / nh);
+    const y1 = Math.max(y0 + 1, Math.floor(((y + 1) * h) / nh));
+    for (let x = 0; x < nw; x += 1) {
+      const x0 = Math.floor((x * w) / nw);
+      const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * w) / nw));
+      let sum = 0;
+      let n = 0;
+      for (let yy = y0; yy < y1 && yy < h; yy += 1) for (let xx = x0; xx < x1 && xx < w; xx += 1) {
+        sum += luma[yy * w + xx] as number;
+        n += 1;
+      }
+      out[y * nw + x] = n ? sum / n : 0;
+    }
+  }
+  return out;
+}
+
+/** Bilinear resize, for enlarging the smaller frame onto the larger one's grid. */
+function bilinearResize(luma: Float64Array, w: number, h: number, nw: number, nh: number): Float64Array {
+  const out = new Float64Array(nw * nh);
+  for (let y = 0; y < nh; y += 1) {
+    const sy = Math.min(h - 1, Math.max(0, ((y + 0.5) * h) / nh - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(h - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let x = 0; x < nw; x += 1) {
+      const sx = Math.min(w - 1, Math.max(0, ((x + 0.5) * w) / nw - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(w - 1, x0 + 1);
+      const fx = sx - x0;
+      const a = luma[y0 * w + x0] as number;
+      const b = luma[y0 * w + x1] as number;
+      const c = luma[y1 * w + x0] as number;
+      const d = luma[y1 * w + x1] as number;
+      out[y * nw + x] = a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy;
+    }
+  }
+  return out;
+}
+
+/** CHOSEN, not derived. The one pair of frames observed: a real photograph and the same photograph at 0.83 of its size
+ *  read 4.4 levels of RMS after the larger is brought down to the smaller's grid, and 2.27x the Laplacian of the smaller
+ *  enlarged. A bicubic enlargement of that same small file reads 1.0x. 6 levels and 1.5x sit between those two readings
+ *  and nothing else has been measured, so both are a position inside an interval one pair wide. */
+const FRAME_COMPARE = { maxRmsLevels: 6, minDetailRatio: 1.5, maxAspectDrift: 0.02 };
+
+export interface FrameComparison {
+  /** the same photograph, up to a resize: the larger frame downscaled to the smaller's grid matches it within the noise of
+   *  a re-encode */
+  samePhotograph: boolean;
+  /** pixels of the larger frame per pixel of the smaller, along the width */
+  sizeRatio: number;
+  rmsLevels: number | null;
+  /** mean |Laplacian| of the larger frame over that of the smaller one enlarged to the same size: 1.0 means the larger
+   *  file holds no detail the smaller did not */
+  detailRatio: number | null;
+  verdict: "same photograph, more detail" | "same photograph, no more detail" | "different photographs" | "inconclusive";
+  note: string;
+}
+
+/**
+ * Whether two files are the same photograph, and whether the larger one carries detail the smaller one did not.
+ *
+ * This is not one of the eight clause 2 checks and nothing here reaches the verdict. It answers the question a second
+ * upload raises before anyone quotes a number from either run: is this the original, or the same file enlarged? Two tests,
+ * because either alone is easy to fool. The frames must match when the larger is brought down onto the smaller's grid, and
+ * the larger must carry fine detail the smaller could not hold: an enlargement interpolates, so it gains no Laplacian
+ * energy over the enlargement of the small file.
+ */
+export function compareFrames(reference: CaptureFrame, candidate: CaptureFrame): FrameComparison {
+  const chA = channelsOf(reference);
+  const chB = channelsOf(candidate);
+  const pixelsA = chA.width * chA.height;
+  const pixelsB = chB.width * chB.height;
+  if (chA.width < 8 || chA.height < 8 || chB.width < 8 || chB.height < 8 || !pixelsA || !pixelsB) {
+    return { samePhotograph: false, sizeRatio: 0, rmsLevels: null, detailRatio: null, verdict: "inconclusive", note: "One of the frames is too small to compare." };
+  }
+  const aspectA = chA.width / chA.height;
+  const aspectB = chB.width / chB.height;
+  if (Math.abs(aspectA - aspectB) / aspectA > FRAME_COMPARE.maxAspectDrift) {
+    return {
+      samePhotograph: false,
+      sizeRatio: 0,
+      rmsLevels: null,
+      detailRatio: null,
+      verdict: "inconclusive",
+      note: "The two frames have different shapes, so one cannot be a resize of the other.",
+    };
+  }
+  const small = pixelsA <= pixelsB ? chA : chB;
+  const large = pixelsA <= pixelsB ? chB : chA;
+  const sizeRatio = large.width / small.width;
+  const smallOnLarge = bilinearResize(small.luma, small.width, small.height, large.width, large.height);
+  const largeOnSmall = boxResize(large.luma, large.width, large.height, small.width, small.height);
+  let sumSq = 0;
+  for (let i = 0; i < largeOnSmall.length; i += 1) {
+    const d = (largeOnSmall[i] as number) - (small.luma[i] as number);
+    sumSq += d * d;
+  }
+  const rmsLevels = Math.sqrt(sumSq / largeOnSmall.length);
+  const detailSmall = meanAbsLaplacian(smallOnLarge, large.width, large.height);
+  const detailLarge = meanAbsLaplacian(large.luma, large.width, large.height);
+  const detailRatio = detailSmall > 0 ? detailLarge / detailSmall : null;
+  const samePhotograph = rmsLevels <= FRAME_COMPARE.maxRmsLevels;
+  if (!samePhotograph) {
+    return {
+      samePhotograph,
+      sizeRatio,
+      rmsLevels,
+      detailRatio,
+      verdict: "different photographs",
+      note: `Brought onto the same grid the two frames differ by ${rmsLevels.toFixed(1)} levels, over the ${FRAME_COMPARE.maxRmsLevels} a resize and a re-encode can account for.`,
+    };
+  }
+  const more = detailRatio !== null && detailRatio >= FRAME_COMPARE.minDetailRatio;
+  return {
+    samePhotograph,
+    sizeRatio,
+    rmsLevels,
+    detailRatio,
+    verdict: more ? "same photograph, more detail" : "same photograph, no more detail",
+    note: more
+      ? `The same photograph, and the larger file carries ${detailRatio?.toFixed(2)}x the fine detail of the smaller one enlarged, so it is an original rather than an enlargement.`
+      : `The same photograph, but the larger file carries no more fine detail than the smaller one enlarged (${detailRatio?.toFixed(2)}x), so it is an enlargement, not an original.`,
+  };
+}
+
+/* ------------------------------------------------------- how much the boxes matter */
+
+export interface BoxSensitivity {
+  /** every check held the same status across every variant */
+  stable: boolean;
+  shiftPx: number;
+  /** per check, the distinct statuses seen across the baseline and the variants */
+  statuses: Record<string, CheckStatus[]>;
+  unstableChecks: CheckId[];
+  counts: { label: string; counts: Record<CheckStatus, number> }[];
+}
+
+/**
+ * How much the verdict depends on where the regions were placed. The gate is given rectangles, and a hand-placed
+ * rectangle is a few pixels from where another hand would have put it, so a number that only holds for one placement is
+ * not a number a clinician should be quoted. This runs the gate at the given placement and at six neighbours: shifted 2 px
+ * in each direction, and grown and shrunk by 2 px on each side. It is not one of the eight checks and changes nothing.
+ */
+export function boxSensitivity(input: GateInput, shiftPx = 2): BoxSensitivity {
+  const variants: { label: string; crowns: CrownRegion[] }[] = [{ label: "as placed", crowns: input.crowns.map((c) => ({ ...c })) }];
+  const move = (dx: number, dy: number, grow: number, label: string): void => {
+    variants.push({
+      label,
+      crowns: input.crowns.map((c) => ({ ...c, x0: c.x0 + dx - grow, y0: c.y0 + dy - grow, x1: c.x1 + dx + grow, y1: c.y1 + dy + grow })),
+    });
+  };
+  move(shiftPx, 0, 0, `right ${shiftPx}`);
+  move(-shiftPx, 0, 0, `left ${shiftPx}`);
+  move(0, shiftPx, 0, `down ${shiftPx}`);
+  move(0, -shiftPx, 0, `up ${shiftPx}`);
+  move(0, 0, shiftPx, `wider ${shiftPx}`);
+  move(0, 0, -shiftPx, `narrower ${shiftPx}`);
+  const statuses: Record<string, CheckStatus[]> = {};
+  const counts: { label: string; counts: Record<CheckStatus, number> }[] = [];
+  for (const v of variants) {
+    const verdict = runCaptureGate({ frame: input.frame, crowns: v.crowns });
+    const c: Record<CheckStatus, number> = { pass: 0, fail: 0, "cannot-run": 0 };
+    for (const chk of verdict.checks) {
+      c[chk.status] += 1;
+      const seen = statuses[chk.id] ?? [];
+      if (!seen.includes(chk.status)) seen.push(chk.status);
+      statuses[chk.id] = seen;
+    }
+    counts.push({ label: v.label, counts: c });
+  }
+  const unstableChecks = Object.keys(statuses).filter((id) => (statuses[id] as CheckStatus[]).length > 1) as CheckId[];
+  return { stable: unstableChecks.length === 0, shiftPx, statuses, unstableChecks, counts };
+}
+
 /* ------------------------------------------------------------------ checks */
 
 const CONDITIONS: Record<CheckId, string> = {

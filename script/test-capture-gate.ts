@@ -23,6 +23,8 @@ import { inflateSync } from "node:zlib";
 import {
   GATE_LIMITS,
   boundaryProbe,
+  boxSensitivity,
+  compareFrames,
   measureCrowns,
   runCaptureGate,
   type CaptureFrame,
@@ -201,6 +203,47 @@ function synthRow(opts: { lean?: Record<number, number>; taper?: Record<number, 
     }
   }
   return { frame: f, crowns, gapX };
+}
+
+/** Bilinear enlargement, the way an editor or a camera enlarges: no hard blocks, so nothing here invents detail. */
+function bilinearTo(f: RgbFrame, nw: number, nh: number): RgbFrame {
+  const out: RgbFrame = { data: new Uint8Array(nw * nh * 3), width: nw, height: nh, channels: 3 };
+  for (let y = 0; y < nh; y += 1) {
+    const sy = Math.min(f.height - 1, Math.max(0, ((y + 0.5) * f.height) / nh - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(f.height - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let x = 0; x < nw; x += 1) {
+      const sx = Math.min(f.width - 1, Math.max(0, ((x + 0.5) * f.width) / nw - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(f.width - 1, x0 + 1);
+      const fx = sx - x0;
+      for (let c = 0; c < 3; c += 1) {
+        const a = f.data[(y0 * f.width + x0) * 3 + c] as number;
+        const b = f.data[(y0 * f.width + x1) * 3 + c] as number;
+        const d = f.data[(y1 * f.width + x0) * 3 + c] as number;
+        const e = f.data[(y1 * f.width + x1) * 3 + c] as number;
+        out.data[(y * nw + x) * 3 + c] = Math.round(a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + d * (1 - fx) * fy + e * fx * fy);
+      }
+    }
+  }
+  return out;
+}
+
+function upsampleTo(f: RgbFrame, nw: number, nh: number): RgbFrame {
+  const out: RgbFrame = { data: new Uint8Array(nw * nh * 3), width: nw, height: nh, channels: 3 };
+  for (let y = 0; y < nh; y += 1) {
+    const sy = Math.min(f.height - 1, Math.round((y * f.height) / nh));
+    for (let x = 0; x < nw; x += 1) {
+      const sx = Math.min(f.width - 1, Math.round((x * f.width) / nw));
+      const i = (sy * f.width + sx) * 3;
+      const o = (y * nw + x) * 3;
+      out.data[o] = f.data[i] as number;
+      out.data[o + 1] = f.data[i + 1] as number;
+      out.data[o + 2] = f.data[i + 2] as number;
+    }
+  }
+  return out;
 }
 
 function gaussianBlur(f: RgbFrame, sigma: number, rect?: { x0: number; y0: number; x1: number; y1: number }): RgbFrame {
@@ -986,6 +1029,37 @@ section("boundary support: an edge is not a shading gradient");
     vProbe.verdict === "pass" && vProbe.checks.length === 8,
     `${vProbe.verdict}, ${vProbe.checks.length} checks`,
   );
+}
+
+section("two files: the same photograph, or the same photograph enlarged");
+{
+  const small = downsample(base.frame, 2);
+  const same = compareFrames(asFrame(base.frame), asFrame(small));
+  check("a downscaled copy is recognised as the same photograph", same.samePhotograph && same.verdict === "same photograph, more detail", JSON.stringify({ rms: same.rmsLevels, ratio: same.detailRatio, v: same.verdict }));
+  const back = bilinearTo(small, small.width * 2, small.height * 2);
+  const enlarged = compareFrames(asFrame(small), asFrame(back));
+  check("an enlargement is recognised as the same photograph with no more detail", enlarged.verdict === "same photograph, no more detail", `${enlarged.verdict}, ratio ${enlarged.detailRatio?.toFixed(2)}`);
+  // A different drawing of the same size: the same row with one crown leaned 25 degrees.
+  const leaned = synthRow({ lean: { 1: 25 } });
+  const other = compareFrames(asFrame(base.frame), asFrame(leaned.frame));
+  check("a different frame of the same size is not the same photograph", other.verdict === "different photographs", `${other.verdict}, rms ${other.rmsLevels?.toFixed(1)}`);
+  const shaped = compareFrames(asFrame(base.frame), asFrame(cropBottom(base.frame, 300)));
+  check("a frame of a different shape cannot be a resize of the other", shaped.verdict === "inconclusive", shaped.verdict);
+}
+
+section("how much the verdict depends on where the boxes were placed");
+{
+  const stable = boxSensitivity({ frame: asFrame(base.frame), crowns: base.crowns });
+  check("the drawn control row holds every status across six placements", stable.stable, `unstable: ${stable.unstableChecks.join(",") || "none"}`);
+  const tight = clone(base.frame);
+  const c13 = base.crowns[0] as CrownRegion;
+  const cut = 22;
+  for (let y = c13.y0; y < c13.y1; y += 1) for (let x = c13.x0; x < c13.x0 + cut; x += 1) put(tight, x, y, ...GUM);
+  const tightCrowns: CrownRegion[] = [{ ...c13, x0: c13.x0 + cut }, ...base.crowns.slice(1)];
+  const vs = runCaptureGate({ frame: asFrame(tight), crowns: tightCrowns });
+  check("a crown at the 90 px floor still passes resolution", statusOf(vs, "resolution") === "pass", `${statusOf(vs, "resolution")}, ${JSON.stringify(vs.checks.find((c) => c.id === "resolution")?.measured)}`);
+  const moved = boxSensitivity({ frame: asFrame(tight), crowns: tightCrowns });
+  check("the same row reports instability and names resolution", !moved.stable && moved.unstableChecks.includes("resolution"), `unstable: ${moved.unstableChecks.join(",")}`);
 }
 
 section("gate counts");
