@@ -4,6 +4,7 @@ import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
 import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang, type RefusalState } from "@/lib/withholdText";
+import { resolutionVerdict } from "@/lib/analysisResolution";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -13,7 +14,7 @@ type Key = "ipl" | "mid" | "com" | "dmid" | "inc";
 const COL: Record<Key, string> = { ipl: "#e2e8f0", mid: "#e2e8f0", com: "#fcd34d", dmid: "#f472b6", inc: "#38bdf8" };
 const NAME: Record<Key, string> = { ipl: "Eye line", mid: "Facial midline", com: "Mouth corners", dmid: "Dental midline", inc: "Incisal plane" };
 
-export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { calMm?: number; src: HTMLCanvasElement; input: ScreenInput; caseKey: string; muted: string; card: string }) {
+export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analysisResolution }: { analysisResolution?: import("@/lib/analysisResolution").AnalysisResolution | null; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; caseKey: string; muted: string; card: string }) {
   // One resolved object for this panel: the width chips, the table, the cant and the refusal wording all read it, so a tooth
   // the table refuses cannot print a number or a cant up here. The language comes from the same table the toggle writes.
   const lang = uiLang();
@@ -304,6 +305,10 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm }: { ca
         const tr = dd?.traced || [];
         if (!tr.length) return null;
         if (!rvTable) return <p className="text-sm" data-testid="traced-refused">The outline check did not run on this case, so no per-tooth table is shown.</p>;
+        // RULING 6, ONE RESOLUTION PER CASE: a case whose stages ran at different resolutions prints no row, because a number
+        // from a 512 detection refined at 1024 still carries the 512 placement error. The verdict is data on the case object.
+        const resV = resolutionVerdict(analysisResolution);
+        if (!resV.ok) return <p className="text-sm" data-testid="traced-resolution-refused">{resV.message}</p>;
         // THE COUNT GATE: when the case's own lists disagree about which teeth it has, no row prints. The table reads the same
         // count object the grade line reads, so it cannot list six teeth under a line that counted seven.
         if (dd!.count?.disagree) return <p className="text-sm" data-testid="traced-count-refused">{dd!.count.reason}</p>;

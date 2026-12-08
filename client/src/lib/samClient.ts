@@ -34,6 +34,8 @@ export function preloadSam(): void {
 export interface SamAttempt { label: string; ok: boolean; stage?: string; error?: string; env?: string; ms: number }
 /** What each try did, so the screen can show the real stage and error instead of a generic notice. */
 export const samReport: { attempts: SamAttempt[]; perf: string[] } = { attempts: [], perf: [] };
+/** Ruling 6: what resolution each stage actually ran at, and why the finder ladder stepped down. Read once per case. */
+export const samStages: { finder: number | null; fit: number | null; refine: number | null; stepDown: string[] } = { finder: null, fit: null, refine: null, stepDown: [] };
 
 const HARD_MS = 240000;
 /** Reading mode: "fast" decodes tooth masks at a smaller size (shorter wait, can miss or mis-trim teeth on some photos); "accurate" is the validated full-size reading. */
@@ -101,6 +103,7 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
   if (dbg === "fail") throw new Error("test: engine failed");
   if (dbg === "hang") return new Promise<SamTeeth | null>(() => {});
   samReport.attempts = []; samReport.perf = [];
+  samStages.finder = null; samStages.fit = null; samStages.refine = null; samStages.stepDown = [];
   const ps = plans();
   const canWorker = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof createImageBitmap !== "undefined";
   let last: unknown = null;
@@ -120,11 +123,13 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
         samReport.perf = getPerf();
       }
       samReport.attempts.push({ label: p.label, ok: true, ms: Math.round(performance.now() - t0) });
+      samStages.finder = p.side;
       return res;
     } catch (e) {
       const x = e as Error & { stage?: string; env?: string };
       samReport.attempts.push({ label: p.label, ok: false, stage: x.stage ?? getSamStage(), error: String(x.message ?? e).slice(0, 200), env: x.env, ms: Math.round(performance.now() - t0) });
       last = e;
+      samStages.stepDown.push(`${p.label} at ${p.side} px: ${x.stage ?? "failed"} after ${Math.round(performance.now() - t0)} ms`);
       console.warn("[sam] attempt failed:", p.label, x.stage, x.message);
     }
   }
@@ -164,6 +169,7 @@ export async function samFit(canvas: HTMLCanvasElement, box: SamBox): Promise<{ 
       resolve(f ? { ...f, poly: f.poly.map((p) => ({ x: p.x + cx0, y: p.y + cy0 })) } : null);
     };
     w.addEventListener("message", on);
+    samStages.fit = FIT_SIDE; samStages.refine = FIT_SIDE;
     w.postMessage({ type: "fit", id, bitmap, side: FIT_SIDE, box: { x: box.x - cx0, y: box.y - cy0, w: box.w, h: box.h } }, [bitmap]);
   });
 }

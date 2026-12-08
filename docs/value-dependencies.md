@@ -256,3 +256,36 @@ The 0.6 pairing distance no longer gates anything: the chip is drawn once per tr
 pairing left to refuse. It is kept on record because it was a chosen number in the product, and because the honest way to
 retire it is to say so rather than to delete it. If the chip's own geometry ever grounds a distance rule, the number gets
 replaced, not defended.
+
+## Ruling 6, built: one analysis resolution per case, with the grade under its own name (2026-12-08)
+
+His ruling of 2026-12-08T00:34, built in three parts. Nothing here changes a threshold, an outline or a contact rule.
+
+**The record.** `client/src/lib/analysisResolution.ts` holds the case's `AnalysisResolution`: `px` (the resolution the finder
+actually ran at, set once when the finder finishes), `stages` (finder, fit, refine, each stage's actual resolution, so a
+disagreement is data rather than an inference) and `stepDown` (why the ladder stepped down, one line per failed plan with its
+side, stage and elapsed time). The reading client records the stages: `samStages` in `samClient.ts` is set by the plan that
+succeeded and by every failed plan, and by the fit call.
+
+**The rule is refuse, not force.** `resolutionVerdict` refuses a case whose stages disagree, with a named cause and each stage's
+resolution, and refuses a case with no recorded resolution (pre-guard). The per-tooth table renders that sentence instead of
+rows (`data-testid="traced-resolution-refused"`), so a mixed case prints no width, ratio or millimetre. A stage that has not run
+yet is not a disagreement.
+
+**The two names are apart.** The case object carries `analysis_resolution_px` and `confidence_grade`, and the reading-data export
+is version 2 with `analysis_stages`, `resolution_step_down` and `resolution_verdict` beside them. The old `tier` field in the
+saved case is untouched: it is the confidence letter and renaming it silently would break saved cases and the grade line. The
+report surface prints the two as separate strings, "Analysis at 1024 px" beside the grade chip.
+
+**Tested.** `npm run test:resolution` (11 checks): equal stages pass, a 512 finder with 1024 fits refuses and the message names
+each stage and its resolution, no recorded resolution refuses, a missing object refuses, an unrun stage does not, the line prints
+the case's own resolution rather than a stage's, and the verdict is deterministic.
+
+**Driven on a real frame.** clinical-sample.png, build of this commit, 8.5 mm: the line reads "Analysis at 1024 px", no
+resolution refusal, and the six rows print exactly as Amendment 6 of `acceptance-withholding-test.md` records them.
+
+**Owed, and stated as owed.** The mixed-resolution refusal is unit-tested and wired on the table surface but has not been driven
+end to end, because no frame in hand mixes resolutions and the app has no switch that forces one: the finder can be pushed to
+512 through the existing `dbgSamAttemptFail` hook, but the per-tooth fit only runs when a tooth is edited by hand, so producing
+the mixed case needs a scripted edit, not just a forced ladder. Also owed: the saved-case migration itself (a case with no
+resolution field is pre-guard), and the same line on the Share card and the PDF, which still carry only the grade.

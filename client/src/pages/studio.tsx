@@ -11,6 +11,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { countLine, gradeCapLine, gradeCapReason, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
+import { resolutionFrom, resolutionLine, resolutionVerdict, type AnalysisResolution } from "@/lib/analysisResolution";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -50,7 +51,7 @@ import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
 import { DesignGuard } from "@/components/DesignGuard";
 import { perfLog, getPerf } from "@/lib/samTeeth";
-import { getSamMode, setSamMode, samRead, preloadSam, resetSam, samReportText, samReport } from "@/lib/samClient";
+import { getSamMode, setSamMode, samRead, preloadSam, resetSam, samReportText, samReport, samStages } from "@/lib/samClient";
 import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
 import { designExport, tracedContours } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
@@ -1226,6 +1227,8 @@ export default function Studio() {
   const afterRef = useRef<HTMLCanvasElement>(null);
   const beforeShow = useRef<HTMLCanvasElement>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  // Ruling 6: the case's one analysis resolution, snapshotted when the finder finishes, not re-read per render.
+  const [analysisRes, setAnalysisRes] = useState<AnalysisResolution | null>(null);
   const [region, setRegion] = useState<Region | null>(null);
   const [level, setLevel] = useState(0); // whitening removed from the product: never applied
   const [split, setSplit] = useState(50);
@@ -1320,6 +1323,7 @@ export default function Studio() {
     setHasPhoto(true);
     setSamOk(!!g.sam);
     setAnalysis(g.analysis);
+    setAnalysisRes(resolutionFrom(samStages));
     setRegion(g.region);
     setEngine(g.engine);
     setLowerBoxes(g.lower ?? []);
@@ -2053,7 +2057,7 @@ export default function Studio() {
     const cc = document.createElement("canvas"); cc.width = Math.max(1, w); cc.height = Math.max(1, h);
     cc.getContext("2d")!.drawImage(o, x0, y0, w, h, 0, 0, cc.width, cc.height);
     const data = {
-      kind: "lumina-reading-data", version: 1, at: new Date().toISOString(), frame: { w: o.width, h: o.height }, crop: { x0, y0, w, h },
+      kind: "lumina-reading-data", version: 2, at: new Date().toISOString(), frame: { w: o.width, h: o.height }, crop: { x0, y0, w, h },
       source: sourceRef.current, conditions: cond,
       teeth: engine?.teeth.map((t) => {
         // final mask: 1 bit per pixel of the tooth box (row by row), base64, plus the shape scores the gates use
@@ -2064,6 +2068,13 @@ export default function Studio() {
       }) ?? [],
       refineShift: engine?.refineShift ?? null,
       finderLog: ((globalThis as { __samPerf?: string[] }).__samPerf ?? []).slice(-200),
+      // Ruling 6: the case's one analysis resolution, each stage's actual resolution, why the ladder stepped down, and the
+      // confidence grade under its own name so neither can be read for the other.
+      analysis_resolution_px: analysisRes?.px ?? 0,
+      analysis_stages: analysisRes?.stages ?? null,
+      resolution_step_down: analysisRes?.stepDown ?? [],
+      resolution_verdict: resolutionVerdict(analysisRes),
+      confidence_grade: tier,
       mouthCropJpegBase64: cc.toDataURL("image/jpeg", 0.92).split(",")[1],
     };
     const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
@@ -2500,7 +2511,7 @@ export default function Studio() {
                 </p>
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card} analysisResolution={analysisRes}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
@@ -2521,6 +2532,7 @@ export default function Studio() {
                       <span className="font-semibold">{tier !== "C" ? t.relGood : t.relLow}</span>
                       <span className={`text-sm ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
                     </p>
+                    <p className="text-sm text-slate-600" data-testid="analysis-resolution">{resolutionLine(analysisRes)}</p>
                     {gradeLine && (
                       <p className="text-sm text-amber-700" data-testid="grade-cap">
                         {gradeLine}
