@@ -46,8 +46,11 @@ const ZENITH_DISTAL = [0.116, 0.062, 0];
 // A detected tooth counts as traced when its width is within 25% of the ratio width (NEITHER-sourced) and it is not flagged CHECK.
 const TRACE_WIDTH_TOL = 0.25;
 
-export function proposeOutline(upper: Tooth[], region: { x0: number; y0: number }, gumSeen: boolean, tierOk: boolean, lip: Pt[] | null = null, checkIds: number[] = []): Proposal {
-  if (!tierOk) return { ok: false, reason: "The photo checks did not pass, so no design is drawn." };
+// The capture tier is NOT an input here. It used to be a `tierOk` flag, hard-coded true at the only call site
+// (studio.tsx), so the refusal it guarded could not fire. The tier still gates whether this layer is drawn at all:
+// studio.tsx sets showGuides from tierOf(...) before it calls this, and prints its own sentence when it does not.
+// Passing the tier in here instead would change what every design surface draws, which is not decided.
+export function proposeOutline(upper: Tooth[], region: { x0: number; y0: number }, gumSeen: boolean, lip: Pt[] | null = null, checkIds: number[] = []): Proposal {
   const up = [...upper].sort((a, b) => a.cx - b.cx);
   if (up.length < 6) return { ok: false, reason: "Fewer than 6 clear upper teeth were found, so no design is drawn." };
   // dental midline: the gap between neighbours closest to the median tooth centre (same rule as the detected midline)

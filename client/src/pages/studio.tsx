@@ -1665,11 +1665,22 @@ export default function Studio() {
         ? { ok: false, reason: "The tool may have picked up the lower front teeth instead of the upper ones, because another tooth-sized shape sits above the teeth it found. No design is drawn. Retake with the upper front teeth fully visible and in focus, or check the upper teeth by eye." }
         : !shapeOk
         ? { ok: false, reason: "The teeth are not clear and separate enough to draw a design honestly (damaged, merged or crowded outlines). No design is drawn." }
-        : proposeOutline(upT, region, gumVisibleShare(o, region, upT) >= 0.5, true, analysis && !analysis.close && analysis.outerLip ? analysis.polygon : null, checkTeeth(engine));
+        : proposeOutline(upT, region, gumVisibleShare(o, region, upT) >= 0.5, analysis && !analysis.close && analysis.outerLip ? analysis.polygon : null, checkTeeth(engine));
       if (design.ok && checkMode(quality, engine)) design = { ...design, notes: ["CHECK: " + checkCue(engine) + " was flagged on this photo, so outlines on the marked teeth are less reliable. Verify each marked tooth clinically before using the design. Decay flags: " + INVESTIGATIONAL.en + " " + INVESTIGATIONAL.ar, ...design.notes] };
       if (design.ok && analysis?.close) design = { ...design, notes: ["No face in frame: the facial midline and lips were not checked, so the dental midline is used as the reference.", ...design.notes] };
     } else if (engine && region && (engine as { rowSuspect?: boolean }).rowSuspect) design = { ok: false, reason: "The tool may have picked up the lower front teeth instead of the upper ones, because another tooth-sized shape sits above the teeth it found. No design is drawn. Retake with the upper front teeth fully visible and in focus, or check the upper teeth by eye." };
-    else if (engine && region) design = { ok: false, reason: "The photo checks did not pass, so no design is drawn." };
+    else if (engine && region) {
+      // TRUTHFULNESS. This sentence is the design step's head line, and it has to describe the panel rendered below
+      // it. That panel draws its crowns from autoDesign (ProposedDesign.tsx:22), which is never given the capture
+      // tier, so on a frame whose photo checks failed the panel can still draw. The old text, "The photo checks did
+      // not pass, so no design is drawn.", was false whenever it did draw: it named a state this page does not
+      // control. The claim this page can back is about its own overlay, which draws no proposal when the tier gates
+      // it out, so the sentence names that and says what a drawn design is.
+      const why = quality && !quality.acceptable && quality.reasons.length
+        ? `the photo checks did not pass, ${quality.reasons.join("; ")}`
+        : `the photo was graded ${tierOf(quality, engine, !!analysis?.close)} for a design outline`;
+      design = { ok: false, reason: `No design outline is proposed on this photo: ${why}. A design shown on this page is a rough idea, not a measurement.` };
+    }
     const dn = design ? (design.ok ? { ok: true, text: design.notes.join(" ") } : { ok: false, text: design.reason }) : null;
     setDesignNote((p) => (p && dn && p.ok === dn.ok && p.text === dn.text ? p : dn));
     if (guideRef.current) drawGuides(guideRef.current, o, region, engine, showDetect, sel, showFace ? analysis?.face : null, lowerBoxes, analysis && !analysis.close && analysis.outerLip ? { inner: analysis.polygon, outer: analysis.outerLip } : null, design);
