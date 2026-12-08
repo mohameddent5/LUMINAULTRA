@@ -217,8 +217,12 @@ which arrives on `ToothInput` beside `real`. The re-mark half is gone from both:
 injection: ignoring `boxed` in the sentence turns "the states differ" and "the empty state says nothing was detected" red;
 dropping the fact in the resolver turns four assertions red, including the re-mark assertion, which then reads the old sentence.
 
-## Known red, outside the chain: `test:shapeselect`
+## Quarantined, outside the chain: `test:shapeselect`
 
-`npm run test:shapeselect` fails on every commit from dc36de9 (12-08 10:10) through 7229d65 (12-08 22:31), printing the same two lines: "shape selection FAILED against the fixture", "smile3: 0 subsets, fixture says 19", "wide: 25 subsets, fixture says 800". The suite and its fixture were last changed in 0fd3bb2 (12-06 06:31), where it also fails. It is therefore a pre-existing red, not a consequence of the crown work of 12-08 evening.
+`npm run test:shapeselect` has never passed. `shapeSelect.ts`, `shared/fixtures/shape-select-fixture.json`, `script/test-shape-select.ts` and the `package.json` entry all arrive in 249e182, and the suite fails there with the same two lines it fails with at the tip: "shape selection FAILED against the fixture", "smile3: 0 subsets, fixture says 19", "wide: 25 subsets, fixture says 800".
 
-It was in the `npm test` chain at step 47 of 86, so the chain stopped 24 steps before the first guard, and nothing after it ran in a full pass. It is out of the chain as of 7229d65+1 and stays runnable by hand. It is not fixed: the fixture expects 19 and 800 subsets where the code selects 0 and 25, and changing either number without reading what it means is a threshold change, not a fix.
+The failure is a divergence between two implementations of the same selection, not a stale expectation: the TypeScript search is internally consistent (brute force and the pruned walk return identical sets, 0 and 0 on smile3, 25 and 25 on wide) and does not reproduce the recorded Python output.
+
+Correction to the previous entry in this file: it said the suite fails at 0fd3bb2 (12-06 06:31). It passes there, because the suite does not exist yet at that commit. The first commit that contains it is 249e182, and it is red there.
+
+It sat at step 47 of 86 in the `npm test` chain, so a full pass stopped 24 steps before the first guard and ran nothing after it. It is quarantined as of a8810a8 so the chain can reach the guards behind it, and stays runnable by hand. The fixture is not refreshed: 19 and 800 stand as the recorded Python output, and refreshing them would bake the TypeScript answer in and delete the only record of the disagreement. See docs/open-items.md.

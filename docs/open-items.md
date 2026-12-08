@@ -3755,3 +3755,11 @@ The origin census at `samTeeth.ts:879-885` has printed mask, refined, gapfill an
 hold, and both its pass and its refuse are unexercised: this is a coverage gap, not only an owed number. The before/after
 named-teeth count for refusing its boxes is owed because of that gap - it needs a frame where the path actually fires, and no
 frame in the record does.
+
+## Quarantined: `test:shapeselect`, a port that has never reproduced its source
+
+Named, with the two numbers: on smile3 the TypeScript search selects **0** subsets where the fixture records **19**; on wide it selects **25** where the fixture records **800**. The suite has been red since the commit that created it (249e182) and is out of the `npm test` chain as of a8810a8 so the chain can reach the guards behind it. It is not fixed and not skipped.
+
+The Python reference cannot be re-run from the repo. `script/incisal-shape-select.py` execs `/tmp/seam3.py`, which is not in the repo, and it needs scipy plus the source images for new1, p333 and out1. So the fixture's expected numbers are the Python's output by the suite's own header, not by any run that can be made here. That bounds who can settle the divergence: against the definition of the selection, not against a number nobody can reproduce. The honest statement is that the TypeScript has never matched the recorded Python output, not that both were run and watched to differ.
+
+The fixture is not refreshed. Refreshing it would bake the TypeScript answer in and delete the only record of the disagreement.
