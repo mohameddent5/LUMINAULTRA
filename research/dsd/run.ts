@@ -4,6 +4,7 @@
  *   tsx research/dsd/run.ts                 # the photographs in this repository
  *   tsx research/dsd/run.ts --synthetic     # the drawn frames, scored against drawn geometry
  *   tsx research/dsd/run.ts --out pred.json # also write predictions for research/dsd/score.ts
+ *   tsx research/dsd/run.ts --photos a.png,b.png   # named fixed inputs, kept outside the repo
  *
  * Every number is in SOURCE IMAGE PIXELS of the file named on its row. Nothing is rescaled.
  */
@@ -23,6 +24,7 @@ function arg(name: string, fallback: string): string {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 }
 const synthetic = process.argv.includes("--synthetic");
+const photoArgs = arg("photos", "");
 const outPath = arg("out", "");
 
 function load(path: string): Img {
@@ -50,10 +52,12 @@ function spansFor(img: Img): Span[] {
 
 const photos = synthetic
   ? Array.from({ length: 15 }, (_, i) => join(repo, "research/clause3/frames", `${String(i + 1).padStart(2, "0")}_${["base","far","near","side_light","dim","rot8","rot15","crowded","contact_strong","diastema","occluded_cervical","gingiva_hidden","shapes","thin_gingiva","defocus"][i]}.png`))
-  : [
-      join(repo, "client/public/samples/clinical-sample.png"),
-      ...Array.from({ length: 8 }, (_, i) => join(repo, `img${i}.png`)),
-    ];
+  : photoArgs
+    ? photoArgs.split(",").map((s) => s.trim()).filter(Boolean)
+    : [
+        join(repo, "client/public/samples/clinical-sample.png"),
+        ...Array.from({ length: 8 }, (_, i) => join(repo, `img${i}.png`)),
+      ];
 
 interface Pred { photo: string; w: number; h: number; teeth: Array<{ span: string; x0: number; x1: number; incisal: Anchor; zenith: Anchor }> }
 const predictions: Pred[] = [];
