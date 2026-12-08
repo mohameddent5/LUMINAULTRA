@@ -56,13 +56,17 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean, scal
 }
 const FLAG = { ok: ["Right", "bg-emerald-400"], note: ["Uncertain / borderline", "bg-amber-300"], check: ["Wrong (outside goal)", "bg-red-400"] } as const;
 
-export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined, capOverride?: CaptureTypeId): Finding[] {
+export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined, capOverride?: CaptureTypeId, shared?: { design: ReturnType<typeof autoDesign> | null; rv: ReturnType<typeof resolveFromDesign> | null }): Finding[] {
     // The cant may not print unless the resolved table allows it, and the edge line and plane are fitted through verified
     // teeth only. The design is built from the plain input: the refusal is downstream of the proposal, so feeding it back
     // into autoDesign would move the proposal and change which teeth are refused in the first place.
-    let dd: ReturnType<typeof autoDesign> = null;
-    let rv: ReturnType<typeof resolveFromDesign> | null = null;
-    try { dd = autoDesign(input, src, calMm); rv = dd ? resolveFromDesign({ design: dd }) : null; } catch { dd = null; rv = null; }
+    // THE FLOW'S ONE OBJECT when the flow has one: the report's rows then read the same design and the same resolution as the
+    // design panel and the per-tooth table, so the three cannot disagree about which tooth was refused or what its height is.
+    // The fallback is the printed report's own build, which stays separate on purpose: it is produced from a stored frame and
+    // must not print numbers from a design the panel never drew.
+    let dd: ReturnType<typeof autoDesign> = shared ? shared.design : null;
+    let rv: ReturnType<typeof resolveFromDesign> | null = shared ? shared.rv : null;
+    if (!shared) { try { dd = autoDesign(input, src, calMm); rv = dd ? resolveFromDesign({ design: dd }) : null; } catch { dd = null; rv = null; } }
     const refusedCx = dd && rv ? (() => {
       const bad = new Set([...rv.unverified, ...rv.notDetected]);
       return tracedContours(dd).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((acc, q) => acc + q.x, 0) / t.pts.length);
@@ -207,8 +211,8 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     return f;
 }
 
-function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree }: { capOverride?: CaptureTypeId; calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string }) {
-  const rows = useMemo(() => reportRows(input, src, calMm, agree, fs, capOverride), [input.teeth, input.face, input.region.x0, input.region.y0, calMm, capOverride]); // eslint-disable-line react-hooks/exhaustive-deps
+function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree, shared }: { capOverride?: CaptureTypeId; calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string; shared?: { design: ReturnType<typeof autoDesign> | null; rv: ReturnType<typeof resolveFromDesign> | null } }) {
+  const rows = useMemo(() => reportRows(input, src, calMm, agree, fs, capOverride, shared), [input.teeth, input.face, input.region.x0, input.region.y0, calMm, capOverride, shared]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showAll, setShowAll] = useState(false);
   const needLook = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
   const shown = showAll ? rows : needLook;
@@ -295,7 +299,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
       </label>
       </details>
       <label className="block text-sm" data-testid="capture-type-select">Photo type <select className="ml-2 rounded bg-transparent border border-white/30 p-1 min-h-[44px]" value={capOv} onChange={(e) => setCapOv(e.target.value as CaptureTypeId | "")}><option value="">Auto (suggested)</option>{(Object.keys(CAPTURE_TYPE_LABEL) as CaptureTypeId[]).map((k) => <option key={k} value={k}>{CAPTURE_TYPE_LABEL[k]}</option>)}</select></label>
-      <Report capOverride={capOv || undefined} calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} /></div>
+      <Report capOverride={capOv || undefined} calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} shared={shared} /></div>
     </div>
   );
 }
