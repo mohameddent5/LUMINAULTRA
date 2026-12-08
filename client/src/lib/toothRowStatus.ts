@@ -247,27 +247,33 @@ export function widthCellNote(w: OutlineWidth): string {
 }
 
 /**
- * The sentence a dentist reads under the table for a withheld width. One clause per refused side, mesial first
- * then distal, then what still stands, then one action per refused side in the same order. A side whose
- * neighbour was never traced is not reported as the crowns being apart: that is a claim about the tool, not
- * about the photograph, and it sends the dentist to trace rather than to re-read the picture.
+ * The sentence a dentist reads under the table for a withheld width.
+ *
+ * One clause per refused side, mesial first then distal, joined into one sentence, and the requirement is stated
+ * rather than apologised for: a width needs an edge on both sides. Where a side has no traced neighbour the
+ * sentence says so plainly and once, without a double negative and without hedging on what may be visible: the
+ * app has no outline there, so it cannot see anything there to describe.
  */
 export function widthSentence(toothName: string, w: OutlineWidth): string | null {
   if (w.widthPx != null) return null;
   const refused = [w.mesial, w.distal].filter((s) => !s.isContact);
   if (!refused.length) return null;
-  const clause = (s: SideBoundary) =>
+  const fragment = (s: SideBoundary) =>
     s.cause === "untraced"
-      ? `Its ${s.side} side has no traced outline for the tooth beside it, so there is no boundary there to measure across; that is not a fault in the photograph and not a fault in this tooth, and the crown's edge there may be clearly visible.`
-      : `Its ${s.side} boundary follows the shadow in the open embrasure beside ${s.neighbourName ?? "the tooth next to it"}, where the two crowns do not touch in this photograph, so that edge of the crown is not known.`;
+      ? `its ${s.side} side has no traced outline for the tooth beside it`
+      : `its ${s.side} side follows the shadow in the open embrasure beside ${s.neighbourName ?? "the tooth next to it"}, where the two crowns do not touch in this photograph`;
+  const joined = refused.map(fragment);
+  const body = `${joined[0]}${joined[1] ? `, and ${joined[1]}` : ""}`;
+  const clause = `${body[0].toUpperCase()}${body.slice(1)}, so there is no boundary there to measure across: a width needs an edge on both sides.`;
+  const fault = refused.some((s) => s.cause === "untraced")
+    ? " The photograph is not at fault and neither is this tooth; the outline beside it has not been traced."
+    : "";
   const action = (s: SideBoundary) =>
-    s.cause === "untraced"
-      ? `trace the outline of the tooth ${s.side} to ${toothName} so its width can be measured against it`
-      : `check the ${s.side} side of ${toothName} on the photo, retaking it if the two crowns are not both fully visible there`;
+    s.cause === "untraced" ? `trace the neighbouring tooth on its ${s.side} side` : `check the ${s.side} side of ${toothName} on the photo`;
   const actions = refused.map(action);
-  const actionsText = actions.length === 1 ? `${actions[0][0].toUpperCase()}${actions[0].slice(1)}.` : `${actions[0][0].toUpperCase()}${actions[0].slice(1)}, and ${actions[1]}.`;
+  const actionsText = `${actions[0][0].toUpperCase()}${actions[0].slice(1)}${actions[1] ? `, and ${actions[1]}` : ""}; this width will be measured against ${actions.length === 1 ? "it" : "both"}.`;
   return (
-    `The width of ${toothName} is withheld. ${refused.map(clause).join(" ")} ` +
+    `The width of ${toothName} is withheld. ${clause}${fault} ` +
     `This tooth's height and its width/height ratio stand, and so does every other tooth's width. ${actionsText}`
   );
 }

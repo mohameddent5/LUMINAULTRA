@@ -10,7 +10,7 @@
  * side a contact. If the refusals do not disappear under it, they were never doing any work.
  */
 import { readFileSync } from "node:fs";
-import { toothRowCells, widthFromOutline, widestSpanOf } from "../client/src/lib/toothRowStatus";
+import { toothRowCells, widthCellNote, widthFromOutline, widthSentence, widestSpanOf } from "../client/src/lib/toothRowStatus";
 import type { Pt } from "../client/src/lib/contacts";
 
 const TRACE = "/downloads/gum-margin-trace-9541337b.json";
@@ -113,6 +113,41 @@ for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
 }
 console.log("\n  every cell carries a word or a number, no cell is empty, and no numeric cell carries a dash");
 console.log(`  rows whose Note is empty: ${emptyNote.length ? emptyNote.join(", ") : "none"} (a fully measured row has nothing to withhold)`);
+
+console.log("\nTHE SENTENCES, composed from the refused sides mesial first");
+for (const fdi of ["14", "21", "22", "23"]) {
+  const sideName = (side: "left" | "right") => {
+    const i = order.indexOf(fdi);
+    const j = side === "left" ? i - 1 : i + 1;
+    return j >= 0 && j < order.length ? `${order[j]} ${NAMES[order[j]]}` : undefined;
+  };
+  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), 2, { left: sideName("left"), right: sideName("right") });
+  console.log(`  ${fdi} cell: ${widthCellNote(w)}`);
+  console.log(`     ${widthSentence(`${fdi} ${NAMES[fdi]}`, w)}`);
+}
+
+console.log("\nTHE DELETED BRANCH CANNOT ARISE: a row never prints a ratio while its height is withheld");
+let ratioLeaks = 0;
+for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
+  const wd = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
+  for (const state of ["ok", "withheld", "not_measured"] as const) {
+    const cells = toothRowCells({
+      fdi: Number(fdi),
+      label: NAMES[fdi],
+      width: wd,
+      height: { state, px: state === "ok" ? 100 : null, note: "reason", sentence: null },
+      presence: { state: "present", sentence: null },
+      mmPerPx: 0.1,
+      calibrated: true,
+    });
+    if (state !== "ok" && cells.ratio !== "withheld") {
+      ratioLeaks++;
+      fail(`${fdi} with height ${state} prints a ratio (${cells.ratio}), which the deleted branch used to flag`);
+    }
+    if (state !== "ok" && !cells.note.includes("height withheld")) fail(`${fdi} with height ${state} has no height reason in its Note`);
+  }
+}
+console.log(`  ${ratioLeaks === 0 ? "no row prints a ratio with a withheld height, so the branch's case cannot arise" : `${ratioLeaks} leaks`}`);
 
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nrow status gate passes");
 process.exit(failures ? 1 : 0);

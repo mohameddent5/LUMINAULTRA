@@ -182,7 +182,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
         const by = yb + lw * 2.4;
         g.fillStyle = "rgba(15,23,42,0.78)";
         g.fillRect(bx, by, bw2, f2 + 6);
-        const whs = whSurface(r.wh);
+        const whs = whSurface(r.wh, design?.traced.find((q) => q.fdi === r.fdi)?.heightWithheld ?? null);
         g.fillStyle = st ? "#e2e8f0" : whs.colour === "amber" ? "#fcd34d" : "#e2e8f0";
         g.fillText(w1, bx + bw2 / 2, by + f2 + 1);
         // No ratio flag on a withheld tooth: there is no number to judge. The band and the flag are the table's own rule.
