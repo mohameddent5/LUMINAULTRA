@@ -25,6 +25,13 @@ export interface ScreenInput {
    * a cant, and it cannot be named as the worst tooth in a row a reader will take as a measurement of that tooth.
    */
   refusedCx?: number[];
+  /**
+   * FAIL CLOSED. The capture verdict's refusal sentence, computed once by the page that holds the capture quality, or
+   * null when no verdict exists or it passed. The design panel draws nothing while this is set, so the design step's
+   * head line and the panel print one sentence from one place. Absent (the printed report, the panel fixtures) is not
+   * a failure: those paths have no capture verdict and keep drawing.
+   */
+  captureRefusal?: string | null;
 }
 export type Level = "ok" | "note" | "check";
 export interface Finding {

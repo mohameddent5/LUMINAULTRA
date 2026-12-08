@@ -1278,6 +1278,13 @@ export default function Studio() {
   const shapesPlausible = !!engine && engine.teeth.every((t) => t.bw / t.bh <= 1.3 && t.bw / t.bh >= 0.2) && Math.max(...engine.teeth.map((t) => t.area)) <= 2.2 * engine.medianArea;
   const rowSuspect = !!(engine as { rowSuspect?: boolean } | null)?.rowSuspect;
   const shapeOk = !rowSuspect && !!engine && engine.teeth.length >= 4 && engine.medianSolidity >= 0.9 && shapesPlausible && !!quality && quality.signals.find((x) => x.id === "sharpness")!.ok;
+  // FAIL CLOSED, ONE RESULT. A frame whose photo checks failed draws no design anywhere on this page, and the same
+  // sentence is the design step's head line and the design panel's refusal: computed once here, read by both. A
+  // verdict that does not exist (no quality yet) is not a failure, so the report and the panel fixtures, which have
+  // no capture verdict at all, keep drawing exactly as they did.
+  const captureRefusal = quality && !quality.acceptable && quality.reasons.length
+    ? `The photo checks did not pass: ${quality.reasons.join("; ")}. No design is drawn on this photo.`
+    : null;
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -1670,16 +1677,11 @@ export default function Studio() {
       if (design.ok && analysis?.close) design = { ...design, notes: ["No face in frame: the facial midline and lips were not checked, so the dental midline is used as the reference.", ...design.notes] };
     } else if (engine && region && (engine as { rowSuspect?: boolean }).rowSuspect) design = { ok: false, reason: "The tool may have picked up the lower front teeth instead of the upper ones, because another tooth-sized shape sits above the teeth it found. No design is drawn. Retake with the upper front teeth fully visible and in focus, or check the upper teeth by eye." };
     else if (engine && region) {
-      // TRUTHFULNESS. This sentence is the design step's head line, and it has to describe the panel rendered below
-      // it. That panel draws its crowns from autoDesign (ProposedDesign.tsx:22), which is never given the capture
-      // tier, so on a frame whose photo checks failed the panel can still draw. The old text, "The photo checks did
-      // not pass, so no design is drawn.", was false whenever it did draw: it named a state this page does not
-      // control. The claim this page can back is about its own overlay, which draws no proposal when the tier gates
-      // it out, so the sentence names that and says what a drawn design is.
-      const why = quality && !quality.acceptable && quality.reasons.length
-        ? `the photo checks did not pass, ${quality.reasons.join("; ")}`
-        : `the photo was graded ${tierOf(quality, engine, !!analysis?.close)} for a design outline`;
-      design = { ok: false, reason: `No design outline is proposed on this photo: ${why}. A design shown on this page is a rough idea, not a measurement.` };
+      // TRUTHFULNESS AND FAIL CLOSED. This sentence is the design step's head line and it must describe the panel
+      // rendered below it. The panel now refuses on the same string (input.captureRefusal), so when the photo checks
+      // failed, both say the same thing and nothing is drawn. When the tier is C for another reason (braces-like
+      // edges with the four checks passing) the sentence says only what was graded.
+      design = { ok: false, reason: captureRefusal ?? `No design outline is proposed on this photo: the photo was graded ${tierOf(quality, engine, !!analysis?.close)} for a design outline.` };
     }
     const dn = design ? (design.ok ? { ok: true, text: design.notes.join(" ") } : { ok: false, text: design.reason }) : null;
     setDesignNote((p) => (p && dn && p.ok === dn.ok && p.text === dn.text ? p : dn));
@@ -1694,7 +1696,7 @@ export default function Studio() {
         for (const t of engine.teeth) if (ids.has(t.id)) g2.fillText(g2.measureText("check").width <= t.bw * 0.95 ? "check" : "!", t.bx + region.x0 + t.bw / 2, t.by + region.y0 - 4);
       }
     }
-  }, [step, region, level, hasPhoto, engine, smooth, straighten, balance, enamel, edits, showGuides, sel, showFace, analysis, lowerBoxes, showDetect, shapeOk, quality]);
+  }, [step, region, level, hasPhoto, engine, smooth, straighten, balance, enamel, edits, showGuides, sel, showFace, analysis, lowerBoxes, showDetect, shapeOk, quality, captureRefusal]);
 
   /* option previews (whitening / bonding / veneers style) */
   useEffect(() => {
@@ -2583,7 +2585,7 @@ export default function Studio() {
                 </p>
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card} analysisResolution={analysisRes}
+                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift, captureRefusal }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card} analysisResolution={analysisRes}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),

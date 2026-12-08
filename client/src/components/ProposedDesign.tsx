@@ -552,6 +552,12 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     // a broken one.
     try { (b.current?.closest("section") as HTMLElement | null)?.setAttribute("data-drawn", "1"); } catch { /* no section */ }
   }, [d, src, showReal, layer, markers, full, ideal, manualTick, withheldKey]);
+  // FAIL CLOSED, ONE PLACE. A frame whose photo checks failed draws no design here. The refusal sentence is computed
+  // once by the page that holds the capture quality (studio.tsx, captureRefusal) and is printed by the design step's
+  // refusal card, which carries the Retake action; this panel draws nothing and says nothing, so one sentence appears
+  // on the screen rather than two. No verdict is not a failure: the printed report and the panel fixtures have none
+  // and keep drawing.
+  if (input.captureRefusal) return null;
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
   // THE COUNT GATE: a case whose own lists disagree about which teeth it has is not drawn. The chips name teeth, and a name
   // is exactly what a disagreeing count cannot support.
