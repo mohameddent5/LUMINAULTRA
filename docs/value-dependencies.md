@@ -299,3 +299,20 @@ contours and the panel returns nothing when there are none. So the mixed-resolut
 on this run, and it could not, because no fit ran. Two things follow, both recorded rather than fixed here: the mixed case needs a
 scripted tooth edit after a forced ladder, and a case with no traced contours shows an empty panel instead of a sentence, which is a
 separate silence on the same step.
+
+### The empty panel is gone, 2026-12-08, build 2a87f13
+
+A case whose design had no traced contour made the tracing panel return nothing at all: no table, no row, no sentence. That is the
+one shape of failure his rule forbids, because an empty panel reads to a dentist as a broken app rather than an unusable frame.
+`noOutlinesLine()` in `withholdText.ts` now prints in both locales, naming the cause and the two things to do about it, and it is
+used in three places: the tracing panel where the table would be (`data-testid="traced-none"`), the grade line when the case has
+nothing traced, and the Share footer through a new `nothingTraced` argument. A card that has a refused tooth is unchanged.
+
+Driven on the case that produced the silence: clinical-sample with the finder forced to the 512 plan (the existing
+`dbgSamAttemptFail` hook), build 2a87f13, served stamp asserted. The panel now reads "The finder drew no tooth outline on this
+photo, so there is no row and no number. Retake the photo with the gum line and the teeth clearer, or add the teeth by hand in the
+Tooth outlines panel." beside "Analysis at 512 px". Artefact: `/downloads/no-outlines-2a87f13.png`, the panel as rendered.
+
+**Owed, kept current.** (1) The mixed-resolution refusal driven end to end, which needs a scripted tooth edit after a forced
+ladder so a fit actually runs. (2) The Share card and the PDF carrying the resolution line; today they carry the grade and, with
+this change, the nothing-traced reason. (3) The saved-case migration, where a case with no resolution field is pre-guard.
