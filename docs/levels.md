@@ -78,3 +78,43 @@ decision, not a property of the layer.
 Trace mode exists in the design layer and cannot be honest at level 1: an outline on a real crown needs that crown's two
 anchors found on the frame. Asking for it returns the proportion design plus a note saying so, rather than a trace-shaped
 drawing that would read as level 2.
+
+## The interface contract: what the detector must hand the design layer
+
+This is what a caller has to supply before anything here can be called level 2, and what breaks without each item. It is
+written as a contract because the design layer and the detection workstream meet here: the layer owns the drawing and the
+geometry between the anchors, the detector owns the anchors. Each item is one field on `FrameRefs` or on `DrawOpts`; the
+layer already takes every one of them as an optional input, so supplying it changes the drawing and nothing else.
+
+**1. Six incisal edges found on the frame, one per tooth, in the frame's own pixel coordinates.** The edge's own plane, not
+the deepest point of the edge: the design places the crown's incisal plane on that point and lets the dome or cusp hang
+below it, which is what makes the smile curve run through the corners. Without this the incisal anchor is the inner lip's
+line, which is the level-1 stand-in and the reason level 1 is level 1.
+
+**2. Six gingival margins found on the frame, one per tooth, as a short line rather than a single point.** The margin's
+centre is the zenith the crown is clamped to; its two ends would let the cervical scallop be the patient's as well instead
+of the form library's. Without this every cervical margin is placed by proportion, which on a frame where the gum is visible
+puts it 68 to 83 px inside the gum.
+
+**3. Which tooth each anchor belongs to.** The layer indexes its form library by tooth type and today infers the type from
+the position in the six, which is the same assumption as the six-across-eight obligation above: one fault wearing two
+clothes. Without this a canine's anchor can be drawn with a central's form and nothing in the drawing says so.
+
+**4. A per-tooth found or not-found flag, not one verdict for the frame.** A design where five crowns are measured and one
+is proportioned is more useful than one where the whole frame is downgraded to the weakest tooth, and it is the only version
+where the drawing can be honest on the tooth itself rather than about the frame.
+
+**5. A real millimetre scale for the frame, with its source named.** The design declares an 8.5 mm central. Any known
+dimension in the picture would turn every width from a proportion into a measurement, and the sentence printed on the
+drawing would change with it. Until one exists the drawing keeps saying "not a measurement of this patient", and that is a
+statement about the input, not a limitation of the layer.
+
+**6. The mouth aperture.** Already taken by the overlay, which clips to it. On a still it has to come from segmentation: a
+face landmarker returns no face at all on an intraoral frame, so the landmark lip ring exists only on the live path, where
+there is a face in the picture. The layer does not care which route the aperture came from, and the caller should not make
+it care.
+
+Nothing about the design itself needs to be supplied: the drawing is a closed-form function of the inputs above, and the
+tracking proof (`script/prove-anchor-tracking.ts`) is the evidence that it does not wobble when they move. What makes level 2
+real is the test in the section above, the anchors landing inside several dentists' band on the annotated frames. Until that
+passes, the layer keeps printing LEVEL 1 PROPOSE, and no output of it is described as level 2.
