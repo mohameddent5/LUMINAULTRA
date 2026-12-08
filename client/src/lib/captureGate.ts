@@ -24,6 +24,10 @@
  *                lines, an edge too low in contrast to judge focus). A check that cannot run NEVER reports a pass: the
  *                overall verdict is "incomplete", which is a refusal to certify, not an acceptance.
  *
+ * NOTES ARE NOT REFUSALS. A check may carry notes as well as reasons: a measurement a dentist should see that no retake
+ * follows from. That is the right home for anything about the anatomy rather than the photograph, because a refusal is an
+ * instruction to shoot again and may only be given where shooting again would fix it.
+ *
  * THRESHOLDS. Every limit is an engineering choice stated as a named constant, calibrated on the frames in this repo
  * (script/test-capture-gate.ts prints the measured values for each one) and NOT validated against labelled defective
  * clinical photographs, which the repo does not have. Two of the limits are anchored on published crown proportions
@@ -88,11 +92,14 @@ export const GATE_LIMITS = {
   minLitBoundaryStep: 6,
   /** How far from the placed edge a real boundary may sit before the placement is called wrong, as a share of crown height. */
   boundarySearchShare: 0.1,
-  /** Visible crown height over width, as a share of the position's published ratio, below which the cervical third is
-   *  not in the frame. 11/21 on the clinical sample read 0.51 and 0.53 of the published central ratio. */
+  /** Visible crown height over width, as a share of the position's published ratio, below which the frame's proportion is
+   *  NOTED. This does not refuse a frame: a short clinical crown is the case the product exists for, and on a real capture
+   *  the gate found 11's margin 9 px below the placed top edge, so the margin was in the frame and the crown was short.
+   *  11/21 on the clinical sample read 0.51 and 0.53 of the published central ratio. The boundary condition is decided by
+   *  the boundary's own step, never by this ratio. */
   minHeightRatioShare: 0.7,
-  /** ...and the same test within the row: a crown under this share of the row's own upper-quartile height-over-width is
-   *  cut off relative to the neighbours it is standing next to. */
+  /** ...and the same note within the row: a crown under this share of the row's own upper-quartile height-over-width is
+   *  short beside its neighbours. Notes only, for the reason above. */
   minHeightRatioShareOfRow: 0.75,
   /** A contiguous dark band this share of the crown's height, this much darker than the enamel around it, is an occluder. */
   minOccluderShare: 0.12,
@@ -149,6 +156,205 @@ export const GATE_LIMITS = {
   maxEnamelSpread: 0.25,
 } as const;
 
+/** How a limit came to be: read off frames, or chosen. See LIMIT_EVIDENCE for the numbers behind each one. */
+export interface LimitEvidence {
+  /** "contract" is fixed by clause 1 or 2; "chosen" is a position inside a measured interval; "derived" follows from a
+   *  published proportion or from another limit. */
+  basis: "contract" | "chosen" | "derived";
+  /** The frames the number was read off, named so the next person can re-run exactly these. */
+  frames: readonly string[];
+  /** What those frames read, in the limit's own units. */
+  readings: string;
+  /** For a chosen limit: the interval the value sits inside, from the readings above. Absent when only one side of the
+   *  gap has ever been observed, which is the honest state for a number with no spread behind it yet. */
+  interval?: readonly [number, number];
+  /** The one line that replaces this number once the labelled protocol frames exist. */
+  replaceWith: string;
+}
+
+/**
+ * THE EVIDENCE BEHIND EVERY LIMIT, keyed by the limit's own name.
+ *
+ * Every number in GATE_LIMITS is either read off frames or chosen, and a reader cannot tell which from the value alone.
+ * This table says it: the frames, what they read, the interval a chosen value sits inside, and the one line that replaces
+ * it when a real distribution arrives. Swapping in that distribution is then one value in GATE_LIMITS and one entry here,
+ * and script/test-capture-gate.ts fails if the two disagree: every limit needs an entry, every entry needs frames and
+ * readings, and a chosen value must lie inside the interval its entry names.
+ *
+ * The two frames that carry most of this table are client/public/samples/clinical-sample.png (real, four hand-fitted
+ * contours) and client/public/samples/synthetic-20px-per-mm.png (drawn, six crowns). Where a reading came from a copy of a
+ * real frame at a fraction of its contrast, the copy is named as such: it is the same anatomy with the light taken out,
+ * which is the only way this repo can hold a controlled pair.
+ */
+export const LIMIT_EVIDENCE: Record<keyof typeof GATE_LIMITS, LimitEvidence> = {
+  needed: {
+    basis: "contract",
+    frames: ["clause 1, the six-tooth frame"],
+    readings: "six teeth, one region each",
+    replaceWith: "nothing: the contract fixes it",
+  },
+  maxWidthRatioToMedian: {
+    basis: "derived",
+    frames: ["clinical-sample.png", "synthetic-20px-per-mm.png"],
+    readings: "the widest legitimate region reads 1.33 of its row's median on the clinical sample and 1.10 on the drawn row; nothing above that has been observed, so the far side of the gap is unmeasured",
+    replaceWith: "the widest single crown in the labelled set against the narrowest pair left in one box",
+  },
+  minWidthRatioToMedian: {
+    basis: "chosen",
+    frames: ["clinical-sample.png", "synthetic-20px-per-mm.png"],
+    readings: "the narrowest legitimate crown reads 0.61 of its row's median on the clinical sample and 0.88 on the drawn row; no fragment has been measured, so only the upper side of the gap is known",
+    replaceWith: "the narrowest placeable crown in the labelled set",
+  },
+  maxRegionOverlap: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "clinical-sample.png"],
+    readings: "not measured: chosen so that two placements of the same crown are caught and neighbouring crowns, which do not overlap at all, are not",
+    replaceWith: "the overlap of the closest legitimate neighbouring pair in the labelled set",
+  },
+  minBoundaryStep: {
+    basis: "chosen",
+    frames: ["clinical-sample.png", "clinical-sample at a quarter contrast", "synthetic-20px-per-mm.png"],
+    readings: "real gum line 7.8 to 9.6 and incisal edges 6.0 to 7.0; the same frame at a quarter of its contrast 2.0 to 2.3; the drawn plate 46 to 57, which was not used because a plate's edge is one drawn step",
+    interval: [2.2, 7.8],
+    replaceWith: "the weakest boundary a dentist still places a margin on, from the labelled set",
+  },
+  minLitBoundaryStep: {
+    basis: "chosen",
+    frames: ["clinical-sample.png", "clinical-sample at half and quarter contrast", "synthetic-20px-per-mm.png"],
+    readings: "row median 7.3 to 9.3 on real frames; 4.4 at half contrast, 2.2 at a quarter; the plate 46 or more, and 12 to 14 at a quarter, which was not used",
+    interval: [2.2, 7.3],
+    replaceWith: "the row median of a lit gum line in the labelled set",
+  },
+  boundarySearchShare: {
+    basis: "chosen",
+    frames: ["clinical-sample.png"],
+    readings: "the largest distance a real margin sat from its placed top edge is 13 px on a 150 px crown, 0.087, and 9 px of 89 px, 0.10; no placement error above that has been measured",
+    replaceWith: "the largest placement error in the labelled marks, as a share of crown height",
+  },
+  minHeightRatioShare: {
+    basis: "chosen",
+    frames: ["clinical-sample.png"],
+    readings: "11 and 21 read 0.51 and 0.53 of the published central ratio, both margins in the frame at 9.6 and 8.7 levels. Notes only: this limit refuses nothing",
+    replaceWith: "nothing to replace: it decides when the proportion is noted, never whether the frame is refused",
+  },
+  minHeightRatioShareOfRow: {
+    basis: "chosen",
+    frames: ["clinical-sample.png"],
+    readings: "the shortest crown reads 0.51 of its row's upper quartile. Notes only",
+    replaceWith: "nothing to replace: notes only, for the reason above",
+  },
+  minOccluderShare: {
+    basis: "chosen",
+    frames: ["clinical-sample.png", "synthetic-20px-per-mm.png"],
+    readings: "the clinical sample's own crowns read a 9.1 to 11.4% dark band and pass, which is the closest any frame has come to this floor; the drawn banded fixture covers 0.3 of one crown",
+    interval: [0.114, 0.3],
+    replaceWith: "the smallest occlusion a dentist calls significant in the labelled set",
+  },
+  occluderDropShare: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png"],
+    readings: "not measured on a real lip or finger: chosen so the drawn band, which is far darker than the enamel it crosses, reads as an occluder and shading inside a crown does not",
+    replaceWith: "the drop across a real lip or finger shadow in the labelled set",
+  },
+  minCrownWidthPx: {
+    basis: "chosen",
+    frames: ["clinical-sample.png", "synthetic-20px-per-mm.png"],
+    readings: "the clinical sample's narrowest crown is 102 px and the drawn row's 136 px; 13 px teeth produced unusable outlines in earlier work, about 78 px a crown; the app accepts a mouth at 300 px, about 45 px a crown",
+    interval: [78, 102],
+    replaceWith: "the width where placement actually fails, from protocol frames checked against something other than this gate",
+  },
+  maxEdgeWidthPx: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "the same frame at blur sigma 3", "the same frame with one crown at sigma 4", "clinical-sample.png"],
+    readings: "the sharp drawn row reads 3 px and the real capture's one judgeable edge 12 px; sigma 3 across the whole frame reads 9 px",
+    interval: [3, 12],
+    replaceWith: "the edge width at which a dentist stops trusting the outline, from the labelled set",
+  },
+  maxEdgeWidthRatioToRow: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png"],
+    readings: "not measured against a real row: chosen so one blurred crown in an otherwise sharp row is caught",
+    replaceWith: "the worst in-focus crown against its own row in the labelled set",
+  },
+  minAmplitudeForFocus: {
+    basis: "chosen",
+    frames: ["clinical-sample at a quarter contrast"],
+    readings: "not measured as a threshold: on a flattened edge the width measures contrast, not focus, which is why the check refuses to judge rather than guessing",
+    replaceWith: "the flattest edge a dentist can still call sharp in the labelled set",
+  },
+  maxSideAsymmetry: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "the drawn control row", "one external frame"],
+    readings: "both drawn frames are symmetric to the pixel, 0%; the external frame reads 23%. Nothing between 0% and 23% has been observed",
+    interval: [0, 0.23],
+    replaceWith: "the asymmetry of a frame that is square to the face, from protocol frames",
+  },
+  maxIncisalArc: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "the keystoned copy of it"],
+    readings: "the drawn row's incisal line is straight to the pixel; the keystoned copy bows past the limit",
+    replaceWith: "the sagitta of a level shot in the labelled set",
+  },
+  maxRotationDeg: {
+    basis: "derived",
+    frames: ["synthetic-20px-per-mm.png", "clinical-sample.png"],
+    readings: "a canine's natural inclination sits under 15 degrees; both fixtures measure under 0.1 degrees and the turned fixture reads past it",
+    replaceWith: "the inclination of the most turned crown a dentist still segments, from the labelled set",
+  },
+  minWidthTaperShare: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "clinical-sample.png"],
+    readings: "both fixtures are parallel-walled, 0.00; a crown whose walls close by 22 px over 145 px reads 0.20",
+    interval: [0, 0.2],
+    replaceWith: "the taper of a crown turned 15 degrees, from the three-frame witness described below",
+  },
+  minEmbrasureWedgePx: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "clinical-sample.png"],
+    readings: "both fixtures' embrasures change by 0 px from gum line to incisal edge, so the passing side is measured and the failing side is the turned copy",
+    replaceWith: "the same measure on a frame with a written-down turn angle",
+  },
+  minWallContrast: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "the smoothed copy of it"],
+    readings: "not measured on a real wall: chosen so the drawn row's walls are walls and a shaded boundary without a wall is not",
+    replaceWith: "the weakest wall a dentist places an interproximal boundary on",
+  },
+  maxWallResidualPx: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "the rotated copy of it"],
+    readings: "not measured on a real wall: chosen so a straight wall's darkest-column path is a line and a curved shading boundary is not",
+    replaceWith: "the residual of a real interproximal wall in the labelled set",
+  },
+  minWallRows: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png"],
+    readings: "the drawn row's walls span 40 or more rows; nothing shorter has been measured",
+    replaceWith: "the shortest wall a dentist will judge, from the labelled set",
+  },
+  maxClippedShare: {
+    basis: "chosen",
+    frames: ["clinical-sample.png", "synthetic-20px-per-mm.png", "the blown-highlight copy"],
+    readings: "the clinical sample's crowns read 0.1 to 2.0% clipped; the blown fixture covers 42% of one crown",
+    interval: [0.02, 0.42],
+    replaceWith: "the share of a crown a specular highlight may take before its boundary is gone",
+  },
+  minBoundaryStepShareOfRow: {
+    basis: "chosen",
+    frames: ["synthetic-20px-per-mm.png", "the 25%-contrast copy of it"],
+    readings: "a lit gum line reads 55 levels; the same frame at a quarter contrast reads 12 to 14, 0.22 to 0.25 of the median",
+    interval: [0.22, 1.0],
+    replaceWith: "the weakest crown against its own row in a frame whose light a dentist calls even",
+  },
+  maxEnamelSpread: {
+    basis: "chosen",
+    frames: ["clinical-sample.png", "one external frame", "synthetic-20px-per-mm.png"],
+    readings: "the real clinical capture reads 8.0% spread and passes; the external frame reads 45.5% and fails; the drawn plate is even to the level",
+    interval: [0.08, 0.455],
+    replaceWith: "the spread of a frame a dentist calls evenly lit, from the labelled set",
+  },
+};
+
 /**
  * The frame that would turn the out-of-plane rotation measurement into a gate, so it can be asked for once instead of
  * being rediscovered every time someone reads the limitation below.
@@ -185,6 +391,9 @@ export interface GateCheck {
   measured: Record<string, number | string | null>;
   /** One line per violation, naming the tooth and the change. Empty when the check passed. */
   reasons: string[];
+  /** What the frame shows that is worth recording and is not a violation: no retake follows from it. A note never decides a
+   *  status, and a frame can pass with notes on it. */
+  notes?: string[];
 }
 
 export interface GateVerdict {
@@ -1128,6 +1337,7 @@ function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]
 
 function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]): GateCheck {
   const reasons: string[] = [];
+  const notes: string[] = [];
   const unresolved: string[] = [];
   const measured: Record<string, number | string | null> = {
     weakestCervicalStep: null,
@@ -1214,30 +1424,37 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
     const published = c.fdi !== null ? PUBLISHED_HEIGHT_OVER_WIDTH[c.fdi] : undefined;
     const reference = published ?? MEAN_PUBLISHED_RATIO;
     const relative = Number.isFinite(rowUpper) && rowUpper > 0 ? c.heightOverWidth / rowUpper : 1;
-    const positionName = c.fdi !== null ? `a ${c.fdi === 11 || c.fdi === 21 ? "central" : c.fdi === 12 || c.fdi === 22 ? "lateral" : "canine"} incisor` : "a crown";
+    const positionName =
+      c.fdi === null
+        ? "a crown"
+        : c.fdi === 11 || c.fdi === 21
+          ? "a central incisor"
+          : c.fdi === 12 || c.fdi === 22
+            ? "a lateral incisor"
+            : "a canine";
     const short = c.heightOverWidth < GATE_LIMITS.minHeightRatioShare * reference;
     const shortOfRow = Number.isFinite(rowUpper) && rowUpper > 0 && relative < GATE_LIMITS.minHeightRatioShareOfRow;
     if (short || shortOfRow) {
-      // A short crown has two causes and they need opposite fixes: the margin is outside the frame, or it is in the frame
-      // and too soft to place. The offset already tells them apart, so the reason must not claim the first when the second
-      // is true. "The upper lip is covering the cervical third" is a claim about the frame that a height-over-width number
-      // cannot support on its own.
+      // A NOTE, NEVER A REFUSAL. The condition this check answers is that both boundaries are VISIBLE, and on a short crown
+      // they can be: on a real capture the gate found 11's margin 9 px below the placed top edge, so the margin was in the
+      // frame and the crown was simply short. Short clinical crowns are the case this product exists for, and a
+      // height-over-width number cannot tell a patient's proportion from a capture fault. Refusing here told a dentist to
+      // reshoot anatomy that had been photographed correctly. The boundary itself is still refused below, when its step is
+      // under the floor: that is the condition, and it is measured on the boundary rather than inferred from a ratio.
       const windowPx = Math.round(c.heightPx * GATE_LIMITS.boundarySearchShare);
       const offset = c.cervicalOffsetPx;
       const found = offset !== null && Math.abs(offset) <= windowPx && c.cervicalStep >= NOISE_STEP;
-      reasons.push(
+      notes.push(
         found && offset !== null
-          ? `The cervical margin on ${c.label} is soft, not missing: a boundary sits ${Math.abs(offset)} px ` +
-            `${offset > 0 ? "below" : "above"} the placed edge and changes by ${stepText(c.cervicalStep)}, where a lit gum ` +
-            `line changes by ${GATE_LIMITS.minLitBoundaryStep} or more. The crown also measures ` +
-            `${c.heightOverWidth.toFixed(2)} of its width tall where ${positionName} is ${reference.toFixed(2)} and the ` +
-            `tallest crowns in this frame read ${rowUpper.toFixed(2)}, so it will read short until that boundary can be ` +
-            "placed. Even the light across the six and shoot again from square to the face."
-          : `The cervical margin is not in the frame on ${c.label}: the visible crown is ${c.heightOverWidth.toFixed(2)} of ` +
-            `its width tall where ${positionName} is ${reference.toFixed(2)}, the tallest crowns in this frame read ` +
-            `${rowUpper.toFixed(2)}, and no edge was found within ${windowPx} px of the placed top. Either the upper lip ` +
-            "is covering the cervical third or the frame stops above it. Retract the lip, or tip the patient's head back " +
-            "and shoot slightly upward along the gum line.",
+          ? `The visible crown of ${c.label} measures ${c.heightOverWidth.toFixed(2)} of its width tall where ` +
+            `${positionName} is ${reference.toFixed(2)}, and the tallest crowns in this frame read ${rowUpper.toFixed(2)}. ` +
+            `A boundary sits ${Math.abs(offset)} px ${offset > 0 ? "below" : "above"} the placed top edge, so the gingival ` +
+            "margin is in the frame and this crown is proportionally short. That is the anatomy, not the capture, so it is " +
+            "recorded here and does not refuse the frame."
+          : `The visible crown of ${c.label} measures ${c.heightOverWidth.toFixed(2)} of its width tall where ` +
+            `${positionName} is ${reference.toFixed(2)}, the tallest crowns in this frame read ${rowUpper.toFixed(2)}, and no ` +
+            `boundary was found within ${windowPx} px of the placed top edge, so this crown may be cut off above. Recorded ` +
+            "as a note: whether the gingival boundary is visible is decided by the boundary, above, and not by this ratio.",
       );
     }
     if (c.cervicalStep < GATE_LIMITS.minBoundaryStep) cervicalFails.push(c);
@@ -1249,7 +1466,14 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   pushEdgeReasons("cervical", cervicalFails);
   pushEdgeReasons("incisal", incisalFails);
   const status: CheckStatus = reasons.length ? "fail" : unresolved.length ? "cannot-run" : "pass";
-  return { id: "boundariesVisible", condition: CONDITIONS.boundariesVisible, status, measured, reasons: reasons.length ? reasons : unresolved };
+  return {
+    id: "boundariesVisible",
+    condition: CONDITIONS.boundariesVisible,
+    status,
+    measured,
+    reasons: reasons.length ? reasons : unresolved,
+    notes,
+  };
 }
 
 function checkNotObscured(crowns: CrownMeasure[]): GateCheck {

@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import {
   GATE_LIMITS,
+  LIMIT_EVIDENCE,
   boundaryProbe,
   boxSensitivity,
   compareFrames,
@@ -383,6 +384,7 @@ function dumpMeasures(label: string, frame: RgbFrame, crowns: CrownRegion[]): vo
 
 const statusOf = (v: GateVerdict, id: CheckId): string => v.checks.find((c) => c.id === id)?.status ?? "missing";
 const reasonsOf = (v: GateVerdict, id: CheckId): string[] => v.checks.find((c) => c.id === id)?.reasons ?? [];
+const notesOf = (v: GateVerdict, id: CheckId): string[] => v.checks.find((c) => c.id === id)?.notes ?? [];
 
 /**
  * The shape every check's failing case has: the control passes the check, the violated copy of the same frame fails it,
@@ -457,21 +459,28 @@ section("2. both gingival and incisal boundaries visible");
   );
 }
 
-section("2b. a short crown says which cause it is");
+section("2b. a short crown is a note on the frame, never a refusal");
 {
-  // The row with its top cut away through the cervical thirds: here the margin really is outside the frame, so the reason
-  // must still say so and must not call it soft. Without this, the fix above could have deleted the honest case too.
+  // The row with its top cut away through the cervical thirds: the crowns are now genuinely short and one cause is real,
+  // because the frame stops above them. Proportion still refuses nothing: the boundary condition is decided by the
+  // boundary's own step. This section pins that the proportion appears as a note and never as a reason, and that a crown
+  // cut off at the top still does not pass.
   const cut = cropTop(base.frame, 175);
   const crowns = base.crowns.map((c) => ({ ...c, y0: Math.max(0, c.y0 - 175), y1: c.y1 - 175 }));
   const v = runCaptureGate({ frame: asFrame(cut), crowns });
-  const lines = reasonsOf(v, "boundariesVisible").filter((r) => r.includes("cervical margin"));
-  console.log(`     top cropped: ${lines.length} cervical-margin line(s): ${lines[0] ?? "none"}`);
+  const notes = notesOf(v, "boundariesVisible");
+  console.log(`     top cropped: boundaries ${statusOf(v, "boundariesVisible")}, ${notes.length} note(s): ${(notes[0] ?? "none").slice(0, 90)}`);
+  check("a crown cut off at the top does not pass the boundary check", statusOf(v, "boundariesVisible") !== "pass", statusOf(v, "boundariesVisible"));
   check(
-    "a margin truly outside the frame still says so",
-    lines.some((r) => r.includes("is not in the frame")),
-    lines.join(" | ") || "no cervical-margin line at all",
+    "the short crown's proportion is recorded as a note",
+    notes.some((n) => n.includes("of its width tall")),
+    notes.join(" | ") || "no note at all",
   );
-  check("and that line does not call the margin soft", lines.every((r) => !r.includes("is soft")), lines.join(" | "));
+  check(
+    "and no refusal anywhere on that frame is made on the crown's proportion",
+    v.checks.every((c) => c.reasons.every((r) => !/proportionally short|of its width tall/i.test(r))),
+    v.reasons.find((r) => /proportionally short|of its width tall/i.test(r)) ?? "",
+  );
 }
 
 section("2c. the noise floor changes wording, never the verdict");
@@ -500,11 +509,14 @@ section("2c. the noise floor changes wording, never the verdict");
   };
   const under = build(2);
   const over = build(4);
-  const line = (v: GateVerdict): string => reasonsOf(v, "boundariesVisible").find((r) => r.includes("cervical margin")) ?? "";
-  console.log(`     step 2: measured ${JSON.stringify(under.checks.find((c) => c.id === "boundariesVisible")?.measured)} ${line(under).slice(0, 60)}`);
-  console.log(`     step 4: measured ${JSON.stringify(over.checks.find((c) => c.id === "boundariesVisible")?.measured)} ${line(over).slice(0, 60)}`);
-  check("a step under the 3-level floor is called absent", line(under).includes("is not in the frame"), line(under));
-  check("a step over it is called soft", line(over).includes("is soft"), line(over));
+  const line = (v: GateVerdict): string => reasonsOf(v, "boundariesVisible").find((r) => r.includes("gingival boundary")) ?? "";
+  const note = (v: GateVerdict): string => notesOf(v, "boundariesVisible").find((n) => n.includes("of its width tall")) ?? "";
+  console.log(`     step 2: ${line(under).slice(0, 90)}`);
+  console.log(`     step 4: ${line(over).slice(0, 90)}`);
+  check("a boundary under the noise floor is called absent from the frame", line(under).includes("behind the lip"), line(under));
+  check("a boundary over it is called present and too flat to place", line(over).includes("too flat to place"), line(over));
+  check("the note follows the same floor: no boundary found at 2 levels", note(under).includes("no boundary was found"), note(under));
+  check("...and at 4 levels the note says the margin is in the frame", note(over).includes("gingival margin is in the frame"), note(over));
   check(
     "and the verdict is the same either side, so the floor never decides pass or fail",
     statusOf(under, "boundariesVisible") === statusOf(over, "boundariesVisible"),
@@ -656,6 +668,7 @@ section("absent is not the same as not found");
     console.log(`     clinical-sample verdict: ${v.verdict}`);
     for (const r of v.reasons) console.log(`       [refuse] ${r}`);
     for (const r of v.unresolved) console.log(`       [cannot-run] ${r}`);
+    for (const n of notesOf(v, "boundariesVisible")) console.log(`       [note] ${n}`);
   }
   check("the clinical frame is refused", v.verdict === "refuse", v.verdict);
   check("the perspective check cannot run with one side missing", statusOf(v, "perspective") === "cannot-run", statusOf(v, "perspective"));
@@ -669,20 +682,18 @@ section("absent is not the same as not found");
     v.checks.every((c) => !(c.status === "cannot-run" && c.reasons.length === 0)),
     "a cannot-run check came back without a reason",
   );
+  // This real capture's centrals are proportionally short, and both of their margins are in the frame at 10 and 9 levels.
+  // The gate records the proportion and refuses nothing on it: the condition is that the boundary is visible, and it is.
+  const shortNotes = notesOf(v, "boundariesVisible").filter((n) => n.includes("proportionally short"));
   check(
-    "the clinical frame's cervical thirds are named as missing",
-    reasonsOf(v, "boundariesVisible").some((r) => r.includes("11") && r.includes("cervical margin")),
-    reasonsOf(v, "boundariesVisible")[0] ?? "",
+    "the clinical frame's short centrals are recorded as a note",
+    shortNotes.some((n) => n.includes("11")) && shortNotes.some((n) => n.includes("21")),
+    notesOf(v, "boundariesVisible").join(" | ") || "no note at all",
   );
-
-  // A short crown has two causes. This frame is the one where the margin is present and soft: the gate finds an edge
-  // within a few pixels of every placed top edge, so "not in the frame" and "the upper lip is covering the cervical
-  // third" are both false here, and this assertion fails on the module that emitted them.
-  const cervicalMargin = reasonsOf(v, "boundariesVisible").filter((r) => r.includes("cervical margin"));
   check(
-    "a margin that is present but soft is called soft, not absent",
-    cervicalMargin.length > 0 && cervicalMargin.every((r) => r.includes("is soft")),
-    cervicalMargin.join(" | ") || "no cervical-margin line",
+    "and no refusal on that frame is made on the crown's proportion",
+    v.reasons.every((r) => !/proportionally short|of its width tall/i.test(r)),
+    v.reasons.find((r) => /proportionally short|of its width tall/i.test(r)) ?? "",
   );
   check(
     "no reason blames the lip for a boundary the gate found",
@@ -1095,6 +1106,39 @@ section("the real clinical capture after recalibration");
   const flat = flattenContrast(clinical, 0.25);
   const vf = runCaptureGate({ frame: asFrame(flat), crowns });
   check("the same real capture at a quarter contrast is refused on the light", statusOf(vf, "lighting") === "fail", statusOf(vf, "lighting"));
+}
+
+section("every chosen limit names the evidence it rests on");
+{
+  const keys = Object.keys(GATE_LIMITS) as (keyof typeof GATE_LIMITS)[];
+  const missing = keys.filter((k) => !(k in LIMIT_EVIDENCE));
+  check("every limit in GATE_LIMITS has an evidence entry", missing.length === 0, missing.join(", "));
+  const extra = Object.keys(LIMIT_EVIDENCE).filter((k) => !(k in GATE_LIMITS));
+  check("no evidence entry names a limit that is gone", extra.length === 0, extra.join(", "));
+  // Every later guard runs only on the limits that have an entry, so a missing one shows up once, in its own assertion,
+  // instead of crashing the section and hiding the rest.
+  const known = keys.filter((k) => k in LIMIT_EVIDENCE);
+  const unnamed = known.filter((k) => !LIMIT_EVIDENCE[k].frames.length);
+  check("every entry names the frames the number was read off", unnamed.length === 0, unnamed.join(", "));
+  const blank = known.filter((k) => !LIMIT_EVIDENCE[k].readings.trim() || !LIMIT_EVIDENCE[k].replaceWith.trim());
+  check("every entry carries its readings and the line that would replace it", blank.length === 0, blank.join(", "));
+  const outside = known.filter((k) => {
+    const e = LIMIT_EVIDENCE[k];
+    return e.interval ? GATE_LIMITS[k] < e.interval[0] || GATE_LIMITS[k] > e.interval[1] : false;
+  });
+  check(
+    "every chosen value lies inside the interval its evidence names",
+    outside.length === 0,
+    outside.map((k) => `${k}=${GATE_LIMITS[k]} outside ${JSON.stringify(LIMIT_EVIDENCE[k].interval)}`).join(", "),
+  );
+  const noSpread = known.filter((k) => LIMIT_EVIDENCE[k].basis === "chosen" && !LIMIT_EVIDENCE[k].interval);
+  console.log(`     ${keys.length} limits, ${keys.length - noSpread.length} with a measured interval, ${noSpread.length} chosen with no spread yet: ${noSpread.join(", ")}`);
+  if (process.env.GATE_REPORT) {
+    for (const k of known) {
+      const e = LIMIT_EVIDENCE[k];
+      console.log(`     ${k} = ${GATE_LIMITS[k]} [${e.basis}] ${e.frames.join("; ")} :: ${e.readings}`);
+    }
+  }
 }
 
 section("gate counts");
