@@ -11,6 +11,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign, whSurface } from "@/lib/resolvedValues";
+import { gradeLine as assembleGradeLine } from "@/lib/gradeLine";
 import { countLine, gradeCapLine, gradeCapReason, noOutlinesLine, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
 import { RESOLUTION_RECORD_VERSION, resolutionFrom, resolutionLine, resolutionVerdict, type AnalysisResolution } from "@/lib/analysisResolution";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
@@ -1805,27 +1806,16 @@ export default function Studio() {
       // A REFUSED TOOTH IS ONE WHOSE CONTOUR WAS FOUND AND DID NOT PASS THE IDENTITY CHECK. This read "everything that is not
       // not_detected", so a tooth with no contour at all arrived here too: it was named once as detected-not-measured and again
       // in the "teeth not verified" count, and a slot with no box was described as though something there had been verified.
-      const refused = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld === "unverified").map((t) => t.fdi);
-      // NOT FOUND IS NOT A STATE THIS PAGE CAN PRINT. A boxed tooth whose contour did not trace was found, and a slot with no
-      // box says "nothing was detected in this slot ... if a tooth is there", which hedges instead of asserting absence. Both
-      // used to arrive here as `not_detected` and the grade line called them "not found", which is the second inversion.
-      // Derived, never a literal: a tooth reaches this list only if the resolver's own identity says "not detected", which it
-      // no longer does for a slot with no box (that state is `notMeasured: "no_detection"`, so nothing was verified there). The
-      // list is computed so that a regression that starts calling an empty slot "not found" prints here instead of vanishing.
-      const notFound = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld === "not_detected").map((t) => t.fdi);
+      // THE GRADE LINE IS ASSEMBLED IN lib/gradeLine.ts, not here: a rule that has been wrong twice needs a test that can reach
+      // it, and a component's inline branch cannot be reached by one. This call is the whole of the page's involvement.
+      const gl = assembleGradeLine({ count, rv, lang });
+      const refused = gl.refused;
+      const notFound = gl.notFound;
       // The same refusal travels to the screening rows as the centre of each refused tooth, so the edge line and the cant are
       // fitted through verified teeth only instead of through a box the table has already disowned.
       const bad = new Set([...rv.unverified, ...rv.notDetected]);
       const refusedCx = tracedContours(dd).filter((t) => bad.has(t.fdi)).map((t) => t.pts.reduce((a, q) => a + q.x, 0) / t.pts.length);
-      const why: string[] = [];
-      // A detected tooth with no traced contour is named on the page, not only in the export: a dentist has to see that a
-      // tooth exists which no row can use.
-      if (count.detectedNotMeasured.length) why.push(countLine(count.detectedNotMeasured, lang));
-      if (count.disagree) why.push(count.reason);
-      else {
-        if (refused.length || notFound.length) why.push(gradeCapReason(refused, notFound, count.total, lang));
-        if (rv.widthColumnWithheld) why.push("no width reference");
-      }
+      const why = gl.lines;
       // What the table actually printed, kept for the archive and its export. A refused tooth contributes nothing here:
       // the same bad set that withholds its row withholds its numbers, so a saved case cannot carry a figure the page refused.
       const measured: Record<string, number> = {};
@@ -1840,7 +1830,7 @@ export default function Studio() {
         if (typeof wp === "number" && Number.isFinite(wp)) measured[`${t.fdi} width vs reference (percent)`] = wp;
         if (typeof wh === "number" && Number.isFinite(wh)) measured[`${t.fdi} width / crown height`] = wh;
       }
-      return { reason: why.length ? why.join("; ") : null, refusedCx, measured, refused: Array.from(new Set([...refused, ...notFound])).sort((a, b) => a - b), detectedNotMeasured: count.detectedNotMeasured, tracedNone: rv.teeth.length === 0 };
+      return { reason: why.length ? why.join("; ") : null, refusedCx, measured, refused: gl.refusedOrNotFound, detectedNotMeasured: count.detectedNotMeasured, tracedNone: rv.teeth.length === 0 };
     } catch {
       // FAIL CLOSED: a resolver failure used to return no reason, which reads as "nothing wrong" and left the grade
       // uncapped. It now carries a reason, so the tier is capped and the page says the check itself failed.
