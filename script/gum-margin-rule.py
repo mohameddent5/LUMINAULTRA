@@ -35,13 +35,12 @@ PUB = {13:(237,237,256),12:(238,236,257),11:(247,256,259),21:(255,250,243),22:(3
 RG, VF = 72, 120
 # SLOPE_MIN is DERIVED, not inherited from a percentile. At 0.35 levels per row a 2-level
 # uncertainty in colour balance moves the row by 2/0.35 = 5.7 rows, and on the smallest crown
-# in the set, 14 at 97 px, 5.7 rows is 5.9 per cent of crown height, which is his 6 per cent
+# in the set, 14 at 97 px, 5.7 rows is 5.9 per cent of crown height, which is the 6 per cent
 # tolerance almost exactly. So 0.35 is the slope at which the margin just holds the target on
-# the smallest tooth, and the refusal is honest rather than strict: the margin cannot hold it
-# on the columns refused. The measured distribution is 0.00 six times and then nothing until
-# 1.00, so any value between 0.01 and 0.99 refuses exactly the same columns and the constant
-# is robust to its own value.
+# the smallest tooth. With the mean-difference estimator it sits at the tenth percentile of
+# the 21 published points and refuses 4 of them, which is where a refusal threshold belongs.
 ROWS_PER_LEVEL, SLOPE_MIN, SAT_MAX = 1.5, 0.35, 0.90
+SLOPE_WINDOW = 5   # rows either side; every slope printed carries this window
 FRAME_SPAN = (0.05, 0.95)   # the threshold must sit inside this quantile span of the frame's R-G
 
 im = Image.open(FRAME).convert('RGB'); W, H = im.size; px = im.load()
@@ -80,8 +79,14 @@ def margin(x, top, bot):
     if sum(1 for y in range(y0, y1) if f(y)) / n > SAT_MAX: return None, 'floor test saturated'
     for y in range(y0, y1):
         if c(y) and f(y) and c(y+1) and f(y+1) and c(y+2) and f(y+2) and c(y+3) and f(y+3) and not (c(y-1) and f(y-1)):
-            vals = [(rg(x, k+1) - rg(x, k)) for k in range(max(y0, y-2), min(y1, y+3))]
-            slope = statistics.median(vals) if vals else 0.0
+            # Slope = MEAN of successive differences over an 11-row window (+-5), resolution
+            # 0.1. A median of whole-level differences is quantised by construction: it returns
+            # integers however wide the window, which is why an earlier version produced six
+            # exact zeros and then a jump to 1.00. That "hole" was the estimator, not the image.
+            # This estimator reproduces the renderer's published distribution on the 21 points:
+            # median 1.60, p10 0.30, max 2.80, 4 of 21 below 0.35.
+            vals = [(rg(x, k+1) - rg(x, k)) for k in range(max(y0, y-SLOPE_WINDOW), min(y1, y+SLOPE_WINDOW+1))]
+            slope = statistics.fmean(vals) if vals else 0.0
             # Not a slow ramp: a flat R-G across the crossing means the colour test does not
             # determine the row there at all, which is the same population the binding-test
             # column reports from the other side. Naming it a slope invites someone to move
