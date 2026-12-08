@@ -2,7 +2,7 @@
  * Unit test for ruling 6's data layer: one analysis resolution per case, with a named cause when the stages disagree.
  * Run: npm run test:resolution
  */
-import { resolutionVerdict, resolutionLine, EMPTY_RESOLUTION, type AnalysisResolution } from "../client/src/lib/analysisResolution";
+import { resolutionVerdict, resolutionLine, resolutionFromRecord, EMPTY_RESOLUTION, RESOLUTION_RECORD_VERSION, type AnalysisResolution } from "../client/src/lib/analysisResolution";
 import { noOutlinesLine, shareFooterText } from "../client/src/lib/withholdText";
 
 let fails = 0;
@@ -36,6 +36,14 @@ const card = shareFooterText({ acceptable: false, tier: "C", refused: [], detect
 ok(card.includes(en), "the share card carries the reason when nothing is traced");
 const card2 = shareFooterText({ acceptable: false, tier: "C", refused: [22], detectedNotMeasured: [], lang: "en" });
 ok(!card2.includes(en) && card2.includes("No measurement for 22"), "a card with a refused tooth is unchanged by the new line");
+
+// The saved-case migration: a record from before the field refuses, a record that carries it reads back exactly.
+ok(RESOLUTION_RECORD_VERSION === 2, "the record version that carries a resolution is 2");
+const old = resolutionFromRecord({ tier: "C", engine: "smile-studio/1" });
+ok(resolutionVerdict(old).ok === false, "a record written before the field is pre-guard and refuses");
+const neu = resolutionFromRecord({ analysis_resolution_px: 1024, analysis_stages: { finder: 1024, fit: 1024, refine: 1024 }, resolution_step_down: [], confidence_grade: "C" });
+ok(resolutionVerdict(neu).ok === true && neu.px === 1024, "a record that carries the field reads back and passes");
+ok(resolutionFromRecord(null).px === 0, "a missing record has no resolution");
 
 if (fails) { console.error(fails + " failing"); process.exit(1); }
 console.log("resolution: all checks pass");

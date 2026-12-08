@@ -11,7 +11,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { countLine, gradeCapLine, gradeCapReason, noOutlinesLine, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
-import { resolutionFrom, resolutionLine, resolutionVerdict, type AnalysisResolution } from "@/lib/analysisResolution";
+import { RESOLUTION_RECORD_VERSION, resolutionFrom, resolutionLine, resolutionVerdict, type AnalysisResolution } from "@/lib/analysisResolution";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -2137,6 +2137,14 @@ export default function Studio() {
             : null,
           guide: cond,
           tier,
+          // Ruling 6: the case's one analysis resolution travels with the case, with each stage's value and the step-down
+          // reasons. The old `tier` above stays as it is: it is the confidence letter, and renaming it would break saved cases.
+          recordVersion: RESOLUTION_RECORD_VERSION,
+          analysis_resolution_px: analysisRes?.px ?? 0,
+          analysis_stages: analysisRes?.stages ?? null,
+          resolution_step_down: analysisRes?.stepDown ?? [],
+          resolution_verdict: resolutionVerdict(analysisRes),
+          confidence_grade: tier,
           // The letter is never stored alone. The claim the page printed is stored with it, plus why the tier was
           // capped and whether the reading itself was refused, so a saved case cannot be read later as a grade whose
           // reason was lost. Empty claim means the tier was not capped and nothing was withheld.

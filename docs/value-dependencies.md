@@ -404,3 +404,14 @@ So the mixed case is not reachable by forcing the ladder on these frames: a lowe
 needs, and none of the five does. The refusal stays unit-tested and wired, and the drive is now blocked behind the saved-case
 import path, which can carry a case object with a 512 finder and a 1024 fit without needing a real frame to behave that way. That
 reorders the owed list: the saved-case migration comes before the mixed-resolution drive, not after it.
+
+### The saved-case migration, built 2026-12-08
+
+A saved case now carries its own resolution, at record version 2: `analysis_resolution_px`, `analysis_stages`,
+`resolution_step_down`, `resolution_verdict` and `confidence_grade`, written beside the existing `tier`, which stays untouched
+because it is the confidence letter. `resolutionFromRecord` reads a case back: a record written before the field has no resolution
+and is pre-guard, so it refuses rather than inheriting the resolution of whatever device opens it. Unit-tested in
+`test:resolution`: the version is 2, an old record refuses, a new record reads back and passes, a missing record has none.
+
+**Owed on this item.** No surface reads a saved case back into a table yet, so the migration is the write side plus the read
+contract, not a driven path. The drive that closes it is the next item: an imported case carrying a 512 finder and a 1024 fit.

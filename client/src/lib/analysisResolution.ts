@@ -53,3 +53,23 @@ export function resolutionLine(a: AnalysisResolution | null | undefined): string
 export function resolutionFrom(stages: { finder: number | null; fit: number | null; refine: number | null; stepDown: string[] }): AnalysisResolution {
   return { px: stages.finder ?? 0, stages: { finder: stages.finder, fit: stages.fit, refine: stages.refine }, stepDown: [...stages.stepDown] };
 }
+
+/**
+ * Reading a saved case back. The field was added at record version 2, so a record written before it has no resolution at all and
+ * is pre-guard: it refuses rather than inheriting a resolution from the device that opens it. The old `tier` field is the
+ * confidence letter and is not read here; the letter comes from `confidence_grade` when the record carries it.
+ */
+export function resolutionFromRecord(audit: Record<string, unknown> | null | undefined): AnalysisResolution {
+  if (!audit) return EMPTY_RESOLUTION;
+  const px = typeof audit.analysis_resolution_px === "number" ? audit.analysis_resolution_px : 0;
+  const st = audit.analysis_stages as { finder?: number | null; fit?: number | null; refine?: number | null } | null | undefined;
+  const stepDown = Array.isArray(audit.resolution_step_down) ? (audit.resolution_step_down as string[]) : [];
+  return {
+    px,
+    stages: { finder: st?.finder ?? null, fit: st?.fit ?? null, refine: st?.refine ?? null },
+    stepDown: [...stepDown],
+  };
+}
+
+/** The record version that first carried a resolution. A record below it is pre-guard. */
+export const RESOLUTION_RECORD_VERSION = 2;
