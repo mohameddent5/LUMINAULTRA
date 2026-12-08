@@ -54,8 +54,10 @@ export function withheldBrowserNote(d: AutoDesign | null): string | null {
   if (g.out_of_proportion.length) parts.push(`Out of proportion: ${toothList(g.out_of_proportion, d.traced)}.`);
   // A row whose reason was never recorded is still a tooth the dentist is not being shown, so the screen says so too.
   if (g.remainder > 0) parts.push(`Reason not recorded on the row: ${g.remainder} further tooth${g.remainder > 1 ? "s" : ""}.`);
-  // The lip sentence belongs only where a margin was actually not placed and no gum line was found: a tooth withheld for its
-  // proportion had its margin found, so saying the lip covers the gum would be a cause the app has not established.
+  // The symptom sentence belongs only where a margin was actually not placed and no gum line was found: a tooth withheld for
+  // its proportion had its margin found, so saying the lip covers the gum would be a cause the app has not established.
+  // It states the symptom and not the cause, for the reason the capture verdict gives: this note knows the flag is unset, not
+  // why, and a wrong cause sends the dentist to fix the wrong thing.
   const lip = !d.gumShown && g.not_placed.length > 0;
   if (!parts.length && !lip) return null;
   // "not measured on every tooth" is false when it is measured on none, which is the common case on a frame where the lip
@@ -64,7 +66,7 @@ export function withheldBrowserNote(d: AutoDesign | null): string | null {
   const opening = d.traced.length > 0 && covered >= d.traced.length ? "No crown height is measured on this photo." : "Crown height is not measured on every tooth.";
   return (
     `${opening}${parts.length ? ` ${parts.join(" ")}` : ""}` +
-    (lip ? " The upper lip covers the gum line in this photograph, so only the visible part of each tooth is drawn." : "") +
+    (lip ? " The gum margin was not visible in this photograph, so only the visible part of each tooth is drawn." : "") +
     " No crown-height corrections are listed."
   );
 }
@@ -77,18 +79,21 @@ export function withheldSentences(d: AutoDesign | null): string[] {
   if (g.not_placed.length)
     out.push(
       `The gum margin was not placed at the neck on ${toothList(g.not_placed, d.traced)}, so no crown height is printed for ${g.not_placed.length > 1 ? "them" : "it"}. ` +
-        (d.gumShown ? "" : "The upper lip covers the gum line in this photograph. ") +
-        `${g.not_placed.length > 1 ? "Their widths stand" : "Its width stands"}, and so does every other tooth's numbers. Retake the photograph with the lip clear of the gum, or place the margin by hand along each neck.`,
+        (d.gumShown ? "" : "The gum margin was not visible in this photograph. ") +
+        // The symptom, not the lip as a cause, and no hand placement offered: no control in the app places a margin, and a
+        // crown height reads the enamel run's own top, so "place the margin by hand" promised a route that does not exist
+        // (see the header of gumMargin.ts). The retake is the only route there is, so it is the only one named.
+        `${g.not_placed.length > 1 ? "Their widths stand" : "Its width stands"}, and so does every other tooth's numbers. Retake the photograph with the lip held clear of the gum.`,
     );
   if (g.no_gum_line.length)
     out.push(
       `On ${toothList(g.no_gum_line, d.traced)} the margin was placed, but the gum line as a whole was found on too few teeth to be trusted, so no crown height is printed there. ` +
-        `Their widths stand. Place the margin by hand on the teeth whose neck is visible, or retake the photograph.`,
+        `Their widths stand. Retake the photograph with the gum line visible on more teeth.`,
     );
   if (g.out_of_proportion.length)
     out.push(
       `On ${toothList(g.out_of_proportion, d.traced)} the margin was found, but the height it gives is out of proportion to the width of the same crown, so one of the two edges bounding that crown was read on the wrong structure. ` +
-        `${g.out_of_proportion.length > 1 ? "Their widths stand" : "Its width stands"}. Check the neck and the biting edge of ${toothList(g.out_of_proportion, d.traced)}, and place whichever is wrong by hand.`,
+        `${g.out_of_proportion.length > 1 ? "Their widths stand" : "Its width stands"}. Check the neck and the biting edge of ${toothList(g.out_of_proportion, d.traced)} in Trace.`,
     );
   return out;
 }
