@@ -3620,3 +3620,23 @@ Queued behind the wiring, from the main agent at 06:39 on 2026-12-08:
 3. **After that, the locator.** Every crown that fails to draw fails for one cause - the contour does not sit on the
    visible enamel boundary - at 33% within 3 px on 13, 18% on 22 and 7% on 23. Two of six is the detection's limit, not
    the drawing's, and it stays at two until the contour lands on the enamel edge.
+
+Queue after the wiring, from the main agent at 07:06 on 2026-12-08, in this order:
+
+1. **The wiring** - on a branch, served build untouched at f20df26 until the same-drawing test passes.
+2. **Where the outline stops.** drawOutline cuts the ring at topY = min(enamelTop, incisalSolidY) and strokes only below
+   it, open, no stub - that is what took the outline off the upper lip. But c.enamelTop is not measured from the
+   photograph: it arrives as enamelTopY from detection, or as the trace's topmost point when enamelTopFromTrace is set.
+   So the fix is only as right as detection's belief about where enamel ends, and a detection that thinks enamel reaches
+   up the lip stops the outline up the lip while everything reads as correct. The audit is measuring detection's
+   enamelTop against the photo's own highest enamel pixel per drawn crown; if that gap is tens of pixels, closing it is a
+   boundary in the detector, not a redesign.
+3. **The locator.** Every crown that fails to draw fails the same way - the contour does not sit on the visible enamel
+   boundary - at 33% of columns within 3 px on 13 (median 10.9 px), 18% on 22 (median 9.2) and 7% on 23 (median 25.0).
+   One cause, three magnitudes. When the locator is right the drawn count rises on its own and nothing else on the
+   roadmap does that.
+4. **PENDING, DO NOT TOUCH:** TOL_PX = 14 in client/src/lib/intraRater.ts, commented as the border-gate tolerance at
+   1280 px image width, and the edge tiers in ProposedDesign.tsx recorded in pixels (3 px and 8 px median) rather than
+   fractions of crown width. A verdict computed on a canvas that changes with the display would be serious for a product
+   sold to dentists, but it may equally be a coordinate-space mismatch in the audit's harness. Four widths are running
+   through the shipped path. Do not change those constants until that result arrives.
