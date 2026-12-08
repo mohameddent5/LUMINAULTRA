@@ -61,7 +61,8 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   // The band's rows were wrapped to the panel's own width, so the outline is drawn at least that wide: a narrower frame would
   // clip the sentence at the right edge, which is the overflow this band exists to stop.
   const W = Math.max(b.x1 - b.x0 + 2 * pad, band ? band.width : 0);
-  const H = b.y1 - b.y0 + 2 * pad;
+  const strip = 26; // reserved below the geometry for the scale bar, so nothing is drawn where a label or bar sits
+  const H = b.y1 - b.y0 + 2 * pad + strip;
   const ox = b.x0 - pad, oy = b.y0 - pad;
   const tr = (p: P2): P2 => ({ x: p.x - ox, y: p.y - oy });
   const line = (a: P2, c: P2, col: string, dash = "") => { const p = tr(a), q = tr(c); return `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}" stroke="${col}" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`; };
@@ -71,21 +72,29 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}, ideal proposal</title></path>`).join("");
   const gum = d.gumCurve.map(tr).map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
   let bar = "";
-  if (mmPerPx && mmPerPx > 0) { const L = 10 / mmPerPx; bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + L).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/><text x="${pad}" y="${H - 12}" font-size="10" font-family="sans-serif">10 mm (${scaleTag || "estimated"} scale)</text>`; }
-  else { bar = `<line x1="${pad}" y1="${H - 8}" x2="${pad + 100}" y2="${H - 8}" stroke="#111" stroke-width="2"/><text x="${pad}" y="${H - 12}" font-size="10" font-family="sans-serif">100 px (no mm scale: not caliper calibrated)</text>`; }
-  const bandH = band ? band.height : 0;
+  if (mmPerPx && mmPerPx > 0) { const L = 10 / mmPerPx; bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + L).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
+  else { bar = `<line x1="${pad}" y1="${H - 8}" x2="${pad + 100}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
+  // Every label this drawing carries is a row in the band, at the band's own type size: the drawing area holds geometry only.
+  const extra = band ? [
+    "Estimated outline from ratios, not a simulated result. Dentist must verify.",
+    "Pink line: gum scallop between the crowns' zeniths, drawn from ratios.",
+    calib ? `Bar: 10 mm (${scaleTag || "estimated"} scale).` : "Bar: 100 px, no millimetre scale (not caliper calibrated).",
+    ...(hidden.size ? [`Not drawn, outline not verified: ${Array.from(hidden).sort((a, c) => a - c).join(", ")}.`] : []),
+  ] : [];
+  const allRows = band ? [...band.rows, ...extra] : [];
+  const bandH = band ? band.height + extra.length * band.lineHeight + (band.tag ? band.tagSize + band.pad : 0) : 0; // the tag row is reserved, never assumed to be in band.height
   const totalH = H + bandH;
   const bandSvg = band
     ? `<rect x="0" y="${H.toFixed(1)}" width="${W.toFixed(1)}" height="${bandH.toFixed(1)}" fill="${band.fill}"/>` +
-      band.rows
+      allRows
         .map(
           (row, i) =>
             `<text x="${band.pad}" y="${(H + band.pad + band.size + i * band.lineHeight).toFixed(1)}" font-size="${band.size}" font-family="sans-serif" fill="${band.ink}">${row.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>`,
         )
         .join("") +
       (band.tag
-        ? `<text x="${(W - band.pad).toFixed(1)}" y="${(H + band.pad + band.rows.length * band.lineHeight + band.tagSize).toFixed(1)}" text-anchor="end" font-size="${band.tagSize}" font-family="sans-serif" fill="${band.tagFill}">${band.tag}</text>`
+        ? `<text x="${(W - band.pad).toFixed(1)}" y="${(H + band.pad + allRows.length * band.lineHeight + band.tagSize).toFixed(1)}" text-anchor="end" font-size="${band.tagSize}" font-family="sans-serif" fill="${band.tagFill}">${band.tag}</text>`
         : "")
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${hidden.size ? `<text x="${pad}" y="${H - 24}" font-size="10" font-family="sans-serif" fill="#7f1d1d">Not drawn, outline not verified: ${Array.from(hidden).sort((a, b) => a - b).join(", ")}</text>` : ""}${bar}<text x="${pad}" y="12" font-size="9" font-family="sans-serif" fill="#555">Estimated outline from ratios, not a simulated result. Dentist must verify.</text>${bandSvg}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${bar}${bandSvg}</svg>`;
 }
