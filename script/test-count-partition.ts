@@ -23,9 +23,12 @@ const ok = (n: string, c: boolean, extra = "") => { if (c) { pass++; console.log
 
 const tooth = (cx: number, bottom: number, w = 40, h = 52): any => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
 const region = { x0: 0, y0: 0 };
-const six = [-130, -86, -43, 43, 86, 130];
-const A = autoDesign({ teeth: six.map((x) => tooth(300 + x, 200)), region } as never);
-const B = autoDesign({ teeth: [-130, -43, 43, 86, 130].map((x) => tooth(300 + x, 200)), region } as never);
+// Widths graded the way the reference ladder expects (canine 0.5625x, lateral 0.75x the central) so every slot clears the
+// identity gate's 0.70-1.40 width floor. A fixture of equal-width boxes is refused on the width test instead, which measures
+// the gate rather than the partition.
+const six: [number, number][] = [[-140, 34], [-88, 45], [-30, 60], [30, 60], [88, 45], [140, 34]];
+const A = autoDesign({ teeth: six.map(([x, w]) => tooth(300 + x, 200, w)), region } as never);
+const B = autoDesign({ teeth: six.filter(([x]) => x !== -88).map(([x, w]) => tooth(300 + x, 200, w)), region } as never);
 
 // the studio's rule, as it must read after the fix: boxed teeth the resolver withheld, minus those already named as detected
 const notFoundOf = (d: any) => {
@@ -43,6 +46,8 @@ for (const [name, d] of [["A: six boxed, no contours", A], ["B: five boxed, 23 h
   console.log(`\n${name}`);
   console.log(`  boxed ${boxed.join(",") || "-"} | no box ${unboxed.join(",") || "-"}`);
   console.log(`  count.total ${c.total} | detectedNotMeasured [${c.detectedNotMeasured.join(",")}] | notFound [${nf.join(",")}]`);
+  console.log(`  widths and gate: ${d.teeth.map((t) => `${t.fdi} w${Math.round(t.wMm * 1000) / 1000}mm`).join(" | ")}`);
+  console.log(`  unresolved: ${d.unresolved.map((u) => `${u.fdi}:${u.code}(w ${(u.widthShare ?? 0).toFixed(2)})`).join(",") || "none"}`);
   ok("every boxed tooth with no contour is detected-not-measured", boxed.every((f) => c.detectedNotMeasured.includes(f)), `boxed ${boxed.join(",")}`);
   ok("no tooth appears on both lines", nf.every((f) => !c.detectedNotMeasured.includes(f)), `notFound ${nf.join(",")}`);
   ok("a slot with no box is on neither line", unboxed.every((f) => !c.detectedNotMeasured.includes(f) && !nf.includes(f)), `unboxed ${unboxed.join(",")}`);
