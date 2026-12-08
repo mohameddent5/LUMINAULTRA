@@ -102,8 +102,9 @@ export const DEFAULT_STYLE: PanelStyle = {
     anatomy: "#ffffff",
     zenith: "#2f3a86",
     verify: "#eda63a",
-    /** each crown's long axis: a reference the lean is read against, so a cool grey that sits under the white outline */
-    axis: "#7fa0ad",
+    /** each crown's long axis: a reference the lean is read against, so a cool slate that holds against enamel and still
+     * sits under the white outline rather than competing with it */
+    axis: "#41616f",
     caption: "#e8e2d8",
   },
 };
@@ -1131,23 +1132,42 @@ export function drawWidthLimit(ctx: CanvasRenderingContext2D, c: Crown, style: P
  */
 export function drawAxes(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
   ctx.save();
-  ctx.beginPath();
-  for (const c of crowns) pathThrough(ctx, c.ring, true);
-  ctx.clip();
   ctx.strokeStyle = style.colours.axis;
-  ctx.globalAlpha = 0.5;
-  ctx.lineWidth = Math.max(0.8, style.lineWidth * 0.45);
+  ctx.globalAlpha = 0.8;
+  ctx.lineWidth = Math.max(1.3, style.lineWidth * 0.62);
   ctx.lineCap = "round";
   ctx.setLineDash([]);
   for (const c of crowns) {
     const from = { x: c.cervical.x + c.axis.x * c.axisLength * 0.25, y: c.cervical.y + c.axis.y * c.axisLength * 0.25 };
     const to = { x: c.cervical.x + c.axis.x * c.axisLength * 0.85, y: c.cervical.y + c.axis.y * c.axisLength * 0.85 };
+    const capY = enamelCapY(c);
+    ctx.save();
+    ctx.beginPath();
+    pathThrough(ctx, c.ring, true);
+    ctx.clip();
+    // the form is open at the top because the margin is unknown, so the axis has no visible end there either: it stops
+    // where the enamel stops, like every other mark on the panel. Clipping to the ring alone is not enough, because the
+    // ring runs up past the enamel line to the top of the crown's box.
+    ctx.beginPath();
+    ctx.rect(0, capY, style.width, style.height - capY);
+    ctx.clip();
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(to.x, to.y);
     ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();
+}
+
+/**
+ * The highest point on this crown where the photograph shows enamel: the line nothing on this panel may be drawn above,
+ * because the margin above it is unknown and a line there would imply one. One function, so every mark that has to stop
+ * there stops at the same place.
+ */
+export function enamelCapY(c: Crown): number {
+  const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
+  return c.enamelTop === null || c.enamelTop === undefined ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
 }
 
 /**
@@ -1168,7 +1188,10 @@ export function contactSegments(contacts: ContactLine[], crowns: Crown[]): Conta
   const out: ContactLine[] = [];
   for (const line of contacts) {
     const own = crowns.filter((c) => crownIsDrawn(c) && line.fdi.includes(c.fdi));
-    if (!own.length) continue;
+    // a boundary needs both of its crowns on the page: a line with a drawn crown on one side and bare photograph on the
+    // other floats on the gum with nothing to be a boundary with, and reads as an artifact of the drawing. The contact is
+    // real and the expansion says so; the line is what waits for the neighbour.
+    if (own.length < 2) continue;
     const y0 = Math.max(line.y0, Math.min(...own.map((c) => c.y0)) + 2);
     const y1 = Math.min(line.y1, Math.max(...own.map((c) => c.y1)) - 2);
     if (y1 - y0 < 6) continue;
@@ -1366,9 +1389,7 @@ export function drawMidline(
   let top = Infinity;
   let bottom = -Infinity;
   for (const c of crowns) {
-    const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
-    const crownTop = c.enamelTop === null ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
-    top = Math.min(top, crownTop);
+    top = Math.min(top, enamelCapY(c));
     bottom = Math.max(bottom, c.y1);
   }
   if (!isFinite(top) || !isFinite(bottom)) return;
@@ -1698,21 +1719,27 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
     });
   // the contacts: where the detection placed a boundary between two crowns, and where it could not
   const segments = contactSegments(contacts, crowns);
-  for (const s of segments) {
-    const both = s.fdi.length > 1;
-    const elsewhere = [...new Set(contacts.filter((l) => Math.abs(l.x - s.x) < 1.5).flatMap((l) => l.fdi))].filter(
-      (f) => !s.fdi.includes(f),
-    );
+  for (const s of segments)
     out.push({
       id: "contact-" + s.fdi.join("-"),
       tier: "traced",
-      text: both
-        ? "The boundary between these crowns is a contact: a dark valley with enamel brighter on both sides, and both walls put it at the same column. The line spans the rows both walls were scored over, which is the band the detector searched, not a measured length of contact."
-        : "This boundary is a contact on " + s.fdi[0] + "'s own wall" +
-          (elsewhere.length
-            ? ". The crown on the other side, " + elsewhere[0] + ", is not drawn, so the line spans only " + s.fdi[0] + "'s own band and says where the boundary is, not how far it runs."
-            : "."),
+      text: "The boundary between these crowns is a contact: a dark valley with enamel brighter on both sides, and both walls put it at the same column. The line spans the rows both walls were scored over, which is the band the detector searched, not a measured length of contact.",
       fdi: s.fdi,
+    });
+  // a contact against a crown this frame does not draw: stated, never drawn, because a mark whose other side is missing
+  // reads as a mark on the gum rather than as a boundary
+  const drawnFdis = new Set(drawn.map((c) => c.fdi));
+  for (const line of contacts) {
+    const mine = line.fdi.filter((f) => drawnFdis.has(f));
+    const elsewhere = line.fdi.filter((f) => !drawnFdis.has(f));
+    if (mine.length !== 1 || !elsewhere.length) continue;
+    if (segments.some((s) => Math.abs(s.x - line.x) < 1.5)) continue;
+    out.push({
+      id: "contact-" + mine[0] + "-against-undrawn",
+      tier: "traced",
+      text:
+        "A contact was detected between " + mine[0] + " and " + elsewhere[0] + " at " + mine[0] + "'s own wall, and this frame does not draw " + elsewhere[0] + ", so no contact line is drawn there: a boundary with nothing on its other side would read as a mark on the gum.",
+      fdi: [mine[0]],
     });
   }
   for (const g of gaps) {

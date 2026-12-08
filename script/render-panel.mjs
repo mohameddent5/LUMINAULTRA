@@ -126,6 +126,7 @@ const contactsPath = arg("contacts", "");
 let contactLines = [];
 let contactGaps = [];
 let rejectedContacts = [];
+let expectedContacts = [];
 
 /**
  * The detection's contacts, turned into the lines the panel draws and the sides it has to refuse. One interproximal is one
@@ -146,6 +147,9 @@ function buildContacts(file, drawnFdis) {
     else clusters.push({ xFrame: w.xFrame, members: [w] });
   }
   const lines = [];
+  // what the pixels are checked against: only a boundary with a drawn crown on BOTH sides gets a line, which is the rule
+  // the renderer applies and the only claim the check can hold it to
+  const expected = [];
   for (const cl of clusters) {
     const mine = cl.members.filter((w) => drawnFdis.includes(w.fdi));
     if (!mine.length) continue;
@@ -153,7 +157,9 @@ function buildContacts(file, drawnFdis) {
     const y0 = Math.max(...mine.map((w) => w.band.y0)) * k;
     const y1 = Math.min(...mine.map((w) => w.band.y1)) * k;
     if (y1 - y0 < 6) continue;
-    lines.push({ x, y0, y1, fdi: cl.members.map((w) => w.fdi) });
+    const line = { x, y0, y1, fdi: cl.members.map((w) => w.fdi) };
+    lines.push(line);
+    if (new Set(mine.map((w) => w.fdi)).size >= 2) expected.push(line);
   }
   const refused = all.filter((c) => c.wallClass !== "contact" && drawnFdis.includes(c.fdi));
   const gaps = refused.map((c) => ({
@@ -162,7 +168,7 @@ function buildContacts(file, drawnFdis) {
     reason: c.polarity === "ridge" ? "ridge" : c.polarity === "step" ? "step" : "none",
   }));
   const rejected = refused.map((c) => ({ x: c.xFrame, fdi: c.fdi, side: c.side }));
-  return { lines, gaps, rejected };
+  return { lines, expected, gaps, rejected };
 }
 
 const cervicalTruncated = new Set(
@@ -300,11 +306,12 @@ const built = buildContacts(contactsPath, probe.drawn);
 contactLines = built.lines;
 contactGaps = built.gaps;
 rejectedContacts = built.rejected;
+expectedContacts = built.expected;
 if (contactsPath)
   console.log(
     "contacts: " +
-      (built.lines.length
-        ? built.lines.map((l) => "x " + l.x.toFixed(1) + " rows " + Math.round(l.y0) + "-" + Math.round(l.y1) + " FDI " + l.fdi.join("/")).join(" | ")
+      (built.expected.length
+        ? built.expected.map((l) => "x " + l.x.toFixed(1) + " rows " + Math.round(l.y0) + "-" + Math.round(l.y1) + " FDI " + l.fdi.join("/")).join(" | ")
         : "none") +
       "; refused sides: " +
       (built.gaps.map((g) => g.fdi + " " + g.side + " " + g.reason).join(", ") || "none"),
@@ -319,7 +326,7 @@ console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMet
  */
 async function geometryRun(contacts = [], gaps = []) {
   const geoPath = path.join(tmpdir(), "panel-geo.mjs");
-  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions };\n");
+  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions, enamelCapY };\n");
   const mod = await import(geoPath);
   const noop = () => {};
   const stub = new Proxy(
@@ -347,7 +354,7 @@ async function geometryRun(contacts = [], gaps = []) {
   const leanTicks = crowns
     .filter((c) => marks.lean.includes(c.fdi))
     .flatMap((c) => mod.leanTickPositions(c, style, contacts).map((t) => ({ fdi: c.fdi, x: t.x, y: t.y })));
-  return { caveats, crowns, drawn, marks, leanTicks, colours };
+  return { caveats, crowns, drawn, marks, leanTicks, colours, enamelCapY: mod.enamelCapY };
 }
 
 /** Decode an 8-bit, non-interlaced PNG. Chrome's screenshot is exactly that; anything else fails loudly. */
@@ -527,14 +534,17 @@ function mergeTicks(blobs) {
  * highest offending pixel.
  */
 function checkAboveEnamel(facts) {
-  const sentinel = { outline: "#ff00ff", anatomy: "#00ff00" };
+  // ONE sentinel for every colour in the palette, so every mark on the panel is ink to this check: outline, anatomy, axis,
+  // lean ticks, contact line, incisal plane, and whatever is added next. A check that has to be taught each new mark's
+  // colour is a check that misses the next mark, which is exactly how the axis got 20 px above the enamel line unseen.
+  const sentinel = Object.fromEntries(Object.keys(facts.colours).map((k) => [k, "#ff00ff"]));
   const shot = path.join(dir, "above-enamel.png");
   const base = JSON.parse(styleOverride || "{}");
   renderShot(shot, JSON.stringify(Object.assign({}, base, { colours: Object.assign({}, facts.colours, sentinel) })));
   const img = decodePng(readFileSync(shot));
-  // the broken stub is drawn at half alpha, so its pixels are a blend of the sentinel and the photograph and an exact
-  // colour match would miss exactly the marks this check exists for. Anything strongly magenta or strongly green is the
-  // drawing: the panel's own photograph is dimmed and desaturated, so the photograph cannot produce either.
+  // the marks are drawn at partial alpha, so their pixels are a blend of the sentinel and the photograph and an exact
+  // colour match would miss exactly the marks this check exists for. Anything whose green sits well below both red and
+  // blue is the sentinel: the panel's photograph is dimmed and desaturated, so no photograph pixel can be that purple.
   const ink = new Uint8Array(img.width * img.height);
   let total = 0;
   for (let i = 0; i < ink.length; i++) {
@@ -542,20 +552,25 @@ function checkAboveEnamel(facts) {
     const r = img.data[p];
     const g = img.data[p + 1];
     const b = img.data[p + 2];
-    const magenta = r > 80 && b > 80 && g * 2 < Math.min(r, b);
-    const green = g > 80 && r * 2 < g && b * 2 < g;
-    if (magenta || green) {
+    const magenta = r > 60 && b > 60 && g + 40 < Math.min(r, b);
+    if (magenta) {
       ink[i] = 1;
       total += 1;
     }
   }
   const problems = [];
-  if (total < 200) problems.push("the sentinel pass drew " + total + " outline and anatomy pixels: there was nothing to check");
+  // a frame where no crown carries a form draws nothing at all, so there is nothing above the enamel line to find: that is
+  // a pass with a reason, not a failure of the sentinel. A sentinel that draws nothing on a frame that DOES carry a form is
+  // still a failure, and the count below is what catches it.
+  if (!facts.marks.form.length) {
+    console.log("above the enamel line: nothing to check, no crown on this frame carries a form");
+    return;
+  }
+  if (total < 200) problems.push("the sentinel pass drew " + total + " mark pixels: there was nothing to check");
   // the line nothing may cross: the highest point on this crown where enamel is visible. There is no stub any more, so
   // the allowance is the width of a stroke and nothing else.
   const capOf = (c) => {
-    const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
-    const topY = c.enamelTop === null || c.enamelTop === undefined ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
+    const topY = facts.enamelCapY(c);
     return { topY, capY: topY };
   };
   // crowns overlap on a frame like this one, so a pixel belongs to a crown only if that crown's box holds it, and it is
@@ -577,7 +592,7 @@ function checkAboveEnamel(facts) {
   }
   for (const [fdi, at] of highest)
     problems.push(
-      "FDI " + fdi + ": outline or anatomy at " + at.x + "," + at.y + ", above the enamel line (visible enamel at y=" +
+      "FDI " + fdi + ": a mark at " + at.x + "," + at.y + ", above the enamel line (visible enamel at y=" +
         Math.round(at.topY) + ", nothing may be drawn above y=" + Math.round(at.capY) + ")",
     );
   if (problems.length) {
@@ -586,7 +601,7 @@ function checkAboveEnamel(facts) {
     process.exitCode = 1;
     return;
   }
-  console.log("above the enamel line: nothing drawn above it on any of " + facts.crowns.length + " crowns");
+  console.log("above the enamel line: no mark above it on any of " + facts.crowns.length + " crowns");
 }
 
 /**
@@ -787,7 +802,7 @@ function checkMarks(pngPath, facts) {
 }
 
 const facts = await geometryRun(contactLines, contactGaps);
-facts.contacts = contactLines;
+facts.contacts = expectedContacts;
 facts.contactGaps = contactGaps;
 facts.rejectedContacts = rejectedContacts;
 

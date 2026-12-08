@@ -19,10 +19,13 @@ deliberately absent.
    one closed cubic. Nothing is drawn from the raw sampled points.
 4. **Each crown's long axis**, inside its outline and clipped to it: short, thin, a cool grey under the white, and ungraduated.
    It is the reference a lean is read against and the line the lean ticks are drawn parallel to, and it earns its place that
-   way. The reference plates graduate this line with a ruler because they have a scale in the frame; this panel has none, and a
+   way. It stops at the enamel line like every other mark: the form is open at the top because the margin is unknown, so the
+   axis has no visible end there either. The reference plates graduate this line with a ruler because they have a scale in the frame; this panel has none, and a
    bare axis left behind by a refused ruler would be decoration.
-5. **A vertical contact line** in each interproximal the detection placed a boundary on: solid, in the guide's own colour, at
-   the boundary's own column and only as far as the band the detector scored. The column comes from the detector and never
+5. **A vertical contact line** in each interproximal the detection placed a boundary on, where both crowns at that boundary
+   are drawn: solid, in the guide's own colour, at the boundary's own column and only as far as the band the detector scored.
+   A contact against a crown the frame does not draw is stated in the expansion and not drawn, because a boundary with
+   nothing on its other side reads as a mark on the gum. The column comes from the detector and never
    from where two outlines happen to come closest, and the band is a search parameter rather than a measured length of
    contact, so the line says where a boundary is and never how far it runs. A side where the detection found no contact - a
    bright ridge, a step that more than one edge could explain, nothing above the noise floor - gets no line at all, and the
@@ -126,6 +129,14 @@ right tooth - and compares the result with `panelMarks`. A mark on a crown that 
 crown with an incisal mark that is not drawn, or the wrong number of lean ticks fails the run with the FDI and the
 coordinates. `--marks-debug` prints the crowns and the blobs it found, which is how the guard defect below was settled: on
 the guard frame the canine is not drawn and carries nothing, so no form was drawn for it.
+
+`checkAboveEnamel` renders the panel a second time with every colour in the palette set to one sentinel, so every mark on the
+panel is ink to it - outline, anatomy, axis, lean ticks, contact line, incisal plane, and anything added later - and fails on
+any sentinel pixel above a crown's enamel line, with the FDI and the coordinates. It was written against two sentinel colours,
+outline and anatomy; the axis arrived afterwards in a third and ran twenty pixels above the enamel line on 21 with the check
+passing. A check that has to be taught each new mark's colour is a check that misses the next mark. The cap it measures
+against comes from the renderer's own `enamelCapY`, so the line the check enforces and the line the drawing stops at cannot
+drift apart.
 
 A third check is the one that took a measurement from the reader to catch: the incisal edge of every drawn crown has to be
 white. The contour is one closed white shape, and a guide drawn along the edge in another colour replaces it rather than
