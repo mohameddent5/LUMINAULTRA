@@ -120,5 +120,11 @@ ok("the adapter takes the measured width from the traced millimetres", "value" i
 ok("the adapter takes the W/H and the tilt from the traced rows", (fromDesign.teeth.find((t) => t.fdi === 12)!.wh as { value: number }).value === 0.84 && (fromDesign.teeth.find((t) => t.fdi === 12)!.tiltDeg as { value: number }).value === 4);
 ok("without a contact document the pitch says so instead of reading zero", "withheld" in fromDesign.pitch && /no contact document/.test((fromDesign.pitch as { reason: string }).reason), JSON.stringify(fromDesign.pitch));
 ok("the adapter carries the design's own anchor through", resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5 }, { ...good21, wMm: 8.1 }], widthAnchor: "smile_width_fallback" } }).reference.mismatchCode === "reference_mismatch");
+// A tooth whose height is only the visible part (the lip covers the neck) cannot print an unqualified crown ratio.
+const cappedOnly = resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5, wh: 1.28, heightFrom: "visible part only (lip covers the neck)" }, { ...good21, wMm: 8.1, wh: 1.28, heightFrom: "ideal (width / 0.78)" }], widthAnchor: "central_average" } });
+ok("a capped tooth with no traced ratio prints no W/H", !("value" in cappedOnly.teeth.find((t) => t.fdi === 11)!.wh));
+ok("an uncapped tooth still carries the design ratio it carried before", "value" in cappedOnly.teeth.find((t) => t.fdi === 21)!.wh);
+const cappedTraced = resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5, wh: 1.28, heightFrom: "visible part only (lip covers the neck)" }], traced: [{ fdi: 11, wMm: 8.5, wh: 0.81, axisDeg: 2.5 }], widthAnchor: "central_average" } });
+ok("a capped tooth keeps a traced ratio, which comes from a real margin", (cappedTraced.teeth.find((t) => t.fdi === 11)!.wh as { value: number }).value === 0.81);
 console.log(fail ? `${fail} checks failed` : `all resolved-value checks passed (${pass})`);
 process.exit(fail ? 1 : 0);

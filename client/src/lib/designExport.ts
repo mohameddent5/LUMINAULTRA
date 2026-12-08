@@ -76,7 +76,7 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   const calib = d.scaleTag === "calibrated";
   const sz = (v: number) => (calib ? v.toFixed(1) : `${Math.round(v / d.mmPerPx)}`);
   const unit = calib ? "mm (caliper calibrated)" : "px (no millimetre scale: not caliper calibrated)";
-  const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}${t.heightFrom.startsWith("visible") ? ", height is the visible part only (the lip covers the neck), not a full crown height" : ""}, ${t.extra ? "drawn from this frame's own traced outline, not from the ideal ratios" : "ideal proposal"}</title></path>`).join("");
+  const teeth = d.teeth.filter((t) => !hidden.has(t.fdi)).map((t) => `<path d="${smoothPathD(t.poly.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${t.name}: ${sz(t.wMm)} x ${sz(t.hMm)} ${unit}${t.heightFrom.startsWith("visible") ? ", height is the visible part only (the lip covers the neck), not a full crown height" : ""}, ${t.extra ? "drawn from this frame's own traced outline, not from the ideal ratios" : t.heightFrom.startsWith("visible") ? "ideal width, visible part of the crown only" : "ideal proposal"}</title></path>`).join("");
   let bar = "";
   if (mmPerPx && mmPerPx > 0) { const L = 10 / mmPerPx; bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + L).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }
   else { bar = `<line x1="${pad}" y1="${H - 8}" x2="${pad + 100}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`; }

@@ -287,7 +287,7 @@ export function resolveValues(input: {
  */
 export function resolveFromDesign(input: {
   design: {
-    teeth: { fdi: number; real?: Pt[]; poly?: Pt[]; widthRel?: number; wh?: number; extra?: boolean }[];
+    teeth: { fdi: number; real?: Pt[]; poly?: Pt[]; widthRel?: number; wh?: number; extra?: boolean; heightFrom?: string }[];
     traced?: { fdi: number; wMm: number; wh: number | null; axisDeg: number | null }[];
     spanPx?: number;
     spanMm?: number;
@@ -306,7 +306,10 @@ export function resolveFromDesign(input: {
   const accountable = input.design.count ? new Set(input.design.count.fdi) : null;
   const teeth: ToothInput[] = input.design.teeth.filter((t) => !t.extra && (!accountable || accountable.has(t.fdi))).map((t) => {
     const tr = traced.get(t.fdi);
-    return { fdi: t.fdi, real: t.real, poly: t.poly, widthRel: t.widthRel, wMm: tr?.wMm, wh: tr?.wh ?? t.wh, tiltDeg: tr?.axisDeg ?? undefined };
+    return { fdi: t.fdi, real: t.real, poly: t.poly, widthRel: t.widthRel, wMm: tr?.wMm, // A proposal's width over height is a crown ratio only when the height is a crown height. Where the lip covers the neck the
+    // height is the visible part (autoDesign heightFrom), the ratio reads abnormally wide, and it is not a number a dentist can
+    // compare to the tooth beside it: only a traced ratio (tr.wh, from a real margin) is carried for such a tooth, else none.
+    wh: tr?.wh ?? (t.heightFrom?.startsWith("visible") ? undefined : t.wh), tiltDeg: tr?.axisDeg ?? undefined };
   });
   return resolveValues({
     teeth,
