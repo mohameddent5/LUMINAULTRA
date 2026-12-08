@@ -224,6 +224,14 @@ export function placedRejectedLine(fdis: number[], total: number, lang: UiLang =
     : `${fdis.length} of ${total} crowns were placed and did not pass the check: tooth ${list}. Their outlines are drawn dashed, with no design form and no number. Correct the outline in the Tooth outlines panel and the check runs again.`;
 }
 
+/** The third state: a contour exists but no check has run for that tooth. True, and not a failure - nobody has judged it yet. */
+export function checkNotRunLine(fdis: number[], total: number, lang: UiLang = uiLang()): string {
+  const list = fdis.join(lang === "ar" ? "، " : ", ");
+  return lang === "ar"
+    ? `${fdis.length} من ${total} لها محيط ولم يُجرَ عليها الفحص بعد: السن ${list}. لا يُطبع رقم ولا يُرسم شكل حتى يجري الفحص.`
+    : `${fdis.length} of ${total} have an outline and the check has not run on them yet: tooth ${list}. No number is printed and no form is drawn until it runs.`;
+}
+
 /** The caption over the per-tooth table. */
 export function tableCaption(calibrated: boolean, lang: UiLang = uiLang()): string {
   return lang === "ar"

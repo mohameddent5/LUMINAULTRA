@@ -7,7 +7,7 @@ import { resolveFromDesign } from "@/lib/resolvedValues";
 import { edgeField, support, supportSides, wallSupport, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
 import { ANTERIOR_DESIGN_SET, isDesignTooth } from "@/lib/designSet";
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
-import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine } from "@/lib/withholdText";
+import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
@@ -124,9 +124,14 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // The two states are computed separately and never merged: a tooth with no placement at all is an invitation, a tooth that was
   // placed and failed the check is the system doing its job. One must not stand in for the other.
   const notPlaced = useMemo(() => (d ? d.teeth.filter((t) => isDesignTooth(t.fdi) && (!t.real || t.real.length < 3)).map((t) => t.fdi).sort((a, b) => a - b) : []), [d]);
-  const placedRejected = useMemo(() => refusedList.filter((fdi) => !notPlaced.includes(fdi)), [refusedList, notPlaced]);
+  // Three states from two facts. No contour: not placed. Contour and no verdict recorded for it: the check has not run - null is
+  // the absence of a check, not a rejection. Contour and a verdict of false: placed and did not pass. Only a verdict of true
+  // gets a form.
+  const checkNotRun = useMemo(() => (d ? d.teeth.filter((t) => isDesignTooth(t.fdi) && t.real && t.real.length >= 3 && !(edge && edge.has(t.fdi))).map((t) => t.fdi).sort((a, b) => a - b) : []), [d, edge]);
+  const placedRejected = useMemo(() => refusedList.filter((fdi) => !notPlaced.includes(fdi) && !checkNotRun.includes(fdi)), [refusedList, notPlaced, checkNotRun]);
   const placementLine = [
     notPlaced.length ? notPlacedLine(notPlaced, Math.max(anteriorCount, 6)) : "",
+    checkNotRun.length ? checkNotRunLine(checkNotRun, Math.max(anteriorCount, 6)) : "",
     placedRejected.length ? placedRejectedLine(placedRejected, Math.max(anteriorCount, 6)) : "",
   ].filter(Boolean).join(" ");
   const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);
