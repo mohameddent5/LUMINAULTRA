@@ -1,4 +1,4 @@
-import { crownPoly } from "@/lib/crownShape";
+import { crownPoly, type CrownFit } from "@/lib/crownShape";
 
 // Landing hero (Dec 3): one line about what the tool does, and the drawing vocabulary the design view actually uses,
 // drawn by the same crown code the app draws with. No gradient, no glow, no orbs, no scan animation, no marketing
@@ -39,7 +39,10 @@ const TEETH: { cx: number; w: number; h: number }[] = [
 ];
 
 const path = (cx: number, w: number, h: number) => {
-  const pts = crownPoly({ cx, cy: 78, w, h, tiltDeg: 0 }, "central", 10);
+  // Named as a CrownFit rather than written out inline: a hand-written five of the six fields type-checks against nothing and
+  // goes stale the moment the fit grows a field, which is how this call site lost tiltPrincipalDeg in the first place.
+  const fit: CrownFit = { cx, cy: 78, w, h, tiltDeg: 0, tiltPrincipalDeg: 0 };
+  const pts = crownPoly(fit, "central", 10);
   return `M${pts.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" L")} Z`;
 };
 

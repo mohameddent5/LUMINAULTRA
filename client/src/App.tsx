@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Switch, Route, useLocation, Router as WouterRouter } from "wouter";
+import { Switch, Route, useLocation, Router as WouterRouter, type BaseLocationHook } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import Studio from "@/pages/studio";
 import { queryClient } from "./lib/queryClient";
@@ -76,7 +76,12 @@ function App() {
       <TooltipProvider>
         <Toaster />
         <AuthGate>
-          {import.meta.env.VITE_STATIC ? <WouterRouter hook={usePathOnlyHashLocation}><Frame /></WouterRouter> : <Frame />}
+          {import.meta.env.VITE_STATIC ? (
+            // wouter hands back a readonly tuple from usePathOnlyHashLocation and BaseLocationHook declares a mutable one. The
+            // hook never mutates the tuple, so the cast is safe; it can go when wouter widens BaseLocationHook's return type.
+            // Left unfixed it made npx tsc --noEmit permanently red, and a check that always fails is a check nobody reads.
+            <WouterRouter hook={usePathOnlyHashLocation as unknown as BaseLocationHook}><Frame /></WouterRouter>
+          ) : <Frame />}
         </AuthGate>
       </TooltipProvider>
     </QueryClientProvider>
