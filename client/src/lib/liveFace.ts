@@ -32,6 +32,7 @@ const FACE_FILES = [
   { key: "model", url: MP_MODEL, size: 3758596, type: "application/octet-stream" },
 ] as const;
 import { downloadKept } from "./modelStore";
+import { DECLARED_CENTRAL_MM, DECLARED_SCALE_SHORT, RED_RATIO, designFromRefs } from "./anchorOutline";
 const FACE_CACHE = "lu-face-v1";
 const FACE_TOTAL = FACE_FILES.reduce((n, f) => n + f.size, 0);
 let faceBytes = 0;
@@ -214,9 +215,6 @@ export function liveReadout(f: LM, w: number, h: number): LiveReadout {
   };
 }
 
-/** Ratio template: central 1, lateral 0.75, canine 0.5625 (red 75% rule). */
-const WR = [0.5625, 0.75, 1, 1, 0.75, 0.5625];
-const HR = [0.93, 0.96, 1, 1, 0.96, 0.93]; // lateral incisors sit a little shorter
 
 function lerpAt(pts: P[], x: number): number {
   if (x <= pts[0].x) return pts[0].y;
@@ -226,22 +224,7 @@ function lerpAt(pts: P[], x: number): number {
   return pts[pts.length - 1].y;
 }
 
-function toothPath(g: CanvasRenderingContext2D, x: number, yt: number, w: number, yb: number) {
-  const r = Math.min(w * 0.3, (yb - yt) * 0.4), rt = Math.min(w * 0.16, r);
-  g.beginPath();
-  g.moveTo(x - w / 2 + rt, yt);
-  g.lineTo(x + w / 2 - rt, yt);
-  g.quadraticCurveTo(x + w / 2, yt, x + w / 2, yt + rt);
-  g.lineTo(x + w / 2, yb - r);
-  g.quadraticCurveTo(x + w / 2, yb, x + w / 2 - r, yb);
-  g.lineTo(x - w / 2 + r, yb);
-  g.quadraticCurveTo(x - w / 2, yb, x - w / 2, yb - r);
-  g.lineTo(x - w / 2, yt + rt);
-  g.quadraticCurveTo(x - w / 2, yt, x - w / 2 + rt, yt);
-  g.closePath();
-}
-
-export interface DrawOpts { mirror?: boolean; refs?: boolean; unit?: number; lines?: boolean; teeth?: boolean; ready?: boolean; noClear?: boolean }
+export interface DrawOpts { mirror?: boolean; refs?: boolean; unit?: number; lines?: boolean; teeth?: boolean; ready?: boolean; noClear?: boolean; mode?: "trace" | "propose" }
 
 /**
  * Draw the live overlay. Coordinates are canvas pixels of a w x h frame. Thin lines only.
@@ -301,31 +284,94 @@ export function drawLive(g: CanvasRenderingContext2D, f: LM | null, w: number, h
   const o0 = { x: (c0.x + c1.x) / 2, y: (c0.y + c1.y) / 2 };
   const cs = Math.cos(-th), sn = Math.sin(-th);
   const loc = (q: P): P => ({ x: (q.x - o0.x) * cs - (q.y - o0.y) * sn, y: (q.x - o0.x) * sn + (q.y - o0.y) * cs });
+  const toCanvas = (q: P): P => {
+    const c = Math.cos(th), s = Math.sin(th);
+    return { x: o0.x + q.x * c - q.y * s, y: o0.y + q.x * s + q.y * c };
+  };
   const up = INNER_UP.map((i) => loc(p(i))).sort((a, b) => a.x - b.x);
   const lo = INNER_LO.map((i) => loc(p(i))).sort((a, b) => a.x - b.x);
   // facial midline x at the height of the mouth
   const tt = (o0.y - nas.y) / (uy || 1e-6);
   const mid = loc({ x: nas.x + ux * tt, y: o0.y });
   const span = iw * 0.88;
-  const wc = span / (2 * (WR[0] + WR[1] + WR[2]));
+  const wc = span / (2 * (RED_RATIO[0] + RED_RATIO[1] + RED_RATIO[2]));
   const xs: number[] = [];
-  let acc = mid.x - wc * (WR[0] + WR[1] + WR[2]);
-  WR.forEach((r) => { xs.push(acc + (r * wc) / 2); acc += r * wc; });
+  let acc = mid.x - wc * (RED_RATIO[0] + RED_RATIO[1] + RED_RATIO[2]);
+  RED_RATIO.forEach((r) => { xs.push(acc + (r * wc) / 2); acc += r * wc; });
+  // The design: six closed outlines from the declared anchor, each on its own arch axis, with the incisal edges brought
+  // onto the fitted smile curve. Proportions only - nothing here was measured on the face in front of the camera, and the
+  // overlay says so. See client/src/lib/anchorOutline.ts and docs/levels.md.
+  const design = designFromRefs(
+    {
+      midX: mid.x,
+      incisal: xs.map((x) => ({ x, y: lerpAt(lo, x) - op * 0.04 })),
+      pxPerMm: wc / DECLARED_CENTRAL_MM,
+      smileHalfPx: iw * 0.55,
+    },
+    o.mode ?? "propose",
+  );
+  const text = (s: string, x: number, y: number, colour: string) => {
+    g.save();
+    g.fillStyle = colour;
+    if (o.mirror) { g.translate(x, y); g.scale(-1, 1); g.textAlign = "center"; g.fillText(s, 0, 0); }
+    else { g.textAlign = "center"; g.fillText(s, x, y); }
+    g.restore();
+  };
+  // clip to the mouth opening, so an outline that runs past the lip is not drawn on the face
   g.save();
-  g.translate(o0.x, o0.y); g.rotate(th);
   g.beginPath();
-  const poly = [...up, ...[...lo].reverse()];
-  poly.forEach((q, k) => (k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
-  g.closePath(); g.clip();
-  g.strokeStyle = "rgba(255,255,255,0.95)"; g.fillStyle = "rgba(255,255,255,0.10)"; g.lineWidth = 1.5 * u;
-  xs.forEach((x, i) => {
-    const wi = WR[i] * wc;
-    const yb = lerpAt(lo, x) - op * 0.04; // incisal edge follows the lower lip
-    const yt = yb - (wc / 0.78) * HR[i];
-    toothPath(g, x, yt, wi * 0.96, yb);
-    g.fill(); g.stroke();
-  });
+  [...up, ...[...lo].reverse()].map(toCanvas).forEach((q, k) => (k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
+  g.closePath();
+  g.clip();
+  // the smile curve, carried past the last tooth out to the corners of the smile
+  const curve = design.curve;
+  if (curve && design.curveFrom && design.curveTo) {
+    g.strokeStyle = "rgba(167,139,250,0.95)";
+    g.lineWidth = 1.6 * u;
+    g.setLineDash([6 * u, 4 * u]);
+    g.beginPath();
+    const steps = 48;
+    for (let i = 0; i <= steps; i++) {
+      const x = design.curveFrom.x + ((design.curveTo.x - design.curveFrom.x) * i) / steps;
+      const q = toCanvas({ x, y: curve.at(x) });
+      if (i) g.lineTo(q.x, q.y);
+      else g.moveTo(q.x, q.y);
+    }
+    g.stroke();
+    g.setLineDash([]);
+  }
+  // one closed outline per tooth: cervical margin, two contours, incisal edge
+  g.strokeStyle = "rgba(255,255,255,0.95)";
+  g.fillStyle = "rgba(255,255,255,0.08)";
+  g.lineWidth = 1.5 * u;
+  for (const tooth of design.teeth) {
+    g.beginPath();
+    tooth.outline.map(toCanvas).forEach((q, k) => (k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
+    g.closePath();
+    g.fill();
+    g.stroke();
+  }
+  // each tooth's own axis, from its incisal edge to its zenith: what the parallelism and proportion checks read from
+  g.strokeStyle = "rgba(250,204,21,0.5)";
+  g.lineWidth = Math.max(1, u);
+  for (const tooth of design.teeth) {
+    const a = toCanvas(tooth.zenith), b = toCanvas(tooth.incisal);
+    g.beginPath();
+    g.moveTo(a.x, a.y);
+    g.lineTo(b.x, b.y);
+    g.stroke();
+  }
   g.restore();
+  // the declared width under each tooth, and the sentence that says what the number is
+  g.font = `${Math.round(11 * u)}px sans-serif`;
+  for (const tooth of design.teeth) {
+    const q = toCanvas({ x: tooth.incisal.x, y: tooth.incisal.y + 20 });
+    text(`${tooth.widthMm.toFixed(1)} mm`, q.x, q.y, "rgba(253,224,71,0.95)");
+  }
+  g.font = `${Math.round(10 * u)}px sans-serif`;
+  const footY = h - 8 * u;
+  if (o.mirror) { g.save(); g.translate(w / 2, footY); g.scale(-1, 1); g.fillStyle = "rgba(226,232,240,0.85)"; g.textAlign = "center"; g.fillText(DECLARED_SCALE_SHORT, 0, 0); g.restore(); }
+  else { g.fillStyle = "rgba(226,232,240,0.85)"; g.textAlign = "center"; g.fillText(DECLARED_SCALE_SHORT, w / 2, footY); }
   return true;
 }
 

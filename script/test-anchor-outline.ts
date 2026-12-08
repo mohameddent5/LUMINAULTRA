@@ -1,0 +1,163 @@
+/**
+ * The design layer's own checks: the form library, the placement, the arch axes, the smile curve and the declared scale.
+ *
+ * Every assertion here is one that can fail. The ones that matter most:
+ *  - a placed form fills the width and height it was given, so the number printed under a tooth is the tooth drawn;
+ *  - the axes fan out on a curved arch and stay vertical on a flat one, because that is the difference between the
+ *    schematic and a real photograph;
+ *  - the smile curve passes through the incisal edges it was fitted to, and in propose mode the edges are moved onto it;
+ *  - nothing carries a millimetre figure without the declared sentence beside it.
+ */
+import {
+  DECLARED_CENTRAL_MM,
+  DECLARED_SCALE_LINE,
+  DECLARED_W_OVER_H,
+  FORMS,
+  HEIGHT_RATIO,
+  KIND_ORDER,
+  RED_RATIO,
+  archAxes,
+  designFromRefs,
+  formBox,
+  formOutline,
+  parabola,
+  placeForm,
+  type Pt,
+} from "../client/src/lib/anchorOutline";
+
+const fail: string[] = [];
+const ok = (cond: boolean, msg: string) => {
+  if (!cond) fail.push(msg);
+};
+const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+const bbox = (pts: Pt[]) => {
+  const xs = pts.map((q) => q.x);
+  const ys = pts.map((q) => q.y);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+};
+
+// 1. THE LIBRARY. Three canonical forms, each a closed polygon whose own space is [-1, 1] across.
+for (const kind of ["central", "lateral", "canine"] as const) {
+  const pts = formOutline(kind);
+  ok(pts.length >= 24, `${kind}: outline has ${pts.length} points, expected at least 24`);
+  const box = formBox(kind);
+  ok(near(box.x0, -1, 1e-9) && near(box.x1, 1, 1e-9), `${kind}: form spans x ${box.x0.toFixed(3)} to ${box.x1.toFixed(3)}, expected -1 to 1`);
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  ok(Math.hypot(first.x - last.x, first.y - last.y) > 1e-6, `${kind}: outline repeats its first point, so it is not a closed polygon`);
+  // no NaN anywhere
+  ok(pts.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y)), `${kind}: outline carries a non-finite point`);
+}
+// the forms are different teeth, not the same shape three times: the canine's edge is far narrower than the central's
+const edgeWidth = (kind: "central" | "lateral" | "canine") => {
+  const pts = formOutline(kind);
+  const edge = pts.filter((q) => q.y <= 1e-9);
+  return Math.max(...edge.map((q) => q.x)) - Math.min(...edge.map((q) => q.x));
+};
+ok(edgeWidth("canine") < edgeWidth("lateral"), `canine edge ${edgeWidth("canine").toFixed(2)} is not narrower than the lateral's ${edgeWidth("lateral").toFixed(2)}`);
+ok(edgeWidth("lateral") < edgeWidth("central"), `lateral edge ${edgeWidth("lateral").toFixed(2)} is not narrower than the central's ${edgeWidth("central").toFixed(2)}`);
+ok(FORMS.canine.dip > FORMS.central.dip, "the canine's cusp is not deeper than the central's incisal curve");
+
+// 2. PLACEMENT. A placed form fills the box it was given, which is what makes the printed width the drawn width.
+for (const kind of ["central", "lateral", "canine"] as const) {
+  const width = 170;
+  const height = width / DECLARED_W_OVER_H;
+  const pts = placeForm(kind, { incisal: { x: 500, y: 400 }, width, height, axisRad: 0 });
+  const b = bbox(pts);
+  ok(near(b.x1 - b.x0, width, 0.5), `${kind}: placed width ${(b.x1 - b.x0).toFixed(2)} px against ${width} given`);
+  ok(near(b.y1 - b.y0, height, 0.5), `${kind}: placed height ${(b.y1 - b.y0).toFixed(2)} px against ${height.toFixed(2)} given`);
+  // the incisal edge's midpoint sits on the incisal anchor: the form's lowest point is at the anchor
+  ok(near(b.y1, 400, 1.0), `${kind}: placed outline's lowest point is ${b.y1.toFixed(2)}, anchor was 400`);
+  ok(near((b.x0 + b.x1) / 2, 500, 1.0), `${kind}: placed outline's centre is ${((b.x0 + b.x1) / 2).toFixed(2)}, anchor was 500`);
+  // rotation keeps the tooth's own width: measured along its own axis, not across the screen
+  const rot = (20 * Math.PI) / 180;
+  const r = placeForm(kind, { incisal: { x: 500, y: 400 }, width, height, axisRad: rot });
+  const along = r.map((q) => ({ x: q.x * Math.cos(rot) + q.y * Math.sin(rot), y: -q.x * Math.sin(rot) + q.y * Math.cos(rot) }));
+  const rb = bbox(along);
+  ok(near(rb.x1 - rb.x0, width, 1.0), `${kind}: rotated 20 deg, width along its own axis is ${(rb.x1 - rb.x0).toFixed(2)} against ${width}`);
+}
+
+// 3. THE ARCH AXES. Flat arch: vertical axes. Curved arch: the canines fan out, symmetrically.
+const flat: Pt[] = [0, 1, 2, 3, 4, 5].map((i) => ({ x: 100 + i * 100, y: 400 }));
+const flatAxes = archAxes(flat);
+ok(flatAxes.every((a) => near(a, 0, 1e-6)), `flat arch gave axes ${flatAxes.map((a) => a.toFixed(3)).join(", ")}, expected all 0`);
+// a smile arch: the ends turn up (y smaller at the ends), which is what a real photograph shows
+const arch: Pt[] = [0, 1, 2, 3, 4, 5].map((i) => {
+  const x = 100 + i * 100;
+  const t = (x - 350) / 250;
+  return { x, y: 400 - 60 * (1 - t * t) };
+});
+const axes = archAxes(arch);
+const deg = (a: number) => (a * 180) / Math.PI;
+ok(Math.abs(deg(axes[0])) >= 3, `on a curved arch the canine's axis is ${deg(axes[0]).toFixed(1)} deg from vertical, expected at least 3`);
+ok(near(axes[0], -axes[5], 1e-9), `the arch's axes are not symmetric: ${deg(axes[0]).toFixed(2)} and ${deg(axes[5]).toFixed(2)}`);
+ok(near(axes[2], -axes[3], 1e-9), `the two centrals do not mirror each other about the arch apex: ${deg(axes[2]).toFixed(2)} and ${deg(axes[3]).toFixed(2)}`);
+
+// 4. THE SMILE CURVE. It recovers a known parabola exactly, and it reports its own worst residual.
+const known = (x: number) => 0.0004 * (x - 700) * (x - 700) + 300;
+const pts: Pt[] = [400, 500, 600, 700, 800, 900, 1000].map((x) => ({ x, y: known(x) }));
+const fit = parabola(pts);
+ok(!!fit, "the parabola fit returned nothing for seven points on a parabola");
+if (fit) {
+  ok(fit.worst < 1e-6, `the fit's worst residual on exact data is ${fit.worst.toExponential(2)} px, expected 0`);
+  ok(pts.every((q) => near(fit.at(q.x), known(q.x), 1e-6)), "the fit does not reproduce the parabola it was given");
+}
+// and it can fail: points off the curve give a non-zero residual
+const noisy = pts.map((q, i) => ({ x: q.x, y: q.y + (i % 2 ? 3 : -3) }));
+const nfit = parabola(noisy);
+ok(!!nfit && nfit.worst > 1, `a noisy set gave a worst residual of ${nfit ? nfit.worst.toFixed(2) : "none"}, expected more than 1 px`);
+
+// 5. THE DESIGN. Six teeth, widths off the declared anchor, each on its own axis, edges on the curve in propose mode.
+const refs = {
+  midX: 640,
+  incisal: [0, 1, 2, 3, 4, 5].map((i) => {
+    const x = 640 + (i - 2.5) * 120;
+    const t = (x - 640) / 300;
+    return { x, y: 430 - 40 * (1 - t * t) };
+  }),
+  pxPerMm: 20,
+  smileHalfPx: 420,
+};
+const design = designFromRefs(refs, "propose");
+ok(design.teeth.length === 6, `the design has ${design.teeth.length} teeth, expected 6`);
+ok(design.teeth.every((t) => t.basis === "proportion"), "a tooth does not carry the proportion basis");
+ok(design.declared.includes("not a measurement"), "the declared sentence does not say the widths are not a measurement");
+ok(DECLARED_SCALE_LINE.includes("8.5"), "the declared sentence does not carry the 8.5 anchor");
+for (const t of design.teeth) {
+  const want = DECLARED_CENTRAL_MM * RED_RATIO[t.slot];
+  ok(near(t.widthMm, want, 1e-9), `${t.kind} width ${t.widthMm.toFixed(3)} mm against the declared ${want.toFixed(3)} mm`);
+  ok(near(t.widthPx, t.widthMm * refs.pxPerMm, 1e-9), `${t.kind} width in px is not its mm at the declared scale`);
+  ok(near(t.heightPx, ((DECLARED_CENTRAL_MM * refs.pxPerMm) / DECLARED_W_OVER_H) * HEIGHT_RATIO[t.slot], 1e-9), `${t.kind} height is not the declared central height times its own ratio's`);
+  const d = Math.hypot(t.zenith.x - t.incisal.x, t.zenith.y - t.incisal.y);
+  ok(near(d, t.heightPx, 1e-6), `${t.kind}: the two anchors are ${d.toFixed(2)} px apart, the height is ${t.heightPx.toFixed(2)}`);
+  if (design.curve) ok(near(t.incisal.y, design.curve.at(t.incisal.x), 1e-6), `${t.kind}: in propose mode the incisal edge is not on the smile curve`);
+  const b = bbox(t.outline);
+  ok(b.x1 - b.x0 > t.widthPx * 0.9, `${t.kind}: drawn outline spans ${(b.x1 - b.x0).toFixed(1)} px against a declared ${t.widthPx.toFixed(1)} px width`);
+}
+const central = design.teeth[2];
+ok(near(central.widthMm, DECLARED_CENTRAL_MM, 1e-9), `the central is ${central.widthMm.toFixed(2)} mm, expected the declared ${DECLARED_CENTRAL_MM}`);
+// the design fans out: the canines' axes differ from vertical and mirror each other
+ok(Math.abs(deg(design.teeth[0].axisRad)) >= 2, `the right canine's axis is ${deg(design.teeth[0].axisRad).toFixed(1)} deg, expected the arch to fan it`);
+ok(near(design.teeth[0].axisRad, -design.teeth[5].axisRad, 1e-9), "the two canines do not mirror each other's axis");
+// the curve is carried past the last tooth, which is what lets the design meet the smile rather than the teeth
+ok(!!design.curveFrom && !!design.curveTo, "the smile curve is not carried out to the corners of the smile");
+if (design.curveFrom && design.curveTo) {
+  ok(Math.abs(design.curveFrom.x - design.teeth[0].incisal.x) > 100, "the curve's end sits on the canine, not past it");
+}
+
+// 6. TRACE. It keeps the edges it was given and says out loud that it is not a trace of these crowns.
+const trace = designFromRefs(refs, "trace");
+ok(trace.notes.some((n) => n.includes("level 2")), "trace mode does not say that a real trace needs detection");
+ok(trace.teeth.every((t, i) => near(t.incisal.y, refs.incisal[i].y, 1e-9)), "trace mode moved the incisal edges onto the curve");
+
+if (fail.length) {
+  console.error("test-anchor-outline: FAIL");
+  for (const f of fail) console.error("  - " + f);
+  process.exit(1);
+}
+console.log(
+  `test-anchor-outline: ok - ${design.teeth.length} outlines from declared proportions, widths ` +
+    `${design.teeth.map((t) => t.widthMm.toFixed(2)).join(", ")} mm on a declared ${DECLARED_CENTRAL_MM} mm central, ` +
+    `axes ${design.teeth.map((t) => deg(t.axisRad).toFixed(1)).join(", ")} deg, smile curve worst ` +
+    `${design.curve ? design.curve.worst.toFixed(2) : "none"} px`,
+);
