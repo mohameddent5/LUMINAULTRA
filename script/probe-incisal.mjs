@@ -7,14 +7,16 @@ import { chromium } from "playwright-core";
 import { spawn } from "child_process";
 import fs from "fs";
 const FRAMES = process.argv.slice(2);
-const srv = spawn("python3", ["-m", "http.server", "5059", "--directory", "client/dist-static"], { stdio: "ignore" });
+const DIST = process.env.DIST || "client/dist-static";
+const srv = spawn("python3", ["-m", "http.server", "5059", "--directory", DIST], { stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 1500));
-console.log("BUILD", JSON.parse(fs.readFileSync("client/dist-static/build.json", "utf8")).id);
+console.log("BUILD", JSON.parse(fs.readFileSync(DIST + "/build.json", "utf8")).id);
 const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
 for (const f of FRAMES) {
   const name = f === "sample" ? "clinical-sample" : f.split("/").pop().replace(/\.[a-z]+$/, "");
   const ctx = await b.newContext({ viewport: { width: 1400, height: 1000 } });
   const p = await ctx.newPage(); p.setDefaultTimeout(240000);
+  await p.addInitScript(() => { try { localStorage.setItem("dbgEdge", "1"); } catch {} });
   try {
     await p.goto("http://localhost:5059/", { waitUntil: "load" }); await p.waitForTimeout(800);
     await p.fill("#pname", "incisal " + name);

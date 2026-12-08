@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getCleanFullness, setCleanFullness, getCleanIdeal, setCleanIdeal } from "@/lib/designDraw";
-import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, LIP_RED, type RatioSetId } from "@/lib/autoDesign";
+import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, LIP_STEP, type RatioSetId } from "@/lib/autoDesign";
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
@@ -155,20 +155,26 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           for (const q of poly) { const c = Math.round(q.x); if (!bottomAt.has(c) || q.y > bottomAt.get(c)!) bottomAt.set(c, q.y); }
           const top = Math.round(Math.min(...ys));
           let cols = 0, within = 0, samples = 0, lip = 0, sum = 0;
+          // Relative to the outline's own interior level, because the absolute lip level moves with the frame's light.
+          const inside: number[] = [];
+          for (const q of poly) { const cx = Math.round(q.x), cy = Math.round(q.y); if (cx >= 0 && cx < W && cy >= 0 && cy < H) inside.push(red(cx, cy)); }
+          inside.sort((a, b) => a - b);
+          const enamel = inside.length ? inside[inside.length >> 1] : 0;
+          const lipAt = enamel + LIP_STEP;
           for (const [c, b] of bottomAt) {
             if (c < 0 || c >= W || b < 0 || b >= H) continue;
             cols++;
             let edge = -1;
-            for (let y = Math.max(0, top); y < H - 1; y++) if (red(c, y) > LIP_RED && red(c, y + 1) > LIP_RED) { edge = y; break; }
+            for (let y = Math.max(0, top); y < H - 1; y++) if (red(c, y) > lipAt && red(c, y + 1) > lipAt) { edge = y; break; }
             if (edge >= 0 && b <= edge + 2) within++;
             for (let y = Math.round(b) - 1; y <= Math.round(b); y++) {
               if (y < 0 || y >= H) continue;
-              const sc = red(c, y); samples++; sum += sc; if (sc > LIP_RED) lip++;
+              const sc = red(c, y); samples++; sum += sc; if (sc > lipAt) lip++;
             }
           }
           return { fdi: t.fdi, bottom: Math.round(Math.max(...ys)), cols, within, lipFrac: samples ? +(lip / samples).toFixed(2) : null, meanScore: samples ? Math.round(sum / samples) : null };
         });
-        return { size: [W, H], rows };
+        return { size: [W, H], rows, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
       };
       (window as unknown as { __wallCrop?: (x: number, y0: number, y1: number, half?: number) => string }).__wallCrop = (x, y0, y1, half = 30) => {
         const k = 6, c = document.createElement("canvas");

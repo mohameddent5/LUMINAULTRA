@@ -98,9 +98,18 @@ export function exclusiveFull(t: { bx: number; by: number; bw: number; bh: numbe
   return out;
 }
 
-/** Enamel is bright and near-neutral; lip and mucosa are strongly red. The score is r - (g + b) / 2. */
-export const LIP_RED = 60;
-/** A run of this many consecutive red rows reaching the mask's bottom edge is a lip lobe, not one warm pixel. */
+/**
+ * Lip and mucosa read redder than enamel on the score r - (g + b) / 2, but the LEVEL is not constant: on the clinical sample the
+ * enamel itself scores about 90 (warm light) and the lip about 140, while on the full-face capture the enamel scores about 40. An
+ * absolute cut therefore either misses the lip on a warm frame or eats the tooth on a cool one, which is what the first version of
+ * this clip did: it clipped nothing on the sample, because every column read red from top to bottom.
+ *
+ * So the rule is relative to each column's own tooth: the median score of the column's masked rows is its enamel level, and rows
+ * above that level by LIP_STEP are lip. Measured separation on the sample is about 50 score units (enamel ~90, lip ~143), so 40
+ * sits inside it, above the 28-unit shading seen inside one tooth and below the lip step.
+ */
+export const LIP_STEP = 40;
+/** A run of this many consecutive lip rows reaching the mask's bottom edge is a lip lobe, not one warm pixel. */
 export const LIP_RUN_PX = 2;
 
 const redness = (d: Uint8ClampedArray, k: number) => d[k * 4] - (d[k * 4 + 1] + d[k * 4 + 2]) / 2;
@@ -111,22 +120,31 @@ const redness = (d: Uint8ClampedArray, k: number) => d[k * 4] - (d[k * 4 + 1] + 
  * describe the lip, and the "incisal band" below is lip. Done here, at the mask, so nothing downstream can be handed the
  * unclipped version.
  *
- * The edge is read from the pixels, per column: the consecutive red rows that reach the mask's bottom in that column are lip, and
- * they are cleared. A column with no such run is left alone, because a guessed edge is the defect this removes. The rule never
- * consults the drawn crown, so the traced outline cannot be made to agree with the proposal by construction.
+ * Per column, the consecutive rows that read lip and reach the mask's bottom are cleared. A column with no such run, or one whose
+ * run reaches the top of the mask (no enamel-to-lip edge to find there), is left alone: a guessed edge is the defect this removes.
+ * The rule never consults the drawn crown, so the traced outline cannot be made to agree with the proposal by construction.
  */
 export function clipIncisalLip<T extends { data: Uint8ClampedArray; width: number; height: number }>(mask: T): T {
   const w = mask.width, h = mask.height, data = new Uint8ClampedArray(mask.data);
+  const colRed: number[] = [];
   for (let x = 0; x < w; x++) {
     let last = -1;
-    for (let y = 0; y < h; y++) if (data[(y * w + x) * 4 + 3] > 40) last = y;
-    if (last < 0) continue;
+    colRed.length = 0;
+    for (let y = 0; y < h; y++) if (data[(y * w + x) * 4 + 3] > 40) { last = y; colRed.push(redness(data, y * w + x)); }
+    if (last < 0 || colRed.length < 4) continue;
+    const sorted = [...colRed].sort((a, b) => a - b);
+    const enamel = sorted[sorted.length >> 1]; // this column's own median: the tooth's level here
+    const lip = enamel + LIP_STEP;
     let run = 0, y = last;
-    while (y >= 0 && data[(y * w + x) * 4 + 3] > 40 && redness(data, y * w + x) > LIP_RED) { run++; y--; }
+    while (y >= 0 && data[(y * w + x) * 4 + 3] > 40 && redness(data, y * w + x) > lip) { run++; y--; }
     if (run < LIP_RUN_PX) continue;
+    // The run has to end at enamel inside this column, or the column has no edge to find and is left whole.
+    if (y < 0 || data[(y * w + x) * 4 + 3] <= 40 || redness(data, y * w + x) > lip) continue;
     for (let yy = last - run + 1; yy <= last; yy++) data[(yy * w + x) * 4 + 3] = 0;
   }
-  return { ...mask, data } as T;
+  // Built field by field, not spread: an ImageData keeps width and height on its prototype, so a spread would hand back an object
+  // with no dimensions and maskContour would silently trace nothing. The unit test reproduces that shape with getters.
+  return { data, width: w, height: h } as T;
 }
 
 /** Mask used for the outline: the tooth's own pixels when they cover most of the filled shape (tighter to the crown), else the filled shape minus neighbours' pixels. */

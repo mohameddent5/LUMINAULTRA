@@ -1,6 +1,6 @@
 // The incisal clip: a mask that runs onto the lip must lose the lip, and a mask that does not must be left alone. Both directions,
 // because a clip that eats enamel is worse than the lip lobe it removes.
-import { clipIncisalLip, tightMask, maskContour, LIP_RED, LIP_RUN_PX } from "../client/src/lib/autoDesign";
+import { clipIncisalLip, tightMask, maskContour, LIP_STEP, LIP_RUN_PX } from "../client/src/lib/autoDesign";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean, extra = "") => { if (c) { pass++; console.log("ok   " + n); } else { fail++; console.log("FAIL " + n + (extra ? " :: " + extra : "")); } };
@@ -26,12 +26,15 @@ const tooth = build(20, 30, 20, 0);
 ok("a mask with no lip is left alone", JSON.stringify(Array.from(clipIncisalLip(tooth).data)) === JSON.stringify(Array.from(tooth.data)));
 
 const lobe = build(20, 30, 20, 10);
-ok("the lip lobe is cleared where it reaches the mask's bottom", alphaAt(clipIncisalLip(lobe), 10, 25) === 0 && alphaAt(clipIncisalLip(lobe), 10, 19) === 255);
+ok(`a lobe ${LIP_STEP} above the tooth's own level is cleared where it reaches the mask's bottom`, alphaAt(clipIncisalLip(lobe), 10, 25) === 0 && alphaAt(clipIncisalLip(lobe), 10, 19) === 255);
 ok("and the traced outline stops at the incisal edge, not on the lip", Math.abs(bottomOf(clipIncisalLip(lobe)) - 19) <= 1.5, String(bottomOf(clipIncisalLip(lobe))));
 
 const warm = build(20, 30, 20, 6, 20, ENAMEL, [220, 200, 160]);
-ok("a warm tooth is not lip: a colour under the red score keeps its bottom rows", warm.data[(25 * 20 + 10) * 4] - (warm.data[(25 * 20 + 10) * 4 + 1] + warm.data[(25 * 20 + 10) * 4 + 2]) / 2 < LIP_RED && alphaAt(clipIncisalLip(warm), 10, 25) === 255);
+ok("a warm but even tooth is not lip: nothing stands out from its own level", alphaAt(clipIncisalLip(warm), 10, 25) === 255);
 
+// A column that is red from top to bottom has no enamel-to-lip edge to find, so it is left whole rather than guessed at.
+const allRed = build(20, 30, 0, 30, 20, ENAMEL, LIP);
+ok("a column that is red top to bottom is not clipped on a guess", alphaAt(clipIncisalLip(allRed), 10, 5) === 255 && alphaAt(clipIncisalLip(allRed), 10, 29) === 255);
 const oneRow = build(20, 30, 20, 1);
 ok(`one red row is under the run length of ${LIP_RUN_PX} and is not clipped on a guess`, alphaAt(clipIncisalLip(oneRow), 10, 20) === 255);
 
@@ -46,5 +49,12 @@ const tm = tightMask(t, [t])!;
 ok("tightMask returns a clipped mask, and the engine's own mask is not mutated", alphaAt(tm as unknown as Mask, 10, 25) === 0 && alphaAt(lobe, 10, 25) === 255);
 ok("the outline from tightMask stops at the incisal edge", Math.abs(bottomOf(tm as unknown as Mask) - 19) <= 1.5, String(bottomOf(tm as unknown as Mask)));
 
+// An ImageData keeps width and height on its prototype. A clip that returns a plain spread object would hand maskContour an object
+// with no dimensions, which traces nothing and looks exactly like a mask with no tooth in it.
+const proto = { data: new Uint8ClampedArray(20 * 30 * 4), width: 20, height: 30 };
+const asImageData = Object.create(proto) as Mask;
+asImageData.data.set(lobe.data);
+const outProto = clipIncisalLip(asImageData);
+ok("a mask shaped like a real ImageData comes back with its dimensions", outProto.width === 20 && outProto.height === 30 && !!maskContour(outProto, 0, 0));
 console.log(fail ? `${fail} of ${pass + fail} incisal-clip checks FAILED` : `all incisal-clip checks passed (${pass})`);
 if (fail) process.exit(1);
