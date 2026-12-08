@@ -343,8 +343,8 @@ const ANATOMY: Record<
 > = {
   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
   // hidden does not get squeezed into a box shaped by the part of it the frame happens to show.
-  central: { widestAt: 0.34, edgeHalf: 0.76, taper: 0.22, dome: 0.15, ratio: 0.8 },
-  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.18, dome: 0.16, ratio: 0.73 },
+  central: { widestAt: 0.36, edgeHalf: 0.76, taper: 0.26, dome: 0.15, ratio: 0.8 },
+  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.22, dome: 0.16, ratio: 0.73 },
   canine: { widestAt: 0.3, edgeHalf: 0.4, taper: 0.2, dome: 0.22, ratio: 0.76 },
   other: { widestAt: 0.36, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82 },
 };
