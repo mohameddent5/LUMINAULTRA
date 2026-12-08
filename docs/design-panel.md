@@ -171,26 +171,27 @@ Two ways in, for a screen that holds the panel rather than the renderer:
 caller does not state takes the conservative default, so a forgotten fact adds a line rather than losing one.
 
 The two paths are compared on every render that asks for it (`--compare-paths`), and the comparison is a check rather
-than a claim. On the clinical sample the two lists are the same length, twenty-one lines each, and nineteen of them are
-identical, four of those about contacts.
+than a claim: it prints both lists, the rows that differ, and the count of them, and it fails if a row outside the fitted
+angle stops matching. This paragraph quotes none of those totals. A number written here goes stale the first time a row
+moves, and it goes stale in silence, still reading as confidently as the day it was true; the check prints the current ones
+and prints them where they can only be read as its own output.
 
 The fitted line's angle is the one thing the facts path does not report, and it does not report it two ways: it drops both angle
 rows and puts one sentence in their place, that the drawn line's angle is fitted to the outline the panel draws and this
-view has no drawing. The reason it must drop them rather than restate them is in the numbers. The line is fitted to the
-incisal edge of the ring the panel DREW; a caller holding only the traced contour has a different point set and a
-different long axis, and would count 125 edge points to the drawing's 111 and quote 2.9 degrees to the drawing's 3.3
-(3.4 against 4.3 by the two-midpoint method). Two angles for one frame is worse than either one alone: a reader does not
+view has no drawing. The reason it must drop them rather than restate them is that the two paths fit different points. The
+line is fitted to the incisal edge of the ring the panel DREW; a caller holding only the traced contour has a different point
+set and a different long axis, and so fits a different line, with a different count behind it and a different angle out of
+it. Two angles for one frame is worse than either one alone: a reader does not
 check which of them came from the drawing, he notices the app says two things about one mouth and stops believing the
 rest. So a screen that draws must take its list from `renderPanel`, which is the same call that drew the line it is
 describing; a screen with no canvas says the angle belongs to the drawing and quotes no angle at all. The check fails if
-any of the nineteen lines outside it stops matching, if the facts path ever emits an angle row of its own, or if its
-one sentence carries a number.
+any of the lines outside it stops matching, if the facts path ever emits an angle row of its own, or if its one sentence
+carries a number.
 
-(An earlier version of this paragraph said the two paths came out identical, line for line, thirteen of them. That was
-true of the list as it stood and stopped being true when the fitted line's angle was added: the counts moved to twenty-one and
-the two angle rows diverged. The version after that let the facts path report its own angle beside the drawing's, which was
-worse than the stale sentence, because it put two degrees for one frame in front of a dentist. The facts path now quotes
-none.)
+(An earlier version of this paragraph claimed the two paths came out identical, line for line, and gave a count to prove
+it. That was true of the list as it stood and stopped being true when the fitted line's angle was added. The version after
+that let the facts path report its own angle beside the drawing's, which was worse than the stale sentence, because it put
+two degrees for one frame in front of a dentist. The facts path now quotes none.)
 
 Every render also checks itself against its own pixels, because a claim about where a mark lands is not something a
 person should be confirming by eye. `checkMarks` decodes the PNG, finds each mark as a blob of its own colour, assigns it
@@ -220,9 +221,24 @@ clipping ever comes out.
 
 `--caveats` prints that list from the same render the PNG came from, as `tier | FDI | id | text`.
 
-A line appears only when it is true of a crown on the panel. On the clinical sample, seven crowns with four proposed, the
-expansion is thirteen lines; with 13 and 23 refused it is thirteen again; with the canine's shape pushed outside its
-envelope it is fourteen, the extra line being the crown whose form was refused.
+The caption is checked at the canvases it will actually be drawn on. `--caption-check` draws the longest caption the panel
+can carry - the standing sentence with the angle clause in it - at six aspects, from the full frame to a phone-shaped crop,
+prints the size and the row count it chose for each, and fails if any ink crosses the right margin. The app crops the frame
+before it draws, so a caption sized for the harness width runs off the edge there, and text running off the edge reads as a
+rendering fault rather than as a caveat. One line is still preferred where one line fits, which is what the full frame gets;
+a narrower canvas wraps at whole words and shrinks until the rows fit, because four rows of eleven point read and eight point
+does not.
+
+A failure has to describe what it found. `checkAboveEnamel` used to print a crown's cap row as "visible enamel at y=..."
+even when the detection had supplied no enamel top: `enamelCapY` then clamps every mark to the crown's floor, the crown is
+not drawn, and that floor is not a boundary - it is the floor. The sentence now says so, that no enamel top was supplied, that
+the crown was not drawn and that this frame has no enamel boundary on it, and it names no y. `--selfcheck-enamel-message`
+prints both sentences side by side, so the wording is checked rather than assumed.
+
+A line appears only when it is true of a crown on the panel. `--caveats` prints the list for the frame it just rendered, and
+that printout is the only place a count of it belongs: a total written here would go stale the first time a row moved and
+would go stale in silence. What the list is for is the ids. A crown whose verdict changes gains or loses its own line, and
+the presence of that line is the fact; the total is arithmetic about it.
 
 ## Rendering one
 
@@ -312,6 +328,9 @@ guarding against, because it draws a tooth upright when we know which way it lea
 repeatability: the contour is redrawn twelve times with a pixel or two of jitter on every boundary point and the whole
 boundary a pixel or two further in or out, and the spread of the resulting estimates is the number that matters. The seed
 is fixed, so the same contour gives the same spread on every render.
+
+The thresholds below are written here and enforced in the code. Where the two disagree the code is right and this sentence
+is a bug: the build decides, and a reader should trust it over this page.
 
 - **Spread of three degrees or less**, and an estimate inside the sanity bound: the lean is resolved, the crown is drawn
   at its estimate and carries no mark.

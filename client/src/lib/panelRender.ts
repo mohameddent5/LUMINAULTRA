@@ -1595,14 +1595,15 @@ const INCISAL_PLANE_ROWS = ["incisal-plane-from-drawn", "incisal-plane-cant"];
  * detection's, and in practice they are not optional: without them the contact rows are absent and the screen is showing
  * less than the PNG does about the same crowns.
  *
- * It agrees with `renderPanel`'s own list on every row except the fitted plane, and there it does not report a different
- * number: it reports no number. The line is fitted to the incisal edge of the ring the panel DREW, so a caller holding only
- * the traced contour has a different point set and a different long axis and would fit a different line - 125 edge points
- * and 2.9 degrees against the drawing's 111 and 3.3 on the clinical sample. A screen quoting 2.9 while the panel draws 3.3
- * would be worse than either number alone: a reader does not check which of two angles came from the drawing, he stops
- * believing both. So the two angle rows are dropped here and one sentence takes their place, saying the angle belongs to
- * the drawing and this view has none. A screen that draws must take its list from `renderPanel`, which is the same call that
- * drew the line, and a harness compares the two lists on every render so the rest of them cannot drift.
+ * It agrees with `renderPanel`'s own list on every row except the fitted line's angle, and there it reports no angle rather
+ * than a different one. The line is fitted to the incisal edge of the ring the panel DREW, so a caller holding only the
+ * traced contour has a different point set and a different long axis and would fit a different line. A screen quoting that
+ * second angle while the panel draws the first would be worse than either alone: a reader does not check which of two angles
+ * came from the drawing, he sees the app say two things about one mouth and stops believing both. So the two angle rows are
+ * dropped here and one sentence takes their place, saying the angle belongs to the drawing and this view has none. A screen
+ * that draws must take its list from `renderPanel`, which is the same call that drew the line, and a harness compares the
+ * two lists on every render so the rest of them cannot drift. The counts and the angles themselves are printed by
+ * --compare-paths rather than repeated here, because a number in a comment goes stale in silence.
  */
 export function caveatsFromPanel(
   input: PanelCrownInput[],
@@ -1920,34 +1921,83 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
   return out;
 }
 
-/** The canvas sentence at the foot of the panel: one line if it fits, two if it must, shrunk rather than run off. */
+/** Break a sentence into rows that each fit `avail`, at whole words. A word wider than the row keeps a row to itself. */
+function wrapToWidth(ctx: CanvasRenderingContext2D, text: string, avail: number): string[] {
+  const rows: string[] = [];
+  let row = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = row ? row + " " + word : word;
+    if (!row || ctx.measureText(next).width <= avail) row = next;
+    else {
+      rows.push(row);
+      row = word;
+    }
+  }
+  if (row) rows.push(row);
+  return rows;
+}
+
+/**
+ * The canvas sentence at the foot of the panel. One line when one line fits at a legible size, which is what the full frame
+ * gets; otherwise it wraps at whole words and shrinks until the rows fit the canvas it is actually drawn on.
+ *
+ * It must never run off the edge. The panel is drawn at whatever aspect its caller has - the app crops the frame before it
+ * draws, so the same sentence has less room per row of type there than in the full frame - and a caption that runs off the
+ * right edge reads as a rendering fault rather than as a caveat, which is worse than no caption at all. The band it may use
+ * is capped so a narrow canvas gets smaller type rather than a paragraph over the photograph.
+ *
+ * Returns the layout it chose, so a harness can assert the fit at several canvases instead of trusting the eye.
+ */
 export function drawCanvasSentence(
   ctx: CanvasRenderingContext2D,
   style: PanelStyle,
   sentence = CANVAS_SENTENCE,
-) {
+): { size: number; rows: string[] } {
   ctx.save();
   ctx.fillStyle = style.colours.caption;
   ctx.textBaseline = "bottom";
   const left = Math.round(style.width * 0.012);
   const avail = style.width - left * 2;
-  let size = Math.max(11, Math.round(style.height * 0.024));
-  ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
-  while (size > 9 && ctx.measureText(sentence).width > avail) {
-    size -= 1;
+  const start = Math.max(11, Math.round(style.height * 0.024));
+  const minSize = 8;
+  // a narrow canvas gets more rows before it gets unreadable type: four rows of eleven point read, eight point does not
+  const maxRows = 4;
+  const band = Math.max(Math.round(style.height * 0.12), start + 2);
+  const setFont = (size: number) => {
     ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
+  };
+  let size = start;
+  let lines: string[] = [];
+  for (; size >= minSize; size--) {
+    setFont(size);
+    if (ctx.measureText(sentence).width <= avail) {
+      lines = [sentence];
+      break;
+    }
   }
-  const rows = [sentence];
-  if (ctx.measureText(sentence).width > avail) {
-    const cut = sentence.lastIndexOf("; ");
-    if (cut > 0) rows.splice(0, 1, sentence.slice(0, cut + 1), sentence.slice(cut + 2));
+  if (!lines.length) {
+    for (size = start; size >= minSize; size--) {
+      setFont(size);
+      const wrapped = wrapToWidth(ctx, sentence, avail);
+      const rowGap = Math.round(size * 1.35);
+      if (wrapped.length <= maxRows && (wrapped.length - 1) * rowGap + size <= band) {
+        lines = wrapped;
+        break;
+      }
+    }
+  }
+  if (!lines.length) {
+    size = minSize;
+    setFont(size);
+    lines = wrapToWidth(ctx, sentence, avail);
   }
   const gap = Math.round(size * 1.35);
-  rows.forEach((row, i) => {
-    const y = style.height - Math.round(style.height * 0.015) - (rows.length - 1 - i) * gap;
+  lines.forEach((row, i) => {
+    const y = style.height - Math.round(style.height * 0.015) - (lines.length - 1 - i) * gap;
     ctx.fillText(row, left, y);
   });
   ctx.restore();
+  return { size, rows: lines };
 }
 
 export function renderPanel(
