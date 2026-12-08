@@ -461,3 +461,17 @@ placement claim above is a code-level claim, not an inspected one.
 
 Judged on no frame. If someone later re-checks this, the frame to use is a normal case with a resolution line:
 `/downloads/image-f0805b96.jpg` (1280x824, clean, 5 teeth) was the intended frame, not clinical-sample.
+
+## The mixed-resolution drive is blocked behind a path that does not exist
+
+**Blocked, not shipped.** The refusal itself is built and unit-tested: `npm run test:resolution` covers the verdict, the sentence,
+the export record and the share card, and it is wired into `npm test`. What has never been driven end to end is a real frame whose
+analysis reads at a lower tier and still finds teeth, so the refusal can be seen on screen on a genuine case.
+
+The reason it stays blocked: no frame in hand produces a lower-tier reading that still finds teeth. The three routes tried
+(512 finder with 1024 fit, forced 512, imported case) all failed to reach that state on a real image, and the only remaining way to
+fabricate one is a reading-data import, which is a new surface. His ruling of Dec 7 is that nothing new is added before the
+end-to-end test passes, so the import is not built and the drive stays blocked behind it. No feature was added for this.
+
+What this means for anyone reading the suite: the refusal is covered by test, not by a drive. A drive that would need an invented
+case to pass is not a drive.
