@@ -343,3 +343,13 @@ crop failed twice and the record says so rather than showing a picture that clai
 
 **The drive is synthetic and the record says so.** Nothing about a real frame is claimed: this proves the gate's surface prints a
 reason and no row when the case disagrees with itself, not that any clean frame in hand disagrees.
+
+### Confirmed after the marker removal, 2026-12-08, build c709fb8
+
+Two runs, served stamp asserted both times.
+- Normal clinical-sample, 8.5 mm, no switch: the six rows, the grade line and the reference line are identical to the run recorded
+  in Amendment 6 (compared field by field, not by eye), no count refusal, no resolution refusal, and the only new line on the
+  surface is "Analysis at 1024 px".
+- Driven count gate, `dbgCountDisagree = "1"`: the table prints "This case's own lists disagree about which teeth it has, so no row
+  and no design is printed", zero rows, the grade line carries the same sentence with one stop, and a search of the whole rendered
+  page finds no "(test" and no "test drive".
