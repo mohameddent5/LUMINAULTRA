@@ -430,6 +430,44 @@ section("2b. a short crown says which cause it is");
   check("and that line does not call the margin soft", lines.every((r) => !r.includes("is soft")), lines.join(" | "));
 }
 
+section("2c. the noise floor changes wording, never the verdict");
+{
+  // A flat two-tone frame: grey gum above row 100, grey enamel below, a crown region 100 px wide and 60 px tall so the
+  // height test fires. The only thing that differs between the two builds is the size of the step across the boundary, so
+  // the pair isolates the noise floor. If a future change to that constant starts deciding pass or fail, the third
+  // assertion here breaks instead of the refusal quietly changing.
+  const build = (delta: number): GateVerdict => {
+    const w = 200;
+    const h = 200;
+    const data = new Uint8Array(w * h * 3);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const v = y < 100 ? 150 : 150 - delta;
+        const i = (y * w + x) * 3;
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+      }
+    }
+    return runCaptureGate({
+      frame: { data, width: w, height: h, channels: 3 },
+      crowns: [{ fdi: 11, x0: 50, y0: 100, x1: 150, y1: 160 }],
+    });
+  };
+  const under = build(2);
+  const over = build(4);
+  const line = (v: GateVerdict): string => reasonsOf(v, "boundariesVisible").find((r) => r.includes("cervical margin")) ?? "";
+  console.log(`     step 2: measured ${JSON.stringify(under.checks.find((c) => c.id === "boundariesVisible")?.measured)} ${line(under).slice(0, 60)}`);
+  console.log(`     step 4: measured ${JSON.stringify(over.checks.find((c) => c.id === "boundariesVisible")?.measured)} ${line(over).slice(0, 60)}`);
+  check("a step under the 3-level floor is called absent", line(under).includes("is not in the frame"), line(under));
+  check("a step over it is called soft", line(over).includes("is soft"), line(over));
+  check(
+    "and the verdict is the same either side, so the floor never decides pass or fail",
+    statusOf(under, "boundariesVisible") === statusOf(over, "boundariesVisible"),
+    `${statusOf(under, "boundariesVisible")} against ${statusOf(over, "boundariesVisible")}`,
+  );
+}
+
 section("3. no tooth significantly obscured");
 {
   const f = clone(base.frame);

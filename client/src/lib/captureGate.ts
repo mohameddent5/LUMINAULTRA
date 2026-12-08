@@ -225,10 +225,17 @@ interface Channels {
 /** Luma and pinkness. Pinkness is what separates enamel from gum and lip: it is the red excess over the green/blue mean,
  *  and on the sharp fixture it changes by 53 levels across the gum line where luma changes by 56 and across the lip
  *  shadow luma changes by 8. Two channels, because a boundary that is invisible in one is usually plain in the other. */
-/** Below this many levels, the edge finder's best hit inside its search window is sensor and JPEG noise rather than a
- *  boundary. It is used only to choose which cause a reason names, never to decide pass or fail, which is why it is not in
- *  GATE_LIMITS with the eight thresholds. A real but soft gum line reads 3.6 to 7.7 levels on the frames seen so far; an
- *  interior of enamel with no margin in it reads 1. */
+/**
+ * Below this many levels, the edge finder's best hit inside its search window is sensor and JPEG noise rather than a
+ * boundary. It chooses which cause a reason names and never decides pass or fail, which is why it sits outside GATE_LIMITS
+ * with the eight thresholds, and why the test carries an assertion that the verdict is identical either side of it.
+ *
+ * PROVISIONAL, and the separation is thinner than the numbers suggest: a real but soft gum line has read 3.6 to 7.7 levels
+ * on the frames seen so far, so the low side of the margin is 0.6 of a level, and the whole table comes from one real
+ * clinical photograph plus the drawn rows in this repo. Re-derive it from the protocol frames when they arrive, where a
+ * margin's softness can be judged against something other than this gate. If a real soft margin ever reads 2.5 levels,
+ * the floor was wrong, not the frame, and this constant moves.
+ */
 const NOISE_STEP = 3;
 
 /** "1 level" / "9 levels": the reasons are read by a person, and "1 levels" reads as careless. */
