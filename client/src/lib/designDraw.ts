@@ -143,8 +143,11 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     }
     g.restore();
   }
-  // one compact callout for the central proportion, left of the smile
-  const c = d.teeth.find((t) => t.name.startsWith("Central") && !isWithheld(t.fdi));
+  // One compact callout for the central proportion, left of the smile. A width-over-height ratio is only a fact when the
+  // cervical margin is in the frame: where the lip covers it, the height is the visible crown and stops short of the real
+  // gingival margin, so the ratio is an upper bound and is not printed. d.gumShown is the same fact the panel already uses to
+  // say crown length cannot be measured here, so the drawing cannot disagree with the table about it.
+  const c = d.gumShown ? d.teeth.find((t) => t.name.startsWith("Central") && !isWithheld(t.fdi)) : undefined;
   if (c) chip(`W/H ${(c.wh * 100).toFixed(0)}%`, bb.x0, c.zenith.y - fs * 3.2, "left");
   void ux; void uy; void topY; void cx; void arc;
 }
