@@ -4,7 +4,7 @@
  * exists only to show which words a given set of rows produces. Every case also prints whether the grouped rows account
  * for d.lenSkipped, because a page that groups by reason must not lose a tooth.
  */
-import { withheldItems, withheldSentences } from "../client/src/lib/dentistReport";
+import { withheldBrowserNote, withheldItems, withheldSentences } from "../client/src/lib/dentistReport";
 import type { AutoDesign } from "../client/src/lib/autoDesign";
 
 const NAMES: Record<number, string> = { 13: "Canine", 12: "Lateral", 11: "Central", 21: "Central", 22: "Lateral", 23: "Canine" };
@@ -32,6 +32,7 @@ for (const [label, d] of cases) {
   if (!items.length) console.log("     (no withheld-height item on the page)");
   for (const it of items) console.log(`     item: ${it}`);
   for (const s of sentences) console.log(`     sentence: ${s}`);
+  console.log(`     screen note: ${withheldBrowserNote(d) ?? "(none)"}`);
   if (items.length !== sentences.length && items.length > 0 && !items.some((x) => x.includes("reason not recorded")))
     { console.log("     FAIL every reason needs a sentence"); fail++; }
 }

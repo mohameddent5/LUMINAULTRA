@@ -48,6 +48,8 @@ export function withheldBrowserNote(d: AutoDesign | null): string | null {
   if (g.not_placed.length) parts.push(`${toothList(g.not_placed, d.traced)} (gum margin not placed at the neck)`);
   if (g.no_gum_line.length) parts.push(`${toothList(g.no_gum_line, d.traced)} (gum line not found on enough teeth)`);
   if (g.out_of_proportion.length) parts.push(`${toothList(g.out_of_proportion, d.traced)} (out of proportion)`);
+  // A row whose reason was never recorded is still a tooth the dentist is not being shown, so the screen says so too.
+  if (g.remainder > 0) parts.push(`${g.remainder} further tooth${g.remainder > 1 ? "s" : ""} (reason not recorded on the row)`);
   // The lip sentence belongs only where a margin was actually not placed and no gum line was found: a tooth withheld for its
   // proportion had its margin found, so saying the lip covers the gum would be a cause the app has not established.
   const lip = !d.gumShown && g.not_placed.length > 0;
