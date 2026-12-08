@@ -90,8 +90,14 @@ export const GATE_LIMITS = {
   /** A contiguous dark band this share of the crown's height, this much darker than the enamel around it, is an occluder. */
   minOccluderShare: 0.12,
   occluderDropShare: 0.45,
-  /** Crown width in pixels below which the interproximal boundaries cannot be identified. The app's own evidence: 13 px
-   *  teeth produced unusable outlines, and captureGuide accepts a mouth at 300 px, which is about 45 px a crown. */
+  /** Crown width in pixels below which the interproximal boundaries cannot be identified. CHOSEN, not derived: it is twice
+   *  the app's own acceptance floor (captureGuide accepts a mouth at 300 px, which is about 45 px a crown), and the repo's
+   *  evidence that 13 px teeth produced unusable outlines is a floor, not a calibration. It has never been tested against a
+   *  frame whose boundary was placeable at 89 px and not at 90, so the width where placement actually fails is unknown.
+   *  Re-derive it from the protocol frames, where a boundary can be checked against something other than this gate. The
+   *  observed widths are recorded in script/test-capture-gate.ts, "the two chosen limits sit in a measured gap". The repo's
+   *  own frames never came below 112 px, so this floor has only ever been exercised from 78 px, 34 px below the nearest
+   *  passing frame. That is a wider untested span than the asymmetry interval, and it is the one a phone camera hits first. */
   minCrownWidthPx: 90,
   /** Incisal edge spread, in pixels, above which the crown is out of focus. Sharp fixture 3 px, the same frame blurred
    *  at sigma 3 reads 9 px, one crown blurred at sigma 4 reads 12 px. */
@@ -101,7 +107,12 @@ export const GATE_LIMITS = {
   /** A boundary must change by this much for focus to be judged at all: on a flattened edge the width measures the
    *  contrast, not the focus, so the check says it cannot run rather than guessing. */
   minAmplitudeForFocus: 20,
-  /** Left against right width difference, as a share of their mean, above which the camera is off the midline. */
+  /** Left against right width difference, as a share of their mean, above which the camera is off the midline. CHOSEN, not
+   *  derived: nothing in the repo anchors 0.15 and no source was used. Every frame it has been run on is either symmetric to
+   *  the pixel (the drawn row and the 20 px/mm fixture, both 0%) or well past it (one external frame, 23%), so
+   *  nothing between 0% and 23% has ever been observed and the threshold's position inside that interval is untested.
+   *  Re-derive it from the protocol frames, where a frame's true squareness can be judged against something other than this
+   *  gate. The observed values are recorded in script/test-capture-gate.ts, "the two chosen limits sit in a measured gap". */
   maxSideAsymmetry: 0.15,
   /** Sagitta of the incisal line, as a share of the row's width, above which the camera is above or below the incisal plane. */
   maxIncisalArc: 0.05,
@@ -231,8 +242,8 @@ interface Channels {
  * with the eight thresholds, and why the test carries an assertion that the verdict is identical either side of it.
  *
  * PROVISIONAL, and the separation is thinner than the numbers suggest: a real but soft gum line has read 3.6 to 7.7 levels
- * on the frames seen so far, so the low side of the margin is 0.6 of a level, and the whole table comes from one real
- * clinical photograph plus the drawn rows in this repo. Re-derive it from the protocol frames when they arrive, where a
+ * on the frames seen so far, so the low side of the margin is 0.6 of a level, and the whole table comes from one external
+ * photograph plus the drawn rows in this repo. Re-derive it from the protocol frames when they arrive, where a
  * margin's softness can be judged against something other than this gate. If a real soft margin ever reads 2.5 levels,
  * the floor was wrong, not the frame, and this constant moves.
  */

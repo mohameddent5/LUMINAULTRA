@@ -739,6 +739,55 @@ section("a value printed beside the limit it broke never reads as the limit");
   );
 }
 
+section("the two chosen limits sit in a measured gap");
+{
+  // maxSideAsymmetry (15%) and minCrownWidthPx (90) are chosen rather than derived, and the comments in GATE_LIMITS say so.
+  // This table is the evidence they were chosen against, recorded as data so the empty interval is visible in the repo
+  // instead of living in a sentence. The baseline rows are the frames the numbers were picked against. The last of them is
+  // an external frame that is not stored in this repo; only the two numbers it produced are here. Any row added later is a
+  // protocol frame, and a protocol frame that lands within 20% of a limit is the signal to re-derive that limit from the new
+  // data rather than move the limit to fit the frame.
+  type Row = { frame: string; asymmetry: number; narrowestPx: number; baseline: boolean };
+  const table: Row[] = [];
+  const row = (name: string, v: GateVerdict, baseline: boolean): void => {
+    table.push({
+      frame: name,
+      asymmetry: Number(v.checks.find((c) => c.id === "perspective")?.measured.worstAsymmetry ?? NaN),
+      narrowestPx: Number(v.checks.find((c) => c.id === "resolution")?.measured.narrowestCrownPx ?? NaN),
+      baseline,
+    });
+  };
+  row("drawn control row", baseVerdict, true);
+  const shot = decodePng("client/public/samples/synthetic-20px-per-mm.png");
+  row("synthetic-20px-per-mm", runCaptureGate({ frame: asFrame(shot), crowns: syntheticFixtureCrowns() }), true);
+  table.push({ frame: "an external frame (not stored in this repo)", asymmetry: 0.227, narrowestPx: 78, baseline: true });
+
+  console.log("     frame | worst width asymmetry | narrowest crown px");
+  for (const r of table) console.log(`     ${r.frame}${r.baseline ? "" : " [protocol]"} | ${(r.asymmetry * 100).toFixed(1)}% | ${r.narrowestPx} px`);
+
+  check(
+    "the repo frames are symmetric, so the 15% limit was never exercised by them",
+    table.filter((r) => r.frame.startsWith("drawn") || r.frame.startsWith("synthetic")).every((r) => r.asymmetry <= 0.01),
+    table.map((r) => `${r.frame} ${(r.asymmetry * 100).toFixed(1)}%`).join(", "),
+  );
+  const real = table[2] as Row;
+  check(
+    "the real frame is past both chosen limits, which is the only reason they have ever fired",
+    real.asymmetry > GATE_LIMITS.maxSideAsymmetry && real.narrowestPx < GATE_LIMITS.minCrownWidthPx,
+    `${(real.asymmetry * 100).toFixed(1)}% and ${real.narrowestPx} px`,
+  );
+
+  // The tripwire. Anchored to the limit, not to the data, so it can actually fire: a protocol frame within 20% of a limit
+  // means that limit has finally been tested by something other than the frames it was chosen against.
+  const nearLimit = (v: number, limit: number): boolean => Math.abs(v - limit) <= 0.2 * limit;
+  const tooClose = table.filter((r) => !r.baseline && (nearLimit(r.asymmetry, GATE_LIMITS.maxSideAsymmetry) || nearLimit(r.narrowestPx, GATE_LIMITS.minCrownWidthPx)));
+  check(
+    "no protocol frame has come within 20% of either chosen limit yet, so both numbers are still chosen",
+    tooClose.length === 0,
+    `re-derive the limit from these, do not move the limit to fit them: ${tooClose.map((r) => `${r.frame} ${(r.asymmetry * 100).toFixed(1)}% ${r.narrowestPx} px`).join(", ")}`,
+  );
+}
+
 section("every check has a witness: a frame on which it fails");
 {
   const witnesses: Record<string, number> = {
