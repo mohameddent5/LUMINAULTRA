@@ -2461,6 +2461,9 @@ export default function Studio() {
             {engineDown && !msg && (
               <p role="alert" data-testid="engine-down" className="text-base text-amber-200">The tooth-reading engine could not start (check the connection and try again). This is not a problem with your photo, so there is no need to retake it.</p>
             )}
+            {/* WHY `!quality` STAYS OFF THE REFUSAL CARD'S CONDITION BELOW: `quality` is truthy once a quality verdict exists, and a
+                verdict is what the photo-advice line in that card reads. With no verdict there is no advice to give, so this
+                caveat is its own line and the card is not shown twice for the same read. */}
             {designNote && !designNote.ok && engine && samOk && !refining && !quality && (
               <p role="status" className="text-base text-amber-200">Rough idea only: the photo checks did not all pass. Check the design by eye.</p>
             )}
@@ -2478,6 +2481,11 @@ export default function Studio() {
                       gate's own words when a design was attempted and refused, and the no-outline sentence when the reading
                       never produced outlines to attempt. A cause with no sentence of its own is not given a second silent
                       path; it is named here or it does not exist. */}
+                  {/* KNOWN LIMIT, NOT EXERCISED: the cause "the engine ran and every crown was refused" has no sentence of its own
+                      here. It reaches this card only through designNote.text (the gate's own words) and has not been reproduced
+                      on a frame I hold, so whether that text is non-empty in that case is unverified. If it is empty the card
+                      prints the no-outline sentence, which names a different cause. designNote is local to this page: no other
+                      file reads it, so the report panel does not render this text. */}
                   <p className="text-base text-white">
                     {designNote.text && designNote.text.trim() ? (
                       <span className="font-semibold lu-refusal-head">{designNote.text}</span>
