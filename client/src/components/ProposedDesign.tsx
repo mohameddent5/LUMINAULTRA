@@ -12,7 +12,7 @@ import { withheldBrowserNote } from "@/lib/dentistReport";
 import { marginVerdict } from "@/lib/captureMargin";
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
-import { renderPanel, panelLayout, DEFAULT_STYLE, type ToothContour, type Crown } from "@/lib/panelRender";
+import { renderPanel, panelLayout, DEFAULT_STYLE, crownIsDrawn, type ToothContour, type Crown } from "@/lib/panelRender";
 import { enamelTopOf } from "@/lib/enamelTop";
 import { toPhotoSpace, type PanelSpace } from "@/lib/panelSpace";
 
@@ -551,7 +551,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     full.width = fullLay ? fullLay.width : src.width;
     full.height = fullLay ? fullLay.height : src.height;
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
-    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => !c.refused && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); } });
+    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => crownIsDrawn(c) && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); } });
     else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
     // A machine-readable signal that this panel has finished drawing, so an automated check waits for the render rather than for a

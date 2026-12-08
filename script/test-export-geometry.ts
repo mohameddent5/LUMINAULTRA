@@ -68,5 +68,15 @@ const dUnionH = (svgUnion.y1 - svgUnion.y0) - (panelUnion.y1 - panelUnion.y0);
 ok(`no path box exceeds the panel's drawing by more than ${TOL} px`, dUnionW <= TOL && dUnionH <= TOL, `union excess ${dUnionW.toFixed(2)} x ${dUnionH.toFixed(2)} px`);
 ok("the export carries no raw .poly path", !/poly/.test(svg));
 
+// THE DEFECT THIS CATCHES: the first version of the fix filtered on !refused alone and drew crowns the panel suppresses.
+// The panel's condition is crownIsDrawn, which requires a verified width. The same crowns, unverified, must export nothing.
+const unverified = contours
+  .map((t) => crownOf(t.fdi, t.points, sigma, false, false, 0, null, false, 0, "unverified"))
+  .filter((c): c is Crown => !!c);
+const svgUnverified = designSvg(unverified, null, "none");
+ok("crowns the panel would not draw are not exported", unverified.length === crowns.length && svgUnverified === "", `${unverified.length} crowns with rings, ${svgUnverified.length} chars exported`);
+const refusedOne = crowns.map((c, i) => (i === 0 ? { ...c, refused: true } : c));
+ok("one refused crown leaves the other three and drops one path", (designSvg(refusedOne, null, "none").match(/<path/g) || []).length === crowns.length - 1);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

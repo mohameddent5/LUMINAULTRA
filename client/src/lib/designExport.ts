@@ -1,4 +1,4 @@
-import type { Crown } from "./panelRender";
+import { crownIsDrawn, type Crown } from "./panelRender";
 import type { P2 } from "./screening";
 
 /** Closed Catmull-Rom spline through the polygon points, as cubic Bezier segments. Same curve for the canvas and the SVG. */
@@ -71,7 +71,10 @@ export function designSvg(
   band?: ExportBand,
   axes?: { plane?: [P2, P2] | null; midline?: [P2, P2] | null },
 ): string {
-  const drawn = crowns.filter((c) => !c.refused && c.ring.length >= 3);
+  // The panel's own condition, not a copy of it: crownIsDrawn is what the renderer asks before it strokes anything, so the
+  // file carries exactly the crowns the screen carries. The first version of this fix filtered on !refused alone and drew
+  // four crowns the panel had suppressed, which is the same defect as before in a new place.
+  const drawn = crowns.filter((c) => crownIsDrawn(c) && c.ring.length >= 3);
   if (!drawn.length) return "";
   const pad = 20;
   const dp = drawn.flatMap((c) => c.ring);
