@@ -1,5 +1,27 @@
 # Identity refusal rules, written before they are coded
 
+## What is implemented now, and what is not (8 December 2026)
+
+The naming loop in `autoDesign.ts` now refuses a name instead of assigning one by position. The rule it implements is narrower than
+the four above and is written in `client/src/lib/toothNameGate.ts`: a contour may carry an FDI only when it shares no more than
+0.15 of the narrower crown's span with an adjacent contour and its measured width is between 0.70 and 1.40 of the width the
+reference ratios give that slot. Both numbers are chosen and bracketed by clinical-sample's own contours, and the file says so.
+
+What that means against the rules above:
+
+- **Rule 1 (a crown claimed twice refuses both)** is what the overlap test applies, on span rather than on the 0.30 IoU above. On
+  clinical-sample 22 and 23 share 69 px, an IoU of about 0.39 by the same arithmetic, so both are refused, not the weaker one.
+- **Rule 2 (a contour past the end of the row)** is not implemented. The width test is a different test and does not stand in for
+  it: out1's 23 sits over the retromolar gap with a plausible width.
+- **Rule 3 (named by the crown it overlaps)** is not implemented. The gate can stop a wrong name reaching a surface; it cannot
+  produce the right one, and a contour that fails it is refused rather than renamed.
+- **Rule 4 (the refusal reason may not lie)** is implemented for the new refusal only: the record carries which test failed and
+  the numbers behind it (`AutoDesign.unresolved`), and the dentist-facing sentence names the position and the two measurements
+  without claiming a cause. The condition codes above are not used yet.
+
+A refused slot is not a slot with no tooth: whether 22 is absent on clinical-sample or present with a broken mask is undetermined
+(`docs/open-items.md`), and the sentence says the identity is not established rather than that the tooth is missing.
+
 2026-12-07. Four rules for the finder-refusal change. Every number here is marked **chosen, not derived** unless a frame
 supports it, and the one frame that does is named. Nothing in this file is implemented yet; it is the specification the
 Thursday change is written against, so the numbers cannot drift while the code is written.

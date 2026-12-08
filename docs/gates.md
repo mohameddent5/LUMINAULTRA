@@ -8,7 +8,7 @@ A check that nothing runs is not a gate, it is a comment. Every file under `scri
 
 A gate that needs a model file, a browser or patient photographs does not go in the default chain, because a chain that is slow or flaky stops being run. It gets its own script name and the reason is written here and at the top of the file.
 
-## In the chain (77 files)
+## In the chain (78 files)
 
 Run by `npm test`, transitively through the `test:*` scripts.
 
@@ -46,6 +46,7 @@ test-geometry.ts
 test-guide.ts
 test-gum-margin.ts
 test-gumline.ts
+test-identity-name-gate.ts
 test-incisal-clip.ts
 test-incisal-flag.ts
 test-integrity-audit.ts
@@ -92,6 +93,8 @@ test-wallgate.ts
 ```
 
 ## Outside the chain (2 files)
+
+The last file added to the chain is `test-identity-name-gate.ts` (8 December 2026). It gates the naming loop in `autoDesign.ts`: a contour may carry an FDI only when it shares no more than the contact tolerance of the narrower crown's span with a neighbour and its own width is plausible for the slot against the reference ratios, and a refused slot is named by its position in the report instead of leaving a hole in the list. The thresholds, the frame's numbers that bracket them, and why they are chosen rather than derived are in `client/src/lib/toothNameGate.ts`; the mask defect the gate declines to fix is recorded in `docs/open-items.md`.
 
 - **test-tooth-slots.ts** — was the one known-failing gate; the naming rule is fixed (position-based, with a refusal when a gap could hide two teeth) and it is in the chain. Nothing outside the chain fails now.
 - **test-real-frames.ts** — Needs LUMINA_REAL_FRAMES pointing at raw dumps of published clinical photographs, which are not in the repository. With no directory it skips and says so, so it is safe to run but proves nothing here. `npm run test:realframes`.

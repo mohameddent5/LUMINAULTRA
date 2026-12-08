@@ -3,6 +3,45 @@ import { refusalText } from "./withholdText";
 import { compareHomologousPairs } from "./refusedPairs";
 import type { ResolvedValues, ReferenceState } from "./resolvedValues";
 import type { AutoDesign } from "./autoDesign";
+import { CONTACT_OVERLAP_SHARE, WIDTH_SHARE_CEILING, WIDTH_SHARE_FLOOR } from "./toothNameGate";
+
+/**
+ * THE SLOTS THE IDENTITY GATE REFUSED. A contour was found there and could not be confirmed as the tooth that position implies,
+ * so it has no name and no row: it is not in `traced`, which is why the existing list functions cannot name it and this sentence
+ * needs its own field. It names the POSITION and never a tooth, because which tooth is there is the thing that is undetermined.
+ * Every number it prints carries its denominator and every limit its window, in the same sentence.
+ */
+const sideWord = (fdi: number) => (Math.floor(fdi / 10) === 1 ? "upper right" : "upper left");
+const slotWord = (fdi: number) => (["", "central", "lateral", "canine"][fdi % 10] ?? "tooth");
+const slotPlace = (fdi: number) => `the ${sideWord(fdi)} ${slotWord(fdi)} position (${fdi})`;
+
+/** The two tests' outcomes for one refused slot, in the words a dentist reads, with the denominator of every ratio. */
+export const unresolvedWhy = (u: AutoDesign["unresolved"][number]) => {
+  const parts: string[] = [];
+  if (u.code === "overlap" || u.code === "overlap_and_width")
+    parts.push(
+      `shares ${Math.round(u.overlapPx)} px of its ${Math.round(u.widthPx)} px span with the contour at ${u.overlapWith === null ? "the neighbouring" : `${u.overlapWith}'s`} position (${u.overlapShare.toFixed(2)} of the narrower crown, past the ${CONTACT_OVERLAP_SHARE.toFixed(2)} contact tolerance)`,
+    );
+  if (u.code === "width" || u.code === "overlap_and_width")
+    parts.push(
+      `measures ${u.widthShare.toFixed(2)} of the width the ${slotWord(u.fdi)} reference gives the slot (${Math.round(u.widthPx)} px against ${Math.round(u.refPx)} px, ${u.widthShare < WIDTH_SHARE_FLOOR ? `under the ${WIDTH_SHARE_FLOOR.toFixed(2)} floor` : `over the ${WIDTH_SHARE_CEILING.toFixed(2)} ceiling`})`,
+    );
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", and ")} and ${parts[parts.length - 1]}`;
+};
+
+/** The list form, beside the other withheld rows: what is missing and where, in one line. */
+export function unresolvedItems(d: AutoDesign | null): string[] {
+  return (d?.unresolved ?? []).map((u) => `no tooth named at ${slotPlace(u.fdi)}: the contour there ${unresolvedWhy(u)}`);
+}
+
+/** The printed sentence, one per refused slot, so a hole in the list can never be read as a tooth that was not there. */
+export function unresolvedSentences(d: AutoDesign | null): string[] {
+  return (d?.unresolved ?? []).map(
+    (u) =>
+      `No tooth is named at ${slotPlace(u.fdi)}: the contour found there ${unresolvedWhy(u)}. ` +
+      `Its identity is not established, so no width, height, axis tilt or correction is printed for it, and the count above leaves it out.`,
+  );
+}
 
 /**
  * The withheld crown heights, built from the same rows the table reads, grouped by reason and naming the teeth: a count
@@ -35,6 +74,9 @@ export function withheldItems(d: AutoDesign | null): string[] {
   // d.lenSkipped counts every withheld height. If the rows account for fewer than that, the page says so rather than dropping
   // teeth: a row whose reason was never recorded is still a tooth the dentist is not being shown.
   if (g.remainder > 0) out.push(`crown height, reason not recorded on the row: ${g.remainder} further tooth${g.remainder > 1 ? "s" : ""}`);
+  // The slots the identity gate refused are listed after the withheld heights, because they are a different claim: no tooth is
+  // named there at all, so there is no height, width or correction to withhold.
+  out.push(...unresolvedItems(d));
   return out;
 }
 
@@ -59,6 +101,8 @@ export function withheldBrowserNote(d: AutoDesign | null): string | null {
   // It states the symptom and not the cause, for the reason the capture verdict gives: this note knows the flag is unset, not
   // why, and a wrong cause sends the dentist to fix the wrong thing.
   const lip = !d.gumShown && g.not_placed.length > 0;
+  // A refused slot is named on the screen too: a list that simply has one tooth fewer reads as a finder that missed one.
+  for (const u of d.unresolved ?? []) parts.push(`No tooth named at ${slotPlace(u.fdi)}: the contour there ${unresolvedWhy(u)}.`);
   if (!parts.length && !lip) return null;
   // "not measured on every tooth" is false when it is measured on none, which is the common case on a frame where the lip
   // covers the gum. A reader who checks "every" and finds none stops believing the rest of the note.
@@ -95,6 +139,7 @@ export function withheldSentences(d: AutoDesign | null): string[] {
       `On ${toothList(g.out_of_proportion, d.traced)} the margin was found, but the height it gives is out of proportion to the width of the same crown, so one of the two edges bounding that crown was read on the wrong structure. ` +
         `${g.out_of_proportion.length > 1 ? "Their widths stand" : "Its width stands"}. Check the neck and the biting edge of ${toothList(g.out_of_proportion, d.traced)} in Trace.`,
     );
+  out.push(...unresolvedSentences(d));
   return out;
 }
 

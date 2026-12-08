@@ -35,7 +35,13 @@ const run = (gumTo: number) => {
     }),
   };
   const tooth = (cx: number, bottom: number, w = 40, h = 52) => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
-  const teeth = [-130, -86, -43, 43, 86, 130].map((x) => tooth(300 + x, 200));
+  // Six crowns that TOUCH, at 40 px each and 40 px apart, so the row's span is six crowns wide. This matters after 8 December
+  // 2026: the identity gate (toothNameGate.ts) compares each crown's measured width with the width its slot's reference gives,
+  // and on a row of crowns separated by gaps the app anchors that reference on the smile width instead of on the centrals (the
+  // 0.85u to 1.2u test in autoDesign), which put the ladder 65 px above 40 px crowns and refused the two central slots as
+  // implausible. That refusal was the gate working on a row that does not look like an anterior segment; touching crowns keep
+  // the ladder on the crowns, so this test keeps six rows to inject into and still tests what it is about.
+  const teeth = [-100, -60, -20, 20, 60, 100].map((x) => tooth(300 + x, 200));
   const face = { ipl: [{ x: 100, y: 100 }, { x: 500, y: 100 }], mid: [{ x: 300, y: 50 }, { x: 300, y: 400 }], com: [{ x: 200, y: 200 }, { x: 400, y: 200 }] };
   return autoDesign({ face, teeth, region: { x0: 0, y0: 0 } } as never, photo as never) as AutoDesign | null;
 };

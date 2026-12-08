@@ -22,6 +22,11 @@ export type ToothCount = {
   duplicates: number[];
   /** a detected tooth with no traced contour: it exists on the page, it is named beside the count, and no row may use it */
   detectedNotMeasured: number[];
+  /**
+   * a slot whose contour the identity gate refused, so no tooth is named there: the contour exists and was NOT identified, which
+   * is a different state from "detected but not measured" and must not be reported as one. Named by position, never as a tooth.
+   */
+  unresolved: number[];
   /** a traced row whose tooth is not in the design: a row with no tooth behind it */
   orphanRows: number[];
   /** true when the case's own lists do not agree about which teeth it has */
@@ -42,18 +47,23 @@ function twice(list: number[]): number[] {
   return uniqSorted(Array.from(dup));
 }
 
-export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; traced?: { fdi: number }[] }): ToothCount {
+export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; traced?: { fdi: number }[]; unresolved?: { fdi: number }[] }): ToothCount {
   const traced = d.traced ?? [];
   const detected = d.teeth.filter((t) => !t.extra).map((t) => t.fdi);
   const rows = uniqSorted(traced.map((t) => t.fdi));
   const toothSet = new Set(detected);
+  // A slot the identity gate refused is accounted for: the design proposes at that position, and the contour there was found but
+  // not identified. Reporting it as "detected, not measured" would say a tooth is there and was skipped, which is the claim the
+  // gate exists to stop, so it is carried in its own list and kept out of that one.
+  const unresolved = uniqSorted((d.unresolved ?? []).map((u) => u.fdi));
+  const unresolvedSet = new Set(unresolved);
   // THE COUNT IS THE TEETH THE CASE CAN MEASURE. A detected tooth with no traced contour is a normal finder state, so it is
   // carried beside the count and kept out of the denominator, the ratio, the midline and every name - not turned into a
   // refusal. The case-level gate fires only when the case's own lists disagree about the same tooth.
   const fdi = rows.filter((x) => toothSet.has(x));
   const extras = uniqSorted(d.teeth.filter((t) => t.extra).map((t) => t.fdi));
   const rowSet = new Set(rows);
-  const detectedNotMeasured = uniqSorted(detected.filter((x) => !rowSet.has(x)));
+  const detectedNotMeasured = uniqSorted(detected.filter((x) => !rowSet.has(x) && !unresolvedSet.has(x)));
   const duplicates = uniqSorted([...twice(detected), ...twice(traced.map((t) => t.fdi))]);
   const orphanRows = rows.filter((x) => !toothSet.has(x));
 
@@ -67,6 +77,7 @@ export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; trace
     extras,
     duplicates,
     detectedNotMeasured,
+    unresolved,
     orphanRows,
     disagree: parts.length > 0,
     reason: parts.length

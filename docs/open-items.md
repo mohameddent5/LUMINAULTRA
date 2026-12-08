@@ -3688,3 +3688,18 @@ first local minimum, or take the darkest value within the embrasure rather than 
 are where the error lives, so this is worth doing properly.
 
 Wiring first. This is the commit after it.
+
+## Two contours share 69 px of span on clinical-sample, and the mask defect is undetermined
+
+Recorded 8 December 2026, not fixed. On clinical-sample the contour the naming loop calls 22 spans x 1017-1118 (101 px) and the
+one it calls 23 spans x 1049-1197 (148 px), so they share 69 columns, which is 0.68 of the narrower crown. Every other adjacent
+pair on the frame shares 0 px (21 ends at 968 and 22 begins at 1017).
+
+Two readings fit the numbers and nothing in hand separates them: tooth 22 is absent on this frame and one contour is being
+counted twice, or tooth 22 is present with a mask that runs into the canine. The width points the same way without settling it:
+101 px is 0.61 of the lateral reference, where the frame's own legitimate lateral is 0.77 of it.
+
+What is fixed is the assertion, not the mask. The identity gate (`toothNameGate.ts`) refuses to name a contour that shares more
+than 0.15 of the narrower crown's span with a neighbour, so the report now says the upper left lateral position could not be
+resolved instead of printing "22 lateral". The mask is left as it is: repairing it would decide, from one frame, which of the two
+readings is true. The measurement that would separate them is the one the capture protocol is meant to make possible.

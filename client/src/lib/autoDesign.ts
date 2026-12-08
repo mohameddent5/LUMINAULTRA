@@ -2,6 +2,7 @@ import { scallopThrough } from "./gumScallop";
 import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
 import { gingivalTop } from "./gingival";
 import { countTeeth, type ToothCount } from "./toothCount";
+import { nameGate, type GateNeighbour } from "./toothNameGate";
 
 /**
  * Idealized proposal for the upper anterior six, generated from norms and a few robust anchors. It is not a trace of the photo.
@@ -84,6 +85,13 @@ export interface AutoDesign {
   counts: { detected: number; inferred: number };
   /** THE COUNT GATE: one object, computed here from the two lists below before anything is named, that every surface reads */
   count: ToothCount;
+  /**
+   * Slots where a contour was found but the identity gate (toothNameGate.ts) could not confirm it as the tooth that position
+   * implies. Nothing is named there and no width is taken from that contour. A tooth dropped from `traced` can no longer be
+   * named by the existing list functions, so the refusal carries its own record: the report names the slot instead of leaving
+   * a hole in its list, and the numbers behind the refusal travel with it so the sentence can print its own denominators.
+   */
+  unresolved: { fdi: number; side: "R" | "L"; name: string; code: "overlap" | "width" | "overlap_and_width"; widthPx: number; refPx: number; widthShare: number; overlapPx: number; overlapWith: number | null; overlapShare: number }[];
   /** the span of the six detected front teeth, the smile width, in pixels and in millimetres: the fallback reference's denominator */
   spanPx: number; spanMm: number;
   /** which reference anchored the central width: the two detected centrals, or the smile width when the 0.85u-1.2u band rejected them */
@@ -362,12 +370,17 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const correctionsFdi: number[] = [];
   const lenCorr: { fdi: number; text: string }[] = []; // crown-length lines are kept only when the real gum margin was found on at least 4 teeth
   const traced: AutoDesign["traced"] = [];
+  const unresolved: AutoDesign["unresolved"] = [];
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
   let fitted = 0, nGumFound = 0, nLenSkipped = 0;
+  // The detections on each side, nearest the midline first. Hoisted out of the loop because the identity gate compares a
+  // contour with the contour at the neighbouring slot, including the central on the other side of the midline.
+  const mineOf = (sd: "R" | "L") => sel.filter((t) => (sd === "R" ? x0 + t.cx < midX : x0 + t.cx >= midX)).sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX));
+  const mineBySide = { R: mineOf("R"), L: mineOf("L") };
   for (const side of ["R", "L"] as const) {
     const sgn = side === "R" ? -1 : 1; // patient's right is image left
     let off = 0, lastOut = 0;
-    const mine = sel.filter((t) => (side === "R" ? x0 + t.cx < midX : x0 + t.cx >= midX)).sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX));
+    const mine = mineBySide[side];
     for (let i = 2; i >= 0; i--) {
       const slot = 2 - i; // 0 central, 1 lateral, 2 canine
       const det = mine[slot];
@@ -425,7 +438,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         for (let k = 0; k < poly.length; k++) poly[k] = rot(poly[k]);
         zenithPt = rot(zenithPt);
       }
-      const fdi = (side === "R" ? 10 : 20) + slot + 1;
+      // THE POSITION THIS SLOT IMPLIES, which is a position and not yet a name. The contour in this slot carries this FDI only
+      // when the identity gate below confirms it could be the tooth the position implies. It used to be assigned here outright,
+      // which on clinical-sample named a 101 px contour "22" and printed the name while the panel refused to draw the tooth.
+      // The design proposal below keeps the positional number, because the design is about positions; the traced row, its width
+      // and its corrections exist only where the contour earns the name.
+      const slotFdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       const realPoly = det ? maskContour(tightMask(det as never, inp.teeth as never, photoPx, x0, y0), x0 + det.bx, y0 + det.by) : null;
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
@@ -510,13 +528,38 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         modShiftPx = Math.round(Math.hypot(rEx - eP.x, rEy - eP.y) * 10) / 10;
         modWidthPct = Math.round((bbw(poly) / Math.max(1, bbw(realPoly)) - 1) * 1000) / 10;
       }
-      teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only (lip covers the neck)" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      // ---- THE IDENTITY GATE. Two tests, both from what is already in scope here: the contour may not share more than the
+      // contact tolerance of the narrower crown's span with a neighbour, and its own measured width must be plausible for this
+      // slot against the reference ratios. It is a refusal on a name, never a new measurement: no number on the page moves.
+      const measuredPx = det ? (det.mw ?? det.bw) : 0;
+      const gate = det
+        ? nameGate({
+            slotFdi,
+            widthPx: measuredPx,
+            refPx: W[i],
+            span: { x0: det.bx, x1: det.bx + det.bw },
+            neighbours: (() => {
+              const out: GateNeighbour[] = [];
+              const add = (t: typeof det, fdi: number) => { if (t) out.push({ slotFdi: fdi, span: { x0: t.bx, x1: t.bx + t.bw } }); };
+              if (slot > 0) add(mine[slot - 1], slotFdi - 1);
+              if (slot < 2) add(mine[slot + 1], slotFdi + 1);
+              if (slot === 0) add(mineBySide[side === "R" ? "L" : "R"][0], (side === "R" ? 20 : 10) + 1);
+              return out;
+            })(),
+          })
+        : null;
+      if (gate && !gate.ok)
+        unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: measuredPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
+      teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only (lip covers the neck)" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       // The measured width, not the crop box: det.bw carries three pixels of crop margin on each side because the same box
       // is the crop for the convex fill (smileEngine.ts). det.mw is the component's own extent. Falling back to bw keeps a
       // caller that predates the field working, and that fallback is the only path where the margin is still in the number.
-      const dwPx = det.mw ?? det.bw;
+      // Read above as well, because the identity gate has to see the same number this row prints.
+      const dwPx = measuredPx;
+      if (gate && !gate.ok) continue; // the contour is not this tooth: no name, no width, no correction from it
+      const fdi = slotFdi;
       const dw = dwPx * mmPerPx;
       const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
       traced.push(tr);
@@ -819,7 +862,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   }
   return {
     extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",
-    teeth, gum, gumCurve, gumDepth: depth, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, correctionsFdi, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, count: countWithDbg(countTeeth({ teeth, traced })), traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, gum, gumCurve, gumDepth: depth, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, correctionsFdi, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, unresolved, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, count: countWithDbg(countTeeth({ teeth, traced, unresolved })), traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
