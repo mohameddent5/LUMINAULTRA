@@ -104,6 +104,10 @@ export interface CrownProportions {
   widestAt: number;
   /** width of the incisal edge, share of the crown's widest width */
   edgeHalf: number;
+  /** how much narrower the cervical neck is than the widest point, share of the widest half-width; default keeps the plate */
+  taper?: number;
+  /** depth of the incisal dome below the edge's corners, share of the crown height; default keeps the plate */
+  dome?: number;
 }
 
 /** Bounds for the per-tooth fit: outside these a mask is telling us about a shadow or a neighbour, not about a crown. */
@@ -148,8 +152,9 @@ export function crownProportions(pts: readonly P2[], bands = 16): CrownProportio
 export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof?: CrownProportions): P2[] {
   const { w, h } = f;
   const hw = w / 2;
-  const tp = CROWN_CERVICAL_TAPER;
-  const dip = (kind === "canine" ? CROWN_CANINE_DIP : CROWN_EDGE_CURVE * 2) * h;
+  const tp = prof && typeof prof.taper === "number" ? Math.max(0.05, Math.min(0.3, prof.taper)) : CROWN_CERVICAL_TAPER;
+  const dip =
+    (kind === "canine" ? CROWN_CANINE_DIP : prof && typeof prof.dome === "number" ? prof.dome : CROWN_EDGE_CURVE * 2) * h;
   // half-width at height t (t = 0 at the incisal edge, 1 at the cervical end), in units of the half-width
   const widestAt = prof ? Math.max(WIDEST_AT_RANGE[0], Math.min(WIDEST_AT_RANGE[1], prof.widestAt)) : CROWN_WIDEST_AT;
   // a canine ends in a single cusp: its edge is much narrower than the body, and the cusp reaches further down than a

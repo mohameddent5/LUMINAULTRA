@@ -309,6 +309,19 @@ type Crown = {
   truncated: { cervical: boolean; incisal: boolean };
 };
 
+/**
+ * The silhouette of each tooth type, as shares of its own height and width. This is the drawing's proposal and it comes
+ * from anatomy, not from the trace: a central is a tapered shield whose sides converge to a narrower neck, widest near the
+ * junction of the middle and incisal thirds, with a domed incisal edge; a lateral is narrower and more rounded; a canine
+ * comes to a point with a distal slope. The measured width and height only set the scale and the placement.
+ */
+const ANATOMY: Record<Crown["kind"], { widestAt: number; edgeHalf: number; taper: number; dome: number }> = {
+  central: { widestAt: 0.34, edgeHalf: 0.76, taper: 0.22, dome: 0.11 },
+  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.18, dome: 0.14 },
+  canine: { widestAt: 0.3, edgeHalf: 0.4, taper: 0.2, dome: 0.22 },
+  other: { widestAt: 0.36, edgeHalf: 0.8, taper: 0.16, dome: 0.12 },
+};
+
 function kindOf(fdi: number): Crown["kind"] {
   const t = fdi % 10;
   if (t === 1) return "central";
@@ -346,7 +359,10 @@ export function crownOf(
     // the lip or over the lower teeth, which is a line in the wrong place.
     // the form's proportions come from the tooth type, not from the trace: reading the widest point and the edge width
     // off a boxy contour reproduces the box. The trace supplies position and extent; the type supplies the shape.
-    const poly = crownPoly(fit, kind as CrownKind, 14, { widestAt: 0.42, edgeHalf: kind === "canine" ? 0.58 : 0.72 });
+    // SHAPE FROM ANATOMY, SIZE FROM MEASUREMENT. The contour sets position, width, height and lean; the silhouette is
+    // what that tooth type looks like. Nothing about the silhouette is read off the trace, because the trace is a box
+    // and following it is what produced boxes: the form tapers to its neck even where the trace does not.
+    const poly = crownPoly(fit, kind as CrownKind, 16, ANATOMY[kind]);
     if (poly.length > 8) {
       ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
       proposed = true;
@@ -475,10 +491,11 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   ctx.lineCap = "round";
   ctx.shadowColor = "rgba(0,0,0,0.45)";
   ctx.shadowBlur = style.lineWidth * 0.8;
+  // the ring is already resampled and smoothed, so it is drawn as it is. Drawing the fitted B-spline's control polygon
+  // instead rounded the neck away and gave back the box: the curve followed the control points, not the crown.
   const stroke = () => {
     ctx.beginPath();
-    if (c.ctrl) pathBSpline(ctx, c.ctrl);
-    else pathThrough(ctx, c.ring, true, 0.9);
+    pathThrough(ctx, c.ring, true, 0.9);
     ctx.stroke();
   };
   if (!c.truncated.cervical && !c.truncated.incisal) {
