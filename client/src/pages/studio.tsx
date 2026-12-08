@@ -1846,7 +1846,11 @@ export default function Studio() {
   const finderBoxes = (engine?.teeth ?? []).filter((x) => x.incisalDown).length;
   // A case with nothing traced prints the reason on every surface that would otherwise be blank, never an empty panel.
   const nothingTraced = !!gradeInfo.tracedNone && !readRefused;
-  const gradeLine = nothingTraced ? noOutlinesLine(lang) : readRefused ? readRefusedLine(finderBoxes, lang) : gradeCap ? gradeCapLine(gradeCap, lang) : "";
+  // FAIL CLOSED, ONE PLACE. The grade-cap sentence names teeth whose outlines are unverified and caps a grade that exists to
+  // describe a design. On a frame whose photo checks failed no design is drawn, so the sentence would describe a drawing that
+  // does not exist: the refusal card is the only thing that speaks about this frame's design. The no-outline and refused-read
+  // lines stay, because those frames have no outlines to draw from at all.
+  const gradeLine = nothingTraced ? noOutlinesLine(lang) : readRefused ? readRefusedLine(finderBoxes, lang) : captureRefusal ? "" : gradeCap ? gradeCapLine(gradeCap, lang) : "";
   const tier = gradeCap || readRefused ? ("C" as const) : tierOf(quality, engine, !!analysis?.close);
   const levelWord = t.levelOf[Math.min(4, Math.floor(level * 5))];
 
@@ -2641,7 +2645,7 @@ export default function Studio() {
                       <p className={`text-base ${muted}`}>The tool may have found the lower front teeth instead of the upper ones, so no design is drawn. Retake with the upper front teeth fully visible, or check them by eye.</p>
                     ) : quality.acceptable ? null : (
                       <>
-                        <p className={`text-base ${muted}`}>{t.relLowWhy}</p>
+                        {!captureRefusal && <p className={`text-base ${muted}`}>{t.relLowWhy}</p>}
                         <ul className={`text-base list-disc ps-6 ${muted}`} data-testid="retake-tips">
                           {quality.signals.filter((x) => !x.ok).map((x) => (
                             <li key={x.id}>{RETAKE_TIPS[lang][x.id] ?? x.note}{x.id === "exposure" ? ` (measured: ${x.note})` : ""}</li>
