@@ -3640,3 +3640,33 @@ Queue after the wiring, from the main agent at 07:06 on 2026-12-08, in this orde
    fractions of crown width. A verdict computed on a canvas that changes with the display would be serious for a product
    sold to dentists, but it may equally be a coordinate-space mismatch in the audit's harness. Four widths are running
    through the shipped path. Do not change those constants until that result arrives.
+
+## The boundary-drop measure, second after the wiring, 2026-12-08T07:09+02:00
+
+The primitive that survives every heuristic that failed today, specified so it is not re-derived:
+
+For each point on the trace, mean luminance 2 to 6 px along the inward normal minus mean luminance 2 to 6 px along the
+outward normal. Positive means the outside is darker than the crown, which is what a real boundary looks like. No ground
+truth, no second frame, no scale.
+
+Measured on clinical-sample, median and share of points with a drop over 30 levels: 21 +52.5 / 86%; 11 +36.4 / 57%;
+13 +35.2 / 57%; 12 +29.3 / 48%; 22 +30.0 / 50%; 23 +13.0 / 19%. 23 is on shading, not a boundary, and it is the crown
+the gate refuses.
+
+Two properties are part of the measure and must not be tuned: the window stays 2 to 6 px and is never widened outward,
+because on an interproximal wall the dark embrasure is only a few pixels wide and a wider window steps over it onto the
+neighbouring crown, which is also bright enamel - so every number above is a floor on the walls, not a ceiling.
+
+Use: draw only the runs of the contour the drop says are a boundary, and leave the rest open, through the same
+mechanism the enamel-line cut already uses - the outline stops, no stub, nothing implying a margin. A crown whose
+supported runs are short draws as a short open outline and the expansion says how much of it the frame supports. Do NOT
+set a refusal cut from this table: 22 sits at 50% and is refused while 12 sits at 48% and is certified, so a cut
+invented here would be another arbitrary constant. Draw supported runs, report the share, and let the cut be decided
+with a second frame.
+
+The trace finds the boundary on part of each crown and interpolates across the rest. That is not a rebuild and not
+nothing. Raising the share is the increment after this one.
+
+The `window.__outline` hook (526c10e) already returns, per design crown, the gradient across the contour normal by
+region - left, right, cervical, incisal, all - with the point count, median and mean. The drop measure needs the signed
+inward-minus-outward version of the same pass.
