@@ -27,12 +27,14 @@ export function withheldByReason(d: AutoDesign | null) {
 export function withheldItems(d: AutoDesign | null): string[] {
   const g = withheldByReason(d);
   const out: string[] = [];
-  if (g.not_placed.length) out.push(`crown height on ${toothList(g.not_placed, d!.traced)} (gum margin not placed at the neck)`);
-  if (g.no_gum_line.length) out.push(`crown height on ${toothList(g.no_gum_line, d!.traced)} (gum line not found on enough teeth)`);
-  if (g.out_of_proportion.length) out.push(`crown height on ${toothList(g.out_of_proportion, d!.traced)} (out of proportion to its own width)`);
+  // The reason leads and the teeth follow, the same order the screen note uses. A trailing parenthesis attaches to the last
+  // name it follows, so "11 central, 12 lateral and 13 canine (out of proportion)" read as though only 13 were affected.
+  if (g.not_placed.length) out.push(`crown height, gum margin not placed at the neck: ${toothList(g.not_placed, d!.traced)}`);
+  if (g.no_gum_line.length) out.push(`crown height, gum line not found on enough teeth: ${toothList(g.no_gum_line, d!.traced)}`);
+  if (g.out_of_proportion.length) out.push(`crown height, out of proportion: ${toothList(g.out_of_proportion, d!.traced)}`);
   // d.lenSkipped counts every withheld height. If the rows account for fewer than that, the page says so rather than dropping
   // teeth: a row whose reason was never recorded is still a tooth the dentist is not being shown.
-  if (g.remainder > 0) out.push(`crown height on ${g.remainder} further tooth${g.remainder > 1 ? "s" : ""} (reason not recorded on the row)`);
+  if (g.remainder > 0) out.push(`crown height, reason not recorded on the row: ${g.remainder} further tooth${g.remainder > 1 ? "s" : ""}`);
   return out;
 }
 
@@ -45,17 +47,23 @@ export function withheldBrowserNote(d: AutoDesign | null): string | null {
   if (!d) return null;
   const g = withheldByReason(d);
   const parts: string[] = [];
-  if (g.not_placed.length) parts.push(`${toothList(g.not_placed, d.traced)} (gum margin not placed at the neck)`);
-  if (g.no_gum_line.length) parts.push(`${toothList(g.no_gum_line, d.traced)} (gum line not found on enough teeth)`);
-  if (g.out_of_proportion.length) parts.push(`${toothList(g.out_of_proportion, d.traced)} (out of proportion)`);
+  // The reason leads and the teeth follow. A trailing parenthesis attaches to the last name, which read as though only that
+  // tooth were affected; this order also matches the printed items, so the page and the screen read the same way.
+  if (g.not_placed.length) parts.push(`Gum margin not placed at the neck: ${toothList(g.not_placed, d.traced)}.`);
+  if (g.no_gum_line.length) parts.push(`Gum line not found on enough teeth: ${toothList(g.no_gum_line, d.traced)}.`);
+  if (g.out_of_proportion.length) parts.push(`Out of proportion: ${toothList(g.out_of_proportion, d.traced)}.`);
   // A row whose reason was never recorded is still a tooth the dentist is not being shown, so the screen says so too.
-  if (g.remainder > 0) parts.push(`${g.remainder} further tooth${g.remainder > 1 ? "s" : ""} (reason not recorded on the row)`);
+  if (g.remainder > 0) parts.push(`Reason not recorded on the row: ${g.remainder} further tooth${g.remainder > 1 ? "s" : ""}.`);
   // The lip sentence belongs only where a margin was actually not placed and no gum line was found: a tooth withheld for its
   // proportion had its margin found, so saying the lip covers the gum would be a cause the app has not established.
   const lip = !d.gumShown && g.not_placed.length > 0;
   if (!parts.length && !lip) return null;
+  // "not measured on every tooth" is false when it is measured on none, which is the common case on a frame where the lip
+  // covers the gum. A reader who checks "every" and finds none stops believing the rest of the note.
+  const covered = g.not_placed.length + g.no_gum_line.length + g.out_of_proportion.length;
+  const opening = d.traced.length > 0 && covered >= d.traced.length ? "No crown height is measured on this photo." : "Crown height is not measured on every tooth.";
   return (
-    `Crown height is not measured on every tooth${parts.length ? `: ${parts.join("; ")}` : ""}.` +
+    `${opening}${parts.length ? ` ${parts.join(" ")}` : ""}` +
     (lip ? " The upper lip covers the gum line in this photograph, so only the visible part of each tooth is drawn." : "") +
     " No crown-height corrections are listed."
   );
