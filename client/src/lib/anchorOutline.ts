@@ -355,11 +355,17 @@ export function lerpAt(pts: readonly Pt[], x: number): number {
 export interface MouthLandmarks {
   cornerR: Pt;
   cornerL: Pt;
-  /** points along the inner lower lip, in any order, px */
+  /**
+   * Points along the inner lower lip, in any order, px. This is the level-1 stand-in for the incisal edges and it is not
+   * them: see FrameRefs.incisal. It is the lip's position, and it is wrong in both directions depending on the face.
+   */
   lowerLip: Pt[];
   /** a point on the facial midline at the height of the mouth, px */
   midline: Pt;
-  /** the inner lip opening, px: the incisal edges sit a little above the lower lip by this share */
+  /**
+   * The inner lip opening, px: the stand-in anchors are lifted off the lower lip by a fixed share of it. It measures the
+   * lip, not the teeth, and it exists only because nothing here knows where the teeth are.
+   */
   opening: number;
   /** the smile's own half-width, px, so the curve can be carried past the last tooth */
   smileHalfPx: number;
@@ -406,6 +412,8 @@ export function mouthRefs(m: MouthLandmarks): MouthFrame {
   return {
     refs: {
       midX: mid.x,
+      // The stand-in: the lower lip's own line, lifted by 4 per cent of the opening. Not an incisal edge, and labelled so at
+      // the type. A detector's measured edges replace these six points and nothing else here changes.
       incisal: xs.map((x) => ({ x, y: lerpAt(lowerLipLocal, x) - m.opening * 0.04 })),
       pxPerMm: wc / DECLARED_CENTRAL_MM,
       smileHalfPx: m.smileHalfPx,
@@ -420,7 +428,18 @@ export function mouthRefs(m: MouthLandmarks): MouthFrame {
 export interface FrameRefs {
   /** the dental midline at the height of the incisal edges, px */
   midX: number;
-  /** the incisal anchors the design is built on, one per slot, right to left in KIND_ORDER */
+  /**
+   * The incisal anchors the design is built on, one per slot, right to left in KIND_ORDER.
+   *
+   * AT LEVEL 1 THESE ARE THE LIP'S LINE, NOT THE TEETH'S. The only source available is the inner lower lip, and the inner
+   * lip line is not the incisal edge: when the lip is up it sits below the edges, and when the lip is down over the teeth
+   * the edges sit behind it and the line is wherever the lip happens to be, which on that frame is above them. So these
+   * anchors are the lip's position and they are wrong in both directions depending on the face.
+   *
+   * That is a stand-in, and it is exactly why this layer is level 1. Finding the real incisal edges is the detector's job.
+   * When it supplies them, this input is swapped for the measured ones and nothing else in the layer has to move: everything
+   * downstream takes points and does not care where they came from.
+   */
   incisal: Pt[];
   /** declared px per millimetre for this frame: the central's drawn width divided by DECLARED_CENTRAL_MM */
   pxPerMm: number;

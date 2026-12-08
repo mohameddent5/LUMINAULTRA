@@ -288,6 +288,8 @@ export function drawLive(g: CanvasRenderingContext2D, f: LM | null, w: number, h
   const mouth = mouthRefs({
     cornerR: c0,
     cornerL: c1,
+    // The inner lower lip, which is the level-1 stand-in for the incisal edges and not them: the lip's line sits below the
+    // edges when the lip is up and above them when the lip is down over the teeth. See FrameRefs.incisal in anchorOutline.ts.
     lowerLip: INNER_LO.map((i) => p(i)),
     midline: { x: nas.x + ux * tt, y: o0.y },
     opening: op,

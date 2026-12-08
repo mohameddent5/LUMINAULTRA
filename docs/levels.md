@@ -53,6 +53,12 @@ incisal edges brought onto the fitted smile curve, the width under each tooth in
 sentence along the bottom. No anchor is found on the frame: the incisal anchors come from the inner lip and the widths from
 the declared proportions, so this is a proposal and it is labelled as one.
 
+The inner lip is a stand-in for the incisal edges and is not them. The inner lip line sits below the incisal edges when the
+lip is up, and when the lip is down over the teeth the edges sit behind it and the line is wherever the lip is, which on that
+frame is above them. So the anchors are the lip's position, and they are wrong in both directions depending on the face. That
+is why this is level 1 and not level 2: real incisal edges are the detector's to find, and when they arrive they replace this
+one input while the rest of the layer stays where it is.
+
 Trace mode exists in the design layer and cannot be honest at level 1: an outline on a real crown needs that crown's two
 anchors found on the frame. Asking for it returns the proportion design plus a note saying so, rather than a trace-shaped
 drawing that would read as level 2.
