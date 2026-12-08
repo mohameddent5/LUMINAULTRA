@@ -123,7 +123,7 @@ export function cantRefusedRowAr(): { label: string; value: string; note: string
  * direction. Digits stay Western in both locales, as they do everywhere else in the Arabic strings, and the Arabic comma
  * separates the list so a right-to-left sentence does not carry a left-to-right list separator.
  */
-export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; lang?: UiLang }): string {
+export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; resolution?: string | null; lang?: UiLang }): string {
   const lang = o.lang ?? uiLang();
   const sep = lang === "ar" ? "، " : ", ";
   const head = o.acceptable ? (lang === "ar" ? "تم التحقق من الالتقاط" : "Capture verified") : lang === "ar" ? "التقاط منخفض الثقة" : "Low-confidence capture";
@@ -136,7 +136,9 @@ export function shareFooterText(o: { acceptable: boolean; tier: string; capReaso
   const refused = o.refused.length ? (lang === "ar" ? `لا قياس للأسنان ${o.refused.join(sep)}: لم يتم التحقق من المحيط` : `No measurement for ${o.refused.join(sep)}: outline not verified`) : "";
   // A card for a case with nothing traced must carry the reason, not a footer that only says low confidence.
   const none = o.nothingTraced ? noOutlinesLine(lang) : "";
-  return [head, conf, consent, cse, count, refused, none].filter(Boolean).join("  |  ");
+  // The analysis resolution travels with the card under its own name, so it cannot be read as the confidence letter.
+  const res = o.resolution ? o.resolution : "";
+  return [head, conf, consent, cse, count, refused, none, res].filter(Boolean).join("  |  ");
 }
 
 /**

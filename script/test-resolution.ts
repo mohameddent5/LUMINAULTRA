@@ -45,5 +45,10 @@ const neu = resolutionFromRecord({ analysis_resolution_px: 1024, analysis_stages
 ok(resolutionVerdict(neu).ok === true && neu.px === 1024, "a record that carries the field reads back and passes");
 ok(resolutionFromRecord(null).px === 0, "a missing record has no resolution");
 
+const card3 = shareFooterText({ acceptable: false, tier: "C", refused: [], detectedNotMeasured: [], resolution: resolutionLine(same), lang: "en" });
+ok(card3.includes("Analysis at 1024 px"), "the share card carries the resolution line");
+ok(card3.includes("confidence C") && card3.indexOf("confidence C") < card3.indexOf("Analysis at 1024 px"), "the grade and the resolution are separate and the grade comes first");
+ok(!shareFooterText({ acceptable: false, tier: "C", refused: [], detectedNotMeasured: [], lang: "en" }).includes("Analysis at"), "a card with no resolution prints no line");
+
 if (fails) { console.error(fails + " failing"); process.exit(1); }
 console.log("resolution: all checks pass");
