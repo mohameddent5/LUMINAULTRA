@@ -1,0 +1,94 @@
+/**
+ * The row-status gate: a width is printed only where both of its boundaries are contacts, and where it is not,
+ * the row says which side failed and what is there instead.
+ *
+ * Run against the six traced outlines of clinical-sample, with the neighbours taken from where the outlines
+ * sit across the photo. The expectations are the ones the width gate already established: 11, 12 and 13 have
+ * two contact boundaries, and 14, 21, 22 and 23 each have at least one open embrasure.
+ *
+ * THE INJECTION is the same test with the adjacency tolerance forced to a million columns, which makes every
+ * side a contact. If the refusals do not disappear under it, they were never doing any work.
+ */
+import { readFileSync } from "node:fs";
+import { widthFromOutline, widestSpanOf } from "../client/src/lib/toothRowStatus";
+import type { Pt } from "../client/src/lib/contacts";
+
+const TRACE = "/downloads/gum-margin-trace-9541337b.json";
+const trace = JSON.parse(readFileSync(TRACE, "utf8")) as Record<string, { poly: [number, number][] }>;
+const poly = (fdi: string): Pt[] => trace[fdi].poly.map(([x, y]) => ({ x, y }) as Pt);
+
+/** the outlines in the order they sit across the photo, which is how a neighbour is found */
+const order = Object.keys(trace).sort((a, b) => {
+  const cx = (f: string) => poly(f).reduce((s, p) => s + p.x, 0) / poly(f).length;
+  return cx(a) - cx(b);
+});
+const neighbour = (fdi: string, side: "left" | "right"): Pt[] | undefined => {
+  const i = order.indexOf(fdi);
+  const j = side === "left" ? i - 1 : i + 1;
+  if (j < 0 || j >= order.length) return undefined;
+  return poly(order[j]);
+};
+
+const EXPECT: Record<string, number | null> = { "11": 214, "12": 128, "13": 129, "14": null, "21": null, "22": null, "23": null };
+/**
+ * the fault each withheld tooth must name. Two kinds exist and they are not the same claim: a boundary that is
+ * an open embrasure, and a side whose neighbour was never traced at all, which no tolerance can turn into a
+ * contact and which must not be reported as the crowns not touching.
+ */
+const EXPECT_FAULT: Record<string, string> = {
+  "14": "no outline was traced for the neighbour on the distal side",
+  "21": "distal boundary is an open embrasure",
+  "22": "mesial boundary is an open embrasure",
+  "23": "mesial boundary is an open embrasure",
+};
+
+let failures = 0;
+const fail = (m: string) => {
+  failures++;
+  console.log(`  FAIL ${m}`);
+};
+const pad = (v: string | number, n: number) => String(v).padStart(n);
+
+console.log("ROW STATUS GATE  clinical-sample  a width needs two contacts");
+console.log("fdi  widest span  rows  row range     state    what the dentist reads");
+for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
+  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
+  const span = widestSpanOf(poly(fdi));
+  const state = w.widthPx == null ? "withheld" : "printed";
+  console.log(
+    `${pad(fdi, 3)}  ${pad(span?.widthPx ?? "-", 11)}  ${pad(w.rows, 4)}  ${pad(w.rowRange ?? "-", 12)}  ${pad(state, 8)} ${w.widthPx != null ? `${w.widthPx} px` : (w.reason ?? "")}`
+  );
+}
+
+console.log("\nWHAT THE GATE EXPECTS");
+for (const [fdi, want] of Object.entries(EXPECT)) {
+  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
+  if (want == null) {
+    if (w.widthPx != null) fail(`${fdi} should withhold its width, got ${w.widthPx} px`);
+    const want = EXPECT_FAULT[fdi];
+    if (want && !w.reason?.includes(want)) fail(`${fdi} withheld without naming its fault (${want}): ${w.reason}`);
+  } else if (w.widthPx !== want) {
+    fail(`${fdi} should print ${want} px, got ${w.widthPx}`);
+  }
+}
+console.log(
+  `  printed: 11, 12, 13 at 214, 128, 129 px over their own row counts;  withheld: 14 (distal), 21 (distal),\n` +
+    `  22 (both), 23 (mesial), each naming the side and the open embrasure.`
+);
+
+console.log("\nINJECTION: force the adjacency tolerance to a million columns, so every traced neighbour is a contact");
+let lifted = 0;
+for (const fdi of ["14", "21", "22", "23"]) {
+  const w = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi), 1_000_000);
+  if (w.widthPx != null) {
+    lifted++;
+    console.log(`  ${fdi} now prints ${w.widthPx} px with no boundary test, so the adjacency test is what withheld it`);
+  } else if (w.reason?.includes("no outline was traced")) {
+    console.log(`  ${fdi} still refuses, and correctly: ${w.reason}`);
+  } else fail(`${fdi} still refuses for a reason the injection should have lifted: ${w.reason}`);
+}
+if (lifted !== 2) fail(`the injection lifted ${lifted} refusals, expected 2 (21 and 22); 14 and 23 refuse for a missing outline`);
+else console.log("  the two open-embrasure refusals lift; the two missing-neighbour refusals stand, which no tolerance can fix");
+
+console.log(failures ? `\n${failures} FAILURE(S)` : "\nrow status gate passes");
+process.exit(failures ? 1 : 0);
