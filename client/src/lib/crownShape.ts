@@ -506,8 +506,11 @@ export interface CrownProportions {
 }
 
 /** Bounds for the per-tooth fit: outside these a mask is telling us about a shadow or a neighbour, not about a crown. */
-export const WIDEST_AT_RANGE: [number, number] = [0.18, 0.45];
-export const EDGE_HALF_RANGE: [number, number] = [0.70, 0.92];
+// The upper bound on the widest point used to be 0.45, and that cap is what put the form's widest point below his: his two
+// drawn centrals put it 0.57 and 0.71 of the height above the incisal edge, so a trace that reads it there was being pulled
+// back down to 0.45. A cap that rewrites a reading is worse than a wide range, so the range now covers what his plates show.
+export const WIDEST_AT_RANGE: [number, number] = [0.18, 0.75];
+export const EDGE_HALF_RANGE: [number, number] = [0.70, 0.98];
 
 /**
  * Read the two proportions the shape can vary by off the traced mask's own width profile: the height at which the mask is

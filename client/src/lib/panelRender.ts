@@ -393,7 +393,17 @@ const ANATOMY: Record<
 > = {
   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
   // hidden does not get squeezed into a box shaped by the part of it the frame happens to show.
-  central: { widestAt: 0.42, edgeHalf: 0.76, taper: 0.26, dome: 0.16, ratio: 0.8, edgeExp: 2.0, shearGain: 0.22 },
+  // The central's numbers come from his own plate (image-d4acdf68), not from a textbook. His two drawn centrals were
+  // extracted as outlines, and these five values are the fit of the form's own rendered width profile to the width profile
+  // he draws, measured through this same code path so the smoothing is inside the fit. What changed and why: his incisal
+  // edge is broad and nearly flat across and turns down only at the corners (edgeExp 2.0 -> 2.8, dome 0.16 -> 0.08), it
+  // stays about 0.88 of the widest width almost to the edge (edgeHalf 0.76 -> 0.83), his neck is narrower than the table
+  // held (taper 0.26 -> 0.31), and his widest point sits higher (0.42 -> 0.60). Width at nine tenths of the height went
+  // from 0.68 of the widest to 0.85 against his 0.88-0.90; that was the largest single error on the form. One residual is
+  // left and is honest: his profile has a slight waist at six tenths of the height (0.90 and 0.86 of the widest on the two
+  // crowns) and a single skewed bell cannot make one, so the form stays 0.97 there. His two crowns also disagree by 0.14 at
+  // three quarters of the height, which is the noise floor of the extraction.
+  central: { widestAt: 0.6, edgeHalf: 0.83, taper: 0.31, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22 },
   lateral: { widestAt: 0.42, edgeHalf: 0.82, taper: 0.22, dome: 0.19, ratio: 0.73, edgeExp: 2.3, shearGain: 0.14 },
   canine: { widestAt: 0.34, edgeHalf: 0.4, taper: 0.2, dome: 0.26, ratio: 0.76, edgeExp: 1.8, shearGain: 0.55 },
   other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2 },
