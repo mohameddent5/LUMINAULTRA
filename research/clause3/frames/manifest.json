@@ -1,0 +1,112 @@
+{
+ "provenance": "synthetic",
+ "frames": [
+  {
+   "frame": "01_base",
+   "file": "01_base.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "02_far",
+   "file": "02_far.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 5.332
+  },
+  {
+   "frame": "03_near",
+   "file": "03_near.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 12.212
+  },
+  {
+   "frame": "04_side_light",
+   "file": "04_side_light.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "05_dim",
+   "file": "05_dim.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "06_rot8",
+   "file": "06_rot8.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "07_rot15",
+   "file": "07_rot15.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "08_crowded",
+   "file": "08_crowded.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "09_contact_strong",
+   "file": "09_contact_strong.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "10_diastema",
+   "file": "10_diastema.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "11_occluded_cervical",
+   "file": "11_occluded_cervical.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "12_gingiva_hidden",
+   "file": "12_gingiva_hidden.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "13_shapes",
+   "file": "13_shapes.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "14_thin_gingiva",
+   "file": "14_thin_gingiva.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  },
+  {
+   "frame": "15_defocus",
+   "file": "15_defocus.png",
+   "provenance": "synthetic",
+   "teeth": 6,
+   "pxPerMm": 8.6
+  }
+ ],
+ "clinicalFrames": 0,
+ "note": "No annotated clinical photograph is in this repository. Nothing here is clinical accuracy."
+}
