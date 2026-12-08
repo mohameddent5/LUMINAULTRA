@@ -78,8 +78,10 @@ ok("the refusal names the failed central and the failed end tooth", /21/.test(th
 // The document prints this reason to a dentist: it must name the check (the outline could not be confirmed as that tooth), not
 // deliver a verdict on the tooth. "Failed identity" read as though the tooth had failed something.
 const refusalReason = threeStates.reference.reason;
-ok("the refusal names the check, not a verdict on the tooth", /could not be confirmed as those teeth/.test(refusalReason) && !/failed identity/i.test(refusalReason), refusalReason);
-ok("and the fallback's reason names the check too", /could not be confirmed as those teeth/.test(resolveReference({ verified: (f) => ![11].includes(f), outermost: [13, 23] }).reason) && !/failed identity/i.test(resolveReference({ verified: (f) => ![11].includes(f), outermost: [13, 23] }).reason), resolveReference({ verified: (f) => ![11].includes(f), outermost: [13, 23] }).reason);
+ok("the refusal names the check, not a verdict on the tooth", /the outlines for 21 and 23 could not be confirmed as those teeth/.test(refusalReason) && !/failed identity/i.test(refusalReason), refusalReason);
+const oneCentral = resolveReference({ verified: (f) => ![11].includes(f), outermost: [13, 23] }).reason;
+ok("and the fallback's reason names the check too, for the one tooth that failed", /the outline for 11 could not be confirmed as that tooth,/.test(oneCentral) && !/failed identity/i.test(oneCentral), oneCentral);
+ok("one tooth reads as a singular sentence, several as a plural one", !/outlines for 11 could not be confirmed as those teeth/.test(oneCentral) && /the outlines for 21 and 23 could not be confirmed as those teeth/.test(refusalReason), { oneCentral, refusalReason });
 ok("the refusal prints no width anywhere", threeStates.teeth.every((t) => "withheld" in t.widthPct) && threeStates.widthColumnWithheld);
 ok("a refused reference is not comparable", threeStates.reference.comparable === false);
 

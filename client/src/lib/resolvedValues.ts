@@ -82,6 +82,12 @@ export type ResolvedReference = {
  *  - a central fails and both outermost teeth verify: the smile-width fallback, labelled and not comparable with other photos;
  *  - a central fails and an end tooth fails: no widths anywhere, and the reason names every tooth that failed.
  */
+/** The refusal sentence names the check, not a verdict on the tooth, and agrees with itself for one tooth or for several. */
+const unconfirmed = (fdis: number[]) =>
+  fdis.length === 1
+    ? `the outline for ${fdis[0]} could not be confirmed as that tooth`
+    : `the outlines for ${fdis.join(" and ")} could not be confirmed as those teeth`;
+
 export function resolveReference(input: {
   verified: (fdi: number) => boolean;
   outermost: [number, number];
@@ -98,11 +104,11 @@ export function resolveReference(input: {
   } else if (!endFails.length) {
     state = "smile_width_fallback";
     dependsOn = [...input.outermost];
-    reason = `the outlines for ${centralFails.join(" and ")} could not be confirmed as those teeth, so the widths are relative to the two end teeth, ${input.outermost.join(" and ")}`;
+    reason = `${unconfirmed(centralFails)}, so the widths are relative to the two end teeth, ${input.outermost.join(" and ")}`;
   } else {
     state = "widths_refused";
     dependsOn = Array.from(new Set([...CENTRALS, ...input.outermost]));
-    reason = `no widths: the outlines for ${failed.join(" and ")} could not be confirmed as those teeth, so neither the central average nor the smile-width fallback is available`;
+    reason = `no widths: ${unconfirmed(failed)}, so neither the central average nor the smile-width fallback is available`;
   }
   const mismatch = state !== "widths_refused" && input.designAnchor !== undefined && input.designAnchor !== state;
   return {
