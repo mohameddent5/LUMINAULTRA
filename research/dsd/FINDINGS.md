@@ -169,6 +169,25 @@ contacts and the widths are what the drawing has to get right and those are meas
 aperture stays conservative and errs low, the margin is stated as approximate on the face of the
 drawing, and the gum boundary becomes a named limitation for phase two.
 
+## A guard that can pass because its bound moved is not a guard
+
+Three times in one night, in three different forms, the same failure: a check that was green because
+of something about the check rather than about the detector.
+
+1. **The pin that pinned its own last output.** `test-synthetic-scale.ts` asserted the detector's
+   previous heights, widths and k to 0.05. That can only fail when the detector improves, and it
+   becomes the new truth the moment someone updates it, so it could never catch a regression. It now
+   asserts the drawn geometry: 10.00 mm crowns, the drawn widths, 20.00 px/mm.
+2. **The bound that could not be evaluated.** `test-dsd-anchors.ts` compared each anchor with its
+   crown block's top edge, and the detector refuses that extent on both fixed frames (y0 and y1 are
+   NaN), so the comparison was false for every anchor and the guard passed while three zeniths sat
+   in the lip. It now fails closed: an anchor with no crown extent to place it in is a failure.
+3. **The guard whose result nothing read.** The same test printed its FAIL lines and then exited 0,
+   so a runner saw a pass. It exits 1 on any failure now.
+
+The rule for the next one: before trusting a green, ask what the bound is made of, whether it can be
+evaluated on this input at all, and whether anything reads the answer.
+
 ## Owed
 
 - Enamel finder for the lip-down frame: the band lands on the lower lip (y724-899) and the
@@ -176,9 +195,11 @@ drawing, and the gum boundary becomes a named limitation for phase two.
 - The lip line's top edge following the frenum dip.
 - Landmark dump scoring, once a dump arrives: it is a reference for what a live aperture looks
   like, not for the annotated frames.
-- `script/test-dsd-anchors.ts` is green now, and its green is weaker than it looks: it asks whether
-  an anchor sits above its crown block's top edge, and on the gum-visible fixed frame the blocks now
-  extend above y54, so the three zeniths at (414,54), (442,61) and (466,76) pass a check that used
-  to catch them at y364. Those anchors are still in the lip region, roughly 500 px above the enamel
-  top near y560. The test should ask whether the zenith sits on a gum band, not whether it sits
-  inside a bounding box.
+- `script/test-dsd-anchors.ts` fails now, on purpose, and it names four anchors it cannot place:
+  three zeniths at (414,54), (442,61) and (466,76) and an incisal edge at (480,714) on the
+  gum-visible fixed frame. The mechanism is not that a box grew: the detector refuses these
+  crowns' vertical extent outright (y0 and y1 are NaN), so the old comparison `a.y < top - TOL` was
+  false for every anchor and the guard could not fire. The enamel band on the same frames runs from
+  y76 to y1256 on a 22 px wide span, 53.7 crown widths, so the band is not a crown either and no
+  anchor placed from it can be placed at all. Owed: a crown extent on these frames, and an enamel
+  band that is a crown.

@@ -189,13 +189,16 @@ if (process.argv.includes("--write")) {
 //
 // last measured (fa44e17): heights 9.92 x6 mm, widths 7.99 6.88 8.50 8.70 6.88 7.99 mm, kErrPct -3.5
 
-// Tolerances against the drawn truth. 0.25 mm on a 10.00 mm crown is 2.5 per cent, which is a tight claim for a frame
-// whose contacts are read on a 4 px grid at 20 px/mm (0.2 mm per grid step), and it is the smallest that this fixture
-// can hold without failing on grid placement alone. 0.5 mm on a width is the page's own stated resolution. 10 per cent
-// on k is the scale claim. 8 px on a contact is two grid steps.
-const TOL_H_MM = 0.25;
+// Tolerances against the drawn truth, each derived from what the reading is made of. A crown height is a scale
+// (the caliper, whose own error is 3.5 per cent of the drawn scale, so 0.35 mm on a 10 mm crown) times a row extent
+// placed on a 4 px grid (0.2 mm per step), so 0.5 mm: 0.35 + 0.2, rounded. 0.25 mm would sit inside the caliper's own
+// scale error and would fail on a change that moved k without moving the rows, which is a false alarm on an axis the
+// height check is not testing. A width is two contacts on the same grid: 0.28 mm of scale on an 8 mm width plus
+// 0.2 mm of placement, so 0.5 mm. k is the scale the page prints on the face of the drawing, so it gets the tightest
+// guard that still clears the measured 3.5 per cent: 5 per cent. A contact within 8 px is two grid steps.
+const TOL_H_MM = 0.5;
 const TOL_W_MM = 0.5;
-const TOL_K_PCT = 10;
+const TOL_K_PCT = 5;
 const TOL_CONTACT_PX = 8;
 
 const fail: string[] = [];
