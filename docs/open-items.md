@@ -3748,10 +3748,10 @@ fixed: the honest options are to measure a marked outline (which makes the denti
 needs its own validation) or to say on the surface that the mark is for the drawing only. Not changed in the commit that
 recorded this.
 
-## The end-profile path has never fired in a record we hold (recorded 8 December 2026)
+## The end-profile path has never been observed firing (recorded 8 December 2026)
 
 The origin census at `samTeeth.ts:879-885` has printed mask, refined, gapfill and unknown across every dump we hold, and
-`endprofile-mask` or `endprofile-box` not once. The end-profile path therefore does not fire on the clinical frame we measure,
-and its blast radius has never been observed: refusing its boxes is a change whose effect on named teeth cannot be shown from
-any run in the record. The before/after named-teeth count for that refusal is owed, and it needs a frame where the end-profile
-path actually fires - a frame that is not in the set we measure.
+`endprofile-mask` and `endprofile-box` zero times. So the end-profile path has never been observed firing in any record we
+hold, and both its pass and its refuse are unexercised: this is a coverage gap, not only an owed number. The before/after
+named-teeth count for refusing its boxes is owed because of that gap - it needs a frame where the path actually fires, and no
+frame in the record does.
