@@ -25,6 +25,12 @@ for (const [label, d] of cases) {
 const none = marginVerdict(null);
 ok("no design reports unavailable, never a pass", none.state === "unavailable");
 const all = marginVerdict(design([11, 21, 22, 12, 13, 23], [11, 21, 22, 12, 13, 23], false));
-ok("every tooth without a margin says so and names the lip", all.state === "checked" && all.teethWithoutMargin.length === 6 && /upper lip/.test(all.sentence));
+ok("every tooth without a margin says so, in the symptom's words, with the retake", all.state === "checked" && all.teethWithoutMargin.length === 6 && /not visible in this photograph/.test(all.sentence) && /retake/i.test(all.sentence));
+// The lip cause was withdrawn (27462ee) because this verdict never checked it. This gate still asserted the lip, so it failed
+// while being reported green: an assertion that outlives its sentence is worse than none, because it hides the regression.
+ok("the verdict states no cause it did not check", all.state === "checked" && !/upper lip|lip (covers|covered)/i.test(all.sentence));
+ok("the verdict offers no hand placement the app cannot do", all.state === "checked" && !/by hand/i.test(all.sentence) && !/by hand/i.test(all.actionOnly));
+ok("the action form drops the tooth names and keeps the retake and the count", all.state === "checked" && !/\b11\b/.test(all.actionOnly) && /6 of 6 traced teeth/.test(all.actionOnly) && /retake/i.test(all.actionOnly));
+ok("the full form still names every tooth, because the printed page has no note above it", all.state === "checked" && all.teethWithoutMargin.every((f) => all.sentence.includes(String(f))));
 console.log(fail ? `\n${fail} FAILURE(S)` : "\ncapture margin verdict gate passes");
 if (fail) process.exit(1);

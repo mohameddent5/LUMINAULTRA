@@ -9,14 +9,16 @@
  *   3. a width withheld because the denominator was missing reads "no reference", never "not verified" on an outline that
  *      the same resolved object verified;
  *   4. the dashed-outline note computes no percentage for a pair with a refused central;
- *   5. the error band with no origin stays out of the file.
+ *   5. the error band with no origin stays out of the file;
+ *   6. the footer names the denominator the width column used, and claims no reference when the column printed none (it used
+ *      to print "relative to the central incisor" as a constant: singular, and wrong on both paths).
  *
  * Run with: npm run test:report
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dashedOutlineNote, isMeasuredValue, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthTitle } from "../client/src/lib/dentistReport";
+import { dashedOutlineNote, footerSizeClause, isMeasuredValue, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthTitle } from "../client/src/lib/dentistReport";
 import { resolveFromDesign } from "../client/src/lib/resolvedValues";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
@@ -180,6 +182,34 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   assert.ok(!/expect .*error/i.test(src), "nor may it be reworded back in");
   // the 20% pair threshold stays, and it says what it is
   assert.ok(/20% working threshold/.test(src), "the pair rule is still stated as a working threshold");
+}
+
+// 6. THE FOOTER NAMES THE DENOMINATOR THE COLUMN USED, AND CLAIMS NONE WHEN THERE IS NONE
+{
+  const central = resolveFromDesign({ design: design() });
+  const fallbackMm = resolveFromDesign({ design: { ...design({ refuse: [11] }), spanMm: 40 } });
+  const fallbackNoMm = resolveFromDesign({ design: design({ refuse: [11] }) });
+  const refused = resolveFromDesign({ design: design({ refuse: [11, 13] }) });
+  assert.equal(central.reference.state, "central_average", "both centrals verify on this fixture");
+  assert.equal(fallbackMm.reference.state, "smile_width_fallback", "one central refused and both end teeth verified is the fallback");
+  assert.equal(refused.reference.state, "widths_refused", "a refused central and a refused end tooth refuses the widths");
+  const onCentral = footerSizeClause(central, false);
+  const onFallback = footerSizeClause(fallbackMm, false);
+  const onFallbackNoMm = footerSizeClause(fallbackNoMm, false);
+  const onRefused = footerSizeClause(refused, false);
+  console.log(`\n  the footer's size sentence, on each reference:`);
+  console.log(`     central average:      "${onCentral}"`);
+  console.log(`     smile fallback:       "${onFallback}"`);
+  console.log(`     fallback, no mm:      "${onFallbackNoMm}"`);
+  console.log(`     widths refused:       "${onRefused}"`);
+  assert.match(onCentral, /the mean of the two traced centrals/, "the denominator is the mean of 11 and 21, so the footer says so");
+  assert.doesNotMatch(onCentral, /the central incisor/, "one central is the wrong denominator on the central path");
+  assert.match(onFallback, /the traced smile width/, "the fallback's denominator is the smile width, not a central");
+  assert.match(onFallbackNoMm, /no value in millimetres/, "a reference with no millimetre value says that, and does not blame the reference");
+  assert.doesNotMatch(onFallbackNoMm, /relative to/, "and claims no denominator it does not have");
+  assert.doesNotMatch(onRefused, /relative to/, "no reference may be claimed when the column printed none");
+  assert.match(onRefused, /could not be established/, "and it says what happened instead");
+  assert.equal(footerSizeClause(central, true), "", "a calibrated report puts no reference in the footer: the mm column is a measurement");
 }
 
 console.log("dentist report: reference, count, refusal routing, dashed note and the error band all hold");

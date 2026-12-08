@@ -1,7 +1,7 @@
 import type { Finding } from "./screening";
 import { refusalText } from "./withholdText";
 import { compareHomologousPairs } from "./refusedPairs";
-import type { ResolvedValues } from "./resolvedValues";
+import type { ResolvedValues, ReferenceState } from "./resolvedValues";
 import type { AutoDesign } from "./autoDesign";
 
 /**
@@ -160,12 +160,28 @@ export const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }) =>
 // every branch ends in a full stop: the full report runs this note straight into the next sentence, so a missing stop
 // printed as "...can print The design on the page..." with no break.
 const stop = (x: string) => x.replace(/[.\s]*$/, ".") + " ";
+/** The denominator, named in one place: the column's note and the footer both read it, so the page cannot call it two things. */
+const denominatorName = (from: ReferenceState) => (from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width");
+
 const widthNote = (r: ResolvedValues, calibrated: boolean) => {
   if (r.widthColumnWithheld) return stop(`No widths: ${r.reference.reason.replace(/^no widths:\s*/i, "")}`);
   const d = r.widthDenominatorMm;
   if (!("value" in d)) return stop(`No widths: ${d.reason}`);
-  const from = d.value.from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width";
-  return stop(`${r.reference.label}. Denominator: ${from}, ${d.value.n} teeth${calibrated ? `, ${d.value.mm.toFixed(1)} mm` : ""}.`);
+  return stop(`${r.reference.label}. Denominator: ${denominatorName(d.value.from)}, ${d.value.n} teeth${calibrated ? `, ${d.value.mm.toFixed(1)} mm` : ""}.`);
+};
+
+/**
+ * The footer's size sentence, and it is not a constant any more. It read "Sizes are shown relative to the central incisor",
+ * singular, and that was wrong on both paths: the central path divides by the MEAN of 11 and 21, and the fallback divides by
+ * the traced smile width. The footer now reads the same resolved object the column reads, so the two cannot drift, and it
+ * claims no reference at all when the column printed none.
+ */
+export const footerSizeClause = (r: ResolvedValues, calibrated: boolean): string => {
+  if (calibrated) return "";
+  if (r.widthColumnWithheld) return " No width is shown: the width reference could not be established on this photo.";
+  const d = r.widthDenominatorMm;
+  if (!("value" in d)) return " No width is shown: the width reference has no value in millimetres on this photo.";
+  return ` Sizes are shown relative to ${denominatorName(d.value.from)}, no mm.`;
 };
 
 function wrap(x: CanvasRenderingContext2D, text: string, px: number, y: number, maxW: number, lh: number): number {
@@ -573,7 +589,7 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
   }
   if (/Focus reading is low/.test(i.captureLine)) { x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif"; y = wrap(x, "Soft photo: focus reading was low. The outlines may sit loosely, and the widths, W/H and axis tilt above are low confidence: treat them as a rough read, not a measurement. A sharper capture would help.", M, y + 6, W - 2 * M, 26); }
   x.fillStyle = SUB; x.font = "19px sans-serif";
-  y = wrap(x, `Software preview for dentist review, not a diagnosis.${i.calibrated ? "" : " Sizes are shown relative to the central incisor, no mm."} Tap "Full details" for every measure and note.`, M, y + 20, W - 2 * M, 26) + 20;
+  y = wrap(x, `Software preview for dentist review, not a diagnosis.${footerSizeClause(i.resolved, i.calibrated)} Tap "Full details" for every measure and note.`, M, y + 20, W - 2 * M, 26) + 20;
   const out = document.createElement("canvas");
   out.width = W; out.height = Math.ceil(y);
   out.getContext("2d")!.drawImage(c, 0, 0);

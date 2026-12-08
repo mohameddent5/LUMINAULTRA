@@ -31,6 +31,33 @@
  * admits everything; frameColourCheck is the frame-level statement of that and it is a separate refusal.
  */
 
+/**
+ * WHAT IS NOT WIRED. Checked at 27462ee, 8 December 2026, because this file is what made a sentence offering hand placement
+ * feel true. Read this before adding a caller.
+ *
+ *   THE RULE IS VALIDATED AND NOTHING IN THE APP CALLS IT. The only importers in the repo are
+ *   script/gum-margin-before-after.ts and script/test-gum-margin.ts.
+ *
+ *   NO CONTROL PLACES A MARGIN. ContourEditor.tsx drags a traced outline (setManualContours -> designDraw.ts:269-324), which
+ *   changes what is drawn and never what is measured. RefLinesEditor.tsx places five whole-photo lines (eye line, facial
+ *   midline, mouth corners, dental midline, incisal plane) and no per-tooth cervical line. The gum line on studio.tsx:1988 is a
+ *   check over detected tops, not a control.
+ *
+ *   SO CROWN HEIGHT IS NOT CURRENTLY MEASURED BY ANY ROUTE. It is the enamel run's own top or nothing: design-page.tsx:552
+ *   reads cervicalY from own.y0r, detectEdges.ts:1674 sets y0r from the enamel run, and detectEdges.ts:1190 gives a tooth the
+ *   editor adds or splits a y0r of NaN. A dentist who drags a contour down to the gum changes the picture and no number.
+ *
+ *   WHAT EXISTS FOR THE WORK: this rule; the per-tooth drag with undo and an audit log (ContourEditor); crownHeight.ts:122,
+ *   which already takes a cervical row from outside and refuses on a null one.
+ *   WHAT DOES NOT: a per-tooth cervical row in the design's tooth type carried through autoDesign into cervicalY; a control
+ *   that places and drags it on a named tooth; a refusal when the placed row contradicts the enamel top by more than the free
+ *   gingival margin allows; and a rule for what the report prints when the placed row and the detected row disagree.
+ *
+ *   That is a feature with its own measurement, not a one-line change, and it is not started. The capture-protocol frames
+ *   decide it: if a retracted, cross-polarised, fixed-distance frame puts the gum on the enamel in most frames, the control is
+ *   unnecessary; if it does not, it is built then, with that measurement and not before.
+ */
+
 export const GUM_RG = 72;
 export const GUM_V = 120;
 export const SLOPE_MIN = 0.35;
