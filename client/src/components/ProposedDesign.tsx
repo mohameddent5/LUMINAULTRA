@@ -4,6 +4,7 @@ import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, t
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
+import { edgeField, support, type Pt } from "@/lib/edgeSupport";
 import { correctionRefusedText, designRefusedLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 
@@ -44,6 +45,18 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     return null;
   }, [refusedList, d, rv]);
   const gateSentence = useMemo(() => (gate ? designRefusedLine({ fdi: gate.fdi, width: gate.width }) : ""), [gate]);
+  // Instrumentation for the edge-support check: off unless the debug flag is set, so an ordinary session never runs it and no
+  // rendered surface changes. It measures the contours the page actually has, on the pixels the page actually decoded.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("dbgEdge") !== "1" || !d || !src) return;
+      const w = window as unknown as { __edgeSupport?: (tols?: number[]) => unknown };
+      w.__edgeSupport = (tols: number[] = [2, 3, 5, 8]) => {
+        const f = edgeField(src);
+        return d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, ...support(t.real as Pt[], f.dist, f.width, f.height, tols) }));
+      };
+    } catch { /* no canvas, no measurement */ }
+  }, [d, src]);
   // The same refusal reaches the export state, so the Share card and the report cannot draw what this panel refused.
   useEffect(() => { designExport.refused = gate ? { fdi: gate.fdi, width: gate.width, sentence: gateSentence } : null; return () => { designExport.refused = null; }; }, [gateSentence]);
   const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);

@@ -1,0 +1,140 @@
+/**
+ * Edge support: does a traced outline actually lie on the tooth it claims?
+ *
+ * The identity check used to compare each traced outline with the design's own proposal polygon. That can only ever agree with
+ * itself: when the finder places the whole row off the crowns, the outline and the proposal are wrong together and both pass.
+ * This check asks the photo instead. For each contour sample it measures the distance to the nearest strong image edge and
+ * reports the fraction of samples inside a stated tolerance. A contour that does not sit on an image edge is not verified,
+ * whatever the proposal says.
+ *
+ * The operator is stated with the number it produces: Sobel gradient magnitude on the luma channel, normalised by 4, an edge
+ * at or above the threshold, and a chamfer 3-4 distance field (unit weights 1 and 1.414) from every pixel to the nearest edge
+ * pixel. Tolerances are reported in pixels at the analysis resolution of the canvas that was measured.
+ */
+
+export type Gray = { data: Uint8Array; width: number; height: number };
+export type Pt = { x: number; y: number };
+
+/** Luma, integer 0-255. The same weights the browser uses for canvas greyscale, so a node test and the page agree. */
+export function toGray(img: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }): Gray {
+  const n = img.width * img.height;
+  const out = new Uint8Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const d = img.data;
+    out[i] = d[j + 3] === 0 ? 0 : (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
+  }
+  return { data: out, width: img.width, height: img.height };
+}
+
+/** Sobel magnitude, normalised by 4 so a step edge of full contrast reads about 255. */
+export function sobel(g: Gray): Float32Array {
+  const { data: p, width: w, height: h } = g;
+  const m = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const a = p[i - w - 1], b = p[i - w], c = p[i - w + 1], d = p[i - 1], f = p[i + 1], gg = p[i + w - 1], hh = p[i + w], k = p[i + w + 1];
+      const gx = a + 2 * d + gg - (c + 2 * f + k);
+      const gy = a + 2 * b + c - (gg + 2 * hh + k);
+      m[i] = Math.sqrt(gx * gx + gy * gy) / 4;
+    }
+  }
+  return m;
+}
+
+/** The stated threshold: strong edges only, so a soft shadow inside a crown is not counted as the crown's border. */
+export const EDGE_THRESHOLD = 40;
+
+export function edgeMask(mag: Float32Array, threshold = EDGE_THRESHOLD): Uint8Array {
+  const out = new Uint8Array(mag.length);
+  for (let i = 0; i < mag.length; i++) out[i] = mag[i] >= threshold ? 1 : 0;
+  return out;
+}
+
+/** Chamfer 3-4 distance from every pixel to the nearest edge pixel, in pixels. */
+export function distanceField(mask: Uint8Array, w: number, h: number): Float32Array {
+  const INF = 1e9;
+  const d = new Float32Array(w * h);
+  for (let i = 0; i < d.length; i++) d[i] = mask[i] ? 0 : INF;
+  const D = 1, DG = Math.SQRT2;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      let v = d[i];
+      if (x > 0) v = Math.min(v, d[i - 1] + D);
+      if (y > 0) {
+        v = Math.min(v, d[i - w] + D);
+        if (x > 0) v = Math.min(v, d[i - w - 1] + DG);
+        if (x < w - 1) v = Math.min(v, d[i - w + 1] + DG);
+      }
+      d[i] = v;
+    }
+  }
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x;
+      let v = d[i];
+      if (x < w - 1) v = Math.min(v, d[i + 1] + D);
+      if (y < h - 1) {
+        v = Math.min(v, d[i + w] + D);
+        if (x < w - 1) v = Math.min(v, d[i + w + 1] + DG);
+        if (x > 0) v = Math.min(v, d[i + w - 1] + DG);
+      }
+      d[i] = v;
+    }
+  }
+  return d;
+}
+
+export type Support = { n: number; frac: Record<string, number>; medianPx: number };
+
+/** Resample a contour to roughly even spacing so a dense stretch of points cannot outvote a sparse one. */
+export function resample(pts: Pt[], count = 120): Pt[] {
+  if (pts.length < 3) return pts.slice();
+  const seg: number[] = [];
+  let total = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    seg.push(l); total += l;
+  }
+  if (total === 0) return pts.slice();
+  const out: Pt[] = [];
+  let target = 0, acc = 0;
+  for (let k = 0; k < count; k++) {
+    target = (total * k) / count;
+    acc = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (acc + seg[i] >= target) {
+        const t = seg[i] === 0 ? 0 : (target - acc) / seg[i];
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        break;
+      }
+      acc += seg[i];
+    }
+  }
+  return out;
+}
+
+/** Fraction of the contour's samples within each tolerance of a strong edge, and the median distance. */
+export function support(pts: Pt[], dist: Float32Array, w: number, h: number, tols: number[] = [2, 3, 5, 8]): Support {
+  const s = resample(pts, 120);
+  const ds: number[] = [];
+  for (const p of s) {
+    const x = Math.max(0, Math.min(w - 1, Math.round(p.x)));
+    const y = Math.max(0, Math.min(h - 1, Math.round(p.y)));
+    ds.push(dist[y * w + x]);
+  }
+  ds.sort((a, b) => a - b);
+  const frac: Record<string, number> = {};
+  for (const t of tols) frac[`within${t}`] = ds.length ? ds.filter((d) => d <= t).length / ds.length : 0;
+  return { n: ds.length, frac, medianPx: ds.length ? ds[Math.floor(ds.length / 2)] : 0 };
+}
+
+/** Everything above, from a source canvas, ready to hand to support(). */
+export function edgeField(canvas: HTMLCanvasElement | { data: Uint8ClampedArray; width: number; height: number }) {
+  const img = "getContext" in canvas ? (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height) : canvas;
+  const g = toGray(img as { data: Uint8ClampedArray; width: number; height: number });
+  return { dist: distanceField(edgeMask(sobel(g)), g.width, g.height), width: g.width, height: g.height };
+}
