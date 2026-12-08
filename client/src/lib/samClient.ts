@@ -100,7 +100,7 @@ function withStall<T>(start: (touch: () => void) => Promise<T>, firstMs: number,
 export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
   // test hook for the failure states: localStorage dbgSamFail = "fail" (engine error) or "hang" (never finishes)
   const dbg = typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamFail") : null;
-  if (dbg === "fail") throw new Error("test: engine failed");
+  if (dbg === "fail") throw new Error("the tooth finder did not start on this device");
   if (dbg === "hang") return new Promise<SamTeeth | null>(() => {});
   samReport.attempts = []; samReport.perf = [];
   samStages.finder = null; samStages.fit = null; samStages.refine = null; samStages.stepDown = [];
@@ -112,7 +112,7 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
     if (p.worker && !canWorker) continue;
     const t0 = performance.now();
     try {
-      if (i < Number(typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamAttemptFail") : 0)) throw Object.assign(new Error("test: simulated failure"), { stage: "encoding the photo (test)" });
+      if (i < Number(typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamAttemptFail") : 0)) throw Object.assign(new Error("the tooth finder failed while encoding the photo"), { stage: "encoding the photo" });
       let res: SamTeeth | null;
       if (p.worker) res = await withStall((touch) => runInWorker(p, canvas, roi, (f) => { touch(); onProgress?.(f); }, mouth), p.limitMs, 40000, HARD_MS);
       else {

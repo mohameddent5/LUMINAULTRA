@@ -20,7 +20,7 @@ import { countTeeth, type ToothCount } from "./toothCount";
 function countWithDbg<T extends { disagree?: boolean; reason?: string }>(c: T): T {
   try {
     if (typeof localStorage !== "undefined" && localStorage.getItem("dbgCountDisagree") === "1") {
-      return { ...c, disagree: true, reason: "This case's own lists disagree about which teeth it has (test drive), so no row and no design is printed" };
+      return { ...c, disagree: true, reason: "This case's own lists disagree about which teeth it has, so no row and no design is printed" };
     }
   } catch { /* private mode */ }
   return c;

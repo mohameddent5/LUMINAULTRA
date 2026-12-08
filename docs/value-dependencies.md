@@ -324,14 +324,19 @@ which teeth it has. `localStorage dbgCountDisagree = "1"` forces that state, and
 removes one and never prints a number. Driven on clinical-sample at 8.5 mm, build ddd38a4 with the served stamp asserted, the
 whole surface reads:
 
-- the per-tooth table prints the reason instead of rows ("This case's own lists disagree about which teeth it has (test drive),
-  so no row and no design is printed"), zero rows;
+- the per-tooth table prints the reason instead of rows ("This case's own lists disagree about which teeth it has, so no row and
+  no design is printed"), zero rows;
 - the design panel refuses with the same sentence;
 - the grade line carries it and caps the grade below "usable with care" because the check could not be completed;
 - the resolution line still prints ("Analysis at 1024 px"), so the two case-level facts do not collide.
 
 One defect found and fixed while driving it: the forced reason carried its own full stop and the grade line appends one, which
 printed a doubled stop, the same cosmetic class he called out before. The reason now has no trailing stop (commit ddd38a4).
+
+The first version of that sentence carried "(test drive)", which a dentist would read as the app showing them a developer
+artefact. It is gone: the shipped sentence reads as a refusal and nothing the debug hooks add announces itself as a test. The same
+audit cleaned the two strings the reading hooks threw ("test: engine failed" and "test: simulated failure" with a stage marked
+"(test)"); they now say what the surface would say for a real failure of that stage.
 
 Artefact: `/downloads/count-gate-dec8250.png`. It is the sentence as rendered, cropped to the line, not the whole panel; the panel
 crop failed twice and the record says so rather than showing a picture that claims more than it shows.
