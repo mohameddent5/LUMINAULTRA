@@ -146,6 +146,23 @@ soft, and the panel fixture carries no width verdict. Each gate below says which
 - **`test-visual`** (`render-regression.mjs --compare`) is the only gate that compares rendered output against a reference
   image set, and it needs a headless browser and the reference set, so it runs by hand after a renderer change.
 
+## The edge tier, and what "verified" means
+
+`widthVerification` is one measurement, not a verdict about the contour in general (ProposedDesign.tsx:59-61): the traced
+outline must sit within 3 px of a strong image edge at the median, along at least 60% of its length. Two things about it
+belong on this page.
+
+It is not scale-invariant, so "verified" on a small frame means nothing. The threshold is in pixels. img1 and img2 are 128 px
+on the short edge, and img1 returned tier "verified" for four of its five teeth with medians of 1.0 to 1.4 px - one pixel of
+quantisation at that size. Both frames fail the capture checks hard (sharpness 1.5 and 2.9 against a minimum of 25), so
+nothing is drawn from either, but a "verified" tier on a small frame must not be quoted as evidence that a contour is good.
+
+The capture limits the tier sits beside are not all calibrated, and that is recorded here rather than changed. In
+captureQuality.ts, `minLaplacianVariance` 25 is documented there as "not validated as a blur detector (no labeled blurry
+photos yet)" and `maxNoiseSigma` 6 as "Conservative engineering limit, not calibrated against labelled noisy photos".
+`maxClippedHigh` 0.02, the one term that decides the clinical sample, carries no stated basis at all: a bare 2% with a
+one-line comment saying what it measures and nothing about where the value came from.
+
 ## Scripts in `script/` that are not gates
 
 About 208 files are probes, one-off measurements, render harnesses and exploration scripts from the modelling work (`incisal-*.py`, `band*.py`, `probe-*.mjs`, `render-*.mjs` and so on). They are not gates and nothing is asserted about them: they produce a picture or a number that a person reads. The harnesses that do matter are named where they are used (`render-report.mjs`, `render-panel.mjs`).
