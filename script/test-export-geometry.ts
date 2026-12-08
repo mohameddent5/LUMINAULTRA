@@ -78,5 +78,28 @@ ok("crowns the panel would not draw are not exported", unverified.length === cro
 const refusedOne = crowns.map((c, i) => (i === 0 ? { ...c, refused: true } : c));
 ok("one refused crown leaves the other three and drops one path", (designSvg(refusedOne, null, "none").match(/<path/g) || []).length === crowns.length - 1);
 
+
+// THE TWO BOUNDARIES between a tooth and a picture. Neither was asserted anywhere; the identity gate measured both by hand
+// and these are its numbers. crownOf is the panel's only gate before a contour becomes a crown, and designSvg's ring test is
+// the only thing before the path builder - crownIsDrawn does not look at the ring, so a proposed verified crown with an empty
+// ring passes it.
+// Proven by injection, and the two boundaries fail differently, which is worth knowing before reading a red run:
+//   - lowering crownOf's floor to one point turns "crownOf refuses a contour under five points" red, by name;
+//   - removing designSvg's ring test crashes the suite before the empty-ring assertion runs, with
+//     "TypeError: Cannot read properties of undefined (reading 'x')" at designExport.ts:18 and exit 1. So the ring guard is
+//     protected by a loud crash rather than by the count below, and the count below is what protects it while the guard is
+//     in place.
+console.log("\nE. the boundaries that keep a tooth with no contour out of the picture and the file");
+{
+  const c0 = crowns[0];
+  ok("crownOf refuses a contour that is absent", crownOf(c0.fdi, undefined as never, 1.2) === null);
+  ok("crownOf refuses a contour under five points", crownOf(c0.fdi, c0.ring.slice(0, 4), 1.2) === null);
+  const paths = (svg: string) => (svg.match(/<path/g) || []).length;
+  ok("an empty ring emits no path", paths(designSvg([{ ...c0, ring: [] }], null, "none")) === 0);
+  ok("a three-point ring emits one path", paths(designSvg([{ ...c0, ring: c0.ring.slice(0, 3) }], null, "none")) === 1);
+  ok("a five-point ring emits one path", paths(designSvg([{ ...c0, ring: c0.ring.slice(0, 5) }], null, "none")) === 1);
+  ok("and the full ring still emits one", paths(designSvg([c0], null, "none")) === 1);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
