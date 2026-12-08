@@ -228,7 +228,13 @@ export function resolveValues(input: {
           ok && !reference.withheld && denomMm !== null && denomMm > 0 && t.wMm !== undefined
             ? { value: (t.wMm / denomMm) * 100 }
             : ("value" in widthDenominatorMm ? blank : { withheld: "unverified" as const, reason: ("withheld" in widthDenominatorMm ? widthDenominatorMm.reason : "") }),
-        wh: ok && t.wh !== undefined ? { value: t.wh } : blank,
+        wh: ok && t.wh !== undefined
+          ? { value: t.wh }
+          : ok
+            // The tooth's identity IS verified here; what is missing is a traced crown height. Saying "unverified, overlaps by 1.00" would
+            // be false, so the reason names the real cause.
+            ? { withheld: "unverified" as const, reason: `tooth ${t.fdi} has no traced crown height, so its width-over-height is not measured` }
+            : blank,
         tiltDeg: ok && t.tiltDeg !== undefined ? { value: t.tiltDeg } : blank,
       };
     });

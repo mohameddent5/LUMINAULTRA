@@ -126,5 +126,7 @@ ok("a capped tooth with no traced ratio prints no W/H", !("value" in cappedOnly.
 ok("an uncapped tooth with no traced ratio prints no W/H either: the design ratio is a constant, not an observation", !("value" in cappedOnly.teeth.find((t) => t.fdi === 21)!.wh));
 const cappedTraced = resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5, wh: 1.28, heightFrom: "visible part only (lip covers the neck)" }], traced: [{ fdi: 11, wMm: 8.5, wh: 0.81, axisDeg: 2.5 }], widthAnchor: "central_average" } });
 ok("a capped tooth keeps a traced ratio, which comes from a real margin", (cappedTraced.teeth.find((t) => t.fdi === 11)!.wh as { value: number }).value === 0.81);
+const noRatio = resolveFromDesign({ design: { teeth: [{ ...good, wMm: 8.5, wh: 1.28, heightFrom: "visible part only (lip covers the neck)" }], traced: [{ fdi: 11, wMm: 8.5, wh: null, axisDeg: 2 }], widthAnchor: "central_average" } }).teeth.find((t) => t.fdi === 11)!.wh as { reason?: string };
+ok("a verified tooth with no traced ratio says why, and does not claim its identity failed", !!noRatio.reason && /no traced crown height/.test(noRatio.reason) && !/overlaps/.test(noRatio.reason), JSON.stringify(noRatio));
 console.log(fail ? `${fail} checks failed` : `all resolved-value checks passed (${pass})`);
 process.exit(fail ? 1 : 0);
