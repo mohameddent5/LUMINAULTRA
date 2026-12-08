@@ -128,6 +128,43 @@ table.push(["shareFooterText/full", card]);
 for (const [where, text] of table) scan(where, text);
 console.log(`pass 1: ${table.length} Arabic strings from the table`);
 
+// ---- pass 1b: the same strings in English -------------------------------------------------------------------------------
+// The Arabic pass proves the Arabic strings carry no English word. It says nothing at all about the English ones, so a sentence
+// could be reworded in one locale and not the other and this harness would stay green in both. These are the same calls the
+// Arabic table makes, made in English: each must be there, must carry no Arabic character, the three cap reasons must be three
+// different sentences (a case that names refused teeth and one that names teeth the finder never found are not the same thing to
+// a reader, and the table already refuses to collapse them), and the cap line must carry the reason it was given.
+{
+  const en = {
+    all: W.gradeCapReason([11, 12], [21], 8, "en"),
+    refusedOnly: W.gradeCapReason([11], [], 8, "en"),
+    notFoundOnly: W.gradeCapReason([], [21], 8, "en"),
+  };
+  const enLine = W.gradeCapLine(en.all, "en");
+  const ar = /[\u0600-\u06FF]/;
+  let enFails = 0;
+  const english: Array<[string, string]> = [
+    ["gradeCapReason/all", en.all],
+    ["gradeCapReason/refused-only", en.refusedOnly],
+    ["gradeCapReason/notfound-only", en.notFoundOnly],
+    ["gradeCapLine", enLine],
+  ];
+  for (const [where, text] of english) {
+    if (!text || !text.trim()) { console.error(`FAIL: ${where} is empty in English`); enFails++; continue; }
+    if (ar.test(text)) { console.error(`FAIL: ${where} carries an Arabic character on an English surface`); enFails++; }
+  }
+  if (new Set([en.all, en.refusedOnly, en.notFoundOnly]).size !== 3) {
+    console.error("FAIL: the three English cap reasons are not three different sentences");
+    enFails++;
+  }
+  if (!enLine.includes(en.all)) {
+    console.error("FAIL: gradeCapLine does not carry the English reason it was given");
+    enFails++;
+  }
+  failures += enFails;
+  console.log(`pass 1b: ${english.length} English strings, ${enFails} failure(s)`);
+}
+
 // ---- pass 2: every Arabic string literal in the client ----------------------------------------------------------------
 const roots = ["client/src"];
 const files: string[] = [];

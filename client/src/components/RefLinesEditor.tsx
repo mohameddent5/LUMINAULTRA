@@ -123,7 +123,10 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
     (Object.keys(COL) as Key[]).forEach((k) => {
       const l = lines[k];
       if (!l) return;
-      const [a, b] = k === "dmid" || k === "inc" ? ext(l[0], l[1], 0.15) : ext(l[0], l[1], k === "mid" ? 0.25 : 0.35);
+      // The incisal plane is drawn between the crowns it was fitted through and no further. It used to be extended 0.15 past each
+      // end, which carried it through the width badge of the tooth beyond the row, and a dashed amber line crossing a badge that
+      // says "not verified" reads as a finding on that tooth. A plane describes the row it was fitted through.
+      const [a, b] = k === "inc" ? ext(l[0], l[1], 0) : k === "dmid" ? ext(l[0], l[1], 0.15) : ext(l[0], l[1], k === "mid" ? 0.25 : 0.35);
       g.strokeStyle = COL[k]; g.lineWidth = lw;
       // A provisional cant is drawn as provisional: dashed, and the label says so. Drawing it solid is the page claiming a
       // confidence the resolved table does not have, which is the defect he named.

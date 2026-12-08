@@ -92,9 +92,16 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
         const top = poly.reduce((m, q) => (q.y < m.y ? q : m), poly[0]);
         g.font = `600 ${Math.max(10, Math.round(crop.w / 60))}px sans-serif`; g.textAlign = "center";
         const txt = refusalText("not_verified");
-        const tw = g.measureText(txt).width + 8, th = Math.max(14, crop.w / 46);
-        g.fillStyle = "rgba(15,23,42,0.8)"; g.fillRect(top.x - tw / 2, top.y - th - 6, tw, th);
-        g.fillStyle = "#e2e8f0"; g.fillText(txt, top.x, top.y - 6 - th / 2 + th * 0.32);
+        const tw = g.measureText(txt).width + 10, th = Math.max(14, crop.w / 46);
+        const gap = Math.max(6, Math.round(th * 0.45));
+        // The label is clamped to the visible crop and pushed clear of the outline. Unclamped, a crown near the edge printed
+        // half its label ("ot verified"), and at a gap of 6 px it sat on its own line. Both read as a broken page before they
+        // read as a wrong measurement, which is the wrong order for the first thing a dentist sees.
+        const cxL = Math.min(Math.max(top.x, crop.x + tw / 2 + 2), crop.x + crop.w - tw / 2 - 2);
+        let labelY = top.y - th - gap;
+        if (labelY < crop.y + 2) labelY = top.y + gap; // no room above: it goes under the crown's top edge instead of off the canvas
+        g.fillStyle = "rgba(15,23,42,0.8)"; g.fillRect(cxL - tw / 2, labelY, tw, th);
+        g.fillStyle = "#e2e8f0"; g.fillText(txt, cxL, labelY + th / 2 + th * 0.32);
         g.restore();
         return;
       }
