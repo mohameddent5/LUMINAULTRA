@@ -1089,6 +1089,7 @@ async function samTeethRobustInner(canvas: Cvs, roi?: SamBox | null, onProgress?
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
   const first = await samTeeth(canvas, roi, onProgress, mouth);
+  perfLog(`second pass gate: first pass found ${first ? first.count : "nothing"}, ${Math.round(performance.now() - tStart)} ms elapsed, budget 40000 ms`);
   // EXPERIMENT (revert before any deploy): a second pass on the row band the first pass found, then a conservative merge.
   if (first && first.count >= 3 && underBudget()) {
     const y0 = Math.min(...first.boxes.map((b) => b.y0)), y1 = Math.max(...first.boxes.map((b) => b.y1));
