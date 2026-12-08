@@ -429,7 +429,35 @@ section("1. all six teeth visible");
   regions[idx] = { fdi: 11, x0: base.crowns[2]!.x0, y0: base.crowns[2]!.y0, x1: base.crowns[3]!.x1, y1: base.crowns[3]!.y1 };
   const v2 = runCaptureGate({ frame: asFrame(merged), crowns: regions });
   failsOn("two crowns in one region", "sixVisible", baseVerdict, v2, "11");
-  check("the merged region is named as twice the median", reasonsOf(v2, "sixVisible").some((r) => r.includes("times the row's median")), reasonsOf(v2, "sixVisible")[0] ?? "");
+  check(
+    "the merged region is named against the crowns beside it",
+    reasonsOf(v2, "sixVisible").some((r) => r.includes("one span is covering two crowns") && r.includes("11")),
+    reasonsOf(v2, "sixVisible")[0] ?? "",
+  );
+}
+
+section("1b. a row that narrows toward the ends is not a merged row");
+{
+  // The width profile of a real oblique capture: widest in the middle, narrowing to the ends, nothing merged. A row-median
+  // test refused that frame at 1.53 and called it two unseparated crowns; a neighbour step reads 1.21 and passes, because
+  // a gradient between neighbours is small however wide the row's middle is.
+  const widths = [73, 94, 136, 130, 84, 74];
+  const fdis = [13, 12, 11, 21, 22, 23];
+  let x = 251;
+  const crowns: CrownRegion[] = widths.map((w, i) => {
+    const r = { fdi: fdis[i], x0: x, y0: 300, x1: x + w, y1: 492 };
+    x += w + 3;
+    return r;
+  });
+  const v = runCaptureGate({ frame: baseFrame, crowns });
+  const measured = v.checks.find((c) => c.id === "sixVisible")?.measured ?? {};
+  console.log(`     gradient row: widest neighbour step ${measured.widestNeighbourStep}, median ${measured.medianWidthPx}`);
+  check("an oblique gradient row passes sixVisible", statusOf(v, "sixVisible") === "pass", reasonsOf(v, "sixVisible")[0] ?? "");
+  check(
+    "and its widest neighbour step is about 1.2, not near the 1.5 floor",
+    Number(measured.widestNeighbourStep) > 1.0 && Number(measured.widestNeighbourStep) < 1.3,
+    String(measured.widestNeighbourStep),
+  );
 }
 
 section("2. both gingival and incisal boundaries visible");
@@ -521,6 +549,75 @@ section("2c. the noise floor changes wording, never the verdict");
     "and the verdict is the same either side, so the floor never decides pass or fail",
     statusOf(under, "boundariesVisible") === statusOf(over, "boundariesVisible"),
     `${statusOf(under, "boundariesVisible")} against ${statusOf(over, "boundariesVisible")}`,
+  );
+}
+
+section("2d. the lip is not a gingival margin, when the caller supplies the mouth opening");
+{
+  // Control: the drawn row judged on the pixels alone. Every boundary is inside the frame, so presence passes.
+  const plain = runCaptureGate({ frame: baseFrame, crowns: base.crowns });
+  const plainMeasured = plain.checks.find((c) => c.id === "boundariesVisible")?.measured ?? {};
+  check("without an aperture the boundary check records that it had none", plainMeasured.aperture === "not supplied", String(plainMeasured.aperture));
+  check(
+    "and a note says a lip edge cannot then be told from a margin",
+    notesOf(plain, "boundariesVisible").some((n) => n.includes("without a mouth aperture")),
+    notesOf(plain, "boundariesVisible").join(" | "),
+  );
+
+  // An aperture whose upper lip's inner edge sits below every placed top edge: the gate must refuse those boundaries by
+  // POSITION. That is the point: on a well-lit frame a lip edge is strong, so no step measurement can catch it.
+  const topY = Math.min(...base.crowns.map((c) => c.y0));
+  const lipAt = topY + 6;
+  const closed = {
+    polygon: [
+      { x: 0, y: lipAt },
+      { x: base.frame.width, y: lipAt },
+      { x: base.frame.width, y: base.frame.height },
+      { x: 0, y: base.frame.height },
+    ],
+    upperLipInner: [
+      { x: 0, y: lipAt },
+      { x: base.frame.width, y: lipAt },
+    ],
+  };
+  const v = runCaptureGate({ frame: baseFrame, crowns: base.crowns, aperture: closed });
+  const lines = reasonsOf(v, "boundariesVisible");
+  console.log(`     aperture above the margins: ${statusOf(v, "boundariesVisible")} - ${(lines[0] ?? "no line").slice(0, 120)}`);
+  check("a boundary the aperture puts on the lip fails presence", statusOf(v, "boundariesVisible") === "fail", statusOf(v, "boundariesVisible"));
+  check(
+    "and the reason says it is the lip and not the margin",
+    lines.some((r) => r.includes("not gingival margins") || r.includes("not the gingival margin")),
+    lines[0] ?? "",
+  );
+  check("and it names the crowns it covers", lines.some((r) => r.includes("11") && r.includes("21")), lines[0] ?? "");
+  check(
+    "and it does not blame the light for a boundary it found",
+    lines.every((r) => !r.includes("too flat") && !r.includes("Even the light")),
+    lines.join(" | "),
+  );
+
+  // An aperture that contains the boundaries changes nothing: the input bounds where the mouth is, it is not a threshold.
+  const open = {
+    polygon: [
+      { x: 0, y: 0 },
+      { x: base.frame.width, y: 0 },
+      { x: base.frame.width, y: base.frame.height },
+      { x: 0, y: base.frame.height },
+    ],
+  };
+  const vOpen = runCaptureGate({ frame: baseFrame, crowns: base.crowns, aperture: open });
+  check("an aperture containing the boundaries leaves the check passing", statusOf(vOpen, "boundariesVisible") === "pass", statusOf(vOpen, "boundariesVisible"));
+  check(
+    "and the aperture moves no other check",
+    plain.checks
+      .filter((c) => c.id !== "boundariesVisible")
+      .every((c) => c.status === vOpen.checks.find((d) => d.id === c.id)?.status),
+    "a status outside the boundary check moved",
+  );
+  check(
+    "the supplied aperture is recorded in the measured fields",
+    vOpen.checks.find((c) => c.id === "boundariesVisible")?.measured.aperture === "supplied",
+    String(vOpen.checks.find((c) => c.id === "boundariesVisible")?.measured.aperture),
   );
 }
 

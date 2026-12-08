@@ -62,17 +62,41 @@ export interface CaptureFrame {
   channels: number;
 }
 
+export interface AperturePoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * The mouth opening, when the caller has one. The gate does NOT derive this: a second colour test for "is this the lip"
+ * would repeat the blindness that made a lip edge look like a gingival margin, which is the failure this input exists to
+ * close. The lip contour belongs to the segmentation workstream; the gate consumes its output.
+ */
+export interface MouthAperture {
+  /** Closed polygon around the visible mouth opening, in image pixels. Inside it is enamel and the dark of the mouth. */
+  polygon: readonly AperturePoint[];
+  /** The upper lip's inner edge as a polyline, in image pixels. A point above this line (smaller y) is lip, not mouth. */
+  upperLipInner?: readonly AperturePoint[];
+}
+
 export interface GateInput {
   frame: CaptureFrame;
   crowns: readonly CrownRegion[];
+  /** Optional: without it the boundary check judges presence on the pixels alone and says so in a note, because a boundary
+   *  that lands on the lip's edge cannot then be told from a gingival margin. */
+  aperture?: MouthAperture;
 }
 
 export const GATE_LIMITS = {
   /** Six crowns, one region each. */
   needed: 6,
-  /** A region wider than this multiple of the row's median width is two crowns that were not separated. Anatomy puts a
-   *  canine at 0.89 of a central and a lateral at 0.78, so a legitimate row stays well under 1.5. */
-  maxWidthRatioToMedian: 1.5,
+  /** A region this much wider than the mean of the crowns immediately beside it is one span covering two crowns. The test
+   *  is local on purpose: a merged pair reads about twice its immediate neighbours on both sides, while an oblique arch reads
+   *  as a smooth gradient, widest in the middle and narrowing toward the ends, and a gradient never trips a neighbour step.
+   *  A real oblique capture read 1.21 against its neighbours while a row-median test refused it at 1.53, which was the wrong
+   *  answer: nothing was unseparated, the ends were foreshortened. CHOSEN inside a two-point interval, 1.21 legitimate against
+   *  2.0 for a merged pair of equal crowns. */
+  maxNeighbourStep: 1.5,
   /** ...and narrower than this multiple is a fragment, not a crown. */
   minWidthRatioToMedian: 0.5,
   /** Two regions overlapping by more than this share of the narrower one are the same crown placed twice. */
@@ -193,11 +217,12 @@ export const LIMIT_EVIDENCE: Record<keyof typeof GATE_LIMITS, LimitEvidence> = {
     readings: "six teeth, one region each",
     replaceWith: "nothing: the contract fixes it",
   },
-  maxWidthRatioToMedian: {
-    basis: "derived",
-    frames: ["clinical-sample.png", "synthetic-20px-per-mm.png"],
-    readings: "the widest legitimate region reads 1.33 of its row's median on the clinical sample and 1.10 on the drawn row; nothing above that has been observed, so the far side of the gap is unmeasured",
-    replaceWith: "the widest single crown in the labelled set against the narrowest pair left in one box",
+  maxNeighbourStep: {
+    basis: "chosen",
+    frames: ["one real oblique capture", "synthetic-20px-per-mm.png", "the merged-pair fixture"],
+    readings: "the real oblique row reads 0.78 to 1.21 against the mean of its immediate neighbours, widest in the middle and narrowest at the ends; a merged pair of equal crowns reads 2.0; the drawn row stays under 1.15",
+    interval: [1.21, 2.0],
+    replaceWith: "the largest neighbour step a dentist still calls six separate crowns, from the labelled set",
   },
   minWidthRatioToMedian: {
     basis: "chosen",
@@ -1271,7 +1296,7 @@ function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]
     regions: regions.length,
     needed: GATE_LIMITS.needed,
     medianWidthPx: null,
-    widestRatio: null,
+    widestNeighbourStep: null,
   };
   if (regions.length === 0) {
     reasons.push(
@@ -1293,24 +1318,48 @@ function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   const med = median(widths);
   if (Number.isFinite(med) && med > 0) {
     measured.medianWidthPx = round1(med);
-    let widest = 1;
-    for (const c of crowns) {
-      const ratio = c.widthPx / med;
-      if (ratio > widest) widest = ratio;
-      if (ratio > GATE_LIMITS.maxWidthRatioToMedian) {
+    // A merged pair is a LOCAL step: one span about twice the crowns immediately beside it. A row-median ratio cannot tell
+    // that from an oblique arch, where the crowns genuinely narrow toward the ends and nothing is merged. So each region is
+    // compared with its own neighbours, and the gradient a real capture shows never trips it.
+    const sorted = crowns
+      .map((c, i) => ({ c, i }))
+      .sort((a, b) => {
+        const ra = regions[a.i];
+        const rb = regions[b.i];
+        return ra && rb ? ra.x0 - rb.x0 : a.i - b.i;
+      });
+    let widestStep = 1;
+    sorted.forEach((entry, pos) => {
+      const c = entry.c;
+      const beside: number[] = [];
+      const left = sorted[pos - 1];
+      const right = sorted[pos + 1];
+      if (left) beside.push(left.c.widthPx);
+      if (right) beside.push(right.c.widthPx);
+      if (!beside.length) return;
+      const neighbourMean = beside.reduce((x, y) => x + y, 0) / beside.length;
+      if (!(neighbourMean > 0)) return;
+      const step = c.widthPx / neighbourMean;
+      if (step > widestStep) widestStep = step;
+      if (step > GATE_LIMITS.maxNeighbourStep) {
+        const besideText =
+          beside.length === 2
+            ? `the crowns beside it read ${Math.round(beside[0] as number)} px and ${Math.round(beside[1] as number)} px`
+            : `the crown beside it reads ${Math.round(beside[0] as number)} px`;
         reasons.push(
-          `${c.label} has one region ${Math.round(c.widthPx)} px wide, ${vsLimit(ratio, GATE_LIMITS.maxWidthRatioToMedian, 1)} times the row's median ` +
-            `${Math.round(med)} px: two crowns are not separated there. Separate them at the contact, or reshoot with ` +
-            "the contact in focus.",
+          `${c.label}'s region is ${Math.round(c.widthPx)} px wide where ${besideText}: one span is covering two crowns ` +
+            "there. Separate them at the contact, or reshoot with the contact in focus.",
         );
-      } else if (ratio < GATE_LIMITS.minWidthRatioToMedian) {
+      }
+      const ratio = c.widthPx / med;
+      if (ratio < GATE_LIMITS.minWidthRatioToMedian) {
         reasons.push(
           `${c.label} has one region ${Math.round(c.widthPx)} px wide, ${vsLimit(ratio, GATE_LIMITS.minWidthRatioToMedian, 1)} times the row's median ` +
             `${Math.round(med)} px: that is part of a crown, not a crown. Place the region on the whole visible crown.`,
         );
       }
-    }
-    measured.widestRatio = round1(widest);
+    });
+    measured.widestNeighbourStep = round1(widestStep);
   }
   for (let i = 0; i < regions.length; i += 1) {
     for (let j = i + 1; j < regions.length; j += 1) {
@@ -1335,11 +1384,41 @@ function checkSixVisible(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   };
 }
 
-function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]): GateCheck {
+/** Even-odd point-in-polygon, on the caller's aperture. */
+function insidePolygon(p: AperturePoint, poly: readonly AperturePoint[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+    const a = poly[i] as AperturePoint;
+    const b = poly[j] as AperturePoint;
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** True when p sits above the lip's inner edge (smaller y) at p.x, which is the lip side of that edge. */
+function aboveLipEdge(p: AperturePoint, edge: readonly AperturePoint[]): boolean {
+  const sorted = [...edge].sort((a, b) => a.x - b.x);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (!first || !last || sorted.length < 2) return false;
+  if (p.x < first.x || p.x > last.x) return false;
+  for (let i = 1; i < sorted.length; i += 1) {
+    const a = sorted[i - 1] as AperturePoint;
+    const b = sorted[i] as AperturePoint;
+    if (p.x >= a.x && p.x <= b.x) {
+      const t = b.x === a.x ? 0 : (p.x - a.x) / (b.x - a.x);
+      return p.y < a.y + t * (b.y - a.y);
+    }
+  }
+  return false;
+}
+
+function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[], aperture?: MouthAperture): GateCheck {
   const reasons: string[] = [];
   const notes: string[] = [];
   const unresolved: string[] = [];
   const measured: Record<string, number | string | null> = {
+    aperture: aperture ? "supplied" : "not supplied",
     weakestCervicalStep: null,
     weakestIncisalStep: null,
     shortestHeightOverWidth: null,
@@ -1367,6 +1446,7 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   const searchPx = Math.round(median(crowns.map((c) => c.heightPx)) * GATE_LIMITS.boundarySearchShare);
   const cervicalFails: CrownMeasure[] = [];
   const incisalFails: CrownMeasure[] = [];
+  const apertureRejected: { crown: CrownMeasure; row: number; aboveLip: boolean }[] = [];
   const pushEdgeReasons = (which: "cervical" | "incisal", failed: readonly CrownMeasure[]): void => {
     if (!failed.length) return;
     const step = (c: CrownMeasure): number => (which === "cervical" ? c.cervicalStep : c.incisalStep);
@@ -1434,6 +1514,9 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
             : "a canine";
     const short = c.heightOverWidth < GATE_LIMITS.minHeightRatioShare * reference;
     const shortOfRow = Number.isFinite(rowUpper) && rowUpper > 0 && relative < GATE_LIMITS.minHeightRatioShareOfRow;
+    const windowPx = Math.round(c.heightPx * GATE_LIMITS.boundarySearchShare);
+    const offset = c.cervicalOffsetPx;
+    const found = offset !== null && Math.abs(offset) <= windowPx && c.cervicalStep >= NOISE_STEP;
     if (short || shortOfRow) {
       // A NOTE, NEVER A REFUSAL. The condition this check answers is that both boundaries are VISIBLE, and on a short crown
       // they can be: on a real capture the gate found 11's margin 9 px below the placed top edge, so the margin was in the
@@ -1441,9 +1524,6 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
       // height-over-width number cannot tell a patient's proportion from a capture fault. Refusing here told a dentist to
       // reshoot anatomy that had been photographed correctly. The boundary itself is still refused below, when its step is
       // under the floor: that is the condition, and it is measured on the boundary rather than inferred from a ratio.
-      const windowPx = Math.round(c.heightPx * GATE_LIMITS.boundarySearchShare);
-      const offset = c.cervicalOffsetPx;
-      const found = offset !== null && Math.abs(offset) <= windowPx && c.cervicalStep >= NOISE_STEP;
       notes.push(
         found && offset !== null
           ? `The visible crown of ${c.label} measures ${c.heightOverWidth.toFixed(2)} of its width tall where ` +
@@ -1458,7 +1538,24 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
             "as a note: whether the gingival boundary is visible is decided by the boundary, above, and not by this ratio.",
       );
     }
-    if (c.cervicalStep < GATE_LIMITS.minBoundaryStep) cervicalFails.push(c);
+    // A boundary outside the mouth opening, or above the upper lip's inner edge, is the lip. It cannot pass presence, and
+    // the aperture is the caller's: this module never derives one, because a colour test of its own would repeat the very
+    // blindness that let a lip edge read as a margin.
+    let rejectedByAperture = false;
+    if (aperture && found && offset !== null) {
+      const region = regions[crowns.indexOf(c)];
+      if (region) {
+        // The offset is measured from the placed top edge, so the boundary it found sits at the region's top plus that offset.
+        const point: AperturePoint = { x: (region.x0 + region.x1) / 2, y: region.y0 + offset };
+        const outside = !insidePolygon(point, aperture.polygon);
+        const aboveLip = aperture.upperLipInner ? aboveLipEdge(point, aperture.upperLipInner) : false;
+        if (outside || aboveLip) {
+          rejectedByAperture = true;
+          apertureRejected.push({ crown: c, row: Math.round(point.y), aboveLip });
+        }
+      }
+    }
+    if (!rejectedByAperture && c.cervicalStep < GATE_LIMITS.minBoundaryStep) cervicalFails.push(c);
     if (c.incisalStep < GATE_LIMITS.minBoundaryStep) incisalFails.push(c);
     if (c.cervicalOffsetPx === null || c.incisalOffsetPx === null) {
       unresolved.push(`The placed edges of ${c.label} fall outside the frame, so its boundaries cannot be judged.`);
@@ -1466,6 +1563,34 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   }
   pushEdgeReasons("cervical", cervicalFails);
   pushEdgeReasons("incisal", incisalFails);
+  // A boundary the caller's aperture puts on the lip is a refusal, and it collapses like the others when it covers half the
+  // row or more: six lines saying "that is the lip" is how a dentist stops reading.
+  if (apertureRejected.length) {
+    const labels = apertureRejected.map((r) => r.crown.label).join(", ");
+    if (crowns.length > 1 && apertureRejected.length * 2 >= crowns.length) {
+      const where = apertureRejected.some((r) => r.aboveLip) ? "above the upper lip's inner edge" : "outside the mouth opening";
+      reasons.push(
+        `The boundary nearest the top edge of ${apertureRejected.length} of the ${crowns.length} crowns (${labels}) sits ` +
+          `${where} on the mouth aperture the caller supplied: those are lip edges, not gingival margins, so no margin on ` +
+          "this frame can be placed. Retract the lip until the margins sit inside the mouth opening and shoot again.",
+      );
+    } else {
+      for (const r of apertureRejected) {
+        reasons.push(
+          `The boundary found on ${r.crown.label} at row ${r.row} sits ` +
+            (r.aboveLip ? "above the upper lip's inner edge" : "outside the mouth opening") +
+            ` on the mouth aperture the caller supplied: that is the lip, not the gingival margin, so the margin on ` +
+            `${r.crown.label} cannot be placed. Retract the lip until it sits inside the mouth opening and shoot again.`,
+        );
+      }
+    }
+  }
+  if (!aperture) {
+    notes.push(
+      "Presence was judged without a mouth aperture, so a boundary that lands on the lip's edge cannot be told from a " +
+        "gingival margin on this frame. With the mouth opening supplied, this check refuses such a boundary by position.",
+    );
+  }
   const status: CheckStatus = reasons.length ? "fail" : unresolved.length ? "cannot-run" : "pass";
   return {
     id: "boundariesVisible",
@@ -1774,7 +1899,7 @@ export function runCaptureGate(input: GateInput): GateVerdict {
   const regions = input.crowns;
   const checks: GateCheck[] = [
     checkSixVisible(regions, crowns),
-    checkBoundaries(regions, crowns),
+    checkBoundaries(regions, crowns, input.aperture),
     checkNotObscured(crowns),
     checkResolution(crowns),
     checkFocus(crowns),
