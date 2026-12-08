@@ -17,8 +17,15 @@
  */
 import { contactRowsBetween, type Pt } from "./contacts";
 
+export type SideCause = "open_embrasure" | "untraced" | null;
+
 export interface SideBoundary {
   side: "mesial" | "distal";
+  /** why this side is not a contact: the crowns are apart in the photograph, or there is no traced outline
+   * for the neighbour at all. Two different claims, kept apart everywhere they are said. */
+  cause: SideCause;
+  /** the neighbour's name as a dentist reads it, e.g. "22 lateral", when it is known */
+  neighbourName: string | null;
   /** rows on which this crown and its neighbour on that side touch */
   rows: number;
   /** rows on which both outlines had an edge to compare */
@@ -78,6 +85,8 @@ function sideBoundary(
   if (!neighbour) {
     return {
       side,
+      cause: "untraced",
+      neighbourName: null,
       rows: 0,
       sharedRows: 0,
       isContact: false,
@@ -90,6 +99,8 @@ function sideBoundary(
   const shared = Math.max(0, Math.min(Math.floor(Math.max(...ownYs)), Math.floor(Math.max(...nbYs))) - Math.ceil(Math.max(Math.min(...ownYs), Math.min(...nbYs))) + 1);
   return {
     side,
+    cause: rows.length > 0 ? null : "open_embrasure",
+    neighbourName: null,
     rows: rows.length,
     sharedRows: shared,
     isContact: rows.length > 0,
@@ -101,11 +112,20 @@ function sideBoundary(
 }
 
 /** One crown's width from its own outline, or the reason it has none. */
-export function widthFromOutline(own: Pt[], left: Pt[] | undefined, right: Pt[] | undefined, fdi: number, touchPx = 2): OutlineWidth {
+export function widthFromOutline(
+  own: Pt[],
+  left: Pt[] | undefined,
+  right: Pt[] | undefined,
+  fdi: number,
+  touchPx = 2,
+  names?: { left?: string; right?: string },
+): OutlineWidth {
   const quadrant = Math.floor(fdi / 10);
   const mesialIsRight = quadrant === 1 || quadrant === 4;
   const mesial = sideBoundary("mesial", own, mesialIsRight ? right : left, !mesialIsRight, touchPx);
   const distal = sideBoundary("distal", own, mesialIsRight ? left : right, mesialIsRight, touchPx);
+  mesial.neighbourName = (mesialIsRight ? names?.right : names?.left) ?? null;
+  distal.neighbourName = (mesialIsRight ? names?.left : names?.right) ?? null;
   const span = widestSpanOf(own);
   const faults = [mesial.reason, distal.reason].filter((r): r is string => r != null);
   if (!span) {
@@ -202,10 +222,8 @@ export function toothRowCells(input: RowInput): RowCells {
       : "withheld";
 
   const notes: string[] = [];
-  if (width.widthPx == null) {
-    const side = width.mesial.isContact ? "distal" : width.distal.isContact ? "mesial" : "both";
-    notes.push(`width withheld: ${side === "both" ? "neither boundary is a contact" : `${side} boundary is an open embrasure, not a contact`}`);
-  }
+  const wNote = widthCellNote(width);
+  if (wNote) notes.push(wNote);
   if (height.state !== "ok") notes.push(`height withheld: ${height.note ?? "the gum margin was not placed"}`);
 
   const scope: RowScope = width.widthPx == null || height.state !== "ok" ? "in_part" : "measured";
@@ -217,4 +235,39 @@ export function toothRowCells(input: RowInput): RowCells {
     ratio: ratioText,
     note: notes.length ? notes.join("; ") : "",
   };
+}
+
+/** The cell's few words: one clause per refused side, mesial first then distal. */
+export function widthCellNote(w: OutlineWidth): string {
+  const refused = [w.mesial, w.distal].filter((s) => !s.isContact);
+  if (!refused.length) return "";
+  const words = (s: SideBoundary) => (s.cause === "untraced" ? "neighbour untraced" : "open embrasure");
+  if (refused.length === 2 && refused[0].cause === refused[1].cause) return `width withheld: both sides ${words(refused[0])}`;
+  return `width withheld: ${refused.map((s) => `${s.side} ${words(s)}`).join(", ")}`;
+}
+
+/**
+ * The sentence a dentist reads under the table for a withheld width. One clause per refused side, mesial first
+ * then distal, then what still stands, then one action per refused side in the same order. A side whose
+ * neighbour was never traced is not reported as the crowns being apart: that is a claim about the tool, not
+ * about the photograph, and it sends the dentist to trace rather than to re-read the picture.
+ */
+export function widthSentence(toothName: string, w: OutlineWidth): string | null {
+  if (w.widthPx != null) return null;
+  const refused = [w.mesial, w.distal].filter((s) => !s.isContact);
+  if (!refused.length) return null;
+  const clause = (s: SideBoundary) =>
+    s.cause === "untraced"
+      ? `Its ${s.side} side has no traced outline for the tooth beside it, so there is no boundary there to measure across; that is not a fault in the photograph and not a fault in this tooth, and the crown's edge there may be clearly visible.`
+      : `Its ${s.side} boundary follows the shadow in the open embrasure beside ${s.neighbourName ?? "the tooth next to it"}, where the two crowns do not touch in this photograph, so that edge of the crown is not known.`;
+  const action = (s: SideBoundary) =>
+    s.cause === "untraced"
+      ? `trace the outline of the tooth ${s.side} to ${toothName} so its width can be measured against it`
+      : `check the ${s.side} side of ${toothName} on the photo, retaking it if the two crowns are not both fully visible there`;
+  const actions = refused.map(action);
+  const actionsText = actions.length === 1 ? `${actions[0][0].toUpperCase()}${actions[0].slice(1)}.` : `${actions[0][0].toUpperCase()}${actions[0].slice(1)}, and ${actions[1]}.`;
+  return (
+    `The width of ${toothName} is withheld. ${refused.map(clause).join(" ")} ` +
+    `This tooth's height and its width/height ratio stand, and so does every other tooth's width. ${actionsText}`
+  );
 }
