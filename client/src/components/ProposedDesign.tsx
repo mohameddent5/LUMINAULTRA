@@ -143,6 +143,22 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       // detector put it. Scaled 6x with nearest-neighbour; source row = y0 + py / 6, source column = x - half + px / 6.
       // The incisal audit, for the acceptance check only: per drawn tooth, the traced outline's lowest rows against the photo
       // itself. It reads the outline and the pixels, never the mask, so it cannot be fooled by the same bad polygon twice.
+      // One dump, with its own coordinate space declared in the file: a dump without its frame is a guess with numbers in it.
+      (window as unknown as { __contourDump?: () => unknown }).__contourDump = () => {
+        const img = src as HTMLCanvasElement;
+        const set = d.teeth.filter((t) => t.real && t.real.length >= 3);
+        return {
+          kind: "lumina-contours", version: 1,
+          space: "working", // the app's decoded working image, not the source file and not a crop
+          frame: { w: img.width, h: img.height },
+          // The source size is supplied by whoever loads the file (a canvas has no natural size); k is source over working.
+          k: +(((window as unknown as { __srcDims?: [number, number] }).__srcDims?.[0] ?? img.width) / img.width).toFixed(6),
+          cropOrigin: [0, 0],
+          source: (() => { const s2 = (window as unknown as { __srcDims?: [number, number] }).__srcDims; return { w: s2?.[0] ?? img.width, h: s2?.[1] ?? img.height }; })(),
+          teeth: set.map((t) => ({ fdi: t.fdi, label: t.name, points: t.real!.map((q) => [Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10]) })),
+          photoPng: img.toDataURL("image/png"),
+        };
+      };
       (window as unknown as { __incisalAudit?: () => unknown }).__incisalAudit = () => {
         const g = (src as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, src.width, src.height);
         const W = g.width, H = g.height, D = g.data;
