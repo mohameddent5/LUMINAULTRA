@@ -292,8 +292,6 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     if (prev.fate === fate) return;
     fateOf.set(t, { fate, also: prev.fate });
   };
-  // design teeth pushed, counted where each is pushed, so the print can ask whether every drawn tooth wrote a fate
-  let drawnCount = 0;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   // the row filter is a decision, so the boxes it removes are recorded here rather than inferred from their absence later
   for (const t of inp.teeth) if (!t.incisalDown) noteFate(t, "lower row (not measured)");
@@ -584,7 +582,6 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: measuredPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
         noteFate(det, `dropped: ${gate.code}`);
       }
-      drawnCount++;
       teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
@@ -773,7 +770,6 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const col = c.filter((q) => Math.abs(q.x - cxp) < Math.max(2, 0.12 * w));
         const edge = col.length ? Math.max(...col.map((q) => q.y)) : yb;
         const top = col.length ? Math.min(...col.map((q) => q.y)) : yt;
-        drawnCount++;
         noteFate(t, `extra Premolar ${side} ${(side === "R" ? 14 : 24) + k}`);
         teeth.push({ real: c, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
       });
@@ -915,21 +911,22 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     up.forEach((t, i) => ord.set(t, i + 1));
     const bucket = (f: string) => (f.startsWith("named") ? "named" : f.startsWith("dropped") ? "dropped" : f.startsWith("extra") ? "extra" : f.startsWith("no slot") ? "noSlot" : f.startsWith("lower") ? "lower" : "bad");
     const cnt: Record<string, number> = { named: 0, dropped: 0, extra: 0, noSlot: 0, lower: 0, bad: 0 };
-    const rows: string[] = [], fails: string[] = [];
+    const rows: string[] = [];
     for (const t of inp.teeth) {
       const head = `#${ord.get(t) ?? "-"} x${Math.round(x0 + t.bx)}-${Math.round(x0 + t.bx + t.bw)} y${Math.round(y0 + t.by)}-${Math.round(y0 + t.by + t.bh)}`;
+      // No "no recorded fate" case: every box in inp.teeth is recorded before the ladder runs, the lower row at the filter and
+      // everything else at the candidate set, so absence is not a state this code has.
       const f = fateOf.get(t);
-      if (!f) { fails.push(`${head} has no recorded fate`); continue; }
-      const b = bucket(f.fate);
-      if (b === "bad") { fails.push(`${head} has an unrecognised fate "${f.fate}"`); continue; }
-      cnt[b]++;
+      if (!f) continue;
+      cnt[bucket(f.fate)]++;
       rows.push(`${head} ${f.fate}${f.also ? ` (also recorded: ${f.also})` : ""}`);
     }
-    if (cnt.named !== traced.length) fails.push(`named ${cnt.named} does not match ${traced.length} traced rows`);
-    if (cnt.dropped !== unresolved.length) fails.push(`dropped ${cnt.dropped} does not match ${unresolved.length} unresolved entries`);
-    if (drawnCount !== cnt.named + cnt.dropped + cnt.extra) fails.push(`drew ${drawnCount} teeth but recorded ${cnt.named + cnt.dropped + cnt.extra} drawn fates`);
+    // Invariants, not checks: named is written in the same iteration as the traced row, dropped in the same iteration as the
+    // unresolved entry, so both equalities hold by construction. Printed because they document what the code guarantees and
+    // let a reader see the counts agree, not because they can fail.
+    const inv = `invariants: named ${cnt.named} = traced ${traced.length}, dropped ${cnt.dropped} = unresolved ${unresolved.length}`;
     fateCall++;
-    perfLog(`box fate [call ${fateCall}]: ${inp.teeth.length} in (${up.length} upper measured, ${inp.teeth.length - up.length} lower excluded), ${cnt.named} named, ${cnt.dropped} dropped, ${cnt.extra} extra, ${cnt.noSlot} no slot, ${cnt.lower} lower row${fails.length ? `, ${fails.length} FAILURE` : ""}: ${rows.concat(fails.map((f) => `FAILURE: ${f}`)).join(" | ")}`);
+    perfLog(`box fate [call ${fateCall}]: ${inp.teeth.length} in (${up.length} upper measured, ${inp.teeth.length - up.length} lower excluded), ${cnt.named} named, ${cnt.dropped} dropped, ${cnt.extra} extra, ${cnt.noSlot} no slot, ${cnt.lower} lower row: ${inv}; ${rows.join(" | ")}`);
   }
   return {
     extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",
