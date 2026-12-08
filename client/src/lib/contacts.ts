@@ -159,6 +159,44 @@ export function contactBetweenPolys(a: Pt[], b: Pt[]): Contact | null {
   };
 }
 
+/**
+ * The rows where two crowns are actually touching, which is the only thing that makes a boundary a contact.
+ *
+ * A CONTACT IS WHERE TWO CROWNS TOUCH, AND DARKNESS IS NOT EVIDENCE OF IT. Away from the contact the darkest
+ * column in the interproximal gap is the shadow between the crowns, and that shadow follows the embrasure out
+ * into the space where the crowns have parted. So a boundary typed from darkness alone walks away from the
+ * crown exactly where the crowns part: on 11's left side, against the outline's own edge at the same row, the
+ * darkest column sits 1 px outside at row 280, 5 px at 310, 11 at 330, 19 at 360, 27 at 390 and 34 at 400,
+ * which is how a span measured between dark columns came out wider than the crown's own bounding box. The
+ * row's adjacency is therefore tested first, and darkness is only read inside a row that passed it.
+ *
+ * `touchPx` is a test that worked on clinical-sample, not a threshold to build in: two outlines whose edges
+ * are within this many columns of each other on a row are touching there. It is a parameter so that every
+ * caller states the test it used.
+ */
+export interface RowContact {
+  row: number;
+  /** gap between the two outlines' edges on that row, negative when they overlap */
+  gapPx: number;
+  /** the left outline's right edge on that row: the boundary column the contact is measured from */
+  x: number;
+}
+
+/** The rows on which two neighbouring outlines touch, within `touchPx` columns. Rows they do not touch on are not contact rows. */
+export function contactRowsBetween(a: Pt[], b: Pt[], touchPx = 2): RowContact[] {
+  const sa = polySpans(a);
+  const sb = polySpans(b);
+  const out: RowContact[] = [];
+  for (let i = 0; i < sa.left.length; i++) {
+    if (sa.right[i] === null) continue;
+    const j = sa.y0 + i - sb.y0;
+    if (j < 0 || j >= sb.left.length || sb.left[j] === null) continue;
+    const gap = (sb.left[j] as number) - (sa.right[i] as number) - 1;
+    if (gap <= touchPx) out.push({ row: sa.y0 + i, gapPx: gap, x: sa.right[i] as number });
+  }
+  return out;
+}
+
 export interface OutlineTooth { fdi: number; poly: Pt[] }
 
 /**

@@ -25,6 +25,16 @@
  * inventory's two typed ranges, 306-341 and 375-476, do not overlap, so that row set is empty on this frame,
  * and the inventory's row numbers need checking against the outline's own extent, which runs 238-421.
  *
+ * A MAXIMUM OVER ROWS INHERITS WHATEVER THE BOUNDARY DOES AWAY FROM THE FEATURE THAT PINS IT. A boundary
+ * taken from the darkest column of the interproximal shadow follows the contact while the two crowns touch
+ * and walks outward into the embrasure once they part: on 11's left side the darkest column sits 1 px outside
+ * the crown's own edge at row 280 where the gap is 1 px, 11 px outside at row 330 where the gap is 11, 25 at
+ * row 360 where the gap is 26, and 55 at row 390 where the gap is 62 (script/drift-11-left.py). A maximum
+ * over rows therefore lands wherever the drift is largest, not where the crown is widest, which is how a span
+ * measured between dark columns came out at 233 px on a crown 216 px wide. A contact row is a row where the
+ * crowns touch, so the row is tested for adjacency first (contacts.ts, contactRowsBetween) and darkness is
+ * only read inside a row that passed.
+ *
  * A RATIO OF TWO WIDTHS CANNOT VALIDATE THE WIDTHS IT IS BUILT FROM. On clinical-sample the ratio 12 over 11
  * agreed to 0.001 between two implementations that were measuring different spans, because a systematic
  * error in the widths cancels in the ratio. Agreement of a proportion is therefore not evidence that the
