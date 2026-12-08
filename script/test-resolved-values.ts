@@ -98,7 +98,12 @@ ok("the denominator names its reference and its sample", ("value" in measured.wi
 ok("the proposal ratio is still its own field", "value" in measured.teeth.find((t) => t.fdi === 12)!.widthPct);
 
 const fbNoSpan = resolveValues({ teeth: [{ ...good, real: rect(900, 930, 0, 40), wMm: 8.5 }, good21, good12, good13, { ...bad23, real: rect(500, 530, 0, 40), poly: rect(500, 530, 0, 40) }], doc: doc(5, 100) as never });
-ok("a fallback without the smile width prints no measured ratio", "withheld" in fbNoSpan.widthDenominatorMm && /denominator was not supplied/.test((fbNoSpan.widthDenominatorMm as { reason: string }).reason), JSON.stringify(fbNoSpan.widthDenominatorMm));
+const fbNoSpanReason = (fbNoSpan.widthDenominatorMm as { reason: string }).reason;
+ok("a fallback without the smile width prints no measured ratio", "withheld" in fbNoSpan.widthDenominatorMm && /smile width has no value in millimetres/.test(fbNoSpanReason), JSON.stringify(fbNoSpan.widthDenominatorMm));
+// The document prints this sentence to a dentist, so it must not carry the resolver's state code or its word for the denominator.
+ok("and the reason reads as a sentence, with no internal state code in it", !/smile_width_fallback|central_average|denominator/.test(fbNoSpanReason), fbNoSpanReason);
+const centNoMm = resolveValues({ teeth: [{ ...good }, { ...good21 }, { ...good12 }], doc: doc(3, 100) as never });
+ok("a central average with no traced millimetres says which widths are missing", "withheld" in centNoMm.widthDenominatorMm && /11 and 21 were not both measured/.test((centNoMm.widthDenominatorMm as { reason: string }).reason), JSON.stringify(centNoMm.widthDenominatorMm));
 ok("and no tooth carries one either", fbNoSpan.teeth.every((t) => "withheld" in t.widthPctMeasured));
 
 const fbSpan = resolveValues({ teeth: [{ ...good, real: rect(900, 930, 0, 40), wMm: 8.5 }, { ...good21, wMm: 8.1 }, { ...good12, wMm: 6.2 }, { ...good13, wMm: 7.0 }, { ...bad23, real: rect(500, 530, 0, 40), poly: rect(500, 530, 0, 40) }], smileWidthMm: 42, doc: doc(5, 100) as never });

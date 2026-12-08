@@ -224,8 +224,9 @@ So the resolver now carries both, named for what they are:
 
 `widthDenominatorMm` states which denominator was used, how many teeth it came from, and its value, so the PDF footer can print the
 reference and the sample it came from. Under the fallback the smile width in millimetres has to be supplied by the caller
-(`smileWidthMm`); when it is missing the measured column prints nothing and says the denominator was not supplied, rather than
-falling back to the central mean.
+(`smileWidthMm`); when it is missing the measured column prints nothing and says, in words a dentist reads, which width in millimetres is missing,
+rather than falling back to the central mean. The same holds for the central average: the sentence names 11 and 21, not the
+resolver's state code.
 
 ---
 

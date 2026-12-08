@@ -203,7 +203,15 @@ export function resolveValues(input: {
   const widthDenominatorMm: Resolved<{ mm: number; from: ReferenceState; n: number }> = reference.withheld
     ? { withheld: "unverified", reason: reference.reason }
     : denomMm === null
-      ? { withheld: "unverified", reason: `the ${reference.state} denominator was not supplied, so no measured width can print` }
+      ? {
+          withheld: "unverified",
+          // Written for the dentist who reads it: the document prints this sentence after "No widths: ", so it names the missing
+          // measurement in words, not the resolver's own state code (`central_average` / `smile_width_fallback`).
+          reason:
+            reference.state === "central_average"
+              ? "11 and 21 were not both measured, so there is no width in millimetres to compare a width against"
+              : "the total smile width has no value in millimetres, so there is nothing to compare a width against",
+        }
       : { value: { mm: denomMm, from: reference.state, n: denomN } };
 
   const teeth: ResolvedTooth[] = input.teeth
