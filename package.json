@@ -9,6 +9,7 @@
     "build": "tsx script/build.ts",
     "start": "NODE_ENV=production node dist/index.cjs",
     "check": "tsc",
+    "panel:render": "node script/render-panel.mjs",
     "test:models": "node script/test-model-hashes.mjs",
     "test:hashcheck": "tsx script/test-model-hash-check.ts",
     "visual:ref": "node script/render-regression.mjs",
