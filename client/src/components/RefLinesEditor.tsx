@@ -393,7 +393,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                   calibrated: !!cal,
                 });
                 return (
-                  <tr key={t.fdi}><td>{t.fdi} {cells.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Side teeth read narrow in a frontal photograph because the arch curves away from the camera; not corrected"}>{cells.width}</td><td className="text-center">{cells.height}</td><td className="text-center">{cells.ratio}</td><td>{cells.note || (t.wh !== null && (t.wh < 0.5 || t.wh > 1.15) ? "check by eye" : "")}</td></tr>
+                  <tr key={t.fdi}><td>{t.fdi} {cells.name}</td><td className="text-center" title={t.name === "Central" ? undefined : "Side teeth read narrow in a frontal photograph because the arch curves away from the camera; not corrected"}>{cells.width}</td><td className="text-center">{cells.height}</td><td className="text-center">{cells.ratio}</td><td>{cells.note}</td></tr>
                 );
               });
             })()}</tbody>

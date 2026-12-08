@@ -93,6 +93,7 @@ else console.log("  the two open-embrasure refusals lift; the two missing-neighb
 console.log("\nTHE ROWS AS A DENTIST READS THEM  (height taken as measured here, so only the width rule is exercised)");
 const NAMES: Record<string, string> = { "11": "central", "12": "lateral", "13": "canine", "14": "first premolar", "21": "central", "22": "lateral", "23": "canine" };
 console.log("tooth           width        height   W/H       note");
+const emptyNote: string[] = [];
 for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
   const wd = widthFromOutline(poly(fdi), neighbour(fdi, "left"), neighbour(fdi, "right"), Number(fdi));
   const cells = toothRowCells({
@@ -104,12 +105,14 @@ for (const fdi of ["11", "12", "13", "14", "21", "22", "23"]) {
     mmPerPx: 0.1,
     calibrated: true,
   });
+  if (!cells.note.trim()) emptyNote.push(fdi);
   const empty = [cells.width, cells.height, cells.ratio].filter((c) => !c.trim());
   if (empty.length) fail(`${fdi}: ${empty.length} empty cell(s) in a row that must never render empty`);
   if (/^-|^-$/.test(cells.width) || cells.width === "-") fail(`${fdi}: a dash in a numeric cell`);
   console.log(`  ${pad(fdi, 3)} ${pad(cells.name, 12)} ${pad(cells.width, 12)} ${pad(cells.height, 8)} ${pad(cells.ratio, 8)}  ${cells.note}`);
 }
 console.log("\n  every cell carries a word or a number, no cell is empty, and no numeric cell carries a dash");
+console.log(`  rows whose Note is empty: ${emptyNote.length ? emptyNote.join(", ") : "none"} (a fully measured row has nothing to withhold)`);
 
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nrow status gate passes");
 process.exit(failures ? 1 : 0);
