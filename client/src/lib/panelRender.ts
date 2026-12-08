@@ -1459,10 +1459,16 @@ export interface PanelCaveat {
 // travels out of this card, in an exported PNG or SVG, as a number a reader cannot place. "Off this frame's own pixels" said
 // where the numbers came from and never what they were taken against, which is the same gap as a measurement with no axis.
 const ANGLE_CLAUSE = "The incisal angle is in degrees from this frame's horizontal, taken from its own pixel coordinates, which need no scale.";
-const NO_ANGLE = "A proposal at the traced width, not a measurement. Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn.";
+/**
+ * HIS RULING: the height is a design constant and it is labelled on the drawing itself, not only in the table. The band is
+ * the drawing's own text surface, so the constant is named there, in the same sentence as the other limits.
+ */
+const HEIGHT_CONSTANT = "Crown height here is a design constant, the traced width divided by 0.78, not a measurement.";
+
+const NO_ANGLE = "A proposal at the traced width, not a measurement. Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn. " + HEIGHT_CONSTANT;
 
 export const CANVAS_SENTENCE =
-  "A proposal at the traced width, not a measurement. " + ANGLE_CLAUSE + " Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn.";
+  "A proposal at the traced width, not a measurement. " + ANGLE_CLAUSE + " Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn. " + HEIGHT_CONSTANT;
 
 /** the same sentence where no incisal line is drawn: there is no angle to report, and the sentence must not imply one */
 export const CANVAS_SENTENCE_NO_ANGLE = NO_ANGLE;
@@ -1473,7 +1479,7 @@ export const CANVAS_SENTENCE_NO_ANGLE = NO_ANGLE;
  * of the frame is reported on every render and is not a limit, so the short form is not shortened to fit anything.
  */
 export const CANVAS_SENTENCE_LONG =
-  "An anatomical proposal at the traced width, not a measurement of the tooth; the drawn incisal line's angle to this image's horizontal is measured in degrees from this frame's own pixels, which need no scale; millimetres are absent because the frame has none, and the crowns it did not resolve are not drawn.";
+  "An anatomical proposal at the traced width, not a measurement of the tooth; the drawn incisal line's angle to this image's horizontal is measured in degrees from this frame's own pixels, which need no scale; millimetres are absent because the frame has none, and the crowns it did not resolve are not drawn; the crown height is a design constant, the traced width divided by 0.78, not a measurement.";
 
 /** What the canvas says when the frame supported no form at all: the sentence above would be a claim about a drawing that
  * is not there. */
