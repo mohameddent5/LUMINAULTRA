@@ -117,6 +117,10 @@ export function proposeOutline(upper: Tooth[], region: { x0: number; y0: number 
       const rawTop = (left[i].by + right[i].by) / 2;
       const topDetected = gumSeen ? rawTop + CERVICAL_BIAS_POS[i] * (yb - rawTop) : rawTop;
       // without visible gum the tooth top is hidden: keep the visible top. With gum, top = height from the width/length target (not above the detected top)
+      // Held: this cap is a proportion prior and has to go, but not by deletion alone. Replacing it with a refusal -
+      // a tooth whose mask is not plausible against the photograph's traced boundary is refused and named - is the
+      // ordered change, and it is not built yet. Measured: deleting the cap changed nothing on clinical-sample, all
+      // seven outlines identical, because the cap never won a max on this frame.
       const yt = gumSeen ? Math.max(yb - w / WIDTH_LENGTH, topDetected) : topDetected;
       const h = yb - yt;
       const r = Math.min(w * 0.22, h * 0.4);

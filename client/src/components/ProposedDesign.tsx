@@ -144,6 +144,14 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       // The incisal audit, for the acceptance check only: per drawn tooth, the traced outline's lowest rows against the photo
       // itself. It reads the outline and the pixels, never the mask, so it cannot be fooled by the same bad polygon twice.
       // One dump, with its own coordinate space declared in the file: a dump without its frame is a guess with numbers in it.
+      // Debug only: the design's own record of what it named and where, so the naming can be printed beside the
+      // detections it was given instead of inferred from the drawing it produced.
+      (window as unknown as { __arch?: () => unknown }).__arch = () => ({
+        arch: d.arch,
+        traced: d.traced,
+        counts: (d as { counts?: unknown }).counts ?? null,
+        teeth: d.teeth.map((t) => ({ fdi: t.fdi, name: t.name, side: t.side, hasReal: !!(t.real && t.real.length >= 3) })),
+      });
       (window as unknown as { __contourDump?: () => unknown }).__contourDump = () => {
         const img = src as HTMLCanvasElement;
         const set = d.teeth.filter((t) => t.real && t.real.length >= 3);
@@ -254,7 +262,26 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
             best: drops.slice(-3).map((q) => ({ x: q.x, row: q.row, drop: q.drop, above: q.above, below: q.below })),
           };
         });
-        return { size: [W, H], rows, profiles, gaps, canvases, bbox: d.bbox, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
+        // Where the tip is lost: the mask's own vertical extent against the traced polygon's. If the mask reaches the cusp and the
+        // polygon does not, the loss is in the contour stage (thinning, RDP, Chaikin); if the mask stops short, it is the engine.
+        const extent = (img2: { data: Uint8ClampedArray; width: number; height: number } | undefined | null) => {
+          if (!img2) return null;
+          let top = -1, bot = -1;
+          for (let y = 0; y < img2.height; y++) {
+            let any = false;
+            for (let x = 0; x < img2.width; x++) if (img2.data[(y * img2.width + x) * 4 + 3] > 127) { any = true; break; }
+            if (any) { if (top < 0) top = y; bot = y; }
+          }
+          return top < 0 ? null : { top, bot, h: bot - top + 1 };
+        };
+        const tip = (d.teeth as unknown as { fdi: number; own?: ImageData; full?: ImageData; real?: Pt[] }[])
+          .filter((t) => t.real && t.real.length >= 3)
+          .map((t) => {
+            const ys = t.real!.map((q) => q.y);
+            const own = extent(t.own), full = extent(t.full);
+            return { fdi: t.fdi, poly: { top: Math.round(Math.min(...ys)), bot: Math.round(Math.max(...ys)) }, own, full };
+          });
+        return { size: [W, H], rows, profiles, gaps, tip, canvases, bbox: d.bbox, diag: { teeth: d.teeth.length, withReal: d.teeth.filter((t) => t.real && t.real.length).length, design: d.teeth.filter((t) => isDesignTooth(t.fdi)).length, fdis: d.teeth.map((t) => t.fdi) } };
       };
       (window as unknown as { __wallCrop?: (x: number, y0: number, y1: number, half?: number) => string }).__wallCrop = (x, y0, y1, half = 30) => {
         const k = 6, c = document.createElement("canvas");

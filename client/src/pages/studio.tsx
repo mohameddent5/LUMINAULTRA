@@ -50,7 +50,9 @@ import { autoLines, measureLines, smileArcFindings } from "@/lib/screening";
 import { applyTheme, initialTheme, saveTheme, type Theme } from "@/lib/theme";
 import type { SamTeeth } from "@/lib/samTeeth";
 import { DesignGuard } from "@/components/DesignGuard";
-import { perfLog, getPerf } from "@/lib/samTeeth";
+import { perfLog, getPerf, getSamCrop } from "@/lib/samTeeth";
+/** measurement only: see __sizes */
+let lastRegionInfo: unknown = null;
 import { getSamMode, setSamMode, samRead, preloadSam, resetSam, samReportText, samReport, samStages } from "@/lib/samClient";
 import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
 import { designExport, tracedContours } from "@/lib/designDraw";
@@ -807,6 +809,9 @@ export async function refineWithSam(g: Graded, onProgress?: (f: number) => void)
     if (!sam) { perfLog("reading ended with no usable tooth row on any pass"); return { ...g, sam: null }; }
     const region = buildRegion(c, g.analysis.polygon);
     if (!region) { perfLog("smile region could not be built from the face outline"); return { ...g, sam: null }; }
+    // measurement only: the region the engine draws in, its origin and the single factor that maps it to the canvas,
+    // so the photo distance of one label unit can be printed per axis instead of derived by hand.
+    lastRegionInfo = { w: region.w, h: region.h, x0: region.x0, y0: region.y0, k, k0, samScale: sam?.scale ?? 1, samW: sam.w, samH: sam.h, canvasW: c.width, canvasH: c.height };
     const inst = new Int32Array(region.w * region.h);
     for (let y = 0; y < region.h; y++) {
       const sy = Math.min(sam.h - 1, Math.floor((y + region.y0) * k));
@@ -1326,6 +1331,27 @@ export default function Studio() {
     setAnalysisRes(resolutionFrom(samStages));
     setRegion(g.region);
     setEngine(g.engine);
+    // Measurement only, no behaviour: the engine's per-tooth mask extents and per-stage mask bottoms in working coordinates,
+    // so a lost cusp tip can be attributed to the stage that removed it.
+    const eng = g.engine;
+    (window as unknown as { __masks?: () => unknown }).__masks = () =>
+      eng ? eng.teeth.map((t) => {
+        const ext = (img?: ImageData) => {
+          if (!img) return null;
+          let top = -1, bot = -1, lx = -1, rx = -1;
+          for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) if (img.data[(y * img.width + x) * 4 + 3] > 127) { if (top < 0) top = y; bot = y; if (lx < 0 || x < lx) lx = x; if (x > rx) rx = x; }
+          if (top < 0) return null;
+          let botCols = 0, spanL = -1, spanR = -1, area = 0;
+          for (let x = 0; x < img.width; x++) { const on = img.data[((bot) * img.width + x) * 4 + 3] > 127; if (on) { botCols++; if (spanL < 0) spanL = x; spanR = x; } }
+          for (let i = 3; i < img.data.length; i += 4) if (img.data[i] > 127) area++;
+          return { top: t.by + top, bot: t.by + bot, lx: t.bx + lx, rx: t.bx + rx, botCols, botSpan: spanL < 0 ? null : [t.bx + spanL, t.bx + spanR], fill: area / (img.width * img.height) };
+        };
+        return { bx: t.bx, by: t.by, bw: t.bw, bh: t.bh, own: ext(t.own), full: ext(t.full) };
+      }) : null;
+    (window as unknown as { __stages?: () => unknown }).__stages = () => (eng && eng.debugStages) || null;
+    (window as unknown as { __lab?: () => unknown }).__lab = () => (eng && eng.debugLab) || null;
+    // measurement only: every canvas in the chain, so a resolution question is answered by a print and not an estimate
+    (window as unknown as { __sizes?: () => unknown }).__sizes = () => ({ region: lastRegionInfo, crop: (globalThis as unknown as { __samCropOut?: unknown }).__samCropOut ?? getSamCrop(), lab: eng && eng.debugLab && eng.debugLab[0] ? { stage: eng.debugLab[0].stage, w: eng.debugLab[0].w, h: eng.debugLab[0].h } : null });
     setLowerBoxes(g.lower ?? []);
     setQuality(g.quality);
     setSmooth(false);

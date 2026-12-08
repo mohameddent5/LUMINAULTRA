@@ -164,6 +164,11 @@ export interface SamTeeth {
 }
 
 let lastDiag: unknown = null;
+/** Measurement only: the crop and the canvases of the last pass, so a print can report what each stage's canvas
+ *  actually was instead of an estimate. rx/ry are the crop's origin inside the canvas the engine was given; sw/sh are
+ *  the crop resampled to SAM_SIDE on its longest side, and the decoder's mask canvas is that times q. */
+let lastCrop: { rx: number; ry: number; rw: number; rh: number; sw: number; sh: number; q: number; canvasW: number; canvasH: number } | null = null;
+export function getSamCrop() { return lastCrop; }
 /** Last eval-only diagnosis built behind __samDiag, relayed to the page by the worker. Null unless the flag is on. */
 export function getDiag(): unknown { return lastDiag; }
 
@@ -250,6 +255,7 @@ export async function samTeeth(
   }
   // masks are produced at half size: 4x less work in the decoder, the gates and the dedupe
   const Q = 0.5;
+  lastCrop = { rx, ry, rw, rh, sw, sh, q: Q, canvasW: canvas.width, canvasH: canvas.height };
   const ow = Math.round(sw * Q), oh = Math.round(sh * Q);
   // inner-lip contour in working space, when the caller has a face reading: the one reliable cheek/tooth separator at the
   // mouth corner. A shadowed end tooth sits inside the mouth opening; a bright cheek bump past the corner does not.
@@ -726,6 +732,18 @@ export async function samTeeth(
     }
   }
 
+  // Measurement only, no selection change: ask the decoder a second time at points the caller names, low in a tooth's own
+  // columns, and log what mask comes back. The canine's cusp tip is missing from the mask it gets from its single point, and
+  // this is the cheapest way to find out whether the decoder can see the tip at all before anything is rebuilt.
+  {
+    const sp = (globalThis as { __secondProbe?: [number, number][] }).__secondProbe;
+    if (sp && sp.length) for (const [px2, py2] of sp) {
+      const c2 = await decodeAt(px2 / ow, Math.min(0.98, Math.max(0.02, py2 / oh)), 0.5);
+      const near = c2 ? teeth.filter((t) => Math.min(t.x1, c2.x1) >= Math.max(t.x0, c2.x0)) : [];
+      perfLog(`secondpoint ${px2},${py2}: ${c2 ? `box x${c2.x0}-${c2.x1} y${c2.y0}-${c2.y1} bottom ${c2.y1} area ${c2.area}` : "no mask"}`
+        + (near.length ? `; overlaps ${near.map((t) => `x${t.x0}-${t.x1} by ${Math.min(t.x1, c2!.x1) - Math.max(t.x0, c2!.x0) + 1} px`).join(", ")}` : "; overlaps nothing in the row"));
+    }
+  }
   // the finder needs 3 teeth in the row, but only after the re-ask and the outward probe had a chance to find the rest (a decayed tooth often fails the first pass)
   perfLog(`pass ${sw}x${sh}: row has ${teeth.length}: ${teeth.map((t) => `x${t.x0}-${t.x1} y${t.y0}-${t.y1}`).join(" | ")}`);
   if (teeth.length < 3) { perfLog(`pass ${sw}x${sh}: refused, only ${teeth.length} tooth/teeth in the row (3 needed)`); return null; }

@@ -58,7 +58,7 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
   resetSam();
   const w = get();
   if (!w) return Promise.reject(Object.assign(new Error("workers unavailable"), { stage: "start" }));
-  w.postMessage({ type: "cfg", threads: p.threads, side: p.side, df: curDf(), outer: Number((globalThis as { __samOuter?: number }).__samOuter) || 0, end: (globalThis as { __samEndProfile?: number }).__samEndProfile === 0 ? 0 : 1, batch: Number((globalThis as { __samBatch?: number }).__samBatch) || 0, ep: (globalThis as { __samEP?: string }).__samEP || "", diag: (globalThis as { __samDiag?: number }).__samDiag === 1 ? 1 : 0, idle: (globalThis as { __samIdleMs?: number }).__samIdleMs });
+  w.postMessage({ type: "cfg", second: (globalThis as { __secondProbe?: [number, number][] }).__secondProbe ?? null, threads: p.threads, side: p.side, df: curDf(), outer: Number((globalThis as { __samOuter?: number }).__samOuter) || 0, end: (globalThis as { __samEndProfile?: number }).__samEndProfile === 0 ? 0 : 1, batch: Number((globalThis as { __samBatch?: number }).__samBatch) || 0, ep: (globalThis as { __samEP?: string }).__samEP || "", diag: (globalThis as { __samDiag?: number }).__samDiag === 1 ? 1 : 0, idle: (globalThis as { __samIdleMs?: number }).__samIdleMs });
   return createImageBitmap(canvas).then((bitmap) => new Promise<SamTeeth | null>((resolve, reject) => {
     const id = ++seq;
     const done = () => { w.removeEventListener("message", on); w.removeEventListener("error", onErr); };
@@ -68,6 +68,8 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
       if (d.progress !== undefined) { onProgress?.(d.progress); return; }
       if (d.perf) { samReport.perf = d.perf; (globalThis as { __samPerf?: string[] }).__samPerf = d.perf; }
       if (d.diag) (globalThis as { __samDiagOut?: unknown }).__samDiagOut = d.diag;
+      // measurement only: the crop and canvases the worker's last pass ran on, so the page can print them
+      if (d.crop) (globalThis as { __samCropOut?: unknown }).__samCropOut = d.crop;
       done();
       if (d.error) reject(Object.assign(new Error(d.error), { stage: d.stage, env: d.env })); else resolve(d.res);
     };

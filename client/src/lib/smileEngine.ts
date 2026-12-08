@@ -42,6 +42,10 @@ export interface TeethEngine {
   w: number;
   h: number;
   teeth: Tooth[];
+  /** measurement only: the label map after growth, for telling a lost tip from a merged one */
+  debugLab?: { stage: string; w: number; h: number; data: number[] }[];
+  /** measurement only: per-stage bottom row per column of the working mask */
+  debugStages?: { stage: string; maxY: number[] }[];
   /** region pixels with all teeth removed and replaced by a dark gap tone */
   erased: ImageData;
   medianTilt: number;
@@ -183,6 +187,7 @@ export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): T
     }
   }
   if (total < 200) return null;
+  snap(instanceLabels ? "raw-instance" : "raw-mask", bin);
 
   // 0. tooth-likeness filter: drop lip, gum and skin pixels that leaked into the mask.
   // Enamel is bright and only mildly red-over-green; lips and gums are darker or much redder.
@@ -194,6 +199,7 @@ export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): T
       lum.push(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]);
       rg.push(d[i * 4] - d[i * 4 + 1]);
     }
+    snap("pre-filter", bin);
     const mL = median(lum);
     const mRG = median(rg);
     let dropped = 0;
@@ -209,11 +215,18 @@ export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): T
     total -= dropped;
     // a mask that needed heavy cleaning is not trustworthy
     if (total < 200 || dropped > 0.45 * (total + dropped)) return null;
+    snap("post-filter", bin);
     // remove speckle left behind
     const opened = erode(bin, w, h, 1);
     for (let i = 0; i < w * h; i++) if (bin[i] && !opened[i]) { bin[i] = 0; total--; }
   }
 
+  // measurement only: the mask's bottom row per column after each stage, so a lost cusp tip can be attributed to a stage.
+  function snap(stage: string, b: Uint8Array) { debugStages = debugStages || []; const m: number[] = []; for (let x = 0; x < w; x++) { let y0 = -1; for (let y = h - 1; y >= 0; y--) if (b[y * w + x]) { y0 = y; break; } m.push(y0); } debugStages.push({ stage, maxY: m }); }
+  var debugStages: { stage: string; maxY: number[] }[];
+  snap("post-open", bin);
+  function snapLab(stage: string, l: Int32Array) { debugLab = debugLab || []; debugLab.push({ stage, w, h, data: Array.from(l) }); }
+  var debugLab: { stage: string; w: number; h: number; data: number[] }[];
   let lab = new Int32Array(w * h);
   let kept = 0;
   let minCore = 12;
@@ -290,6 +303,7 @@ export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): T
 
   }
 
+  snapLab("labelled", lab);
   // 2. gap tone: nearest non-tooth colour, darkened.
   const erased = new ImageData(new Uint8ClampedArray(d), w, h);
   const inner = erode(bin, w, h, 1);
@@ -532,6 +546,8 @@ export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): T
     h,
     teeth,
     erased,
+    debugStages: debugStages! || [],
+    debugLab: debugLab! || [],
     medianTilt: median(teeth.filter((t) => t.tilt !== 0).map((t) => t.tilt)),
     medianArea: median(teeth.map((t) => t.area)),
     medianSolidity: median(teeth.map((t) => t.solidity)),
