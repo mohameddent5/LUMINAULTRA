@@ -59,12 +59,45 @@ No numbers. No millimetres, no rulers, no percentages, no offsets.
 
 ## What the panel says: one sentence, marks on the crowns, an expansion
 
-The canvas carries one sentence. It says what kind of number this is, what the marks mean, and the one thing that would
-turn the drawing into a measurement:
+The panel is the traced frame with a band below it, and the band carries one sentence. It says what kind of number this is,
+what the marks mean, and the one thing that would turn the drawing into a measurement:
 
-> An anatomical proposal at the traced width, not a measurement of the tooth; the drawn incisal line's angle to this
-> image's horizontal is measured in degrees from this frame's own pixels, which need no scale; millimetres are absent
-> because the frame has none, and the crowns it did not resolve are not drawn.
+> A proposal at the traced width, not a measurement. The incisal angle is in degrees off this frame's own pixels, which
+> need no scale. Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn.
+
+The band costs page length, not drawing. The panel is width-driven: its element takes the column's width, there is no
+max-height, and nothing in its ancestors clips, so a taller band makes the page longer instead of taking pixels off the
+photograph. `BAND_REFERENCE_SHARE` reports the band against a quarter of the frame's height and the harness prints that share
+on every render; it is information, and nothing fails on it. What must not give is the type: the caption is set at the card's
+body size, and the sentence is not shortened to buy rows. The full four claims at length live in `CANVAS_SENTENCE_LONG`, for
+the page's "How this was made" disclosure, so shortening the band sentence loses nothing a reader cannot find one click away.
+
+The band exists because this sentence was once drawn over the photograph. It ran across the crowns and the marks, and on a
+crop it collided with the tag, two strings in the same pixels, in grey on gum: the least legible thing on the card was the
+sentence that makes the drawing honest. The incisal edges are the drawing, so nothing is scrimmed or written over them. The
+band is the card's own surface below the frame, the caption is set in the card's body ink on it, left aligned and wrapped to
+its width, and the tag sits on a row of its own at the right, where it cannot share a baseline with the sentence. Nothing
+about the photograph carries type any more.
+
+The tag is amber, never green: "provisional" in green reads as approved, on the one panel whose job is to say it is not, and
+it was the first thing the eye landed on. It is held to 7:1 against the band rather than the 4.5:1 body floor, because it is
+a label and it must not be the thing that fails in a theme nobody tested.
+
+The caption is sized where it is read, not where it is drawn. The card shows a 1572-wide canvas at whatever width its column
+gives it, so a size chosen as a fraction of the canvas is body size only if that fraction happens to match that width: at 848
+CSS px the card scales the drawing by 0.5396, and a caption drawn at 24px lands at 12.9 CSS px, which is small print on the
+one sentence that must never be small print. So `style.body` carries the card's body font size in CSS px and the CSS width the
+canvas is given, both measured by the card and passed the way `colours.band` is, and the caption is drawn at the CSS size
+divided by that ratio. `panelLayout` returns `cssCaptionPx`, the size the caption actually reads at, and the check asserts it
+against the body size the caller asked for. Without `style.body` the size falls back to a fraction of the drawn width, which is
+the same arithmetic with the ratio guessed: the harness's own frames use that, and the app does not.
+
+`renderPanel` returns the layout it drew - the output width and height, the frame height, the band height, the caption rows -
+and the panel is taller than the frame by that band. A caller sizes its canvas from `panelLayout(ctx, style, sentence, tag)`
+before it draws, or from the return, and never from the photograph: a canvas cut to the frame clips the sentence. Build does
+that on its side, and nothing about the band is the app's to compute. The exports use the same height: the panel leaves as an
+image and as an outline, and an export that drops the honesty sentence is the same defect as a caption over the crowns, one
+file later.
 
 The sentence splits three kinds of thing that are not the same kind. The form is a proposal at the traced width, not a
 measurement of the tooth. The angle is a measurement: the drawn line's angle to this image's horizontal, in degrees off
@@ -221,13 +254,20 @@ clipping ever comes out.
 
 `--caveats` prints that list from the same render the PNG came from, as `tier | FDI | id | text`.
 
-The caption is checked at the canvases it will actually be drawn on. `--caption-check` draws the longest caption the panel
-can carry - the standing sentence with the angle clause in it - at six aspects, from the full frame to a phone-shaped crop,
-prints the size and the row count it chose for each, and fails if any ink crosses the right margin. The app crops the frame
-before it draws, so a caption sized for the harness width runs off the edge there, and text running off the edge reads as a
-rendering fault rather than as a caveat. One line is still preferred where one line fits, which is what the full frame gets;
-a narrower canvas wraps at whole words and shrinks until the rows fit, because four rows of eleven point read and eight point
-does not.
+The caption is checked on the pixels, at the canvases it will actually be drawn on. `--caption-check` draws the longest
+caption the panel can carry - the standing sentence with the angle clause in it - at six aspects, from the full frame to a
+phone-shaped crop, and asserts four things on each: no text pixel lands on the frame region, every text pixel is inside the
+band, the caption's contrast against the band's surface is at or above the 4.5:1 body floor, and the caption's ink box and the
+tag's ink box do not intersect.
+
+The band's surface is the card's surface in every theme, and the check runs three times - light, dark and high contrast -
+each with that theme's real surface and ink, because a check that measures whatever it was handed, run once, is how a
+dark-mode band ends up white with dark ink on it.
+
+The first version of this check measured width alone, and it passed while the caption sat across the crowns and through the
+tag. A check that passes with the defect on screen certifies nothing. The injection that proves this one: `--caption-too-high`
+draws the same rows forty pixels too high, inside the harness and nowhere the app can reach, and the run must fail - it
+reports the text pixels over the frame and exits non-zero.
 
 A failure has to describe what it found. `checkAboveEnamel` used to print a crown's cap row as "visible enamel at y=..."
 even when the detection had supplied no enamel top: `enamelCapY` then clamps every mark to the crown's floor, the crown is
@@ -250,8 +290,9 @@ node script/render-panel.mjs \
 ```
 
 No bundler and no npm install on that path: Node strips the module's type annotations, the photo goes in as a data URL,
-and headless Chrome draws the canvas and screenshots it at exactly the panel's pixel size. The output is the same code
-the app runs.
+and headless Chrome draws the canvas and screenshots it at exactly the panel's pixel size. The output is the same code the app
+runs, and it is taller than the photograph: the frame at the top, then the band carrying the caption and the tag. The page is
+run twice for that reason - once to report the layout, once to be photographed at the size the layout asks for.
 
 `--contours` takes either a plain `{teeth:[{fdi, points:[[x,y],...]}]}` fixture or the tracer's handset dump
 (`{frames:[{frame, sourceWidth, sourceHeight, teeth:[...]}]}`). Contours in the dump are already in source pixels, so

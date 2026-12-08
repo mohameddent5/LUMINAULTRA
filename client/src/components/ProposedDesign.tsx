@@ -10,7 +10,7 @@ import { crownGate, findWalls, gateSummary, sharedVerdicts, verticalGradient } f
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
-import { renderPanel, type ToothContour } from "@/lib/panelRender";
+import { renderPanel, panelLayout, DEFAULT_STYLE, type ToothContour } from "@/lib/panelRender";
 import { enamelTopOf } from "@/lib/enamelTop";
 import { toPhotoSpace, type PanelSpace } from "@/lib/panelSpace";
 
@@ -303,6 +303,37 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const sx = Math.max(0, kx0 - padX), sy = Math.max(0, ky0 - padY);
     const sw = Math.min(src.width - sx, kw + 2 * padX), sh = Math.min(src.height - sy, kh + 2 * padY);
     const scale = Math.min(2.6, 900 / sw);
+    // THE CAPTION IS SIZED WHERE IT IS READ, NOT WHERE IT IS DRAWN. The card shows this canvas at whatever width its column
+    // gives it, so a caption chosen as a fraction of the canvas is body size only if that fraction happens to match that
+    // width. The card measures its own body font size and the CSS width it gives the canvas and passes both, the way
+    // colours.band is passed; the renderer does the arithmetic, and nothing about this frame's width lives in either tree.
+    // colours.band is the card's own surface, read from the live theme, so the band is the card's surface in every mode.
+    const cardEl = (b.current?.closest("section") as HTMLElement | null) ?? null;
+    const cardStyle = cardEl ? getComputedStyle(cardEl) : null;
+    const displayWidth = b.current?.clientWidth ?? 0;
+    const bodyCss = cardStyle ? parseFloat(cardStyle.fontSize) : 0;
+    const display = displayWidth > 0 && Number.isFinite(bodyCss) && bodyCss > 0 ? { cssPx: bodyCss, displayWidth } : undefined;
+    // The card's surface is not always on the section itself: the theme paints it on an ancestor, so the first ancestor with
+    // a background that is not transparent is the surface the band must match. A transparent result is passed as nothing,
+    // which leaves the renderer's default rather than a colour invented here.
+    let surfaceEl: HTMLElement | null = cardEl;
+    let surface: { band: string } | undefined;
+    for (let i = 0; i < 6 && surfaceEl; i++) {
+      const bg = getComputedStyle(surfaceEl).backgroundColor;
+      if (bg && !/^rgba\(0, 0, 0, 0\)$|^transparent$/.test(bg)) {
+        surface = { band: bg };
+        break;
+      }
+      surfaceEl = surfaceEl.parentElement;
+    }
+    // The panel is taller than the frame by its band, so the canvas is sized from the layout the renderer returns and never
+    // from the photograph: a canvas cut to the frame clips the sentence, which is the defect the band exists to fix.
+    const panelStyle = (w: number, h: number) => ({
+      width: w,
+      height: h,
+      ...(display ? { body: display } : {}),
+      ...(surface ? { colours: { ...DEFAULT_STYLE.colours, band: surface.band } } : {}),
+    });
     for (const [c, after] of [[a.current, false], [b.current, true]] as const) {
       c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
       const g = c.getContext("2d")!;
@@ -325,7 +356,20 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           points: t.points.map((q) => ({ x: q.x - sx, y: q.y - sy })),
           enamelTopY: t.enamelTopY === null || t.enamelTopY === undefined ? t.enamelTopY : t.enamelTopY - sy,
         }));
-        renderPanel(g, { image: crop, teeth: cropTeeth, style: { width: c.width, height: c.height } });
+        // The frame's own size is what the panel is asked to draw; the canvas is then cut to what it returned, which is the
+        // frame plus the band. Passing the enlarged height back in would stretch the photograph into the band and push the
+        // sentence off the canvas - the export showed exactly that on the first attempt.
+        const frameW = c.width, frameH = c.height;
+        const probe = document.createElement("canvas").getContext("2d")!;
+        probe.canvas.width = frameW;
+        probe.canvas.height = frameH + Math.round(frameH * 0.6);
+        const lay = renderPanel(probe, { image: crop, teeth: cropTeeth, style: panelStyle(frameW, frameH) });
+        if (lay && lay.height > frameH) {
+          c.width = lay.width;
+          c.height = lay.height;
+          g.setTransform(1, 0, 0, 1, 0, 0);
+        }
+        renderPanel(g, { image: crop, teeth: cropTeeth, style: panelStyle(frameW, frameH) });
       } else {
         g.scale(scale, scale); g.translate(-sx, -sy);
         drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
@@ -333,11 +377,21 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       g.restore();
     }
     // full-size copy for the saved image and the report
-    const full = document.createElement("canvas"); full.width = src.width; full.height = src.height;
-    const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
+    const full = document.createElement("canvas");
     // The saved image, the share card and the report read this canvas, so it is the same drawing as the screen and not a second
-    // one: a parallel path here is how the export came to disagree with the panel it was exporting.
-    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: { width: src.width, height: src.height } });
+    // one: a parallel path here is how the export came to disagree with the panel it was exporting. It is sized from the same
+    // returned layout, because an export cut to the frame's height drops the honesty sentence - the caption defect, one file later.
+    const fullProbe = document.createElement("canvas").getContext("2d")!;
+    fullProbe.canvas.width = src.width;
+    fullProbe.canvas.height = src.height + Math.round(src.height * 0.6);
+    const fullLay =
+      layer === "proposal" || layer === "clean"
+        ? renderPanel(fullProbe, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height) })
+        : null;
+    full.width = fullLay ? fullLay.width : src.width;
+    full.height = fullLay ? fullLay.height : src.height;
+    const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
+    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height) });
     else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
     // A machine-readable signal that this panel has finished drawing, so an automated check waits for the render rather than for a
@@ -420,7 +474,34 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       </details>
       <div className="flex gap-2">
         <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-png" onClick={() => { const c = b.current; if (!c) return; const l = document.createElement("a"); l.download = "dsd-proposed.png"; l.href = c.toDataURL("image/png"); l.click(); }}>Save image</button>
-        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => { const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.scaleTag === "calibrated" ? d.mmPerPx : null, d.scaleTag, refusedFdi)], { type: "image/svg+xml" })); l.click(); }}>Save outline (SVG)</button>
+        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => {
+          // The saved outline carries the panel's own sentence, laid out by the panel itself at the size it will be read at.
+          // Sizing this export from the design's bbox alone left the honesty sentence out of the file, which is the caption
+          // defect one file later.
+          let band: Parameters<typeof designSvg>[4];
+          try {
+            const cv = document.createElement("canvas").getContext("2d")!;
+            const cardEl2 = (b.current?.closest("section") as HTMLElement | null) ?? null;
+            let surf: string | undefined;
+            let el2: HTMLElement | null = cardEl2;
+            for (let i = 0; i < 6 && el2; i++) {
+              const bg = getComputedStyle(el2).backgroundColor;
+              if (bg && !/^rgba\(0, 0, 0, 0\)$|^transparent$/.test(bg)) { surf = bg; break; }
+              el2 = el2.parentElement;
+            }
+            const dispW = b.current?.clientWidth ?? 0;
+            const bodyPx2 = cardEl2 ? parseFloat(getComputedStyle(cardEl2).fontSize) : 0;
+            const lay = panelLayout(cv, {
+              ...DEFAULT_STYLE,
+              width: src.width,
+              height: src.height,
+              ...(dispW > 0 && bodyPx2 > 0 ? { body: { cssPx: bodyPx2, displayWidth: dispW } } : {}),
+              ...(surf ? { colours: { ...DEFAULT_STYLE.colours, band: surf } } : {}),
+            });
+            band = { rows: lay.rows, size: lay.captionSize, lineHeight: lay.lineHeight, pad: lay.pad, tag: lay.tag, tagSize: lay.tagSize, fill: surf ?? "#ffffff", ink: "#1f2937", tagFill: "#b45309", height: lay.bandHeight };
+          } catch { band = undefined; }
+          const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.scaleTag === "calibrated" ? d.mmPerPx : null, d.scaleTag, refusedFdi, band)], { type: "image/svg+xml" })); l.click();
+        }}>Save outline (SVG)</button>
       </div>
     </section>
   );

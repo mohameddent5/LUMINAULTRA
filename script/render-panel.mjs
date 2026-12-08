@@ -32,7 +32,26 @@ if (!photoPath || !contoursPath || !outPath) {
 }
 const widthArg = arg("width", "");
 const width = Number(widthArg || 0);
-const styleOverride = arg("style", "{}");
+/**
+ * How the card shows this canvas, when the caller knows it: the CSS width the card gives the canvas and the card's body
+ * font size. The caption is drawn at the size that reads as body text after the card scales it, so the number that matters
+ * is measured where it is read rather than where it is drawn: on a canvas 1572 wide shown 848 wide the scale is 0.5396 and
+ * body size is 30px of canvas type. The two go together and neither has a default, because a guessed ratio is how a caption
+ * ends up under body size on the one sentence that must never be small print.
+ */
+const displayWidth = Number(arg("display-width", "0"));
+const bodyCssPx = Number(arg("body-css-px", "0"));
+const styleOverride = (() => {
+  const base = arg("style", "{}");
+  if (!(displayWidth > 0) && !(bodyCssPx > 0)) return base;
+  if (!(displayWidth > 0 && bodyCssPx > 0)) {
+    console.error("--display-width and --body-css-px go together: the CSS width the card gives the canvas, and the card's body font size");
+    process.exit(2);
+  }
+  const obj = JSON.parse(base || "{}");
+  obj.body = { cssPx: bodyCssPx, displayWidth };
+  return JSON.stringify(obj);
+})();
 
 const mime = photoPath.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
 
@@ -260,107 +279,63 @@ writeFileSync(checkPath, jsSource);
 execFileSync("node", ["--check", checkPath], { stdio: "inherit" });
 
 const dir = mkdtempSync(path.join(tmpdir(), "panel-"));
-/**
- * The caption at a canvas the panel was not written for. The app crops the frame before it draws, so the same sentence has
- * less room per row of type there than in the full frame. This draws the caption alone at a set of aspects and asserts that
- * no ink crosses the right margin, which is the failure a reader would read as a rendering fault.
- */
-function captionShot(shotPath, W, H) {
-  const htmlPath = path.join(dir, "cap-" + W + "x" + H + ".html");
-  const html = `<!doctype html>
-<html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#000}canvas{display:block}</style></head>
-<body><canvas id="cap" width="${W}" height="${H}"></canvas>
-<script type="module">
-${jsSource}
-const c = document.getElementById("cap");
-const ctx = c.getContext("2d");
-ctx.fillStyle = "#2b2b2b";
-ctx.fillRect(0, 0, ${W}, ${H});
-// the longest caption the panel can carry: the standing sentence with the angle clause in it, which is what a frame with
-// two drawn crowns gets
-const SENT = CANVAS_SENTENCE.replace("; millimetres", CANVAS_SENTENCE_CANT + "; millimetres");
-const layout = drawCanvasSentence(ctx, { width: ${W}, height: ${H}, colours: { caption: "#e8e2d8" } }, SENT);
-ctx.fillStyle = "#00ff66";
-ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
-ctx.textBaseline = "top";
-ctx.fillText("canvas " + ${W} + "x" + ${H} + "  size " + layout.size + "  rows " + layout.rows.length, 6, 6);
-</script></body></html>`;
-  writeFileSync(htmlPath, html);
-  const chrome = spawnSync(
-    "google-chrome",
-    [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--hide-scrollbars",
-      "--force-device-scale-factor=1",
-      "--user-data-dir=" + path.join(dir, "chrome-cap-" + W + "x" + H),
-      "--window-size=" + W + "," + H,
-      "--virtual-time-budget=8000",
-      "--screenshot=" + shotPath,
-      "file://" + htmlPath,
-    ],
-    { stdio: ["ignore", "pipe", "pipe"] },
-  );
-  if (!existsSync(shotPath)) throw new Error("chrome wrote no caption shot for " + W + "x" + H + " (status " + chrome.status + ")");
+const CHROME_BASE = [
+  "--headless=new",
+  "--disable-gpu",
+  "--no-sandbox",
+  "--hide-scrollbars",
+  "--force-device-scale-factor=1",
+  "--virtual-time-budget=8000",
+];
+
+/** the layout the page reported, out of the DOM a headless run dumps */
+function layoutFromDom(html, what) {
+  const m = /<pre id="layout"[^>]*>([\s\S]*?)<\/pre>/.exec(html);
+  if (!m) throw new Error("no layout in the page for " + what + ": " + String(html).slice(0, 300));
+  const text = m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+  return JSON.parse(text);
 }
 
-if (args.includes("--caption-check")) {
-  const sizes = [
-    [1572, 735],
-    [1200, 900],
-    [900, 1200],
-    [640, 960],
-    [480, 640],
-    [1600, 520],
-  ];
-  let bad = 0;
-  for (const [W, H] of sizes) {
-    const shot = path.join(dir, "caption-" + W + "x" + H + ".png");
-    captionShot(shot, W, H);
-    const img = decodePng(readFileSync(shot));
-    const limit = W - Math.round(W * 0.012);
-    let maxX = -1;
-    let topY = H;
-    for (let y = 0; y < img.height; y++) {
-      for (let x = 0; x < img.width; x++) {
-        const p = (y * img.width + x) * img.channels;
-        // caption ink is bright and near-neutral; the green layout label at the top is neither, so it cannot pass for ink
-        if (img.data[p] > 140 && img.data[p + 1] > 140 && img.data[p + 2] > 140) {
-          if (x > maxX) maxX = x;
-          if (y < topY) topY = y;
-        }
-      }
-    }
-    const over = maxX > limit;
-    if (over) bad += 1;
-    console.log(
-      "caption " + W + "x" + H + ": rightmost ink x=" + maxX + ", margin " + limit + (over ? ", OVERFLOWS by " + (maxX - limit) + "px" : ", fits") + "; highest ink row y=" + topY,
+function chromeRun(args, what) {
+  const r = spawnSync("google-chrome", args, { stdio: ["ignore", "pipe", "pipe"] });
+  if (r.status !== 0)
+    throw new Error(
+      "chrome failed for " + what + " (status " + r.status + ")\nstderr: " +
+        String(r.stderr || "").split("\n").filter((l) => !l.includes("dbus")).join("\n").slice(0, 700),
     );
-  }
-  process.exit(bad ? 1 : 0);
+  return String(r.stdout || "");
 }
+
+/**
+ * The panel is taller than the frame: the photograph at the top, then the band that carries the caption and the tag. The
+ * canvas has to be sized from the layout the renderer returns, never from the photograph, or the sentence that makes the
+ * drawing honest is clipped off the bottom. So the page is run twice: once to report its layout, once to be photographed at
+ * exactly that size.
+ */
 function renderShot(shotPath, styleJson) {
-const htmlPath = path.join(dir, "panel-" + path.basename(shotPath) + ".html");
-const html = `<!doctype html>
+  const htmlPath = path.join(dir, "panel-" + path.basename(shotPath) + ".html");
+  const html = `<!doctype html>
 <html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#000}canvas{display:block}</style></head>
-<body><canvas id="panel"></canvas>
+<body><canvas id="panel"></canvas><pre id="layout" hidden></pre>
 <script type="module">
 ${jsSource}
 const img = new Image();
 img.onload = () => {
   const c = document.getElementById("panel");
-  c.width = ${outWidth}; c.height = ${height};
-  const ctx = c.getContext("2d");
-  let summary = null;
+  const opts = {
+    image: img,
+    teeth: ${JSON.stringify(teeth)},
+    contacts: ${JSON.stringify(contactLines)},
+    contactGaps: ${JSON.stringify(contactGaps)},
+    style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleJson}),
+  };
   try {
-    summary = renderPanel(ctx, {
-      image: img,
-      teeth: ${JSON.stringify(teeth)},
-      contacts: ${JSON.stringify(contactLines)},
-      contactGaps: ${JSON.stringify(contactGaps)},
-      style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleJson}),
-    });
+    // one throwaway render on a scratch canvas, because the size has to be known before the real canvas exists
+    const sized = renderPanel(document.createElement("canvas").getContext("2d"), opts);
+    c.width = sized.width;
+    c.height = sized.height;
+    const out = renderPanel(c.getContext("2d"), opts);
+    document.getElementById("layout").textContent = JSON.stringify(out);
     document.title = "done";
   } catch (e) {
     document.title = "ERR " + String(e && e.stack ? e.stack : e).slice(0, 400);
@@ -369,31 +344,186 @@ img.onload = () => {
 img.onerror = () => { document.title = "ERR image"; };
 img.src = "data:${mime};base64,${photoB64}";
 </script></body></html>`;
-writeFileSync(htmlPath, html);
-
-const chrome = spawnSync(
-  "google-chrome",
-  [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-sandbox",
-    "--hide-scrollbars",
-    "--force-device-scale-factor=1",
-    "--user-data-dir=" + path.join(dir, "chrome-" + path.basename(shotPath)),
-    "--window-size=" + outWidth + "," + height,
-    "--virtual-time-budget=8000",
-    "--enable-logging=stderr",
-    "--screenshot=" + shotPath,
-    "file://" + htmlPath,
-  ],
-  { stdio: ["ignore", "pipe", "pipe"] },
-);
-if (!existsSync(shotPath))
-  throw new Error(
-    "chrome wrote no screenshot for " + shotPath + " (status " + chrome.status + ")\nstdout: " +
-      String(chrome.stdout || "").slice(0, 400) + "\nstderr: " + String(chrome.stderr || "").split("\n").filter((l) => !l.includes("dbus")).join("\n").slice(0, 900),
-  );
+  writeFileSync(htmlPath, html);
+  const url = "file://" + htmlPath;
+  const profile = ["--user-data-dir=" + path.join(dir, "chrome-" + path.basename(shotPath))];
+  const layout = layoutFromDom(chromeRun([...CHROME_BASE, ...profile, "--dump-dom", url], "layout of " + path.basename(shotPath)), path.basename(shotPath));
+  chromeRun([...CHROME_BASE, ...profile, "--window-size=" + layout.width + "," + layout.height, "--screenshot=" + shotPath, url], path.basename(shotPath));
+  if (!existsSync(shotPath)) throw new Error("chrome wrote no screenshot for " + shotPath);
+  return layout;
 }
+
+/**
+ * The caption at a canvas the panel was not written for. The app crops the frame before it draws, so the same sentence has
+ * less room per row of type there than in the full frame. This draws the caption alone at a set of aspects and asserts that
+ * no ink crosses the right margin, which is the failure a reader would read as a rendering fault.
+ */
+/**
+ * The band, drawn alone at a canvas the panel was not written for. This is the check that would have caught the defect it
+ * replaces: the caption drawn on the photograph, over the crowns, colliding with the tag, in grey on gum, while a check that
+ * only measured width passed. It now measures the four things that went wrong.
+ */
+function captionShot(shotPath, W, H, inject, colours) {
+  const name = "cap-" + W + "x" + H + (inject ? "-inj" : "");
+  const htmlPath = path.join(dir, name + ".html");
+  const html = `<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#000}canvas{display:block}</style></head>
+<body><canvas id="cap"></canvas><pre id="layout" hidden></pre>
+<script type="module">
+${jsSource}
+const c = document.getElementById("cap");
+const ctx = c.getContext("2d");
+const style = Object.assign({}, DEFAULT_STYLE, { width: ${W}, height: ${H} }, ${styleOverride}, { colours: Object.assign({}, DEFAULT_STYLE.colours, ${JSON.stringify(colours)}) });
+// the longest caption the panel can carry: the standing sentence with the angle clause in it
+const SENT = CANVAS_SENTENCE;
+const layout = panelLayout(ctx, style, SENT, INCISAL_TAG);
+c.width = layout.width;
+c.height = layout.height;
+const g = c.getContext("2d");
+// the frame region stands in for the photograph: flat, so any pixel that is not this colour is ink where no ink may land
+g.fillStyle = "#2b2b2b";
+g.fillRect(0, 0, layout.width, layout.frameHeight);
+drawCanvasSentence(g, style, SENT, INCISAL_TAG);
+if (${inject ? "true" : "false"}) {
+  // THE INJECTED FAULT, and it lives here rather than in the renderer: the same rows drawn 40 px too high, which is the
+  // collision this check exists to catch. Nothing the app can reach draws this.
+  g.fillStyle = style.colours.caption;
+  g.textAlign = "left";
+  g.textBaseline = "alphabetic";
+  g.font = layout.captionSize + "px ui-sans-serif, system-ui, -apple-system, sans-serif";
+  let y = layout.frameHeight - 40 + layout.pad + layout.captionSize;
+  for (const row of layout.rows) {
+    g.fillText(row, layout.pad, y);
+    y += layout.lineHeight;
+  }
+}
+document.getElementById("layout").textContent = JSON.stringify(layout);
+</script></body></html>`;
+  writeFileSync(htmlPath, html);
+  const url = "file://" + htmlPath;
+  const profile = ["--user-data-dir=" + path.join(dir, "chrome-" + name)];
+  const layout = layoutFromDom(chromeRun([...CHROME_BASE, ...profile, "--dump-dom", url], name), name);
+  chromeRun([...CHROME_BASE, ...profile, "--window-size=" + layout.width + "," + layout.height, "--screenshot=" + shotPath, url], name);
+  if (!existsSync(shotPath)) throw new Error("chrome wrote no caption shot for " + name);
+  return layout;
+}
+
+const hexRgb = (hex) => {
+  const h = hex.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+};
+const channelLum = (v) => {
+  const s = v / 255;
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+};
+const luminance = (c) => 0.2126 * channelLum(c[0]) + 0.7152 * channelLum(c[1]) + 0.0722 * channelLum(c[2]);
+const contrastRatio = (a, b) => {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+};
+
+/**
+ * The four assertions, on the pixels: no text over the frame, every text pixel inside the band, contrast at or above the
+ * body floor against the surface the text sits on, and no two runs sharing pixels. Each one is a defect that shipped.
+ */
+function captionProblems(img, layout, colours) {
+  const problems = [];
+  const captionInk = hexRgb(colours.caption);
+  const tagInk = hexRgb(colours.bandTag);
+  const standIn = [0x2b, 0x2b, 0x2b];
+  const near = (r, g, b, c, tol) => Math.abs(r - c[0]) <= tol && Math.abs(g - c[1]) <= tol && Math.abs(b - c[2]) <= tol;
+  let captionBox = null;
+  let tagBox = null;
+  let frameInk = 0;
+  let firstOver = null;
+  const grow = (box, x, y) => (box ? { x0: Math.min(box.x0, x), y0: Math.min(box.y0, y), x1: Math.max(box.x1, x), y1: Math.max(box.y1, y) } : { x0: x, y0: y, x1: x, y1: y });
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      const p = (y * img.width + x) * img.channels;
+      const r = img.data[p];
+      const g = img.data[p + 1];
+      const b = img.data[p + 2];
+      if (y < layout.frameHeight) {
+        if (!near(r, g, b, standIn, 10)) {
+          frameInk += 1;
+          if (!firstOver) firstOver = { x, y };
+        }
+        continue;
+      }
+      if (near(r, g, b, captionInk, 50)) captionBox = grow(captionBox, x, y);
+      else if (near(r, g, b, tagInk, 50)) tagBox = grow(tagBox, x, y);
+    }
+  }
+  if (frameInk) problems.push(frameInk + " text pixels over the frame region, the first at " + firstOver.x + "," + firstOver.y);
+  if (!captionBox) problems.push("no caption ink found in the band");
+  if (!tagBox) problems.push("no tag ink found in the band");
+  if (captionBox && captionBox.y0 < layout.frameHeight) problems.push("caption ink at y=" + captionBox.y0 + ", above the band");
+  if (tagBox && tagBox.y0 < layout.frameHeight) problems.push("tag ink at y=" + tagBox.y0 + ", above the band");
+  for (const [what, box] of [["caption", captionBox], ["tag", tagBox]])
+    if (box && (box.x1 >= layout.width || box.y1 >= layout.height)) problems.push(what + " ink runs off the canvas at " + box.x1 + "," + box.y1);
+  if (captionBox && tagBox && captionBox.x0 <= tagBox.x1 && tagBox.x0 <= captionBox.x1 && captionBox.y0 <= tagBox.y1 && tagBox.y0 <= captionBox.y1)
+    problems.push(
+      "the caption and the tag share pixels: caption x " + captionBox.x0 + "-" + captionBox.x1 + " y " + captionBox.y0 + "-" + captionBox.y1 +
+        ", tag x " + tagBox.x0 + "-" + tagBox.x1 + " y " + tagBox.y0 + "-" + tagBox.y1,
+    );
+  const captionContrast = contrastRatio(captionInk, hexRgb(colours.band));
+  const tagContrast = contrastRatio(tagInk, hexRgb(colours.band));
+  if (captionContrast < 4.5) problems.push("caption contrast " + captionContrast.toFixed(2) + ":1 on the band, under the 4.5 body floor");
+  if (tagContrast < 4.5) problems.push("tag contrast " + tagContrast.toFixed(2) + ":1 on the band, under the 4.5 body floor");
+  return { problems, captionContrast, tagContrast, captionBox, tagBox };
+}
+
+if (args.includes("--caption-check")) {
+  const aspects = [
+    [1572, 735],
+    [1200, 900],
+    [900, 1200],
+    [640, 960],
+    [480, 640],
+    [1600, 520],
+  ];
+  // one run per theme, with that theme's real surface and ink: a check that measures whatever it was handed, run once, is how
+  // a dark-mode band ends up white with dark ink on it
+  const modes = [
+    { name: "light", colours: { band: "#ffffff", caption: "#1f2933", bandTag: "#7a4f00" } },
+    { name: "dark", colours: { band: "#14181d", caption: "#e6e8ea", bandTag: "#e8b45a" } },
+    { name: "high contrast", colours: { band: "#000000", caption: "#ffffff", bandTag: "#ffd166" } },
+  ];
+  const inject = args.includes("--caption-too-high");
+  const runs = inject
+    ? [{ W: 1572, H: 735, mode: modes[0], tag: " INJECTED" }]
+    : [
+        ...aspects.map(([W, H]) => ({ W, H, mode: modes[0], tag: "" })),
+        ...modes.slice(1).map((mode) => ({ W: 1572, H: 735, mode, tag: "" })),
+      ];
+  let bad = 0;
+  for (const { W, H, mode, tag } of runs) {
+    const name = W + "x" + H + (tag ? "-inj" : "") + "-" + mode.name.replace(/\s+/g, "");
+    const shot = path.join(dir, "caption-" + name + ".png");
+    const layout = captionShot(shot, W, H, inject, mode.colours);
+    const img = decodePng(readFileSync(shot));
+    const { problems, captionContrast, tagContrast } = captionProblems(img, layout, mode.colours);
+    // when the card's scale is known, the number that matters is the size after it: type sized off the drawn width is only
+    // body size if the scale happens to be the one that fraction assumes
+    if (layout.cssCaptionPx !== null && layout.cssCaptionPx < bodyCssPx - 1)
+      problems.push("the caption reads at " + layout.cssCaptionPx.toFixed(1) + " CSS px, under the " + bodyCssPx + " CSS px body size");
+    if (tagContrast < 7) problems.push("tag contrast " + tagContrast.toFixed(2) + ":1 on the band, under the 7:1 floor for a label");
+    if (problems.length) bad += 1;
+    console.log(
+      "caption " + W + "x" + H + " " + mode.name + " -> canvas " + layout.width + "x" + layout.height + ", band " + layout.bandHeight +
+        "px (" + Math.round((100 * layout.bandHeight) / layout.frameHeight) + "% of frame), " +
+        layout.captionSize + "px" + (layout.cssCaptionPx === null ? "" : " (" + layout.cssCaptionPx.toFixed(1) + " CSS px)") +
+        " in " + layout.rows.length + " row(s), tag " + layout.tagSize + "px, contrast " +
+        captionContrast.toFixed(2) + ":1 caption and " + tagContrast.toFixed(2) + ":1 tag: " +
+        (problems.length ? "FAILED" : "fits, clear of the frame, no overlap"),
+    );
+    for (const p of problems) console.log("  " + p);
+  }
+  if (inject) console.log(bad ? "--caption-too-high: the check failed, which is what it must do" : "--caption-too-high: THE CHECK PASSED A CAPTION 40 PX TOO HIGH");
+  process.exit(bad ? 1 : 0);
+}
+
 // the contacts need the drawn set, and the drawn set comes from a render, so probe with none: which crowns are drawn does
 // not depend on where the contacts are
 const probe = await geometryRun([], []);
@@ -411,8 +541,23 @@ if (contactsPath)
       "; refused sides: " +
       (built.gaps.map((g) => g.fdi + " " + g.side + " " + g.reason).join(", ") || "none"),
   );
-renderShot(outPath, styleOverride);
-console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMeta.frame : ""), teeth.length + " crowns");
+const shotLayout = renderShot(outPath, styleOverride);
+console.log(
+  outPath,
+  shotLayout.width + "x" + shotLayout.height + " (frame " + outWidth + "x" + height + ", band " + shotLayout.bandHeight +
+    " = " + Math.round((100 * shotLayout.bandHeight) / shotLayout.frameHeight) + "% of the frame, caption " + shotLayout.captionSize + "px" +
+    (shotLayout.cssCaptionPx === null ? "" : " = " + shotLayout.cssCaptionPx.toFixed(1) + " CSS px at " + displayWidth + " CSS wide") + ")",
+  (frameMeta ? "frame=" + frameMeta.frame : ""),
+  teeth.length + " crowns",
+);
+// the band's share is reported, not enforced: the panel is width-driven and the page grows, so the share is what the band
+// costs in page length and nothing is bought with it. The caption's type size is the thing that must not give.
+if (shotLayout.bandHeight > shotLayout.bandReference)
+  console.log(
+    "band share: " + shotLayout.bandHeight + "px on a " + shotLayout.frameHeight + "px frame is " +
+      Math.round(100 * shotLayout.bandShare) + "% of the frame, past the " +
+      Math.round((100 * shotLayout.bandReference) / shotLayout.frameHeight) + "% reference: information, not a failure.",
+  );
 
 /**
  * The renderer's own facts, without a canvas: the same renderPanel the screenshot runs, driven by a context that draws
@@ -421,7 +566,7 @@ console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMet
  */
 async function geometryRun(contacts = [], gaps = []) {
   const geoPath = path.join(tmpdir(), "panel-geo.mjs");
-  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions, enamelCapY, caveatsFromPanel, CANVAS_SENTENCE, CANVAS_SENTENCE_CANT, drawCanvasSentence };\n");
+  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE, crownIsDrawn, leanTickPositions, enamelCapY, caveatsFromPanel };\n");
   const mod = await import(geoPath);
   const noop = () => {};
   const stub = new Proxy(
@@ -441,7 +586,8 @@ async function geometryRun(contacts = [], gaps = []) {
   let crowns = [];
   const styleObj = JSON.parse(styleOverride || "{}");
   const style = Object.assign({ width: outWidth, height: height }, styleObj);
-  const caveats = mod.renderPanel(stub, { image: {}, teeth, style, contacts, contactGaps: gaps, onCrowns: (c) => { crowns = c; } });
+  const rendered = mod.renderPanel(stub, { image: {}, teeth, style, contacts, contactGaps: gaps, onCrowns: (c) => { crowns = c; } });
+  const caveats = rendered.caveats;
   const colours = Object.assign({}, mod.DEFAULT_STYLE.colours, styleObj.colours || {});
   const drawn = crowns.filter((c) => mod.crownIsDrawn(c)).map((c) => c.fdi);
   const marks = mod.panelMarks(crowns);
@@ -837,6 +983,36 @@ function checkAboveEnamel(facts) {
     "above the enamel line: " + rows.length + " marks, " + insideBand + " inside the " + BAND_PX + " px band, lip threshold R-G " + LIP_RG +
       (worstPassing === -999 ? ", no mark above the band so nothing to clear" : ", worst R-G among the marks that pass " + worstPassing),
   );
+}
+
+/**
+ * What a violation says. It must not invent a boundary: when the detection supplied no enamel top, enamelCapY clamps every
+ * mark to the crown's floor and the crown is not drawn, so that floor is not an enamel line, and naming it as one sends
+ * whoever reads the failure looking for a boundary the frame never had. The two sentences are printed side by side by
+ * --selfcheck-enamel-message, so the wording is checked rather than assumed.
+ */
+function aboveEnamelProblem(fdi, at) {
+  const where = "FDI " + fdi + ": a mark at " + at.x + "," + at.y + ", ";
+  if (at.crown && (at.crown.enamelTop === null || at.crown.enamelTop === undefined))
+    return (
+      where +
+      "above the floor for this crown. No enamel top was supplied for it, so the crown was not drawn, and this frame has no enamel boundary on it to measure that mark against"
+    );
+  return (
+    where +
+    "above the enamel line (visible enamel at y=" +
+    Math.round(at.topY) +
+    ", nothing may be drawn above y=" +
+    Math.round(at.capY) +
+    ")"
+  );
+}
+
+if (args.includes("--selfcheck-enamel-message")) {
+  for (const enamelTop of [300, null]) {
+    console.log(aboveEnamelProblem(21, { x: 640, y: 227, topY: 300, capY: 300, crown: { enamelTop } }));
+  }
+  process.exit(0);
 }
 
 /**

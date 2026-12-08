@@ -33,7 +33,25 @@ export function openPathD(pts: P2[]): string {
 }
 
 /** Simple outline SVG: no photo, no tooth library. Units are source-photo pixels unless mmPerPx is given (then a scale bar of 10 mm is added). */
-export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: string, withheld?: Set<number>): string {
+/**
+ * The band the panel carries below the frame, as data: the caption rows the panel laid out, their size and the tag. Passed in
+ * rather than recomputed, so the saved outline carries the same sentence the drawing does. An export that drops the honesty
+ * sentence is the same defect as a caption drawn over the crowns, one file later.
+ */
+export type ExportBand = {
+  rows: string[];
+  size: number;
+  lineHeight: number;
+  pad: number;
+  tag: string | null;
+  tagSize: number;
+  fill: string;
+  ink: string;
+  tagFill: string;
+  height: number;
+};
+
+export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: string, withheld?: Set<number>, band?: ExportBand): string {
   // A tooth whose outline the width check refused is not drawn here and carries no values in its title: this export is a
   // fourth surface, and an SVG title is still a number a dentist can read.
   const hidden = withheld ?? new Set<number>();
@@ -49,5 +67,19 @@ export function designSvg(d: AutoDesign, mmPerPx?: number | null, scaleTag?: str
   let bar = "";
   if (mmPerPx && mmPerPx > 0) { const L = 10 / mmPerPx; bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + L).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/><text x="${pad}" y="${H - 12}" font-size="10" font-family="sans-serif">10 mm (${scaleTag || "estimated"} scale)</text>`; }
   else { bar = `<line x1="${pad}" y1="${H - 8}" x2="${pad + 100}" y2="${H - 8}" stroke="#111" stroke-width="2"/><text x="${pad}" y="${H - 12}" font-size="10" font-family="sans-serif">100 px (no mm scale: not caliper calibrated)</text>`; }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${H.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${hidden.size ? `<text x="${pad}" y="${H - 24}" font-size="10" font-family="sans-serif" fill="#7f1d1d">Not drawn, outline not verified: ${Array.from(hidden).sort((a, b) => a - b).join(", ")}</text>` : ""}${bar}<text x="${pad}" y="12" font-size="9" font-family="sans-serif" fill="#555">Estimated outline from ratios, not a simulated result. Dentist must verify.</text></svg>`;
+  const bandH = band ? band.height : 0;
+  const totalH = H + bandH;
+  const bandSvg = band
+    ? `<rect x="0" y="${H.toFixed(1)}" width="${W.toFixed(1)}" height="${bandH.toFixed(1)}" fill="${band.fill}"/>` +
+      band.rows
+        .map(
+          (row, i) =>
+            `<text x="${band.pad}" y="${(H + band.pad + band.size + i * band.lineHeight).toFixed(1)}" font-size="${band.size}" font-family="sans-serif" fill="${band.ink}">${row.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>`,
+        )
+        .join("") +
+      (band.tag
+        ? `<text x="${(W - band.pad).toFixed(1)}" y="${(H + band.pad + band.rows.length * band.lineHeight + band.tagSize).toFixed(1)}" text-anchor="end" font-size="${band.tagSize}" font-family="sans-serif" fill="${band.tagFill}">${band.tag}</text>`
+        : "")
+    : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(0)}" height="${totalH.toFixed(0)}" viewBox="0 0 ${W.toFixed(1)} ${totalH.toFixed(1)}"><rect width="100%" height="100%" fill="#fff"/>${teeth}<path d="${gum}" fill="none" stroke="#db2777" stroke-width="1.4"/>${line(d.plane[0], d.plane[1], "#0284c7")}${line(d.midline[0], d.midline[1], "#d97706")}${hidden.size ? `<text x="${pad}" y="${H - 24}" font-size="10" font-family="sans-serif" fill="#7f1d1d">Not drawn, outline not verified: ${Array.from(hidden).sort((a, b) => a - b).join(", ")}</text>` : ""}${bar}<text x="${pad}" y="12" font-size="9" font-family="sans-serif" fill="#555">Estimated outline from ratios, not a simulated result. Dentist must verify.</text>${bandSvg}</svg>`;
 }

@@ -68,10 +68,24 @@ export type ToothContour = {
  */
 export type WidthVerification = "verified" | "partial" | "unverified";
 
+/**
+ * How the card shows this canvas, so the caption can be sized in the pixels a reader sees rather than the pixels it is
+ * drawn at. `cssPx` is the card's body font size and `displayWidth` is the CSS width the card gives the canvas: the card
+ * scales the drawing by `displayWidth / width`, so a caption that has to read at 16 CSS px on a canvas 1572 wide shown 848
+ * wide is drawn at 30. The card measures both and passes them, the way it passes `colours.band`, because the ratio is a
+ * fact about the card and not something the renderer can know.
+ *
+ * Without it the caption is sized as a fraction of the drawn width, which is the same arithmetic with the ratio guessed,
+ * and a guess that lands under body size is small print on the one sentence that must never be small print.
+ */
+export type DisplayScale = { cssPx: number; displayWidth: number };
+
 export type PanelStyle = {
   /** Output width in px. The frame keeps the photograph's own aspect. */
   width: number;
   height: number;
+  /** how the card displays this canvas, when the caller knows it: the caption is then sized from the CSS size it must read at */
+  body?: DisplayScale;
   /** One line weight for every outline, in px, at the output width. */
   lineWidth: number;
   photo: { saturate: number; brightness: number; contrast: number };
@@ -86,7 +100,12 @@ export type PanelStyle = {
     verify: string;
     /** each crown's long axis: the tilt the form was placed at, and the line the lean ticks are drawn parallel to */
     axis: string;
+    /** the caption's ink: the card's body colour, because the caption is read as text on the card, not as ink on a tooth */
     caption: string;
+    /** the band's surface, below the frame: the card's own background, so no text pixel ever lands on the photograph */
+    band: string;
+    /** the tag's ink, the colour of the line it labels but dark enough to read on the band */
+    bandTag: string;
   };
 };
 
@@ -106,7 +125,9 @@ export const DEFAULT_STYLE: PanelStyle = {
     /** each crown's long axis: a reference the lean is read against, so a cool slate that holds against enamel and still
      * sits under the white outline rather than competing with it */
     axis: "#41616f",
-    caption: "#e8e2d8",
+    caption: "#1f2933",
+    band: "#ffffff",
+    bandTag: "#7a4f00",
   },
 };
 
@@ -1335,25 +1356,8 @@ export function drawIncisalArc(ctx: CanvasRenderingContext2D, crowns: Crown[], s
   }
   ctx.stroke();
   ctx.setLineDash([]);
-  // the word, set clear of the line and of the crowns it joins
-  const size = Math.max(10, Math.round(style.height * 0.019));
-  ctx.font = "600 " + size + "px system-ui, -apple-system, sans-serif";
-  ctx.textBaseline = "top";
-  const label = "provisional";
-  const w = ctx.measureText(label).width;
-  // under the last badge rather than under the middle: the midline runs down the middle of the panel and a word set on it
-  // is a word with a line through it
-  const last = pts[pts.length - 1];
-  const midY = Math.max(...pts.map((p) => p.y));
-  const x = Math.max(4, Math.min(style.width - w - 4, last.x - w / 2));
-  // clear of the line and of the badges that sit on it, and legible over the lower teeth: a soft dark edge, the same
-  // trick the outlines use to hold on enamel
-  const y = Math.min(style.height - size - 6, midY + Math.round(size * 1.9));
-  ctx.shadowColor = "rgba(0,0,0,0.55)";
-  ctx.shadowBlur = 3;
-  ctx.globalAlpha = 0.95;
-  ctx.fillStyle = style.colours.arc;
-  ctx.fillText(label, x, y);
+  // the word that labels this line is not drawn here: it goes in the band below the frame, where text cannot land on a
+  // tooth or collide with a mark. Nothing about the photograph carries type any more.
   ctx.restore();
 }
 
@@ -1451,12 +1455,22 @@ export interface PanelCaveat {
  * "Traced", not "measured": a width off this frame is read in the frame's own pixels, and measured is kept for millimetres
  * against a scale. Saying measured here would spend a word the panel will need later.
  */
+const ANGLE_CLAUSE = "The incisal angle is in degrees off this frame's own pixels, which need no scale.";
+const NO_ANGLE = "A proposal at the traced width, not a measurement. Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn.";
+
 export const CANVAS_SENTENCE =
-  "An anatomical proposal at the traced width, not a measurement of the tooth; millimetres are absent because the frame has none, and the crowns it did not resolve are not drawn.";
-/** the clause that belongs only where the incisal line is drawn: the one number here that is a measurement, and the
- * reference it is measured against - this image's horizontal, which is the only one the frame carries */
-export const CANVAS_SENTENCE_CANT =
-  "; the drawn incisal line's angle to this image's horizontal is measured in degrees from this frame's own pixels, which need no scale";
+  "A proposal at the traced width, not a measurement. " + ANGLE_CLAUSE + " Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn.";
+
+/** the same sentence where no incisal line is drawn: there is no angle to report, and the sentence must not imply one */
+export const CANVAS_SENTENCE_NO_ANGLE = NO_ANGLE;
+
+/**
+ * The same four claims at full length, for the page's "How this was made" disclosure. The band gets the short form because
+ * the band costs drawing: it is set at body size, and every row it takes comes off the photograph's height. Nothing is lost,
+ * because the long form is one disclosure away for the reader who wants it.
+ */
+export const CANVAS_SENTENCE_LONG =
+  "An anatomical proposal at the traced width, not a measurement of the tooth; the drawn incisal line's angle to this image's horizontal is measured in degrees from this frame's own pixels, which need no scale; millimetres are absent because the frame has none, and the crowns it did not resolve are not drawn.";
 
 /** What the canvas says when the frame supported no form at all: the sentence above would be a claim about a drawing that
  * is not there. */
@@ -1486,11 +1500,7 @@ export function canvasSentence(crowns: Crown[]): string {
   // measurement that needs no scale and names its reference, and the millimetres are absent for want of one. A blanket "not a
   // measurement" would tell a reader to distrust the one number on the panel that is sound. The angle clause only appears
   // where the line is drawn.
-  const base = proposed.length
-    ? crowns.filter(crownIsDrawn).length >= 2
-      ? CANVAS_SENTENCE.replace("; millimetres", CANVAS_SENTENCE_CANT + "; millimetres")
-      : CANVAS_SENTENCE
-    : CANVAS_SENTENCE_NONE;
+  const base = proposed.length ? (crowns.filter(crownIsDrawn).length >= 2 ? CANVAS_SENTENCE : CANVAS_SENTENCE_NO_ANGLE) : CANVAS_SENTENCE_NONE;
   const clauses: string[] = [];
   if (everyCrownLeanMarked(proposed)) clauses.push("the lean is not repeatable on any crown here");
   if (!clauses.length) return base;
@@ -1937,67 +1947,131 @@ function wrapToWidth(ctx: CanvasRenderingContext2D, text: string, avail: number)
   return rows;
 }
 
+/** the word that labels the dashed incisal line. It lives in the band below the frame, never on the photograph. */
+export const INCISAL_TAG = "provisional";
+
+const captionFont = (size: number) => `${size}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+const tagFont = (size: number) => `600 ${size}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+
 /**
- * The canvas sentence at the foot of the panel. One line when one line fits at a legible size, which is what the full frame
- * gets; otherwise it wraps at whole words and shrinks until the rows fit the canvas it is actually drawn on.
+ * Where everything on the panel goes, in pixels: the traced frame at the top, untouched, and a band below it carrying the
+ * caption and the tag.
  *
- * It must never run off the edge. The panel is drawn at whatever aspect its caller has - the app crops the frame before it
- * draws, so the same sentence has less room per row of type there than in the full frame - and a caption that runs off the
- * right edge reads as a rendering fault rather than as a caveat, which is worse than no caption at all. The band it may use
- * is capped so a narrow canvas gets smaller type rather than a paragraph over the photograph.
+ * The band exists because the caption used to be drawn over the photograph. It ran across the crowns and the marks, and on
+ * a crop it collided with the tag, two strings in the same pixels. The incisal edges are the drawing, so nothing may be
+ * scrimmed or written over them: the caption gets its own surface below the frame instead, in the card's body ink on the
+ * card's own background, where a reader reads it as text rather than as ink on a tooth.
  *
- * Returns the layout it chose, so a harness can assert the fit at several canvases instead of trusting the eye.
+ * A caller sizes its canvas from this, and from what `renderPanel` returns, never from the frame: the panel is taller than
+ * the frame by the band, and a canvas cut to the frame clips the sentence that makes the drawing honest.
+ */
+/**
+ * The share of the frame's height the band is reported against, as information. It is not a limit and nothing fails on it:
+ * the panel is width-driven, with no max-height and no clipping, so a taller band makes the page longer instead of taking
+ * pixels off the photograph. It stays because the share is worth knowing - it is what the band costs in page length - and
+ * because a caption that needs three rows where it used to need two should be visible, not silent.
+ */
+export const BAND_REFERENCE_SHARE = 0.25;
+
+export type PanelLayout = {
+  width: number;
+  height: number;
+  frameHeight: number;
+  bandHeight: number;
+  /** what the band costs in page length: its height as a share of the frame's height. Information, never a limit. */
+  bandShare: number;
+  /** BAND_REFERENCE_SHARE of the frame's height, in px, for reporting the share against */
+  bandReference: number;
+  pad: number;
+  captionSize: number;
+  /** the size the caption actually reads at once the card scales the canvas, when the caller gave a display scale */
+  cssCaptionPx: number | null;
+  lineHeight: number;
+  rows: string[];
+  tag: string | null;
+  tagSize: number;
+};
+
+export function panelLayout(
+  ctx: CanvasRenderingContext2D,
+  style: PanelStyle,
+  sentence = CANVAS_SENTENCE,
+  tag: string | null = null,
+): PanelLayout {
+  // the band's padding follows the frame's height, not its width: the budget it has to fit is a share of the height, and a
+  // wide, short frame has less of it to give
+  const pad = Math.max(10, Math.round(style.height * 0.023));
+  const avail = style.width - pad * 2;
+  // body size on the card, in the pixels the reader actually gets: the panel is drawn at the frame's own resolution and shown
+  // at the card's width, so the number that decides whether this reads as body text or small print is the size after the
+  // card scales it. Given the scale, the caption is drawn at the CSS size divided by it; without one it falls back to a
+  // fraction of the drawn width, which is that same arithmetic with the scale guessed.
+  // It does not shrink to fit the band: if the sentence needs more rows than the budget allows, the sentence is too long
+  // and the layout says so, because smaller type is the one thing that is not allowed to give.
+  const cardScale = style.body && style.body.displayWidth > 0 ? style.body.displayWidth / style.width : null;
+  const captionSize =
+    style.body && cardScale && style.body.cssPx > 0
+      ? Math.max(13, Math.round(style.body.cssPx / cardScale))
+      : Math.max(13, Math.round(style.width * 0.0155));
+  const cssCaptionPx = cardScale === null ? null : captionSize * cardScale;
+  ctx.font = captionFont(captionSize);
+  const rows = wrapToWidth(ctx, sentence, avail);
+  const lineHeight = Math.round(captionSize * 1.35);
+  const tagSize = Math.max(12, Math.round(captionSize * 0.85));
+  const tagBlock = tag ? Math.round(tagSize * 0.4) + Math.round(tagSize * 1.4) : 0;
+  const bandHeight = pad + rows.length * lineHeight + tagBlock + pad;
+  const bandReference = Math.round(style.height * BAND_REFERENCE_SHARE);
+  return {
+    width: style.width,
+    height: style.height + bandHeight,
+    frameHeight: style.height,
+    bandHeight,
+    bandShare: bandHeight / style.height,
+    bandReference,
+    pad,
+    captionSize,
+    cssCaptionPx,
+    lineHeight,
+    rows,
+    tag,
+    tagSize,
+  };
+}
+
+/**
+ * The band: the card's surface, the caption wrapped into it, and the tag on its own row at the right.
+ *
+ * It returns the layout it drew, so a caller can size its canvas from the return, and a harness can assert the four things
+ * that went wrong when this was drawn on the photograph: text inside the band, no text over the frame, contrast against the
+ * surface, and no two runs sharing pixels.
  */
 export function drawCanvasSentence(
   ctx: CanvasRenderingContext2D,
   style: PanelStyle,
   sentence = CANVAS_SENTENCE,
-): { size: number; rows: string[] } {
+  tag: string | null = null,
+): PanelLayout {
+  const layout = panelLayout(ctx, style, sentence, tag);
   ctx.save();
+  ctx.fillStyle = style.colours.band;
+  ctx.fillRect(0, layout.frameHeight, layout.width, layout.bandHeight);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = captionFont(layout.captionSize);
   ctx.fillStyle = style.colours.caption;
-  ctx.textBaseline = "bottom";
-  const left = Math.round(style.width * 0.012);
-  const avail = style.width - left * 2;
-  const start = Math.max(11, Math.round(style.height * 0.024));
-  const minSize = 8;
-  // a narrow canvas gets more rows before it gets unreadable type: four rows of eleven point read, eight point does not
-  const maxRows = 4;
-  const band = Math.max(Math.round(style.height * 0.12), start + 2);
-  const setFont = (size: number) => {
-    ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
-  };
-  let size = start;
-  let lines: string[] = [];
-  for (; size >= minSize; size--) {
-    setFont(size);
-    if (ctx.measureText(sentence).width <= avail) {
-      lines = [sentence];
-      break;
-    }
+  let y = layout.frameHeight + layout.pad + layout.captionSize;
+  for (const row of layout.rows) {
+    ctx.fillText(row, layout.pad, y);
+    y += layout.lineHeight;
   }
-  if (!lines.length) {
-    for (size = start; size >= minSize; size--) {
-      setFont(size);
-      const wrapped = wrapToWidth(ctx, sentence, avail);
-      const rowGap = Math.round(size * 1.35);
-      if (wrapped.length <= maxRows && (wrapped.length - 1) * rowGap + size <= band) {
-        lines = wrapped;
-        break;
-      }
-    }
+  if (layout.tag) {
+    ctx.font = tagFont(layout.tagSize);
+    ctx.textAlign = "right";
+    ctx.fillStyle = style.colours.bandTag;
+    ctx.fillText(layout.tag, layout.width - layout.pad, layout.height - layout.pad);
   }
-  if (!lines.length) {
-    size = minSize;
-    setFont(size);
-    lines = wrapToWidth(ctx, sentence, avail);
-  }
-  const gap = Math.round(size * 1.35);
-  lines.forEach((row, i) => {
-    const y = style.height - Math.round(style.height * 0.015) - (lines.length - 1 - i) * gap;
-    ctx.fillText(row, left, y);
-  });
   ctx.restore();
-  return { size, rows: lines };
+  return layout;
 }
 
 export function renderPanel(
@@ -2017,7 +2091,7 @@ export function renderPanel(
     /** the drawn crowns' sides where the detection found no contact, so the expansion can say so in words */
     contactGaps?: ContactGap[];
   },
-): PanelCaveat[] {
+): PanelLayout & { caveats: PanelCaveat[] } {
   const style: PanelStyle = { ...DEFAULT_STYLE, ...(opts.style ?? {}) };
   ctx.clearRect(0, 0, style.width, style.height);
   drawPhoto(ctx, opts.image, style);
@@ -2065,7 +2139,13 @@ export function renderPanel(
       ) ?? c
     );
   });
-  if (crowns.length === 0) return [];
+  if (crowns.length === 0) {
+    // nothing to draw, but the band still says so: an empty drawing with no sentence is a panel that looks broken rather
+    // than one that states what stopped it
+    const empty = drawCanvasSentence(ctx, style, canvasSentence(crowns), null);
+    opts.onCrowns?.(crowns);
+    return { ...empty, caveats: panelCaveats(crowns, opts.contacts ?? [], opts.contactGaps ?? []) };
+  }
   // a crown whose box runs into the picture's edge is cut by the frame, not by the tooth: mark that end truncated
   for (const c of crowns) {
     if (c.y1 >= style.height - 3 || c.x0 <= 3 || c.x1 >= style.width - 3) c.truncated.incisal = true;
@@ -2112,7 +2192,8 @@ export function renderPanel(
   // the canvas carries one sentence - what kind of number this is, what the marks mean, and the one thing that would
   // make it a measurement - and nothing else. Every per-crown caveat is a mark on that crown, and every reason behind a
   // mark is in the expansion, so a reader is not handed a paragraph to decode at the foot of the drawing.
-  drawCanvasSentence(ctx, style, canvasSentence(crowns));
+  // the tag labels the dashed incisal line, so it appears exactly when that line does, and it appears in the band
+  const layout = drawCanvasSentence(ctx, style, canvasSentence(crowns), drawn.length >= 2 && incisalPlaneFit(drawn) ? INCISAL_TAG : null);
   opts.onCrowns?.(crowns);
-  return panelCaveats(crowns, opts.contacts ?? [], opts.contactGaps ?? []);
+  return { ...layout, caveats: panelCaveats(crowns, opts.contacts ?? [], opts.contactGaps ?? []) };
 }
