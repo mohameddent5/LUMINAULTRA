@@ -111,13 +111,23 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         const gate = crownGate(walls);
         return { width: g.width, height: g.height, walls, shared: sharedVerdicts(walls), gate, summary: gateSummary(gate) };
       };
-      // Whether the image actually supports each part of an outline: the luminance gradient across the contour's own normal at
-      // every point, summarised by region. A point with no edge under it was interpolated, whatever any tier says about it, so
-      // this separates a silhouette boundary from a shading contour without needing a ground truth to compare against.
+      // Whether the image actually supports each part of an outline. Two measures, both along the contour's own normal, both
+      // reported with the window they were computed in so a number never travels without it:
+      //   edge - |L(p - o*n) - L(p + o*n)| / (2o), at o = 2 and o = 3, because two people measuring the same thing at
+      //          different offsets get different numbers and a difference would otherwise read as a regression.
+      //   drop - mean luminance 2 to 6 px inward minus mean luminance 2 to 6 px outward, inward being toward the crown's
+      //          centroid. Positive means the outside is darker than the crown, which is what a real boundary looks like, and
+      //          it separates a silhouette from shading on the face. The window is never widened outward: on an interproximal
+      //          wall the dark embrasure is only a few pixels wide and a wider window steps over it onto the next crown.
       (window as unknown as { __outline?: () => unknown }).__outline = () => {
         const g = toGray((src as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, src.width, src.height));
         const lum = new Float32Array(g.width * g.height);
         for (let i = 0; i < lum.length; i++) lum[i] = g.data[i];
+        const at = (x: number, y: number) => {
+          const X = Math.round(x), Y = Math.round(y);
+          if (X < 1 || Y < 1 || X >= g.width - 1 || Y >= g.height - 1) return null;
+          return lum[Y * g.width + X];
+        };
         const set = d.teeth.filter((t) => t.real && t.real.length >= 3 && isDesignTooth(t.fdi));
         return set.map((t) => {
           const pts = t.real as Pt[];
@@ -125,24 +135,39 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
           const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
           const w = x1 - x0, h = y1 - y0;
-          const at = (p: Pt, dx: number, dy: number) => {
-            const X = Math.round(p.x + dx), Y = Math.round(p.y + dy);
-            if (X < 1 || Y < 1 || X >= g.width - 1 || Y >= g.height - 1) return null;
-            return lum[Y * g.width + X];
-          };
-          const resp = pts.map((p, i) => {
+          const cxc = xs.reduce((a, b) => a + b, 0) / n, cyc = ys.reduce((a, b) => a + b, 0) / n;
+          const measure = pts.map((p, i) => {
             const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
             let nx = -(b.y - a.y), ny = b.x - a.x;
             const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
-            const l = at(p, -nx * 2, -ny * 2), r = at(p, nx * 2, ny * 2);
-            return l === null || r === null ? 0 : Math.abs(r - l) / 4;
+            // inward is toward the centroid, so the sign of the normal does not depend on the point order
+            const inward = (cxc - p.x) * nx + (cyc - p.y) * ny > 0 ? 1 : -1;
+            const edge = (o: number) => {
+              const l = at(p.x - nx * o, p.y - ny * o), r = at(p.x + nx * o, p.y + ny * o);
+              return l === null || r === null ? 0 : Math.abs(r - l) / (2 * o);
+            };
+            const band = (from: number, to: number, sign: number) => {
+              let sum = 0, cnt = 0;
+              for (let k = from; k <= to; k++) { const v = at(p.x + sign * nx * k, p.y + sign * ny * k); if (v !== null) { sum += v; cnt++; } }
+              return cnt ? sum / cnt : null;
+            };
+            const inside = band(2, 6, inward), outside = band(2, 6, -inward);
+            return { p, e2: edge(2), e3: edge(3), drop: inside === null || outside === null ? null : inside - outside };
           });
           const region = (pred: (q: Pt) => boolean) => {
-            const v = pts.map((q, i) => [q, resp[i]] as const).filter(([q]) => pred(q)).map(([, v2]) => v2).sort((a, b) => a - b);
-            return v.length ? { n: v.length, med: +v[Math.floor(v.length / 2)].toFixed(1), mean: +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) } : { n: 0, med: 0, mean: 0 };
+            const rows = measure.filter((m) => pred(m.p));
+            const med = (v: number[]) => (v.length ? +v.slice().sort((a, b) => a - b)[Math.floor(v.length / 2)].toFixed(1) : 0);
+            const drops = rows.map((m) => m.drop).filter((v): v is number => v !== null);
+            return {
+              n: rows.length,
+              edge2: med(rows.map((m) => m.e2)), edge3: med(rows.map((m) => m.e3)),
+              drop: med(drops),
+              shareDrop30: drops.length ? +(drops.filter((v) => v > 30).length / drops.length).toFixed(2) : 0,
+            };
           };
           return {
             fdi: t.fdi, box: { x0, x1, y0, y1, w, h }, n,
+            windows: { edgeOffsets: [2, 3], dropInward: [2, 6], dropOutward: [2, 6] },
             left: region((q) => q.x <= x0 + w * 0.2), right: region((q) => q.x >= x1 - w * 0.2),
             cervical: region((q) => q.y <= y0 + h * 0.33), incisal: region((q) => q.y >= y1 - h * 0.33),
             all: region(() => true),
