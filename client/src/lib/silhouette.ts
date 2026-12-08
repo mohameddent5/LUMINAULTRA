@@ -82,15 +82,15 @@ export function drawCrown(ctx: CanvasRenderingContext2D, t: ToothShape, o: { col
     for (const p of t.pts) { const dx = p.x - t.cx, dy = p.y - (t.y0 + h / 2); sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
     const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy) + Math.PI / 2;
     const dx = Math.cos(ang) * h * 0.52, dy = Math.sin(ang) * h * 0.52;
-    ctx.globalAlpha = 0.75; ctx.lineWidth = Math.max(1, o.lw * 0.7);
+    ctx.globalAlpha = 0.5; ctx.lineWidth = Math.max(1, o.lw * 0.55); ctx.setLineDash([5, 5]);
     ctx.moveTo(t.cx - dx, t.y0 + h / 2 - dy); ctx.lineTo(t.cx + dx, t.y0 + h / 2 + dy); ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
     void w;
   }
   if (o.anatomy !== false) {
     // Two labial lobes and the incisal third: drawn from the contour's own width, not from a fixed template.
     const h = t.y1 - t.y0, w = t.x1 - t.x0;
-    ctx.globalAlpha = 0.45; ctx.lineWidth = Math.max(1, o.lw * 0.6);
+    ctx.globalAlpha = 0.3; ctx.lineWidth = Math.max(1, o.lw * 0.55);
     for (const f of [0.34, 0.66]) {
       ctx.beginPath();
       const x = t.x0 + w * f;
@@ -98,10 +98,6 @@ export function drawCrown(ctx: CanvasRenderingContext2D, t: ToothShape, o: { col
       ctx.bezierCurveTo(x - w * 0.03, t.y0 + h * 0.45, x - w * 0.02, t.y0 + h * 0.7, x, t.y1 - h * 0.12);
       ctx.stroke();
     }
-    ctx.beginPath();
-    ctx.moveTo(t.x0 + w * 0.2, t.y0 + h * 0.62);
-    ctx.bezierCurveTo(t.x0 + w * 0.42, t.y0 + h * 0.58, t.x0 + w * 0.62, t.y0 + h * 0.58, t.x0 + w * 0.8, t.y0 + h * 0.62);
-    ctx.stroke();
     ctx.globalAlpha = 1;
   }
   ctx.restore();

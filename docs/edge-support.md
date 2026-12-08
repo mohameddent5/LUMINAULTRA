@@ -69,3 +69,20 @@ that height is two and a half times the contour's own span.
 **Read with the overlay, not instead of it.** The per-side numbers alone would have called 11 and 21 the healthiest contours on the
 frame, and they are right: on `overlay-1to1-7774fdc.png` both follow their crowns' margins and incisal edges. The misplacements are
 23, 22 and partly 13. Nothing in the finder has been changed yet; this is the measurement the fix will be judged by.
+
+## Decisions taken without a reply (recorded so they can be reviewed)
+
+Per the standing instruction to keep moving: these were called to keep progress, each with its reason.
+
+1. **Only a crown whose contour matches its own visible width at the incisal third carries the incisal arc and the contact
+   lines.** The ratio band is 0.7 to 1.6, taken from the measured table above: the four contours on crowns read 0.93 to 1.25 and
+   the three that are not on crowns read 2.60 to 4.72. A single arc drawn through a contour sitting on the gum swings the whole
+   curve across the lower teeth, which is worse than a shorter arc. The band is a drawing rule, not a gate: it decides what is
+   drawn, not what is measured.
+2. **A contour that fails that test is not drawn at all**, rather than drawn in a warning colour: a white outline a dentist would
+   read as a crown must be on a crown. The consequence, recorded honestly, is that the panel shows four of six crowns on
+   clinical-sample and says nothing about the two missing ones. Naming them on the panel is the next increment; silence is not an
+   acceptable end state, it is just better than a wrong line for now.
+3. **Surface anatomy is two faint labial lobe lines and no horizontal band.** The band plus the lobes plus the axis read as graph
+   paper on enamel at panel scale, which is a line a dentist would call wrong. Anatomy is drawn at 0.3 alpha from the contour's
+   own width, so it scales with the tooth instead of being a fixed template.

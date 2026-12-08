@@ -74,7 +74,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         g.drawImage(src, 0, 0, c.width, c.height);
         g.fillStyle = "rgba(0,0,0,0.38)"; g.fillRect(0, 0, c.width, c.height);
         g.scale(k, k);
-        const shapes = d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => shapeOf(t.fdi, t.real as Pt[]));
+        // Only the crowns whose contour matches the crown's own visible width at the incisal third carry the arc and the contact
+        // lines: an arc through a contour sitting on the gum would swing the whole curve, which is worse than no arc.
+        const shapes = d.teeth
+          .filter((t) => t.real && t.real.length >= 3)
+          .map((t) => ({ t, sh: shapeOf(t.fdi, t.real as Pt[]) }))
+          .filter(({ t }) => { const s2 = incisalSpan(t.real as Pt[], sobel(toGray(src.getContext("2d")!.getImageData(0, 0, src.width, src.height))), src.width, src.height); return s2.ratio > 0.7 && s2.ratio < 1.6; })
+          .map(({ sh }) => sh);
         for (const sh of shapes) drawCrown(g, sh, { color: "#ffffff", lw: 2.4 / k });
         drawIncisalArc(g, shapes, { color: "#38bdf8", lw: 2.2 / k });
         drawContacts(g, shapes, { color: "#f472b6", lw: 1.6 / k });
