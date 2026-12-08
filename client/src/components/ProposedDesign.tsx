@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getCleanFullness, setCleanFullness, getCleanIdeal, setCleanIdeal } from "@/lib/designDraw";
-import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
+import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, LIP_RED, type RatioSetId } from "@/lib/autoDesign";
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
@@ -141,6 +141,35 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       };
       // Debug only: an UNMARKED crop of the frame around a wall's column, for reading the valley row by eye, blind to where the
       // detector put it. Scaled 6x with nearest-neighbour; source row = y0 + py / 6, source column = x - half + px / 6.
+      // The incisal audit, for the acceptance check only: per drawn tooth, the traced outline's lowest rows against the photo
+      // itself. It reads the outline and the pixels, never the mask, so it cannot be fooled by the same bad polygon twice.
+      (window as unknown as { __incisalAudit?: () => unknown }).__incisalAudit = () => {
+        const g = (src as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, src.width, src.height);
+        const W = g.width, H = g.height, D = g.data;
+        const red = (x: number, y: number) => { const k = (y * W + x) * 4; return D[k] - (D[k + 1] + D[k + 2]) / 2; };
+        const set = d.teeth.filter((t) => t.real && t.real.length >= 8 && isDesignTooth(t.fdi));
+        const rows = set.map((t) => {
+          const poly = t.real!;
+          const ys = poly.map((q) => q.y);
+          const bottomAt = new Map<number, number>();
+          for (const q of poly) { const c = Math.round(q.x); if (!bottomAt.has(c) || q.y > bottomAt.get(c)!) bottomAt.set(c, q.y); }
+          const top = Math.round(Math.min(...ys));
+          let cols = 0, within = 0, samples = 0, lip = 0, sum = 0;
+          for (const [c, b] of bottomAt) {
+            if (c < 0 || c >= W || b < 0 || b >= H) continue;
+            cols++;
+            let edge = -1;
+            for (let y = Math.max(0, top); y < H - 1; y++) if (red(c, y) > LIP_RED && red(c, y + 1) > LIP_RED) { edge = y; break; }
+            if (edge >= 0 && b <= edge + 2) within++;
+            for (let y = Math.round(b) - 1; y <= Math.round(b); y++) {
+              if (y < 0 || y >= H) continue;
+              const sc = red(c, y); samples++; sum += sc; if (sc > LIP_RED) lip++;
+            }
+          }
+          return { fdi: t.fdi, bottom: Math.round(Math.max(...ys)), cols, within, lipFrac: samples ? +(lip / samples).toFixed(2) : null, meanScore: samples ? Math.round(sum / samples) : null };
+        });
+        return { size: [W, H], rows };
+      };
       (window as unknown as { __wallCrop?: (x: number, y0: number, y1: number, half?: number) => string }).__wallCrop = (x, y0, y1, half = 30) => {
         const k = 6, c = document.createElement("canvas");
         c.width = half * 2 * k; c.height = Math.max(1, Math.round((y1 - y0) * k));

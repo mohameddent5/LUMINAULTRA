@@ -98,14 +98,48 @@ export function exclusiveFull(t: { bx: number; by: number; bw: number; bh: numbe
   return out;
 }
 
+/** Enamel is bright and near-neutral; lip and mucosa are strongly red. The score is r - (g + b) / 2. */
+export const LIP_RED = 60;
+/** A run of this many consecutive red rows reaching the mask's bottom edge is a lip lobe, not one warm pixel. */
+export const LIP_RUN_PX = 2;
+
+const redness = (d: Uint8ClampedArray, k: number) => d[k * 4] - (d[k * 4 + 1] + d[k * 4 + 2]) / 2;
+
+/**
+ * Clip a tooth mask at its own incisal edge, where the enamel meets lip or shadow. The finder's mask can run down off the biting
+ * edge onto the lower lip, and a contour traced from it puts a lobe of lip at the bottom of the tooth: the shape moments then
+ * describe the lip, and the "incisal band" below is lip. Done here, at the mask, so nothing downstream can be handed the
+ * unclipped version.
+ *
+ * The edge is read from the pixels, per column: the consecutive red rows that reach the mask's bottom in that column are lip, and
+ * they are cleared. A column with no such run is left alone, because a guessed edge is the defect this removes. The rule never
+ * consults the drawn crown, so the traced outline cannot be made to agree with the proposal by construction.
+ */
+export function clipIncisalLip<T extends { data: Uint8ClampedArray; width: number; height: number }>(mask: T): T {
+  const w = mask.width, h = mask.height, data = new Uint8ClampedArray(mask.data);
+  for (let x = 0; x < w; x++) {
+    let last = -1;
+    for (let y = 0; y < h; y++) if (data[(y * w + x) * 4 + 3] > 40) last = y;
+    if (last < 0) continue;
+    let run = 0, y = last;
+    while (y >= 0 && data[(y * w + x) * 4 + 3] > 40 && redness(data, y * w + x) > LIP_RED) { run++; y--; }
+    if (run < LIP_RUN_PX) continue;
+    for (let yy = last - run + 1; yy <= last; yy++) data[(yy * w + x) * 4 + 3] = 0;
+  }
+  return { ...mask, data } as T;
+}
+
 /** Mask used for the outline: the tooth's own pixels when they cover most of the filled shape (tighter to the crown), else the filled shape minus neighbours' pixels. */
 export function tightMask(t: { bx: number; by: number; bw: number; bh: number; full?: ImageData; own?: ImageData }, all: { bx: number; by: number; bw: number; bh: number; own?: ImageData }[]): ImageData | undefined {
   const ex = exclusiveFull(t, all);
-  if (!t.own || !t.full) return ex;
+  if (!t.own || !t.full) return ex ? clipIncisalLip(ex) : ex;
   let a = 0, b = 0;
   for (let i = 3; i < t.own.data.length; i += 4) if (t.own.data[i] > 127) a++;
   for (let i = 3; i < t.full.data.length; i += 4) if (t.full.data[i] > 127) b++;
-  return b > 0 && a / b >= 0.9 ? t.own : ex;
+  // The clip runs on a copy: `own` belongs to the engine and other consumers read it unclipped. One clip, at the one place the
+  // outline's mask is chosen, so no downstream reader can pick up the lip.
+  const chosen = b > 0 && a / b >= 0.9 ? t.own : ex;
+  return chosen ? clipIncisalLip(chosen) : chosen;
 }
 
 /**

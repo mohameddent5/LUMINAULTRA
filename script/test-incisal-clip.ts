@@ -1,0 +1,50 @@
+// The incisal clip: a mask that runs onto the lip must lose the lip, and a mask that does not must be left alone. Both directions,
+// because a clip that eats enamel is worse than the lip lobe it removes.
+import { clipIncisalLip, tightMask, maskContour, LIP_RED, LIP_RUN_PX } from "../client/src/lib/autoDesign";
+
+let pass = 0, fail = 0;
+const ok = (n: string, c: boolean, extra = "") => { if (c) { pass++; console.log("ok   " + n); } else { fail++; console.log("FAIL " + n + (extra ? " :: " + extra : "")); } };
+
+const ENAMEL = [232, 226, 214], LIP = [233, 96, 83];
+type Mask = { data: Uint8ClampedArray; width: number; height: number };
+/** A mask: rows 0..toothRows-1 enamel, then lipRows of lip, all with alpha 255. */
+const build = (w: number, h: number, toothRows: number, lipRows: number, lipCols = w, enamel = ENAMEL, lip = LIP): Mask => {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = y * w + x, on = y < toothRows || (y >= toothRows && y < toothRows + lipRows && x < lipCols);
+    data[k * 4] = y < toothRows ? enamel[0] : lip[0];
+    data[k * 4 + 1] = y < toothRows ? enamel[1] : lip[1];
+    data[k * 4 + 2] = y < toothRows ? enamel[2] : lip[2];
+    data[k * 4 + 3] = on ? 255 : 0;
+  }
+  return { data, width: w, height: h };
+};
+const bottomOf = (m: Mask) => { const p = maskContour(m, 0, 0); return p ? Math.max(...p.map((q) => q.y)) : NaN; };
+const alphaAt = (m: Mask, x: number, y: number) => m.data[(y * m.width + x) * 4 + 3];
+
+const tooth = build(20, 30, 20, 0);
+ok("a mask with no lip is left alone", JSON.stringify(Array.from(clipIncisalLip(tooth).data)) === JSON.stringify(Array.from(tooth.data)));
+
+const lobe = build(20, 30, 20, 10);
+ok("the lip lobe is cleared where it reaches the mask's bottom", alphaAt(clipIncisalLip(lobe), 10, 25) === 0 && alphaAt(clipIncisalLip(lobe), 10, 19) === 255);
+ok("and the traced outline stops at the incisal edge, not on the lip", Math.abs(bottomOf(clipIncisalLip(lobe)) - 19) <= 1.5, String(bottomOf(clipIncisalLip(lobe))));
+
+const warm = build(20, 30, 20, 6, 20, ENAMEL, [220, 200, 160]);
+ok("a warm tooth is not lip: a colour under the red score keeps its bottom rows", warm.data[(25 * 20 + 10) * 4] - (warm.data[(25 * 20 + 10) * 4 + 1] + warm.data[(25 * 20 + 10) * 4 + 2]) / 2 < LIP_RED && alphaAt(clipIncisalLip(warm), 10, 25) === 255);
+
+const oneRow = build(20, 30, 20, 1);
+ok(`one red row is under the run length of ${LIP_RUN_PX} and is not clipped on a guess`, alphaAt(clipIncisalLip(oneRow), 10, 20) === 255);
+
+// A lobe on one side only, as the frame shows under each central: the other columns must keep their full height.
+const side = build(20, 30, 20, 10, 10);
+const clippedSide = clipIncisalLip(side);
+ok("a lobe on the left half only clips the left columns, and the right keeps its own bottom", alphaAt(clippedSide, 5, 25) === 0 && alphaAt(clippedSide, 15, 19) === 255 && alphaAt(clippedSide, 5, 19) === 255);
+
+// End to end through the mask the outline is actually traced from.
+const t = { bx: 0, by: 0, bw: 20, bh: 30, full: lobe as unknown as ImageData, own: lobe as unknown as ImageData };
+const tm = tightMask(t, [t])!;
+ok("tightMask returns a clipped mask, and the engine's own mask is not mutated", alphaAt(tm as unknown as Mask, 10, 25) === 0 && alphaAt(lobe, 10, 25) === 255);
+ok("the outline from tightMask stops at the incisal edge", Math.abs(bottomOf(tm as unknown as Mask) - 19) <= 1.5, String(bottomOf(tm as unknown as Mask)));
+
+console.log(fail ? `${fail} of ${pass + fail} incisal-clip checks FAILED` : `all incisal-clip checks passed (${pass})`);
+if (fail) process.exit(1);
