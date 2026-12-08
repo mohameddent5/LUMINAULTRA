@@ -145,6 +145,22 @@ export function edgeField(canvas: HTMLCanvasElement | { data: Uint8ClampedArray;
  * fraction over the whole contour cannot tell a contour on the gum from one on the crown, because the gum edge is a strong edge.
  */
 export type Sides = { cervical: number; incisal: number; mesial: number; distal: number };
+/** The same three sides as fractions within a tolerance, because a median distance alone hides a wall that is only half on. */
+export type SideFrac = { left: number; right: number; top: number; tol: number };
+export function wallSupport(pts: Pt[], dist: Float32Array, w: number, h: number, tol = 3): SideFrac {
+  const s = resample(pts, 160);
+  const xs = s.map((p) => p.x), ys = s.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
+  const at = (p: Pt) => dist[Math.max(0, Math.min(h - 1, Math.round(p.y))) * w + Math.max(0, Math.min(w - 1, Math.round(p.x)))];
+  const frac = (sel: Pt[]) => (sel.length ? sel.filter((p) => at(p) <= tol).length / sel.length : 0);
+  return {
+    left: frac(s.filter((p) => p.x <= x0 + bw * 0.3)),
+    right: frac(s.filter((p) => p.x >= x1 - bw * 0.3)),
+    top: frac(s.filter((p) => p.y <= y0 + bh * 0.3)),
+    tol,
+  };
+}
 
 export function supportSides(pts: Pt[], dist: Float32Array, w: number, h: number): Sides {
   const s = resample(pts, 160);

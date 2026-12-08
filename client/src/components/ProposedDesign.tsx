@@ -4,7 +4,7 @@ import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, t
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDraw";
 import { resolveFromDesign } from "@/lib/resolvedValues";
-import { edgeField, support, supportSides, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
+import { edgeField, support, supportSides, wallSupport, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
@@ -56,7 +56,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         const f = edgeField(src);
         const g = toGray((src as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, src.width, src.height));
         const mag = sobel(g);
-        return d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, ...support(t.real as Pt[], f.dist, f.width, f.height, tols), sides: supportSides(t.real as Pt[], f.dist, f.width, f.height), incisal: incisalSpan(t.real as Pt[], mag, f.width, f.height) }));
+        return d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, ...support(t.real as Pt[], f.dist, f.width, f.height, tols), sides: supportSides(t.real as Pt[], f.dist, f.width, f.height), walls: wallSupport(t.real as Pt[], f.dist, f.width, f.height, 3), incisal: incisalSpan(t.real as Pt[], mag, f.width, f.height) }));
       };
       // The contours themselves, in the working image's own pixels, so a 1:1 overlay can be drawn on the source and the
       // widths can be converted to source pixels without guessing which space the table prints.
@@ -164,6 +164,10 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
     drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
+    // A machine-readable signal that this panel has finished drawing, so an automated check waits for the render rather than for a
+    // clock. It is the only reliable "the panel is up" fact the page emits, and without it a slow frame is indistinguishable from
+    // a broken one.
+    try { (b.current?.closest("section") as HTMLElement | null)?.setAttribute("data-drawn", "1"); } catch { /* no section */ }
   }, [d, src, showReal, layer, markers, full, ideal, manualTick, withheldKey]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
   // THE COUNT GATE: a case whose own lists disagree about which teeth it has is not drawn. The chips name teeth, and a name
