@@ -39,7 +39,7 @@ for (const [i, name] of gates.entries()) {
   const log = `${OUT}/${String(i + 1).padStart(2, "0")}-${name.replace(/:/g, "-")}.log`;
   writeFileSync(log, out);
   const rc = r.status === null ? 1 : r.status;
-  const silent = rc === 0 && out.trim() === "";
+  const silent = rc === 0 && out.trim() === "" && !SILENT_OK.has(name);
   results.push({ name, rc, silent, ms, out, log });
   console.log(`${rc !== 0 ? "FAIL" : silent ? "SILENT" : "ok  "} ${name} (${(ms / 1000).toFixed(1)}s)`);
 }
