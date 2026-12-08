@@ -585,8 +585,8 @@ section("2d. the lip is not a gingival margin, when the caller supplies the mout
   console.log(`     aperture above the margins: ${statusOf(v, "boundariesVisible")} - ${(lines[0] ?? "no line").slice(0, 120)}`);
   check("a boundary the aperture puts on the lip fails presence", statusOf(v, "boundariesVisible") === "fail", statusOf(v, "boundariesVisible"));
   check(
-    "and the reason says it is the lip and not the margin",
-    lines.some((r) => r.includes("not gingival margins") || r.includes("not the gingival margin")),
+    "and the reason says the lip covers the margin, in a dentist's words",
+    lines.some((r) => r.includes("lip covers the gingival margin") && r.includes("not in the frame")),
     lines[0] ?? "",
   );
   check("and it names the crowns it covers", lines.some((r) => r.includes("11") && r.includes("21")), lines[0] ?? "");
@@ -594,6 +594,41 @@ section("2d. the lip is not a gingival margin, when the caller supplies the mout
     "and it does not blame the light for a boundary it found",
     lines.every((r) => !r.includes("too flat") && !r.includes("Even the light")),
     lines.join(" | "),
+  );
+
+  // The gingival band: tissue between the crown's top edge and the lip means the margin is visible, enamel there means the
+  // lip is over the margin. Both are painted on the same frame, so the only difference is what the band contains.
+  const bandTop = topY - 30;
+  const lipLine = [
+    { x: 0, y: bandTop },
+    { x: base.frame.width, y: bandTop },
+  ];
+  const bandAperture = {
+    polygon: [...lipLine, { x: base.frame.width, y: base.frame.height }, { x: 0, y: base.frame.height }],
+    upperLipInner: lipLine,
+  };
+  const withTissue = clone(base.frame);
+  fillRect(withTissue, { x0: 0, y0: bandTop, x1: base.frame.width - 1, y1: topY - 1 }, [200, 120, 120]);
+  const vTissue = runCaptureGate({ frame: asFrame(withTissue), crowns: base.crowns, aperture: bandAperture });
+  const tissueMeasured = vTissue.checks.find((c) => c.id === "boundariesVisible")?.measured ?? {};
+  console.log(`     band of tissue: ${statusOf(vTissue, "boundariesVisible")} band ${tissueMeasured.gingivalBandPx} px, tissue share ${tissueMeasured.bandTissueShare}`);
+  check("a band of tissue above the crowns leaves presence passing", statusOf(vTissue, "boundariesVisible") === "pass", reasonsOf(vTissue, "boundariesVisible")[0] ?? "");
+  check(
+    "and the band is measured and recorded",
+    Number(tissueMeasured.gingivalBandPx) >= 20 && Number(tissueMeasured.bandTissueShare) > 0.9,
+    JSON.stringify(tissueMeasured),
+  );
+
+  const withEnamel = clone(base.frame);
+  fillRect(withEnamel, { x0: 0, y0: bandTop, x1: base.frame.width - 1, y1: topY - 1 }, [222, 216, 205]);
+  const vEnamel = runCaptureGate({ frame: asFrame(withEnamel), crowns: base.crowns, aperture: bandAperture });
+  const enamelLines = reasonsOf(vEnamel, "boundariesVisible");
+  console.log(`     band of enamel: ${statusOf(vEnamel, "boundariesVisible")} - ${(enamelLines[0] ?? "").slice(0, 110)}`);
+  check("a band of enamel up to the lip refuses presence", statusOf(vEnamel, "boundariesVisible") === "fail", statusOf(vEnamel, "boundariesVisible"));
+  check(
+    "and it says the lip covers the margin, not that a boundary was soft",
+    enamelLines.some((r) => r.includes("lip covers the gingival margin") && r.includes("enamel runs")),
+    enamelLines[0] ?? "",
   );
 
   // An aperture that contains the boundaries changes nothing: the input bounds where the mouth is, it is not a threshold.

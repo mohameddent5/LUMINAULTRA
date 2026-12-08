@@ -1395,30 +1395,88 @@ function insidePolygon(p: AperturePoint, poly: readonly AperturePoint[]): boolea
   return inside;
 }
 
-/** True when p sits above the lip's inner edge (smaller y) at p.x, which is the lip side of that edge. */
-function aboveLipEdge(p: AperturePoint, edge: readonly AperturePoint[]): boolean {
+/** The lip's inner edge's row at this x, interpolated along the caller's polyline, or null when x is outside it. */
+function lipEdgeYAt(x: number, edge: readonly AperturePoint[]): number | null {
   const sorted = [...edge].sort((a, b) => a.x - b.x);
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
-  if (!first || !last || sorted.length < 2) return false;
-  if (p.x < first.x || p.x > last.x) return false;
+  if (!first || !last || sorted.length < 2) return null;
+  if (x < first.x || x > last.x) return null;
   for (let i = 1; i < sorted.length; i += 1) {
     const a = sorted[i - 1] as AperturePoint;
     const b = sorted[i] as AperturePoint;
-    if (p.x >= a.x && p.x <= b.x) {
-      const t = b.x === a.x ? 0 : (p.x - a.x) / (b.x - a.x);
-      return p.y < a.y + t * (b.y - a.y);
+    if (x >= a.x && x <= b.x) {
+      const t = b.x === a.x ? 0 : (x - a.x) / (b.x - a.x);
+      return a.y + t * (b.y - a.y);
     }
   }
-  return false;
+  return null;
 }
 
-function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[], aperture?: MouthAperture): GateCheck {
+/** True when p sits above the lip's inner edge (smaller y) at p.x, which is the lip side of that edge. */
+function aboveLipEdge(p: AperturePoint, edge: readonly AperturePoint[]): boolean {
+  const y = lipEdgeYAt(p.x, edge);
+  return y === null ? false : p.y < y;
+}
+
+/** Median pinkness of the crown's own enamel, from the lower 60% of its box, which is enamel on any crown worth gating. */
+function crownEnamelPink(ch: Channels, region: CrownRegion): number {
+  const x0 = Math.max(0, Math.round(region.x0) + 2);
+  const x1 = Math.min(ch.width - 1, Math.round(region.x1) - 2);
+  const y0 = Math.round(region.y0 + (region.y1 - region.y0) * 0.4);
+  const y1 = Math.min(ch.height - 1, Math.round(region.y1) - 2);
+  const vals: number[] = [];
+  for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) vals.push(ch.pink[y * ch.width + x] as number);
+  return median(vals);
+}
+
+/**
+ * THE GINGIVAL BAND. Between the crown's placed top edge and the lip's inner edge there is either tissue or enamel. Tissue
+ * means the margin is in the frame and visible; enamel, or no rows at all, means the lip is lying over the margin and the
+ * margin is not in the photograph. That is the fact a dentist states looking at the frame, and it does not depend on where a
+ * boundary finder happened to land, which is why it is asked separately from the boundary's own step.
+ *
+ * One band per crown, one two-class question: is a pixel tissue or enamel, decided against the crown's own enamel pinkness
+ * plus the module's noise floor. The share is a majority, not a calibrated threshold, and both numbers are recorded so a
+ * reader can see how thin the band was.
+ */
+function gingivalBand(
+  ch: Channels,
+  region: CrownRegion,
+  lipY: number,
+  enamelPink: number,
+): { rows: number; tissueShare: number } {
+  const top = Math.round(region.y0);
+  const from = Math.ceil(lipY);
+  const rows = top - from;
+  if (rows <= 0) return { rows: 0, tissueShare: 0 };
+  const x0 = Math.max(0, Math.round(region.x0) + 2);
+  const x1 = Math.min(ch.width - 1, Math.round(region.x1) - 2);
+  if (x1 <= x0) return { rows, tissueShare: 0 };
+  let total = 0;
+  let tissue = 0;
+  for (let y = Math.max(0, from); y < Math.min(ch.height, top); y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      total += 1;
+      if ((ch.pink[y * ch.width + x] as number) > enamelPink + NOISE_STEP) tissue += 1;
+    }
+  }
+  return { rows, tissueShare: total ? tissue / total : 0 };
+}
+
+function checkBoundaries(
+  regions: readonly CrownRegion[],
+  crowns: CrownMeasure[],
+  aperture?: MouthAperture,
+  ch?: Channels,
+): GateCheck {
   const reasons: string[] = [];
   const notes: string[] = [];
   const unresolved: string[] = [];
   const measured: Record<string, number | string | null> = {
     aperture: aperture ? "supplied" : "not supplied",
+    gingivalBandPx: null,
+    bandTissueShare: null,
     weakestCervicalStep: null,
     weakestIncisalStep: null,
     shortestHeightOverWidth: null,
@@ -1447,6 +1505,7 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   const cervicalFails: CrownMeasure[] = [];
   const incisalFails: CrownMeasure[] = [];
   const apertureRejected: { crown: CrownMeasure; row: number; aboveLip: boolean }[] = [];
+  const noGingivalBand: { crown: CrownMeasure; kind: "none" | "enamel"; rows: number; share: number }[] = [];
   const pushEdgeReasons = (which: "cervical" | "incisal", failed: readonly CrownMeasure[]): void => {
     if (!failed.length) return;
     const step = (c: CrownMeasure): number => (which === "cervical" ? c.cervicalStep : c.incisalStep);
@@ -1541,8 +1600,31 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
     // A boundary outside the mouth opening, or above the upper lip's inner edge, is the lip. It cannot pass presence, and
     // the aperture is the caller's: this module never derives one, because a colour test of its own would repeat the very
     // blindness that let a lip edge read as a margin.
+    // The gingival band first, because it answers the question the boundary finder cannot: is there any tissue between the
+    // crown's top edge and the lip? Where there is none, the lip is lying over the margin, and no boundary measured at the
+    // crown's top edge can be a margin, whatever its step.
     let rejectedByAperture = false;
-    if (aperture && found && offset !== null) {
+    if (aperture?.upperLipInner && ch) {
+      const region = regions[crowns.indexOf(c)];
+      if (region) {
+        const lipY = lipEdgeYAt((region.x0 + region.x1) / 2, aperture.upperLipInner);
+        if (lipY !== null) {
+          const band = gingivalBand(ch, region, lipY, crownEnamelPink(ch, region));
+          measured.gingivalBandPx =
+            measured.gingivalBandPx === null ? band.rows : Math.min(Number(measured.gingivalBandPx), band.rows);
+          measured.bandTissueShare =
+            measured.bandTissueShare === null ? band.tissueShare : Math.min(Number(measured.bandTissueShare), band.tissueShare);
+          if (band.rows <= 0) {
+            rejectedByAperture = true;
+            noGingivalBand.push({ crown: c, kind: "none", rows: 0, share: 0 });
+          } else if (band.tissueShare < 0.5) {
+            rejectedByAperture = true;
+            noGingivalBand.push({ crown: c, kind: "enamel", rows: band.rows, share: band.tissueShare });
+          }
+        }
+      }
+    }
+    if (!rejectedByAperture && aperture && found && offset !== null) {
       const region = regions[crowns.indexOf(c)];
       if (region) {
         // The offset is measured from the placed top edge, so the boundary it found sits at the region's top plus that offset.
@@ -1563,6 +1645,40 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   }
   pushEdgeReasons("cervical", cervicalFails);
   pushEdgeReasons("incisal", incisalFails);
+  // No gingival band is the plainest refusal this check can give, in the words a dentist would use, and it collapses the
+  // same way when it covers half the row or more.
+  if (noGingivalBand.length) {
+    const labels = noGingivalBand.map((r) => r.crown.label).join(", ");
+    if (crowns.length > 1 && noGingivalBand.length * 2 >= crowns.length) {
+      const enamel = noGingivalBand.filter((r) => r.kind === "enamel");
+      const none = noGingivalBand.filter((r) => r.kind === "none");
+      const enamelText = enamel.length
+        ? `on ${enamel.map((r) => r.crown.label).join(", ")} the enamel runs from the crown's top edge up to the lip's inner ` +
+          `edge (${Math.min(...enamel.map((r) => r.rows))} to ${Math.max(...enamel.map((r) => r.rows))} px)`
+        : "";
+      const noneText = none.length
+        ? `on ${none.map((r) => r.crown.label).join(", ")} there is no tissue at all between the crown's top edge and the lip`
+        : "";
+      const what = [enamelText, noneText].filter(Boolean).join(", and ");
+      reasons.push(
+        `The lip covers the gingival margin on ${noGingivalBand.length} of the ${crowns.length} crowns (${labels}), so it is ` +
+          `not in the frame: ${what}. ${enamel.length && none.length ? "Neither is" : "That is not"} a gingival margin. Retract ` +
+          "the lip until the margin is visible, and shoot again.",
+      );
+    } else {
+      for (const r of noGingivalBand) {
+        reasons.push(
+          r.kind === "enamel"
+            ? `The lip covers the gingival margin on ${r.crown.label}: the enamel runs from the crown's top edge up to the ` +
+              `lip's inner edge over ${r.rows} px, so the margin is not in the frame. Retract the lip until the margin is ` +
+              "visible, and shoot again."
+            : `The lip covers the gingival margin on ${r.crown.label}: there is no tissue between the crown's top edge and ` +
+              "the lip's inner edge, so the margin is not in the frame. Retract the lip until the margin is visible, and " +
+              "shoot again.",
+        );
+      }
+    }
+  }
   // A boundary the caller's aperture puts on the lip is a refusal, and it collapses like the others when it covers half the
   // row or more: six lines saying "that is the lip" is how a dentist stops reading.
   if (apertureRejected.length) {
@@ -1899,7 +2015,7 @@ export function runCaptureGate(input: GateInput): GateVerdict {
   const regions = input.crowns;
   const checks: GateCheck[] = [
     checkSixVisible(regions, crowns),
-    checkBoundaries(regions, crowns, input.aperture),
+    checkBoundaries(regions, crowns, input.aperture, channelsOf(input.frame)),
     checkNotObscured(crowns),
     checkResolution(crowns),
     checkFocus(crowns),
