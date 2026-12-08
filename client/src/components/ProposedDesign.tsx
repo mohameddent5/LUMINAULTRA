@@ -6,7 +6,7 @@ import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDra
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { edgeField, support, supportSides, wallSupport, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
 import { ANTERIOR_DESIGN_SET, isDesignTooth } from "@/lib/designSet";
-import { findWalls, sharedVerdicts, verticalGradient } from "@/lib/wallDetect";
+import { crownGate, findWalls, gateSummary, sharedVerdicts, verticalGradient } from "@/lib/wallDetect";
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
@@ -106,7 +106,10 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           const prev = i > 0 ? cx(ordered[i - 1]) : c - 100, next = i < ordered.length - 1 ? cx(ordered[i + 1]) : c + 100;
           return findWalls(t.fdi, t.real as Pt[], gy, src.width, src.height, lum, (prev + c) / 2, (c + next) / 2);
         });
-        return { walls, shared: sharedVerdicts(walls) };
+        // The gate is per crown and needs BOTH walls to be contact-class. Agreement is reported beside it because agreement on a
+        // highlight is still agreement, and reading the two together is the only way to see that.
+        const gate = crownGate(walls);
+        return { walls, shared: sharedVerdicts(walls), gate, summary: gateSummary(gate) };
       };
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
       // a reference. Debug only, like the measurements above.
