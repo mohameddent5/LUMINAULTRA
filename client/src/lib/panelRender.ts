@@ -1692,7 +1692,7 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
     {
       id: "what-would-make-it-a-measurement",
       tier: "proposal",
-      text: "What would make it a measurement: a detected gingival margin and a scale in the frame. Nothing else about the design is missing.",
+      text: "What would make it a measurement: a detected gingival margin and a scale in the frame.",
       fdi: [],
     },
   ];
@@ -1748,7 +1748,7 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
         text:
           head +
           tail +
-          " Degrees need no scale in the frame, which is why this is the one number here that is not an assumption. It is the drawn line's angle to this image, not a cant measured against the face: this frame carries no verified eye line.",
+          " Degrees need no scale in the frame, which is why this number assumes nothing about scale. It does rest on the outlines as they are drawn and fitted here, and it is no better than they are. It is the drawn line's angle to this image, not a cant measured against the face: this frame carries no verified eye line.",
         fdi: drawn.map((c) => c.fdi).sort((a, b) => a - b),
       });
     }
@@ -1799,7 +1799,7 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
     out.push({
       id: "contact-" + s.fdi.join("-"),
       tier: "traced",
-      text: "The boundary between these crowns is a contact: a dark valley with enamel brighter on both sides, and both walls put it at the same column. The line spans the rows both walls were scored over, which is the band the detector searched, not a measured length of contact.",
+      text: "The boundary between these crowns is a detected candidate for a contact: a dark valley with enamel brighter on both sides, and both walls put it at the same column. The line spans the rows both walls were scored over, which is the band the detector searched, not a measured length of contact.",
       fdi: s.fdi,
     });
   // a contact against a crown this frame does not draw: stated, never drawn, because a mark whose other side is missing
@@ -1830,7 +1830,7 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
       id: "contact-" + g.fdi + "-" + g.side + "-unresolved",
       tier: "unresolved",
       text:
-        "The " + g.side + " wall of " + g.fdi + " is not a contact: " + found + ". No contact line is drawn on that side and no notch is placed on it.",
+        "The " + g.side + " wall of " + g.fdi + " is not verified as a contact: " + found + ". No contact line is drawn on that side and no notch is placed on it.",
       fdi: [g.fdi],
     });
   }
