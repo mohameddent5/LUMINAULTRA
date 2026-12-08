@@ -415,3 +415,27 @@ and is pre-guard, so it refuses rather than inheriting the resolution of whateve
 
 **Owed on this item.** No surface reads a saved case back into a table yet, so the migration is the write side plus the read
 contract, not a driven path. The drive that closes it is the next item: an imported case carrying a 512 finder and a 1024 fit.
+
+## Owed: the Arabic surfaces still carry English fragments (found 2026-12-08)
+
+Reading the Arabic Share footer on build 64c3a59 showed two English fragments inside an Arabic sentence, both older than the
+resolution line and both in the cap reason: **"no width reference"** and **"Detected, not measured"**. They come from the cap reason
+being assembled in English and dropped into the Arabic sentence, which is the same hole as an English refusal in Arabic mode, only
+older. The resolution line was fixed the narrow way, one string at a time; this entry is the sweep.
+
+**The sweep, as it should be done.** One check, not a hunt: every string that can reach a rendered surface comes from
+`withholdText.ts` in both locales, and a test walks each Arabic surface's text and fails on any Latin word outside an allowlist. The
+allowlist, and why each entry is on it:
+- FDI tooth numbers and the digits in any measurement: they stay Western in both locales by the app's own convention, and the
+  Arabic comma separates lists so a right-to-left sentence does not carry a left-to-right separator.
+- `W/H`, `mm`, `px`, `SVG`, `PDF`: unit and format labels, not prose.
+- The confidence letters `A`, `B`, `C` and the grade chip's own label, which the toggle already localizes around them.
+- The product name `LUMINA ULTRA`, the case id, and the citation strings that name a journal, a URL or a study: a translated
+  citation would be a false citation.
+- Anything a dentist typed, such as a patient name.
+
+Everything else is a failure. The check should run over the surfaces the pass condition already lists: the per-tooth table, the
+grade line, the cap reason, the refusal lines, the corrections list, the Share card and the PDF text, in Arabic mode, on one clean
+frame and one refusing case.
+
+**Not started.** It is a test plus the strings it finds, and it comes after the PDF line and the import in the queue.
