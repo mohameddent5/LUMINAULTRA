@@ -23,12 +23,16 @@ export interface CrownFit {
   w: number;
   h: number;
   /**
-   * long-axis tilt, degrees, positive = incisal end leans image-right, measured against the frame's vertical. Not clamped:
-   * a bound that caps a number we can repeat is worse than the runaway it was guarding against. Whether the estimate is
-   * believable is decided by its own repeatability and by a sanity bound, not here.
+   * THE ROTATION THE OUTLINE IS DRAWN AT, in degrees, positive = clockwise on screen, which is the incisal end leaning
+   * image-LEFT. It is not the clinical tilt and it is not printed: crownPoly and profileOf rotate by this value, and the
+   * drawn crown's incisal end has to land where the mask's does (measured: mask rotated +4 deg puts its incisal end 1.14 px
+   * left of centre, the drawn outline 0.40 px left). Negating it to "fix the sign" mirrors every drawn crown, so the sign
+   * here is the drawing's, and the number a dentist reads is axisDeg on the traced row (autoDesign.ts), which carries the
+   * opposite sign on purpose. Not clamped: a bound that caps a number we can repeat is worse than the runaway it was
+   * guarding against. Whether the estimate is believable is decided by its own repeatability and by a sanity bound, not here.
    */
   tiltDeg: number;
-  /** the same estimate, kept as its own field so a caller that wants a clamped value can apply its own rule */
+  /** the same estimate, kept as its own field so a caller that wants a clamped value can apply its own rule; same sign as tiltDeg */
   tiltPrincipalDeg: number;
 }
 

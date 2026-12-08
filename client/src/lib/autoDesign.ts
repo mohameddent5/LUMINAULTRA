@@ -462,9 +462,15 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         // every row of the outline rather than read off two points). Disagreement is reported as unclear, with the
         // spread kept so the report can say how far apart the readings were.
         if (Math.min(bwR, bhR) >= 10) {
+          // THE SIGN THE DENTIST READS, and it is the OPPOSITE of the angle of the up-pointing axis. planeDeg is given the
+          // direction from the centroid toward the cervical end (the estimators below all flip the axis to point up), and
+          // atan2(aa, -ab) is positive when that up end leans image-right, which is the incisal end leaning image-LEFT. Both
+          // the doc on the traced row and the sentence the studio prints say positive = the biting edge leans image right, so
+          // the angle of the up axis is negated here. The drawing keeps the un-negated rotation (crownShape.ts tiltDeg), which
+          // is why a crown drawn leaning right and this number must not be compared without that negation in mind.
           const planeDeg = (ux: number, uy: number) => {
             const aa = ux * cs + uy * sn, ab = -ux * sn + uy * cs; // canvas -> plane frame, same as below
-            return Math.atan2(aa, -ab) * 180 / Math.PI;
+            return -Math.atan2(aa, -ab) * 180 / Math.PI;
           };
           const est: { v: number; how: string }[] = [];
           let sxx = 0, syy = 0, sxy = 0; for (const q of realPoly) { sxx += (q.x - mx) ** 2; syy += (q.y - my) ** 2; sxy += (q.x - mx) * (q.y - my); }

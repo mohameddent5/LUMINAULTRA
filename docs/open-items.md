@@ -3703,3 +3703,31 @@ What is fixed is the assertion, not the mask. The identity gate (`toothNameGate.
 than 0.15 of the narrower crown's span with a neighbour, so the report now says the upper left lateral position could not be
 resolved instead of printing "22 lateral". The mask is left as it is: repairing it would decide, from one frame, which of the two
 readings is true. The measurement that would separate them is the one the capture protocol is meant to make possible.
+
+## Batch 32: the tilt sign, which was the negative of what every surface said it was
+
+The crown-shape test failed on one line: a mask rotated 4 deg clockwise was expected to read -4 and read +4. It is not a
+fixture mismatch. Two different numbers carry a tilt in this repo and they had the same fault in opposite places.
+
+WHAT THE DRAWING FIELD IS. `fitCrown().tiltDeg` is the rotation the outline is drawn at, positive = clockwise on screen,
+which is the incisal end leaning image-LEFT. Measured on a 30 x 50 px ring rotated +4 deg: the mask's incisal end sits
+1.14 px left of centre and `crownPoly`'s incisal end sits 0.40 px left, so the drawing follows the mask and the field's
+value is right for its job. Its comment claimed the clinical sign ("positive = incisal end leans image-right"), and the
+test asserted the comment. Negating the field to make the comment true would mirror every drawn crown, so the comment was
+corrected instead, the test's label now says what +4 means here, and a new assertion ties the drawn outline's incisal end
+to the same side of centre as the mask's, which is the check that catches a flip in either direction.
+
+WHAT THE PRINTED NUMBER WAS. The number a dentist reads is `axisDeg` on the traced row (the table's axis column and the
+dental-midline sentence in Batch 31, which says "Positive means the biting edge leans toward the image right"). Its three
+readings all feed `planeDeg`, which is given the direction from the centroid toward the CERVICAL end, so `atan2(aa, -ab)`
+is positive when the up end leans image-right, which is the incisal end leaning image-LEFT: the printed sign was the
+negative of the sentence printed beside it, on every tooth. `planeDeg` is now negated, once, where all three readings meet.
+Witness: a synthetic mask whose incisal end measures 0.8 px left of its centre read +5.4 deg before the change and -5.4
+after, and a mask built the other way round read -0.5.
+
+WHAT WAS NOT TOUCHED. The drawing rotation (`tiltDeg`, and `wallTiltDeg`/`tiltEstimateDeg`/`tiltFromMidlineDeg` inside
+panelRender, none of which is printed) keeps the drawing sign. That is why the panel can draw a crown leaning right while
+the table states a positive number for it: the two are the same lean in opposite sign conventions, and the comment on each
+field now says which convention it is in. The estimator's ACCURACY is a separate question: on the synthetic masks above it
+read -5.4 for a 4 deg lean, and on one built the other way it read -0.5 for a 4 deg lean the other way, so the magnitude
+is not trustworthy on a 40 x 52 px mask and this batch changes no accuracy claim.

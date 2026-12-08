@@ -23,7 +23,14 @@ check("fit recovers the centre", Math.abs(f.cx - 100) < 1 && Math.abs(f.cy - 200
 check("a straight mask fits a straight tilt", Math.abs(f.tiltDeg) < 1.5, `tilt ${f.tiltDeg.toFixed(1)}`);
 
 const ft = fitCrown(rect(30, 44, 100, 200, 4))!;
-check("a 4 deg clockwise mask reads -4 deg (incisal end leans image-left)", Math.abs(ft.tiltDeg + 4) < 1.5, `tilt ${ft.tiltDeg.toFixed(1)}`);
+// The mask is rotated clockwise on screen, so its incisal (bottom) end swings image-LEFT. fitCrown.tiltDeg is the rotation
+// the outline is DRAWN at, so it reads +4 for that mask: the drawing has to lean the way the mask does, and the check below
+// is the one that catches a sign flip in either direction. The clinical sign (positive = incisal end leans image-right)
+// lives on the traced row's axisDeg, not on this field.
+check("a 4 deg clockwise mask (incisal end image-left) is drawn at +4 deg", Math.abs(ft.tiltDeg - 4) < 1.5, `tilt ${ft.tiltDeg.toFixed(1)}`);
+const lowestX = (poly: { x: number; y: number }[]) => { const ym = Math.max(...poly.map((q) => q.y)); const s = poly.filter((q) => q.y >= ym - 1); return s.reduce((u, q) => u + q.x, 0) / s.length; };
+const ptilt = crownPoly(ft, "central"), maskPts = rect(30, 44, 100, 200, 4);
+check("the drawn outline leans the same way the mask does", Math.sign(lowestX(ptilt) - ft.cx) === Math.sign(lowestX(maskPts) - 100), `mask ${(lowestX(maskPts) - 100).toFixed(2)} px, drawn ${(lowestX(ptilt) - ft.cx).toFixed(2)} px`);
 
 // a mask merged with a neighbour is 1.6x wide and off-centre: the fit must still keep a sane aspect, and the drawing
 // must stay inside the fitted box, never balloon past it
