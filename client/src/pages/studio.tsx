@@ -2464,7 +2464,7 @@ export default function Studio() {
             {designNote && !designNote.ok && engine && samOk && !refining && !quality && (
               <p role="status" className="text-base text-amber-200">Rough idea only: the photo checks did not all pass. Check the design by eye.</p>
             )}
-            {designNote && !designNote.ok && !engine && (() => {
+            {designNote && !designNote.ok && samOk && !refining && !(engine && samOk && !quality) && (() => {
               // Mohamed's dead end: the read finishes, the outlines are unusable, and the first thing on screen was a wall
               // of pass diagnostics with the two sentences that help him collapsed below it. Same text, moved: the photo
               // advice (the wording the design step already uses) comes first at full size with Retake beside it, and the
@@ -2473,9 +2473,20 @@ export default function Studio() {
               const tip = first ? RETAKE_TIPS[lang][first.id] ?? first.note : null;
               return (
                 <div role="status" data-testid="no-design" className={`${card} lu-refusal-card p-3 space-y-2`}>
+                  {/* ONE CARD, A SENTENCE PER CAUSE. This is the design step's only refusal card: it shows whenever the reading
+                      has resolved and the design step is drawing nothing, and it names the cause the run actually has - the
+                      gate's own words when a design was attempted and refused, and the no-outline sentence when the reading
+                      never produced outlines to attempt. A cause with no sentence of its own is not given a second silent
+                      path; it is named here or it does not exist. */}
                   <p className="text-base text-white">
-                    <span className="font-semibold lu-refusal-head">No tooth outline could be read from this photo, so nothing here is measured.</span>{" "}
-                    {tip ?? "Fill the frame with the upper front teeth: teeth slightly parted, both canines inside the picture, light from the front."}
+                    {designNote.text && designNote.text.trim() ? (
+                      <span className="font-semibold lu-refusal-head">{designNote.text}</span>
+                    ) : (
+                      <>
+                        <span className="font-semibold lu-refusal-head">No tooth outline could be read from this photo, so nothing here is measured.</span>{" "}
+                        {tip ?? "Fill the frame with the upper front teeth: teeth slightly parted, both canines inside the picture, light from the front."}
+                      </>
+                    )}
                   </p>
                   <button
                     className={ghost}

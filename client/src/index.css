@@ -207,6 +207,10 @@ body:has([data-testid="livecam"]) .lu-banner{display:none}
 /* The refusal card's heading, one value per mode. Amber is the accent in default and Dark; High contrast drops it for pure
    white, because that surface is black and its job is maximum legibility, and the white border already carries the card
    there - the amber left edge is not applied in HC, so the two declarations never fight over the same edge. */
+/* Heading values, with the ratios each one was checked against. These are computed from the values below against the surface
+   they sit on, NOT measured off a capture: 9.0 to 1 in the light theme (#78350f on white), 10.78 to 1 in Dark (#fcd34d on
+   rgb(29,36,50)), 21.00 to 1 in High contrast (#fff on black). The body figures in the same card were measured from
+   screenshots - do not quote these three as though they came off one. */
 .lu-refusal-head { color: #fcd34d; }
 html.light:not(.hc) .lu-refusal-head { color: #78350f; }
 html.hc .lu-refusal-head { color: #fff; }
