@@ -8,7 +8,7 @@ A check that nothing runs is not a gate, it is a comment. Every file under `scri
 
 A gate that needs a model file, a browser or patient photographs does not go in the default chain, because a chain that is slow or flaky stops being run. It gets its own script name and the reason is written here and at the top of the file.
 
-## In the chain (76 files)
+## In the chain (77 files)
 
 Run by `npm test`, transitively through the `test:*` scripts.
 
@@ -91,11 +91,10 @@ test-variants.ts
 test-wallgate.ts
 ```
 
-## Outside the chain (3 files)
+## Outside the chain (2 files)
 
+- **test-tooth-slots.ts** — was the one known-failing gate; the naming rule is fixed (position-based, with a refusal when a gap could hide two teeth) and it is in the chain. Nothing outside the chain fails now.
 - **test-real-frames.ts** — Needs LUMINA_REAL_FRAMES pointing at raw dumps of published clinical photographs, which are not in the repository. With no directory it skips and says so, so it is safe to run but proves nothing here. `npm run test:realframes`.
-
-- **test-tooth-slots.ts** — KNOWN FAILING, and it is a real gap rather than a stale assertion. nameSlots() names slots by counting inward-out, so two detections on the left return [21, 22, null] and can never return [21, 23, null]: on clinical-sample 22's label is empty and the detection beside it is the canine, so the rule as written fills an absent slot with the next tooth. Out of the chain until a position-aware naming rule lands (see the file header).
 
 - **test_frame_scale.py** — Python, not Node: reads shared/fixtures/frame-scale.json and shared/design-page-wide-frame.json. `npm test` is a Node chain and would need python3 present to run it, so it stays a named script for the python side. Run: `python3 script/test_frame_scale.py`.
 

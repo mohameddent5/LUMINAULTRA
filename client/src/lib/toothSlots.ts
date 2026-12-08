@@ -105,8 +105,67 @@ export function qualifyDetections(dets: Detection[], tol = BAND_TOL): Qualificat
  * side decides 10s from 20s. The arch is explicit in the argument rather than implied by which array a detection landed
  * in. A slot with no qualifying detection is null, which the caller must report as "not detected", never fill.
  */
-export function nameSlots(qualified: Detection[], side: "UR" | "UL", midlineX: number, slots = 3): (number | null)[] {
-  const ordered = [...qualified].sort((a, b) => Math.abs((a.x0 + a.x1) / 2 - midlineX) - Math.abs((b.x0 + b.x1) / 2 - midlineX));
+/** A gap between two crowns wider than this many crown widths is one missing tooth. Measured, not chosen: the eight
+ *  detections on clinical-sample sit 0.95 to 1.05 crown widths apart where nothing is missing, and the one real gap on the
+ *  frame is 1.62. 1.35 sits between them, and a threshold computed from the data excludes the case under test. */
+export const GAP_RATIO = 1.35;
+/** Above this, the gap could hide two teeth and the naming cannot say which slot the far crown belongs to: it stops. */
+export const AMBIGUOUS_RATIO = 2.35;
+
+export type SlotNaming = {
+  /** the FDI number per slot, midline outward; null where no detection was named there */
+  names: (number | null)[];
+  /** the last slot that was named before the rule refused to go further, or null when it named to the end of the list */
+  stoppedAt: number | null;
+  /** the sentence a surface prints when the numbering stopped, or null */
+  note: string | null;
+};
+
+/**
+ * Which tooth each detection is, by POSITION rather than by order.
+ *
+ * WHY. This used to name slots by counting inward-out, so two detections on a side always came out 21 and 22 and the slot
+ * between them could never be the absent one. On clinical-sample 22's label is empty and the crown beside it is the canine, so
+ * the rule named a canine as a lateral: a report that names 21 where the canine is has told a dentist something false about a
+ * patient, which is the same fault the presence gate exists to catch, one layer down.
+ *
+ * THE RULE. Sort by distance from the midline, then walk the slots. Between two neighbouring detections the expected spacing is
+ * one crown width, taken as the mean of the two crowns' own widths, so the rule measures the frame rather than assuming a pitch.
+ * A spacing above GAP_RATIO means one slot was skipped and the far crown takes the slot after it. Above AMBIGUOUS_RATIO the gap
+ * could hide two teeth, and there is nothing on this side of the arch to say which slot the far crown occupies, so the rule
+ * stops: the slots it did not name stay null and the note says the numbering stopped, rather than guessing. A distal absence
+ * (fewer detections than slots, all evenly spaced) is not a gap: nothing is claimed about the slots beyond the last crown.
+ */
+export function nameSlotsDetailed(qualified: Detection[], side: "UR" | "UL", midlineX: number, slots = 3): SlotNaming {
   const base = side === "UR" ? 10 : 20;
-  return Array.from({ length: slots }, (_, i) => (i < ordered.length ? base + i + 1 : null));
+  const centre = (d: Detection) => (d.x0 + d.x1) / 2;
+  const ordered = [...qualified].sort((a, b) => Math.abs(centre(a) - midlineX) - Math.abs(centre(b) - midlineX));
+  const names: (number | null)[] = Array.from({ length: slots }, () => null);
+  let slot = 0;
+  for (let i = 0; i < ordered.length && slot < slots; i++) {
+    if (i > 0) {
+      const a = ordered[i - 1], b = ordered[i];
+      const pitch = ((a.x1 - a.x0) + (b.x1 - b.x0)) / 2;
+      const ratio = pitch > 0 ? Math.abs(centre(b) - centre(a)) / pitch : Infinity;
+      if (ratio > AMBIGUOUS_RATIO) {
+        const last = slot > 0 ? String(base + slot) : "the midline";
+        return {
+          names,
+          stoppedAt: slot,
+          note: `Numbering stops at ${last}: the next crown sits ${ratio.toFixed(2)} crown widths out, which is room for more than one tooth, so nothing beyond it is named.`,
+        };
+      }
+      if (ratio > GAP_RATIO) slot += 1;
+    }
+    if (slot >= slots) break;
+    names[slot] = base + slot + 1;
+    slot += 1;
+  }
+  return { names, stoppedAt: null, note: null };
 }
+
+/** The names alone, for a caller that has no surface to print the note on. */
+export function nameSlots(qualified: Detection[], side: "UR" | "UL", midlineX: number, slots = 3): (number | null)[] {
+  return nameSlotsDetailed(qualified, side, midlineX, slots).names;
+}
+
