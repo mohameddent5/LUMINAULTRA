@@ -8,12 +8,13 @@ A check that nothing runs is not a gate, it is a comment. Every file under `scri
 
 A gate that needs a model file, a browser or patient photographs does not go in the default chain, because a chain that is slow or flaky stops being run. It gets its own script name and the reason is written here and at the top of the file.
 
-## In the chain (78 files)
+## In the chain (79 files)
 
 Run by `npm test`, transitively through the `test:*` scripts.
 
 ```
 test-arabic.ts
+test-export-geometry.ts
 test-calibration.ts
 test-capture-margin.ts
 test-capture-quality.ts
@@ -92,7 +93,7 @@ test-variants.ts
 test-wallgate.ts
 ```
 
-## Outside the chain (2 files)
+## Outside the chain (3 files)
 
 The last file added to the chain is `test-identity-name-gate.ts` (8 December 2026). It gates the naming loop in `autoDesign.ts`: a contour may carry an FDI only when it shares no more than the contact tolerance of the narrower crown's span with a neighbour and its own width is plausible for the slot against the reference ratios, and a refused slot is named by its position in the report instead of leaving a hole in the list. The thresholds, the frame's numbers that bracket them, and why they are chosen rather than derived are in `client/src/lib/toothNameGate.ts`; the mask defect the gate declines to fix is recorded in `docs/open-items.md`.
 
@@ -100,6 +101,18 @@ The last file added to the chain is `test-identity-name-gate.ts` (8 December 202
 - **test-real-frames.ts** — Needs LUMINA_REAL_FRAMES pointing at raw dumps of published clinical photographs, which are not in the repository. With no directory it skips and says so, so it is safe to run but proves nothing here. `npm run test:realframes`.
 
 - **test_frame_scale.py** — Python, not Node: reads shared/fixtures/frame-scale.json and shared/design-page-wide-frame.json. `npm test` is a Node chain and would need python3 present to run it, so it stays a named script for the python side. Run: `python3 script/test_frame_scale.py`.
+
+
+### `test-single-result.mjs` - outside, needs a browser and a dev server
+
+Run by hand as `npm run test:singleresult`. It drives the real app in Chrome and asserts on the surfaces a dentist reads: on a
+frame whose photo checks failed, the design step draws no crown and offers no export, the Tracing step shows no per-tooth table,
+and the printed report carries the same refusal and no crown height. It cannot go in the default chain because it starts a dev
+server and needs `/usr/bin/google-chrome`, and a chain that needs both stops being run.
+
+What it cannot tell you, and the reason it is written down here: the repository has no frame that both passes the capture
+checks and draws a design, so this test only exercises the refusing side. A green run says the refusal is consistent across the
+three surfaces. It says nothing about a frame that draws.
 
 ## Scripts in `script/` that are not gates
 
