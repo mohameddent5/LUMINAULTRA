@@ -225,6 +225,12 @@ interface Channels {
 /** Luma and pinkness. Pinkness is what separates enamel from gum and lip: it is the red excess over the green/blue mean,
  *  and on the sharp fixture it changes by 53 levels across the gum line where luma changes by 56 and across the lip
  *  shadow luma changes by 8. Two channels, because a boundary that is invisible in one is usually plain in the other. */
+/** Below this many levels, the edge finder's best hit inside its search window is sensor and JPEG noise rather than a
+ *  boundary. It is used only to choose which cause a reason names, never to decide pass or fail, which is why it is not in
+ *  GATE_LIMITS with the eight thresholds. A real but soft gum line reads 3.6 to 7.7 levels on the frames seen so far; an
+ *  interior of enamel with no margin in it reads 1. */
+const NOISE_STEP = 3;
+
 /** "1 level" / "9 levels": the reasons are read by a person, and "1 levels" reads as careless. */
 function lv(v: number): string {
   const r = Math.round(v);
@@ -787,6 +793,13 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
   const pushEdgeReasons = (which: "cervical" | "incisal", failed: readonly CrownMeasure[]): void => {
     if (!failed.length) return;
     const step = (c: CrownMeasure): number => (which === "cervical" ? c.cervicalStep : c.incisalStep);
+    // A boundary inside the search window is present and soft; only one that was not found can be blamed on the lip or the
+    // frame edge. Same test the short-height branch uses, so the reasons cannot contradict each other.
+    const boundaryPresent = (c: CrownMeasure): boolean => {
+      const windowPx = Math.round(c.heightPx * GATE_LIMITS.boundarySearchShare);
+      const offset = which === "cervical" ? c.cervicalOffsetPx : c.incisalOffsetPx;
+      return offset !== null && Math.abs(offset) <= windowPx && step(c) >= NOISE_STEP;
+    };
     if (!(crowns.length > 1 && failed.length * 2 >= crowns.length)) {
       for (const c of failed) {
         const within = Math.round(c.heightPx * GATE_LIMITS.boundarySearchShare);
@@ -794,8 +807,12 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
           which === "cervical"
             ? `The gingival boundary of ${c.label} cannot be placed: the strongest change within ${within} px of its top ` +
               `edge is ${stepText(c.cervicalStep)}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs before a pixel ` +
-              "can be put on it. Either the gum line is behind the lip or the frame stops above it. Retract the lip and " +
-              "shoot with the whole crown in frame."
+              "can be put on it. " +
+              (boundaryPresent(c)
+                ? "The boundary is in the frame and too flat to place, so the light is not modelling the gum line there. " +
+                  "Even the light across the six and shoot again."
+                : "Either the gum line is behind the lip or the frame stops above it. Retract the lip and shoot with the " +
+                  "whole crown in frame.")
             : `The incisal edge of ${c.label} cannot be placed: the strongest change within ${within} px of its bottom ` +
               `edge is ${stepText(c.incisalStep)}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs. The edge is ` +
               "either outside the frame or lost against the lower teeth. Shoot so the incisal edges stand against the " +
@@ -813,8 +830,12 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
       which === "cervical"
         ? `The gingival boundary cannot be placed on ${count} crowns (${labels}): the strongest change within ${searchPx} ` +
           `px of each top edge is ${span}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs before a pixel can ` +
-          "be put on it. Either the gum line is behind the lip or the frame stops above those crowns. Retract the lip " +
-          "and shoot with the whole crowns in frame."
+          "be put on it. " +
+          (failed.every(boundaryPresent)
+            ? "A boundary is present on every one of them and too flat to place, so the light is not modelling the gum " +
+              "line; the lip is not the cause. Even the light across the six and shoot again."
+            : "Either the gum line is behind the lip or the frame stops above those crowns. Retract the lip and shoot " +
+              "with the whole crowns in frame.")
         : `The incisal edge cannot be placed on ${count} crowns (${labels}): the strongest change within ${searchPx} px ` +
           `of each bottom edge is ${span}, under the ${GATE_LIMITS.minBoundaryStep} a boundary needs. Those edges are ` +
           "either outside the frame or lost against the lower teeth. Shoot so the incisal edges stand against the dark " +
@@ -830,17 +851,26 @@ function checkBoundaries(regions: readonly CrownRegion[], crowns: CrownMeasure[]
     const short = c.heightOverWidth < GATE_LIMITS.minHeightRatioShare * reference;
     const shortOfRow = Number.isFinite(rowUpper) && rowUpper > 0 && relative < GATE_LIMITS.minHeightRatioShareOfRow;
     if (short || shortOfRow) {
-      const where =
-        c.cervicalOffsetPx !== null && Math.abs(c.cervicalOffsetPx) >= 1
-          ? ` The strongest edge near its top sits ${Math.abs(c.cervicalOffsetPx)} px ` +
-            `${c.cervicalOffsetPx > 0 ? "below" : "above"} the placed edge, and changes by ${lv(c.cervicalStep)}, ` +
-            "which is a shadow line rather than a gum line."
-          : "";
+      // A short crown has two causes and they need opposite fixes: the margin is outside the frame, or it is in the frame
+      // and too soft to place. The offset already tells them apart, so the reason must not claim the first when the second
+      // is true. "The upper lip is covering the cervical third" is a claim about the frame that a height-over-width number
+      // cannot support on its own.
+      const windowPx = Math.round(c.heightPx * GATE_LIMITS.boundarySearchShare);
+      const offset = c.cervicalOffsetPx;
+      const found = offset !== null && Math.abs(offset) <= windowPx && c.cervicalStep >= NOISE_STEP;
       reasons.push(
-        `The cervical margin is not in the frame on ${c.label}: the visible crown is ${c.heightOverWidth.toFixed(2)} of ` +
-          `its width tall where ${positionName} is ${reference.toFixed(2)} and the tallest crowns in this frame read ` +
-          `${rowUpper.toFixed(2)}.${where} The upper lip is covering the cervical third. Retract the lip, or tip the ` +
-          "patient's head back and shoot slightly upward along the gum line.",
+        found && offset !== null
+          ? `The cervical margin on ${c.label} is soft, not missing: a boundary sits ${Math.abs(offset)} px ` +
+            `${offset > 0 ? "below" : "above"} the placed edge and changes by ${stepText(c.cervicalStep)}, where a lit gum ` +
+            `line changes by ${GATE_LIMITS.minLitBoundaryStep} or more. The crown also measures ` +
+            `${c.heightOverWidth.toFixed(2)} of its width tall where ${positionName} is ${reference.toFixed(2)} and the ` +
+            `tallest crowns in this frame read ${rowUpper.toFixed(2)}, so it will read short until that boundary can be ` +
+            "placed. Even the light across the six and shoot again from square to the face."
+          : `The cervical margin is not in the frame on ${c.label}: the visible crown is ${c.heightOverWidth.toFixed(2)} of ` +
+            `its width tall where ${positionName} is ${reference.toFixed(2)}, the tallest crowns in this frame read ` +
+            `${rowUpper.toFixed(2)}, and no edge was found within ${windowPx} px of the placed top. Either the upper lip ` +
+            "is covering the cervical third or the frame stops above it. Retract the lip, or tip the patient's head back " +
+            "and shoot slightly upward along the gum line.",
       );
     }
     if (c.cervicalStep < GATE_LIMITS.minBoundaryStep) cervicalFails.push(c);
@@ -885,10 +915,12 @@ function checkResolution(crowns: CrownMeasure[]): GateCheck {
   for (const c of crowns) {
     if (c.widthPx < GATE_LIMITS.minCrownWidthPx) {
       reasons.push(
-        `${c.label} is ${Math.round(c.widthPx)} px wide. A crown needs at least ${GATE_LIMITS.minCrownWidthPx} px for its ` +
-          `interproximal boundaries to be identified; at ${vsLimit(c.widthPx, GATE_LIMITS.minCrownWidthPx)} px one pixel of placement error is ` +
-          `${(100 / c.widthPx).toFixed(1)}% of the width before any other error. Move closer until the six crowns span at ` +
-          `least ${GATE_LIMITS.minCrownWidthPx * 6} px, or raise the camera's resolution.`,
+        `${c.label} is ${vsLimit(c.widthPx, GATE_LIMITS.minCrownWidthPx)} px wide, under the ` +
+          `${GATE_LIMITS.minCrownWidthPx} px a crown needs before its interproximal boundaries can be identified; at that ` +
+          `width one pixel of placement error is ${(100 / c.widthPx).toFixed(1)}% of the crown. If this frame is a ` +
+          "downscaled copy of a larger photo, send the original, which may clear it on its own. If the original is this " +
+          `size, move closer until the six crowns span at least ${GATE_LIMITS.minCrownWidthPx * 6} px, or raise the ` +
+          "camera's resolution.",
       );
     }
   }

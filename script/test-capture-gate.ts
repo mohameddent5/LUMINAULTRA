@@ -305,6 +305,15 @@ function keystone(f: RgbFrame, k: number): { frame: RgbFrame; mapX: (x: number) 
   return { frame: out, mapX: forward };
 }
 
+/** The same frame with its top rows cut away, so a crown's cervical margin really is outside it. */
+function cropTop(f: RgbFrame, startRow: number): RgbFrame {
+  const y = Math.max(0, Math.min(startRow, f.height - 1));
+  const h = f.height - y;
+  const out: RgbFrame = { data: new Uint8Array(f.width * h * 3), width: f.width, height: h, channels: 3 };
+  out.data.set(f.data.subarray(f.width * y * 3, f.width * f.height * 3));
+  return out;
+}
+
 function cropBottom(f: RgbFrame, height: number): RgbFrame {
   const h = Math.min(height, f.height);
   const out: RgbFrame = { data: new Uint8Array(f.width * h * 3), width: f.width, height: h, channels: 3 };
@@ -404,6 +413,23 @@ section("2. both gingival and incisal boundaries visible");
   );
 }
 
+section("2b. a short crown says which cause it is");
+{
+  // The row with its top cut away through the cervical thirds: here the margin really is outside the frame, so the reason
+  // must still say so and must not call it soft. Without this, the fix above could have deleted the honest case too.
+  const cut = cropTop(base.frame, 175);
+  const crowns = base.crowns.map((c) => ({ ...c, y0: Math.max(0, c.y0 - 175), y1: c.y1 - 175 }));
+  const v = runCaptureGate({ frame: asFrame(cut), crowns });
+  const lines = reasonsOf(v, "boundariesVisible").filter((r) => r.includes("cervical margin"));
+  console.log(`     top cropped: ${lines.length} cervical-margin line(s): ${lines[0] ?? "none"}`);
+  check(
+    "a margin truly outside the frame still says so",
+    lines.some((r) => r.includes("is not in the frame")),
+    lines.join(" | ") || "no cervical-margin line at all",
+  );
+  check("and that line does not call the margin soft", lines.every((r) => !r.includes("is soft")), lines.join(" | "));
+}
+
 section("3. no tooth significantly obscured");
 {
   const f = clone(base.frame);
@@ -426,6 +452,12 @@ section("4. image resolution sufficient for boundary localization");
   }));
   const v = runCaptureGate({ frame: asFrame(small), crowns });
   failsOn("the same row at a third of the pixels", "resolution", baseVerdict, v, "13");
+  // A downscaled copy can clear this on its own, so the reason offers the original before it asks anyone to re-shoot.
+  check(
+    "the resolution reason offers the original file before asking for a new shot",
+    reasonsOf(v, "resolution").some((r) => r.includes("send the original")),
+    reasonsOf(v, "resolution")[0] ?? "",
+  );
   check(
     "the resolution reason carries the measured width and the floor",
     reasonsOf(v, "resolution").some((r) => r.includes(String(GATE_LIMITS.minCrownWidthPx))),
@@ -553,6 +585,21 @@ section("absent is not the same as not found");
     "the clinical frame's cervical thirds are named as missing",
     reasonsOf(v, "boundariesVisible").some((r) => r.includes("11") && r.includes("cervical margin")),
     reasonsOf(v, "boundariesVisible")[0] ?? "",
+  );
+
+  // A short crown has two causes. This frame is the one where the margin is present and soft: the gate finds an edge
+  // within a few pixels of every placed top edge, so "not in the frame" and "the upper lip is covering the cervical
+  // third" are both false here, and this assertion fails on the module that emitted them.
+  const cervicalMargin = reasonsOf(v, "boundariesVisible").filter((r) => r.includes("cervical margin"));
+  check(
+    "a margin that is present but soft is called soft, not absent",
+    cervicalMargin.length > 0 && cervicalMargin.every((r) => r.includes("is soft")),
+    cervicalMargin.join(" | ") || "no cervical-margin line",
+  );
+  check(
+    "no reason blames the lip for a boundary the gate found",
+    v.reasons.every((r) => !r.includes("upper lip is covering")),
+    v.reasons.find((r) => r.includes("upper lip is covering")) ?? "",
   );
 
   // The other half of the rule: 12 is the only crown whose cervical step is under the floor on this frame, so it keeps
