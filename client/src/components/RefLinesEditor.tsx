@@ -40,6 +40,9 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
     // same resolution the design panel and the report read, so the three surfaces cannot disagree about a tooth. The width
     // chips above keep their own stripped design (refusedCx undefined), which is deliberate and is the only thing this file
     // still builds for itself. The fallback below is for a caller that hands no shared object - the harness and the fixtures.
+    // WHAT THIS COMMENT CLAIMED BEFORE IT WAS TRUE, recorded rather than quietly repaired: the verdict and the refusal wording
+    // were shared from 6fe97e3, but the height cells, the gum-shown flag, the scale tag and the tooth count kept reading the
+    // private build until 538d8be. Commit 6fe97e3's subject claimed both were shared, and that claim was wrong until 538d8be.
     if (shared) return shared.rv;
     if (!tableDesign) return null;
     try { return resolveFromDesign({ design: tableDesign }); } catch (e) { console.error("reflines table resolver failed:", e); return null; }
