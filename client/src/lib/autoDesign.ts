@@ -905,6 +905,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // Coordinates here are canvas px (region offset added); the provenance line is canvas px as well.
   // Pass 2's boxes are NOT covered by this line: they reach the design by a separate path that prints no fate, so this line
   // is not the whole frame's accounting and must not be read as one.
+  // "0 lower excluded" is not evidence that the row filter works: on a frame whose boxes are all upper row it prints 0
+  // because it had nothing to exclude. A two-row frame, or a fixture with lower incisalDown boxes, is what tests that branch.
   // The per-box tally is bookkeeping and adds up by construction. What can fail are the three cross-checks below: named
   // against the traced rows the design carries, dropped against its unresolved refusals, and teeth drawn against the drawn
   // fates recorded for them, which catches a path that draws a tooth without recording what it drew from.

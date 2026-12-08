@@ -1012,17 +1012,24 @@ function mergeExtra(a: SamTeeth, b: SamTeeth): SamTeeth {
   const medW = [...a.boxes].map((x) => x.x1 - x.x0).sort((p, q) => p - q)[Math.floor(a.boxes.length / 2)];
   const rowY0 = Math.min(...a.boxes.map((x) => x.y0)), rowY1 = Math.max(...a.boxes.map((x) => x.y1));
   const add: number[] = [];
+  // Every box the second pass hands over ends somewhere, and until now only the accepted ones were visible: the count line
+  // said "band found 7, merged to 8" and nothing said what happened to the five that were not added. The reason is written
+  // at the branch that rejects the box, so the line cannot disagree with the branch it describes.
+  const why: string[] = b.boxes.map(() => "");
   b.boxes.forEach((bx, i) => {
     const w = bx.x1 - bx.x0;
-    if (w < 0.35 * medW || w > 1.5 * medW) return;
+    if (w < 0.35 * medW) { why[i] = `width ${w.toFixed(0)} under 0.35 x median ${medW.toFixed(0)}`; return; }
+    if (w > 1.5 * medW) { why[i] = `width ${w.toFixed(0)} over 1.5 x median ${medW.toFixed(0)}`; return; }
     const cy = (bx.y0 + bx.y1) / 2;
     const cxm = (bx.x0 + bx.x1) / 2;
-    if (cxm > Math.min(...a.boxes.map((x) => x.x0)) + 0.2 * medW && cxm < Math.max(...a.boxes.map((x) => x.x1)) - 0.2 * medW) return; // end teeth only
-    if (cy < rowY0 - 0.1 * (rowY1 - rowY0) || cy > rowY1) return;
-    for (const ab of a.boxes) { const ov = Math.min(ab.x1, bx.x1) - Math.max(ab.x0, bx.x0); if (ov > 0.25 * Math.min(w, ab.x1 - ab.x0)) return; }
-    for (const j of add) { const o = b.boxes[j]; const ov = Math.min(o.x1, bx.x1) - Math.max(o.x0, bx.x0); if (ov > 0.25 * Math.min(w, o.x1 - o.x0)) return; }
+    if (cxm > Math.min(...a.boxes.map((x) => x.x0)) + 0.2 * medW && cxm < Math.max(...a.boxes.map((x) => x.x1)) - 0.2 * medW) { why[i] = "not an end tooth: its centre is inside the first pass's row"; return; } // end teeth only
+    if (cy < rowY0 - 0.1 * (rowY1 - rowY0) || cy > rowY1) { why[i] = "outside the row band"; return; }
+    for (const ab of a.boxes) { const ov = Math.min(ab.x1, bx.x1) - Math.max(ab.x0, bx.x0); if (ov > 0.25 * Math.min(w, ab.x1 - ab.x0)) { why[i] = `overlaps a first-pass box (${ov.toFixed(0)} px, over 25% of the narrower)`; return; } }
+    for (const j of add) { const o = b.boxes[j]; const ov = Math.min(o.x1, bx.x1) - Math.max(o.x0, bx.x0); if (ov > 0.25 * Math.min(w, o.x1 - o.x0)) { why[i] = `overlaps pass-2 box ${j + 1}, already added`; return; } }
+    why[i] = "added as a new box";
     add.push(i);
   });
+  perfLog(`second pass box fate: ${b.boxes.length} in, ${add.length} added, ${b.boxes.length - add.length} not added: ${b.boxes.map((bx, i) => `#${i + 1} x${bx.x0.toFixed(0)}-${bx.x1.toFixed(0)} ${why[i]}`).join(" | ")}`);
   if (!add.length) return a;
   const recs = a.boxes.map((bx, i) => ({ bx, src: a, id: i + 1 })).concat(add.map((i) => ({ bx: b.boxes[i], src: b, id: i + 1 })));
   recs.sort((p, q) => p.bx.x0 - q.bx.x0);
