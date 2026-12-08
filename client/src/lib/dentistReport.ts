@@ -20,27 +20,60 @@ const INK = "#0f172a", SUB = "#475569", RULE = "#cbd5e1";
 const DOT: Record<string, string> = { ok: "#16a34a", note: "#d97706", check: "#dc2626" };
 
 
+/**
+ * The three cells of a tooth's row: width, W/H, axis tilt. A tooth whose outline the resolved object refused gets none of
+ * them. It used to skip only the width, so the page said in one line that no width, W/H or axis tilt is given for that tooth
+ * and printed two of the three in the table above it, which is the refusal contradicted by its own report.
+ */
+export type ToothCells = { width: string | null; wh: string | null; axis: string | null };
+
+export function toothRowCells(
+  r: ResolvedValues,
+  t: { fdi: number; wMm: number; wh: number | null; axisDeg?: number | null; axisSpreadDeg?: number },
+  calibrated: boolean,
+  refused: Set<number> | number[],
+): ToothCells {
+  const bad = refused instanceof Set ? refused : new Set(refused);
+  if (bad.has(t.fdi)) return { width: null, wh: null, axis: null };
+  return {
+    width: widthCell(r, t, calibrated),
+    wh: t.wh ? t.wh.toFixed(2) : "no gum margin",
+    axis:
+      t.axisDeg !== null && t.axisDeg !== undefined
+        ? `${t.axisDeg.toFixed(1)}°`
+        : t.axisSpreadDeg !== undefined
+          ? `readings ${Math.round(t.axisSpreadDeg)}° apart`
+          : "outline too soft",
+  };
+}
+
 /** The width column reads the resolved object and nothing else: its title, its cells and its reference all come from there. */
 const widthTitle = (r: ResolvedValues, calibrated: boolean) =>
   calibrated ? "Width" : r.reference.state === "smile_width_fallback" ? "Width vs smile width" : "Width vs central";
 
-const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }, calibrated: boolean) => {
+export const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }, calibrated: boolean) => {
   const rt = r.teeth.find((x) => x.fdi === t.fdi);
   if (!rt) return refusalText("not_read", "en");
   if ("withheld" in rt.identity) return refusalText(rt.identity.withheld === "not_detected" ? "not_found" : "not_verified", "en");
   if (calibrated) return `${t.wMm.toFixed(1)} mm`;
   const v = rt.widthPctMeasured;
   if ("value" in v) return `${Math.round(v.value)} %`;
-  return r.widthColumnWithheld ? refusalText("no_reference", "en") : refusalText(v.withheld === "not_detected" ? "not_found" : "not_verified", "en");
+  // The identity check above passed, so a width missing from here is missing for a denominator reason, never for the outline.
+  // Printing "not verified" on a cell whose outline the same object just verified accuses the evidence of a fault the
+  // reference committed. The column-level case and this one are both "no reference", which is what is actually absent.
+  return refusalText("no_reference", "en");
 };
 
 /** Why the column says what it says: the reference, how many teeth are in its denominator, and millimetres only when calibrated. */
+// every branch ends in a full stop: the full report runs this note straight into the next sentence, so a missing stop
+// printed as "...can print The design on the page..." with no break.
+const stop = (x: string) => x.replace(/[.\s]*$/, ".") + " ";
 const widthNote = (r: ResolvedValues, calibrated: boolean) => {
-  if (r.widthColumnWithheld) return `No widths: ${r.reference.reason.replace(/^no widths:\s*/i, "")}`;
+  if (r.widthColumnWithheld) return stop(`No widths: ${r.reference.reason.replace(/^no widths:\s*/i, "")}`);
   const d = r.widthDenominatorMm;
-  if (!("value" in d)) return `No widths: ${d.reason}`;
+  if (!("value" in d)) return stop(`No widths: ${d.reason}`);
   const from = d.value.from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width";
-  return `${r.reference.label}. Denominator: ${from}, ${d.value.n} teeth${calibrated ? `, ${d.value.mm.toFixed(1)} mm` : ""}.`;
+  return stop(`${r.reference.label}. Denominator: ${from}, ${d.value.n} teeth${calibrated ? `, ${d.value.mm.toFixed(1)} mm` : ""}.`);
 };
 
 function wrap(x: CanvasRenderingContext2D, text: string, px: number, y: number, maxW: number, lh: number): number {
@@ -80,7 +113,10 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   y += ih + 40;
 
   const head = (t: string) => { x.fillStyle = INK; x.font = "bold 30px sans-serif"; x.fillText(t, M, y); y += 10; x.fillStyle = RULE; x.fillRect(M, y, W - 2 * M, 2); y += 30; };
-  const usable = i.rows.filter((r) => !r.unreliable && r.value !== "n/a" && !/^(agree|frames|phone-tilt|teeth-found)$/.test(r.id));
+  // Only rows whose value prints a number are counted here, and every row that is not counted is named in the footer list:
+  // the old filter excluded the literal "n/a" and nothing else, so a refusal or a class was counted as a measurement.
+  const split = reportRowSplit(i);
+  const usable = split.measured;
   head(`Measured on this photo (${usable.length})`);
   x.font = "bold 20px sans-serif"; x.fillStyle = SUB;
   x.fillText("Measure", M + 30, y); x.fillText("Value", M + 500, y); x.fillText("Goal", M + 700, y); x.fillText("Basis", M + 930, y); y += 12;
@@ -120,12 +156,15 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       y += 30;
       x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
-      // Blank, not caveated: the tooth is named in the line below the table, and the three numeric cells stay empty.
-      if (refusedSet.has(t.fdi)) continue;
-      x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : `${t.wMm.toFixed(1)} mm (assumed)`, M + 330, y);
-      x.fillText(widthCell(i.resolved, t, i.calibrated), M + 560, y);
-      x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
-      x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : "unclear", M + 1020, y);
+      // Blank, not caveated: the tooth is named in the line below the table, and every numeric cell stays empty for a tooth
+      // whose outline was refused, including the assumed mm column, which is a width and needs the same outline.
+      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedSet);
+      if (cells.width !== null) {
+        x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : `${t.wMm.toFixed(1)} mm (assumed)`, M + 330, y);
+        x.fillText(cells.width, M + 560, y);
+        x.fillText(cells.wh === null ? "not measured" : cells.wh, M + 840, y);
+        x.fillText(cells.axis === null ? "unclear" : cells.axis, M + 1020, y);
+      }
     }
     if (refusedSet.size) {
       y += 32; x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
@@ -133,7 +172,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       y = wrap(x, `Not verified, no measurement printed: ${names}. The ${refusedSet.size === 1 ? "outline was" : "outlines were"} not confirmed, so the width, W/H and axis tilt are withheld rather than estimated.`, M, y, W - 2 * M, 26);
     }
     y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
-    y = wrap(x, `${widthNote(i.resolved, i.calibrated)} The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). ${i.calibrated ? "The mm column is a measurement against the caliper width you entered." : "The mm column is NOT a measurement: it comes from assuming a central incisor is 8.5 mm wide, so it moves with that assumption (a 10% error in the real central width is a 10% error in every mm here). Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
+    y = wrap(x, `${widthNote(i.resolved, i.calibrated)}The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). ${i.calibrated ? "The mm column is a measurement against the caliper width you entered." : "The mm column is NOT a measurement: it comes from assuming a central incisor is 8.5 mm wide, so it moves with that assumption (a 10% error in the real central width is a 10% error in every mm here). Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
     y += 24;
   }
 
@@ -154,7 +193,8 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     y += 20;
   }
 
-  const bad = i.rows.filter((r) => r.unreliable || r.value === "n/a");
+  // everything the table did not print, refusals and classes alike, so nothing is dropped between the count and the list
+  const bad = split.refused;
   head("Could not be measured or not reliable");
   x.font = "22px sans-serif"; x.fillStyle = INK;
   const items: string[] = [];
@@ -162,7 +202,17 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   if (d && d.lenSkipped) items.push(`crown length on ${d.lenSkipped} tooth${d.lenSkipped > 1 ? "s" : ""} (gum margin not found)`);
   if (d && !d.gumShown) items.push("gum line (not visible on enough teeth)");
   for (const f of i.flags) items.push(f);
-  y = wrap(x, items.length ? "Not shown because the evidence is too weak: " + items.join("; ") + ". Every other number above stands on its own." : "Nothing flagged. Everything the tool attempts was measured.", M, y, W - 2 * M, 30);
+  // Two blanket sentences stood here, and the worse one printed on the clean branch: "Everything the tool attempts was
+  // measured" is false on a page carrying a goals column of teaching norms, an assumed-mm column and a table that withholds
+  // teeth. What is true is narrower and checkable: what was refused, and what the Goal column is.
+  const goalLine = "The Goal column is a teaching norm, not this patient's result.";
+  y = wrap(
+    x,
+    items.length
+      ? "Not shown because the evidence was too weak: " + items.join("; ") + ". " + goalLine
+      : "No check on this page was refused: every row in the table above was measured on this photo. " + goalLine,
+    M, y, W - 2 * M, 30,
+  );
   y += 20;
 
   head("Capture and consistency");
@@ -173,7 +223,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   y += 30;
 
   x.fillStyle = SUB; x.font = "19px sans-serif";
-  y = wrap(x, `Software preview, for dentist review. One 2D photo: expect 5 to 15% error; the design is an idealized proposal, not a diagnosis. ${i.consentRecorded ? "Patient consent recorded in the case." : ""}`, M, y, W - 2 * M, 26);
+  y = wrap(x, `Software preview, for dentist review. One 2D photo: the design is an idealized proposal, not a diagnosis. ${i.consentRecorded ? "Patient consent recorded in the case." : ""}`, M, y, W - 2 * M, 26);
   y += 30;
 
   const out = document.createElement("canvas");
@@ -182,11 +232,163 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   return out;
 }
 
-const KEY: Array<[string, string]> = [
-  ["midline", "Dental midline"], ["midline-angle", "Midline tilt"], ["incisal-plane", "Incisal plane cant"],
-  ["smile-arc", "Smile arc"], ["gum-show", "Gum show"], ["incisal-asym", "Central edge height"],
+/**
+ * Which rows this page measured and which it did not. One function, because the table, the heading's count and the footer's
+ * list were three separate filters over the same rows, and they disagreed: a row whose value is a refusal or a class was
+ * counted under a heading that says Measured and never named in the list of what was not. Everything that is not a
+ * measurement is named there now, so a refusal cannot fall off the page by being uncounted.
+ */
+export function reportRowSplit(i: DentistReportInput): { measured: Finding[]; refused: Finding[] } {
+  // these ids are capture and consistency lines, not measurements of the smile, and they print in their own section
+  const notMeasurements = /^(agree|frames|phone-tilt|teeth-found|fdi-inventory)$/;
+  const measured: Finding[] = [];
+  const refused: Finding[] = [];
+  for (const r of i.rows) {
+    if (notMeasurements.test(r.id)) continue;
+    if (!r.unreliable && isMeasuredValue(r.value)) measured.push(r);
+    else refused.push(r);
+  }
+  return { measured, refused };
+}
+
+/**
+ * The six cards: id, the label the card prints, and the reference the number is read against when the row's own label names
+ * none. The reference is not decoration. "Incisal plane cant, 3.3 degrees" is a number a dentist can neither act on nor
+ * check; "against the eye line" is what makes it one, and dropping it is the same defect the panel's caption had.
+ */
+const KEY: Array<[string, string, string]> = [
+  ["midline", "Dental midline", "facial midline"],
+  ["midline-angle", "Midline tilt", "facial midline"],
+  ["incisal-plane", "Incisal plane cant", "image horizontal"],
+  ["smile-arc", "Smile arc", "lower lip curve"],
+  ["gum-show", "Gum show", "upper lip edge"],
+  ["incisal-asym", "Central edge height", "the other central edge"],
 ];
-const shortVal = (v: string) => v.replace(/\s*\(.*$/, "").replace(/ of central width/, " of a central").slice(0, 60);
+
+/**
+ * The reference a card prints. The row's own label wins when it names one, because the same metric is read against different
+ * things on different photos: the cant is "Incisal plane cant vs eye line" when the eye line was found and "Incisal plane vs
+ * image horizontal" when it was not, so a fixed string per metric would print the wrong axis on half the cases. The declared
+ * reference is the fallback for the metrics whose label names none.
+ */
+export const shortRef = (label: string, fallback: string) => {
+  const m = /\bvs\.?\s+(.+)$/i.exec(label);
+  return (m ? m[1].replace(/\s*\(.*$/, "") : fallback).trim();
+};
+
+/**
+ * The value as the card prints it. The parenthesis stays: on a cant it says which side sits lower and on a central edge it
+ * says which edge, so stripping everything from the first bracket left the card with a number that had lost its side. It is
+ * shortened, never cut away.
+ */
+export const shortVal = (v: string) => {
+  // two rows write the side with the word "side" and one without, and both mean the same thing on a card
+  const t = v
+    .replace(/\s*\(patient's (left|right)(?: side)? lower\)/i, " ($1 lower)")
+    .replace(/ of a central width of crown/, " of a central width");
+  // A card holds a number, not a paragraph, and no value in this report ends in an ellipsis: a number that trails off is
+  // worse than a short true one. A parenthetical that fits is kept, because on a cant it says which side sits lower; one
+  // that does not fit is dropped whole and the full sentence stays in the full view.
+  const open = t.indexOf("(");
+  if (open > 0 && t.endsWith(")")) {
+    const inner = t.slice(open + 1, -1);
+    if (inner.length <= 40) return (t.slice(0, open).trimEnd() + " (" + inner + ")").slice(0, 96);
+    return t.slice(0, open).trim();
+  }
+  return t.slice(0, 96);
+};
+
+/**
+ * Whether a row's value is a measurement. A value that prints no number is a refusal ("not verified", "not measured") or a
+ * class ("consonant"), and the footer already names both as not measured; counting them under a heading that says Measured
+ * is one document telling a dentist two different things about the same row.
+ */
+export const isMeasuredValue = (v: string) => {
+  const t = v.trim();
+  if (/^(not measured|n\/a|not reliable|not shown|not verified|not found|not read|no reference)$/i.test(t)) return false;
+  return /\d/.test(t);
+};
+
+/**
+ * The dashed-outline note, as a pure function, for the reason compareHomologousPairs is one: it used to sit inside the canvas
+ * draw and recompute both central widths with no refusal check, so a refused central still produced a percentage the table
+ * beside it had just withheld. With either central refused there is no pair to compare, so there is no note and no number.
+ */
+export function dashedOutlineNote(
+  traced: { fdi: number; wMm: number }[],
+  refused: Set<number> | number[],
+  opts?: { ratio?: number },
+): string | null {
+  const bad = refused instanceof Set ? refused : new Set(refused);
+  if (bad.has(11) || bad.has(21)) return null;
+  const c11 = traced.find((t) => t.fdi === 11), c21 = traced.find((t) => t.fdi === 21);
+  if (!c11 || !c21) return null;
+  const wide = Math.max(c11.wMm, c21.wMm), narrow = Math.min(c11.wMm, c21.wMm);
+  if (!(narrow > 0) || wide / narrow <= (opts?.ratio ?? 1.15)) return null;
+  const who = c11.wMm > c21.wMm ? "11" : "21";
+  return `Dashed outline: ${who} is drawn dashed because it reads ${Math.round((wide / narrow - 1) * 100)}% wider than the other central. One of the two is probably merged with its neighbour or clipped at its distal edge, so check it in Trace before using either width.`;
+}
+
+/**
+ * The cards the compact view prints: label, value, dot colour, and the reference the number is read against. Exported so a
+ * check can assert that every card carries a reference and that the reference never shares pixels with the value.
+ */
+export function compactCards(i: DentistReportInput): Array<[string, string, string, string]> {
+  const cards: Array<[string, string, string, string]> = [];
+  for (const [id, lab, ref] of KEY) {
+    const r = i.rows.find((q) => q.id === id);
+    if (r && !r.unreliable && r.value !== "n/a") cards.push([lab, shortVal(r.value), DOT[r.level], shortRef(r.label, ref)]);
+  }
+  return cards;
+}
+
+/**
+ * The card layout, measured rather than assumed. The value is set in bold at 24px and wraps, and the reference sits under it:
+ * with a fixed card height a value that wrapped to a third line landed on the reference, which is the same defect as the
+ * panel's caption over the photograph, one card smaller. So the height is computed from the wrapped value, and the draw and
+ * any check read the same numbers.
+ */
+export const CARD = { labelPx: 20, valuePx: 24, valueLh: 28, refPx: 19, padTop: 32, gap: 10, padBottom: 14 };
+
+export type CardBox = {
+  x: number; y: number; w: number; h: number;
+  label: string; value: string; ref: string; level: string;
+  valueLines: string[];
+  /** the baseline of the reference line: every value line ends above it, and that is what the check asserts */
+  refY: number;
+};
+
+export function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const w of text.split(/\s+/)) {
+    const t = line ? line + " " + w : w;
+    if (ctx.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+export function cardBoxes(
+  ctx: CanvasRenderingContext2D,
+  cards: Array<[string, string, string, string]>,
+  opts: { width?: number; gap?: number } = {},
+): CardBox[] {
+  const total = opts.width ?? W - 2 * M;
+  const gap = opts.gap ?? 24;
+  const cw = (total - gap * 2) / 3;
+  const shown = cards.slice(0, 6);
+  const boxes: CardBox[] = [];
+  ctx.save();
+  ctx.font = `bold ${CARD.valuePx}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  for (const [label, value, level, ref] of shown) {
+    const valueLines = wrapLines(ctx, value, cw - 36);
+    const h = CARD.padTop + valueLines.length * CARD.valueLh + CARD.gap + CARD.refPx + CARD.padBottom;
+    boxes.push({ x: 0, y: 0, w: cw, h, label, value, ref, level, valueLines, refY: h - CARD.padBottom });
+  }
+  ctx.restore();
+  return boxes;
+}
 
 /** Default view: the design image large, up to six key numbers, a small tooth table. Failed or unreliable checks are not listed here. */
 function renderCompact(i: DentistReportInput): HTMLCanvasElement {
@@ -202,20 +404,28 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
   const iw = W - 2 * M, ih = Math.round(Math.min(760, iw * Math.min(i.design.height / i.design.width, 0.7)));
   fit(x, i.design, M, y, iw, ih); y += ih + 36;
 
-  const cards: Array<[string, string, string]> = [];
-  for (const [id, lab] of KEY) {
-    const r = i.rows.find((q) => q.id === id);
-    if (r && !r.unreliable && r.value !== "n/a") cards.push([lab, shortVal(r.value), DOT[r.level]]);
+  const cards = compactCards(i);
+  const boxes = cardBoxes(x, cards);
+  const cw = boxes.length ? boxes[0].w : (W - 2 * M - 48) / 3;
+  // each row of cards is as tall as its tallest card, so a value that wraps to three lines pushes the reference down instead
+  // of landing on it
+  for (let k = 0; k < boxes.length; k += 3) {
+    const row = boxes.slice(k, k + 3);
+    const h = Math.max(...row.map((b) => b.h));
+    row.forEach((b, j) => {
+      const cx = M + j * (cw + 24), cy = y;
+      x.fillStyle = "#f1f5f9"; x.fillRect(cx, cy, cw, h);
+      x.fillStyle = b.level; x.fillRect(cx, cy, 8, h);
+      x.fillStyle = SUB; x.font = `${CARD.labelPx}px sans-serif`; x.fillText(b.label, cx + 22, cy + CARD.padTop);
+      x.fillStyle = INK; x.font = `bold ${CARD.valuePx}px sans-serif`;
+      b.valueLines.forEach((line, i) => x.fillText(line, cx + 22, cy + CARD.padTop + 36 + i * CARD.valueLh));
+      // the reference the number is read against, on a line of its own: a cant with no axis is a number a dentist cannot use
+      x.fillStyle = SUB; x.font = `${CARD.refPx}px sans-serif`;
+      x.fillText("against " + b.ref, cx + 22, cy + h - CARD.padBottom);
+    });
+    y += h + 16;
   }
-  const shown = cards.slice(0, 6), cw = (W - 2 * M - 24 * 2) / 3;
-  shown.forEach(([lab, val, col], k) => {
-    const cx = M + (k % 3) * (cw + 24), cy = y + Math.floor(k / 3) * 128;
-    x.fillStyle = "#f1f5f9"; x.fillRect(cx, cy, cw, 112);
-    x.fillStyle = col; x.fillRect(cx, cy, 8, 112);
-    x.fillStyle = SUB; x.font = "20px sans-serif"; x.fillText(lab, cx + 22, cy + 32);
-    x.fillStyle = INK; x.font = "bold 24px sans-serif"; wrap(x, val, cx + 22, cy + 68, cw - 36, 28);
-  });
-  y += Math.ceil(shown.length / 3) * 128 + 20;
+  y += 4;
 
   const d = i.design3;
   if (d && d.traced.length) {
@@ -228,11 +438,12 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     for (const t of d.traced) {
       y += 32; x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
-      if (refusedCard.has(t.fdi)) continue;
-      x.fillText(widthCell(i.resolved, t, i.calibrated), M + 300, y);
-      // A bare "-" reads as "no value"; every blank now says why, so the card never withholds a number silently.
-      x.fillText(t.wh ? t.wh.toFixed(2) : "no gum margin", M + 640, y);
-      x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : t.axisSpreadDeg !== undefined ? `readings ${Math.round(t.axisSpreadDeg)}° apart` : "outline too soft", M + 820, y);
+      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedCard);
+      // A bare "-" reads as "no value"; every blank now says why, so the card never withholds a number silently. A refused
+      // tooth prints nothing at all in the three cells, which is what the note under the table says.
+      if (cells.width !== null) x.fillText(cells.width, M + 300, y);
+      if (cells.wh !== null) x.fillText(cells.wh, M + 640, y);
+      if (cells.axis !== null) x.fillText(cells.axis, M + 820, y);
     }
     y += 30;
     if (refusedCard.size) {
@@ -244,33 +455,32 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     // An outline is drawn dashed when we do not trust it. The card used to leave the reader to guess why, so it says it:
     // one central reading much wider than the other means one of the two masks is probably merged with a neighbour or
     // clipped at its distal edge, and the wider of the two is the one drawn dashed.
-    // Homologous teeth should not differ by more than the capture explains. A 2D photo carries 5 to 15%, so a pair that
-    // differs by more than 20% is beyond the capture: say so instead of printing two confident widths side by side.
+    // Homologous teeth should not differ by more than the capture explains. The 20% is a working threshold we set, pending the
+    // repeatability study of this tool's own reads: it is not a figure derived from a measured error, and the report prints no
+    // error band anywhere.
     {
       // Only verified pairs are compared, and that rule now lives in one testable function rather than in this draw call.
       const { wide, refusedPairs } = compareHomologousPairs(d.traced, refusedCard);
       if (wide.length) {
         x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
-        y = wrap(x, `Left and right do not match: ${wide.join("; ")}. A 2D photo explains 5 to 15%, so this is beyond what the capture explains: check both outlines in Trace before using either width.`, M, y + 6, W - 2 * M, 26);
+        y = wrap(x, `Left and right do not match: ${wide.join("; ")}. That is past the 20% working threshold this tool applies to a pair, which we set pending the repeatability study: check both outlines in Trace before using either width.`, M, y + 6, W - 2 * M, 26);
       }
       if (refusedPairs.length) {
         x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
         y = wrap(x, `No left-right comparison for ${refusedPairs.join(", ")}: the outline of at least one side was not verified, so no width difference is computed there.`, M, y + 6, W - 2 * M, 26);
       }
     }
-    const c11 = d.traced.find((t) => t.fdi === 11), c21 = d.traced.find((t) => t.fdi === 21);
-    if (c11 && c21) {
-      const wide = Math.max(c11.wMm, c21.wMm), narrow = Math.min(c11.wMm, c21.wMm);
-      if (narrow > 0 && wide / narrow > 1.15) {
-        const who = c11.wMm > c21.wMm ? "11" : "21";
-        x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
-        y = wrap(x, `Dashed outline: ${who} is drawn dashed because it reads ${Math.round((wide / narrow - 1) * 100)}% wider than the other central. One of the two is probably merged with its neighbour or clipped at its distal edge, so check it in Trace before using either width.`, M, y + 6, W - 2 * M, 26);
-      }
+    // The dashed note reads the same two widths the table prints, so it reads the same refusals: with one central refused the
+    // note is null and no percentage is computed for a pair the table has just withheld.
+    const note = dashedOutlineNote(d.traced, refusedCard);
+    if (note) {
+      x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif";
+      y = wrap(x, note, M, y + 6, W - 2 * M, 26);
     }
   }
   if (/Focus reading is low/.test(i.captureLine)) { x.fillStyle = "#b45309"; x.font = "bold 20px sans-serif"; y = wrap(x, "Soft photo: focus reading was low. The outlines may sit loosely, and the widths, W/H and axis tilt above are low confidence: treat them as a rough read, not a measurement. A sharper capture would help.", M, y + 6, W - 2 * M, 26); }
   x.fillStyle = SUB; x.font = "19px sans-serif";
-  y = wrap(x, `Software preview for dentist review, not a diagnosis. One 2D photo, expect 5 to 15% error.${i.calibrated ? "" : " Sizes are shown relative to the central incisor, no mm."} Tap "Full details" for every measure and note.`, M, y + 20, W - 2 * M, 26) + 20;
+  y = wrap(x, `Software preview for dentist review, not a diagnosis.${i.calibrated ? "" : " Sizes are shown relative to the central incisor, no mm."} Tap "Full details" for every measure and note.`, M, y + 20, W - 2 * M, 26) + 20;
   const out = document.createElement("canvas");
   out.width = W; out.height = Math.ceil(y);
   out.getContext("2d")!.drawImage(c, 0, 0);

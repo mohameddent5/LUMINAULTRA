@@ -1,6 +1,6 @@
 // The one data path: every withholding rule in docs/value-dependencies.md, exercised through resolveValues rather than through a
 // renderer, so the dialog, the PDF and Share cannot each decide differently.
-import { compareReferences, REFERENCE_WORDING, resolveFromDesign, resolveValues, whSurface } from "../client/src/lib/resolvedValues";
+import { compareReferences, REFERENCE_WORDING, resolveFromDesign, resolveReference, resolveValues, whSurface } from "../client/src/lib/resolvedValues";
 
 let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean, detail = "") => {
@@ -75,6 +75,11 @@ ok("a matching anchor is not coded", frame687.reference.mismatchCode === null);
 const threeStates = resolveValues({ teeth: [good, { ...good21, real: rect(800, 830, 0, 40) }, good12, good13, bad23], doc: doc(5, 109.5) as never });
 ok("a failed central and a failed end tooth refuse the widths", threeStates.reference.state === "widths_refused", threeStates.reference.state);
 ok("the refusal names the failed central and the failed end tooth", /21/.test(threeStates.reference.reason) && /23/.test(threeStates.reference.reason), threeStates.reference.reason);
+// The document prints this reason to a dentist: it must name the check (the outline could not be confirmed as that tooth), not
+// deliver a verdict on the tooth. "Failed identity" read as though the tooth had failed something.
+const refusalReason = threeStates.reference.reason;
+ok("the refusal names the check, not a verdict on the tooth", /could not be confirmed as those teeth/.test(refusalReason) && !/failed identity/i.test(refusalReason), refusalReason);
+ok("and the fallback's reason names the check too", /could not be confirmed as those teeth/.test(resolveReference({ verified: (f) => ![11].includes(f), outermost: [13, 23] }).reason) && !/failed identity/i.test(resolveReference({ verified: (f) => ![11].includes(f), outermost: [13, 23] }).reason), resolveReference({ verified: (f) => ![11].includes(f), outermost: [13, 23] }).reason);
 ok("the refusal prints no width anywhere", threeStates.teeth.every((t) => "withheld" in t.widthPct) && threeStates.widthColumnWithheld);
 ok("a refused reference is not comparable", threeStates.reference.comparable === false);
 

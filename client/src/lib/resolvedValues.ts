@@ -98,11 +98,11 @@ export function resolveReference(input: {
   } else if (!endFails.length) {
     state = "smile_width_fallback";
     dependsOn = [...input.outermost];
-    reason = `${centralFails.join(" and ")} failed identity, so the widths are relative to the two end teeth, ${input.outermost.join(" and ")}`;
+    reason = `the outlines for ${centralFails.join(" and ")} could not be confirmed as those teeth, so the widths are relative to the two end teeth, ${input.outermost.join(" and ")}`;
   } else {
     state = "widths_refused";
     dependsOn = Array.from(new Set([...CENTRALS, ...input.outermost]));
-    reason = `no widths: ${failed.join(" and ")} failed identity, so neither the central average nor the smile-width fallback is available`;
+    reason = `no widths: the outlines for ${failed.join(" and ")} could not be confirmed as those teeth, so neither the central average nor the smile-width fallback is available`;
   }
   const mismatch = state !== "widths_refused" && input.designAnchor !== undefined && input.designAnchor !== state;
   return {
