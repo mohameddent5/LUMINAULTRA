@@ -3591,3 +3591,16 @@ Completion test, to be reported literally with both images and the frame name: a
 harness PNG (script/render-panel.mjs) are the same drawing on the same frame.
 
 Not started. Do not begin it at the end of a run; it moves the drawing every surface depends on.
+
+Conditions for the wiring, from the main agent at 06:33 on 2026-12-08 (recorded here so a compaction cannot drop them):
+
+- Do it on a branch, and leave the served build at f20df26 until the wiring passes. The app is the surface a dentist
+  may open at any moment, and a half-wired canvas drawing something between the two is worse than the current one,
+  which is honestly wrong in the way this file documents. If the wiring needs more than one run, the served build
+  stays at f20df26 until it does not.
+- Acceptance is the same drawing on clinical-sample AND on a guard frame where nothing is drawn at all. The second
+  frame is where a parallel path shows itself, because there is nothing to hide behind: a canvas with its own idea of
+  where the enamel ends, or its own notion of which crowns are drawn, looks right on clinical-sample and is wrong on
+  the next frame.
+- Sentences that describe a mark are produced by the same condition that draws it, never written alongside. The
+  "Their outlines are drawn dashed" line outliving the dashed outline is the worked example.
