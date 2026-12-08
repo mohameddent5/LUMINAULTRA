@@ -32,7 +32,7 @@ const FACE_FILES = [
   { key: "model", url: MP_MODEL, size: 3758596, type: "application/octet-stream" },
 ] as const;
 import { downloadKept } from "./modelStore";
-import { DECLARED_CENTRAL_MM, DECLARED_SCALE_SHORT, RED_RATIO, designFromRefs } from "./anchorOutline";
+import { DECLARED_SCALE_SHORT, designFromRefs, mouthRefs } from "./anchorOutline";
 const FACE_CACHE = "lu-face-v1";
 const FACE_TOTAL = FACE_FILES.reduce((n, f) => n + f.size, 0);
 let faceBytes = 0;
@@ -277,39 +277,26 @@ export function drawLive(g: CanvasRenderingContext2D, f: LM | null, w: number, h
   if (o.teeth === false) return true;
   // local frame: x along the mouth-corner line, y down it
   const c0 = p(78), c1 = p(308);
-  const th = Math.atan2(c1.y - c0.y, c1.x - c0.x);
   const iw = Math.hypot(c1.x - c0.x, c1.y - c0.y);
   const op = Math.hypot(p(13).x - p(14).x, p(13).y - p(14).y);
   if (op < iw * 0.06) return true; // lips closed: nothing to design on
+  // the facial midline at the height of the mouth
   const o0 = { x: (c0.x + c1.x) / 2, y: (c0.y + c1.y) / 2 };
-  const cs = Math.cos(-th), sn = Math.sin(-th);
-  const loc = (q: P): P => ({ x: (q.x - o0.x) * cs - (q.y - o0.y) * sn, y: (q.x - o0.x) * sn + (q.y - o0.y) * cs });
-  const toCanvas = (q: P): P => {
-    const c = Math.cos(th), s = Math.sin(th);
-    return { x: o0.x + q.x * c - q.y * s, y: o0.y + q.x * s + q.y * c };
-  };
-  const up = INNER_UP.map((i) => loc(p(i))).sort((a, b) => a.x - b.x);
-  const lo = INNER_LO.map((i) => loc(p(i))).sort((a, b) => a.x - b.x);
-  // facial midline x at the height of the mouth
   const tt = (o0.y - nas.y) / (uy || 1e-6);
-  const mid = loc({ x: nas.x + ux * tt, y: o0.y });
-  const span = iw * 0.88;
-  const wc = span / (2 * (RED_RATIO[0] + RED_RATIO[1] + RED_RATIO[2]));
-  const xs: number[] = [];
-  let acc = mid.x - wc * (RED_RATIO[0] + RED_RATIO[1] + RED_RATIO[2]);
-  RED_RATIO.forEach((r) => { xs.push(acc + (r * wc) / 2); acc += r * wc; });
-  // The design: six closed outlines from the declared anchor, each on its own arch axis, with the incisal edges brought
-  // onto the fitted smile curve. Proportions only - nothing here was measured on the face in front of the camera, and the
-  // overlay says so. See client/src/lib/anchorOutline.ts and docs/levels.md.
-  const design = designFromRefs(
-    {
-      midX: mid.x,
-      incisal: xs.map((x) => ({ x, y: lerpAt(lo, x) - op * 0.04 })),
-      pxPerMm: wc / DECLARED_CENTRAL_MM,
-      smileHalfPx: iw * 0.55,
-    },
-    o.mode ?? "propose",
-  );
+  // One derivation of the design's references from the mouth, shared with the offscreen proof (script/prove-anchor-tracking.ts),
+  // so what the proof shows is what this draws.
+  const mouth = mouthRefs({
+    cornerR: c0,
+    cornerL: c1,
+    lowerLip: INNER_LO.map((i) => p(i)),
+    midline: { x: nas.x + ux * tt, y: o0.y },
+    opening: op,
+    smileHalfPx: iw * 0.55,
+  });
+  const design = designFromRefs(mouth.refs, o.mode ?? "propose");
+  const toCanvas = (q: P): P => mouth.toCanvas(q);
+  const up = INNER_UP.map((i) => mouth.local(p(i))).sort((a, b) => a.x - b.x);
+  const lo = mouth.lowerLipLocal;
   const text = (s: string, x: number, y: number, colour: string) => {
     g.save();
     g.fillStyle = colour;

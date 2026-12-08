@@ -58,24 +58,60 @@ ok(edgeWidth("canine") < edgeWidth("lateral"), `canine edge ${edgeWidth("canine"
 ok(edgeWidth("lateral") < edgeWidth("central"), `lateral edge ${edgeWidth("lateral").toFixed(2)} is not narrower than the central's ${edgeWidth("central").toFixed(2)}`);
 ok(FORMS.canine.dip > FORMS.central.dip, "the canine's cusp is not deeper than the central's incisal curve");
 
-// 2. PLACEMENT. A placed form fills the box it was given, which is what makes the printed width the drawn width.
+// 2. PLACEMENT. The incisal PLANE sits on the anchor, the crown rises `height` above it, and the edge's dome or cusp
+// hangs below it by the form's own dip. That is what makes the smile curve pass through the corners of every tooth and
+// dip under a canine's cusp, instead of the whole arch sitting below the curve.
 for (const kind of ["central", "lateral", "canine"] as const) {
   const width = 170;
   const height = width / DECLARED_W_OVER_H;
-  const pts = placeForm(kind, { incisal: { x: 500, y: 400 }, width, height, axisRad: 0 });
+  const n = 12;
+  const anchor = { x: 500, y: 400 };
+  const pts = placeForm(kind, { incisal: anchor, width, height, axisRad: 0, n, distalSide: 1 });
   const b = bbox(pts);
   ok(near(b.x1 - b.x0, width, 0.5), `${kind}: placed width ${(b.x1 - b.x0).toFixed(2)} px against ${width} given`);
-  ok(near(b.y1 - b.y0, height, 0.5), `${kind}: placed height ${(b.y1 - b.y0).toFixed(2)} px against ${height.toFixed(2)} given`);
-  // the incisal edge's midpoint sits on the incisal anchor: the form's lowest point is at the anchor
-  ok(near(b.y1, 400, 1.0), `${kind}: placed outline's lowest point is ${b.y1.toFixed(2)}, anchor was 400`);
-  ok(near((b.x0 + b.x1) / 2, 500, 1.0), `${kind}: placed outline's centre is ${((b.x0 + b.x1) / 2).toFixed(2)}, anchor was 500`);
+  ok(near((b.x0 + b.x1) / 2, anchor.x, 0.5), `${kind}: placed outline's centre is ${((b.x0 + b.x1) / 2).toFixed(2)}, anchor was ${anchor.x}`);
+  // the cervical margin is `height` above the anchor
+  ok(near(anchor.y - b.y0, height, 0.5), `${kind}: crown reaches ${(anchor.y - b.y0).toFixed(2)} px above the anchor against a height of ${height.toFixed(2)}`);
+  // the mesial corner sits on the anchor plane, the distal corner is the form's skew higher, and the edge dips below
+  const mesial = pts[0];
+  const distal = pts[n];
+  ok(near(mesial.y, anchor.y, 1e-6), `${kind}: the mesial incisal corner is ${(mesial.y - anchor.y).toFixed(2)} px off the anchor plane`);
+  ok(near(anchor.y - distal.y, FORMS[kind].skew * height, 1.0), `${kind}: the distal corner sits ${(anchor.y - distal.y).toFixed(2)} px above the plane against a skew of ${(FORMS[kind].skew * height).toFixed(2)}`);
+  ok(distal.y < mesial.y, `${kind}: the distal corner is not higher than the mesial one`);
+  // The deepest point of the edge, computed the same way the form builds it: the dip less the distal corner's raise, at
+  // whichever sampled u is lowest. This is the exact value, not a tolerance around a guessed one.
+  const pf = FORMS[kind];
+  let edgeMin = Infinity;
+  for (let i = 0; i <= n; i++) {
+    const uu = -1 + (2 * i) / n;
+    edgeMin = Math.min(edgeMin, -pf.dip * (1 - Math.pow(Math.abs(uu), 2 / Math.max(0.15, pf.corner))) + pf.skew * ((uu + 1) / 2));
+  }
+  const dipPx = -edgeMin * (height / (1 + pf.scallop));
+  ok(near(b.y1 - anchor.y, dipPx, 0.5), `${kind}: the edge dips ${(b.y1 - anchor.y).toFixed(2)} px below the plane against ${dipPx.toFixed(2)}`);
   // rotation keeps the tooth's own width: measured along its own axis, not across the screen
   const rot = (20 * Math.PI) / 180;
-  const r = placeForm(kind, { incisal: { x: 500, y: 400 }, width, height, axisRad: rot });
-  const along = r.map((q) => ({ x: q.x * Math.cos(rot) + q.y * Math.sin(rot), y: -q.x * Math.sin(rot) + q.y * Math.cos(rot) }));
+  const r = placeForm(kind, { incisal: anchor, width, height, axisRad: rot, n, distalSide: 1 });
+  const along = r.map((q) => ({ x: (q.x - anchor.x) * Math.cos(rot) + (q.y - anchor.y) * Math.sin(rot), y: -(q.x - anchor.x) * Math.sin(rot) + (q.y - anchor.y) * Math.cos(rot) }));
   const rb = bbox(along);
   ok(near(rb.x1 - rb.x0, width, 1.0), `${kind}: rotated 20 deg, width along its own axis is ${(rb.x1 - rb.x0).toFixed(2)} against ${width}`);
 }
+// The form is a crown, not a box: it narrows toward the gum to about three quarters of its incisal width, and its edge is
+// a curve rather than a line.
+for (const kind of ["central", "lateral"] as const) {
+  const ratio = FORMS[kind].neck / FORMS[kind].edge;
+  ok(ratio >= 0.6 && ratio <= 0.8, `${kind}: the cervical width is ${(ratio * 100).toFixed(0)} per cent of the incisal width, expected about three quarters`);
+  ok(FORMS[kind].dip > 0.03, `${kind}: the incisal edge's dip is ${FORMS[kind].dip}, so the edge would be a straight line`);
+  ok(FORMS[kind].widest < 0.45, `${kind}: the widest point is ${FORMS[kind].widest} of the way up, so the crown does not widen toward the gum`);
+}
+// the canine is the exception, and anatomically so: it narrows toward its cusp, so its neck is WIDER than its edge
+ok(FORMS.canine.neck > FORMS.canine.edge, "the canine's cervical half is not wider than its cusp, so it is not tapering to a cusp");
+ok(FORMS.canine.dip > 0.03, "the canine's incisal edge has no cusp");
+for (const kind of ["central", "lateral", "canine"] as const) ok(FORMS[kind].dip > 0.03, `${kind}: the incisal edge's dip is ${FORMS[kind].dip}, so the edge would be a straight line`);
+// and the asymmetry runs the other way on the other side of the midline
+const rightSide = formOutline("central", 12, -1);
+const leftSide = formOutline("central", 12, 1);
+ok(rightSide[0].y > rightSide[12].y, "with the distal side on the screen-left the left-hand corner is not the higher one");
+ok(leftSide[12].y > leftSide[0].y, "with the distal side on the screen-right the right-hand corner is not the higher one");
 
 // 3. THE ARCH AXES. Flat arch: vertical axes. Curved arch: the canines fan out, symmetrically.
 const flat: Pt[] = [0, 1, 2, 3, 4, 5].map((i) => ({ x: 100 + i * 100, y: 400 }));

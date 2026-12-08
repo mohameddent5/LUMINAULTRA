@@ -58,21 +58,34 @@ export const DECLARED_SCALE_SHORT =
  *   scallop  how far the cervical margin's centre rises above its corners, as a share of height
  */
 export interface FormParams {
+  /** half-width at the cervical margin, as a share of the widest half-width: a crown narrows toward the gum */
   neck: number;
+  /** where down the crown the widest point sits, 0 at the incisal edge, 1 at the cervical margin */
   widest: number;
+  /** half-width at the incisal edge, as a share of the widest half-width */
   edge: number;
+  /** how far the incisal edge's centre sits below its corners, as a share of the crown's height (a canine's cusp) */
   dip: number;
+  /** how square the incisal corners are, 0 round to 1 square */
   corner: number;
+  /** how far the cervical margin's centre rises above its corners, as a share of height */
   scallop: number;
+  /**
+   * How much higher the DISTAL incisal corner sits than the mesial one, as a share of the crown's height. A central's
+   * distal corner is the shorter of the two, and the same asymmetry runs the other way round on the other side of the
+   * midline, which is why the form is placed with a distal side rather than mirrored by the caller.
+   */
+  skew: number;
 }
 
 export const FORMS: Record<ToothKind, FormParams> = {
-  // A central: nearly straight sides, widest in the cervical third, a broad flat-ish incisal curve with rounded corners.
-  central: { neck: 0.9, widest: 0.74, edge: 0.94, dip: 0.05, corner: 0.85, scallop: 0.03 },
-  // A lateral: narrower, shoulders that round off earlier, a more curved incisal edge, a slightly slimmer neck.
-  lateral: { neck: 0.84, widest: 0.68, edge: 0.86, dip: 0.1, corner: 0.6, scallop: 0.04 },
-  // A canine: tapered to a single cusp, the edge much narrower than the body, the cusp well below the corners.
-  canine: { neck: 0.72, widest: 0.6, edge: 0.45, dip: 0.26, corner: 0.3, scallop: 0.05 },
+  // A central: widest just above the contacts, narrowing to about three quarters of the incisal width at the gum, a
+  // broad curved incisal edge, the distal corner the shorter of the two.
+  central: { neck: 0.7, widest: 0.26, edge: 0.92, dip: 0.09, corner: 0.85, scallop: 0.03, skew: 0.05 },
+  // A lateral: slimmer at the gum, a more curved edge, and a stronger corner asymmetry.
+  lateral: { neck: 0.64, widest: 0.3, edge: 0.84, dip: 0.14, corner: 0.6, scallop: 0.04, skew: 0.08 },
+  // A canine: strongly tapered to a single cusp well below the corners, the edge much narrower than the body.
+  canine: { neck: 0.55, widest: 0.34, edge: 0.42, dip: 0.3, corner: 0.35, scallop: 0.05, skew: 0.04 },
 };
 
 /** Half-width at height t (0 incisal, 1 cervical) for a form, in units of the widest half-width. */
@@ -94,21 +107,27 @@ function halfAt(p: FormParams, t: number): number {
  * up the distal side to the cervical margin, across it right to left, and back down the mesial side, so it closes on
  * itself with no repeated point.
  */
-export function formOutline(kind: ToothKind, n = 12): Pt[] {
+export function formOutline(kind: ToothKind, n = 12, distalSide: -1 | 1 = 1): Pt[] {
   const p = FORMS[kind];
   const out: Pt[] = [];
-  const edgeY = (u: number): number => -p.dip * (1 - Math.pow(Math.abs(u), 2 / Math.max(0.15, p.corner)));
-  // 1. incisal edge, left to right (x = u, y = edgeY(u) with the corners at 0 and the centre dipped below them)
+  // The incisal edge: a curve that dips below its corners, with the distal corner raised by the form's skew. At the
+  // mesial corner the edge sits on the incisal plane; at the distal corner it is skew of the crown's height above it.
+  const edgeY = (u: number): number => {
+    const dip = -p.dip * (1 - Math.pow(Math.abs(u), 2 / Math.max(0.15, p.corner)));
+    const raise = p.skew * ((u * distalSide + 1) / 2);
+    return dip + raise;
+  };
+  // 1. incisal edge, left to right
   for (let i = 0; i <= n; i++) {
     const u = -1 + (2 * i) / n;
-    out.push({ x: u * halfAt(p, 0) * 1, y: edgeY(u) });
+    out.push({ x: u * halfAt(p, 0), y: edgeY(u) });
   }
   // 2. up the right side, incisal to cervical
   for (let i = 1; i <= n * 2; i++) {
     const t = i / (n * 2);
     out.push({ x: halfAt(p, t), y: t });
   }
-  // 3. cervical margin, right to left, its centre higher (in normalised y, further from the incisal edge)
+  // 3. cervical margin, right to left, its centre higher (in form space, further from the incisal edge)
   for (let i = 1; i <= n; i++) {
     const u = 1 - (2 * i) / n;
     out.push({ x: u * halfAt(p, 1), y: 1 + p.scallop * (1 - u * u) });
@@ -118,8 +137,7 @@ export function formOutline(kind: ToothKind, n = 12): Pt[] {
     const t = i / (n * 2);
     out.push({ x: -halfAt(p, t), y: t });
   }
-  // The sampled widest point can land a hair inside 1, so the form is normalised to span exactly [-1, 1]: the library's
-  // own space is the box, and a placed form then fills the width it was given rather than 0.999 of it.
+  // The sampled widest point can land a hair inside 1, so the form is normalised to span exactly [-1, 1] across.
   const mx = Math.max(...out.map((q) => Math.abs(q.x)));
   return mx > 0 ? out.map((q) => ({ x: q.x / mx, y: q.y })) : out;
 }
@@ -134,24 +152,29 @@ export function formBox(kind: ToothKind, n = 12): { x0: number; x1: number; y0: 
 
 /**
  * Place a form on the page: scale it to the tooth's width and height, rotate it onto the tooth's axis, and put its
- * incisal edge midpoint on the incisal anchor. The outline fills the box (width x height) exactly, so the width printed
- * under a tooth is the width that was drawn.
+ * INCISAL PLANE on the incisal anchor - the plane through the mesial corner, not the deepest point of the edge. A cusp or
+ * a dome therefore hangs below the anchor by the form's own dip, which is what makes the smile curve run through the
+ * corners of every tooth and dip under a canine's cusp rather than sitting under the whole arch.
+ *
+ * The form's own units are (half-width, crown height), so the placed outline spans exactly `width` across and reaches
+ * exactly `height` above the anchor.
  */
 export function placeForm(
   kind: ToothKind,
-  o: { incisal: Pt; width: number; height: number; axisRad: number; n?: number },
+  o: { incisal: Pt; width: number; height: number; axisRad: number; n?: number; distalSide?: -1 | 1 },
 ): Pt[] {
   const n = o.n ?? 12;
-  const box = formBox(kind, n);
-  const pts = formOutline(kind, n);
-  const sx = o.width / Math.max(1e-9, box.x1 - box.x0);
-  const sy = o.height / Math.max(1e-9, box.y1 - box.y0);
+  const pts = formOutline(kind, n, o.distalSide ?? 1);
+  const sx = o.width / 2;
+  // `height` is the crown's full height, from the incisal plane to the highest point of the cervical margin, so the form's
+  // own cervical scallop is inside it rather than added on top of it.
+  const sy = o.height / (1 + FORMS[kind].scallop);
   const cs = Math.cos(o.axisRad);
   const sn = Math.sin(o.axisRad);
   return pts.map((q) => {
-    // form space -> local px, with the incisal edge's own centre at the origin and the crown going up (-y)
-    const lx = (q.x - (box.x0 + box.x1) / 2) * sx;
-    const ly = -(q.y - box.y0) * sy;
+    // form space -> local px: across by the half-width, up the crown by the height, with the incisal plane at the anchor
+    const lx = q.x * sx;
+    const ly = -q.y * sy;
     return { x: o.incisal.x + lx * cs - ly * sn, y: o.incisal.y + lx * sn + ly * cs };
   });
 }
@@ -163,16 +186,47 @@ export function placeForm(
  * perpendicular to its tangent there. A vertical arch gives vertical axes, so a flat arrangement is a special case of the
  * same rule rather than a different mode.
  */
-export function archAxes(points: readonly Pt[]): number[] {
+export function archAxes(points: readonly Pt[], midX?: number): number[] {
   if (points.length < 3) return points.map(() => 0);
-  const fit = parabola(points);
-  if (!fit) return points.map(() => 0);
-  return points.map((q) => {
-    const slope = 2 * fit.a * (q.x - fit.mx) + fit.b; // dy/dx of the arch, in the variable the fit was centred on
-    // the axis is perpendicular to the tangent: a tangent of (1, slope) has a normal of (-slope, 1) or (slope, -1);
-    // measured as an angle from straight up (0, -1), so a vertical arch gives 0.
-    return Math.atan(slope);
-  });
+  // The axes are the design's structure, and the design is symmetric about the dental midline, so the arch they are read
+  // from is fitted with its apex ON that midline - one shape parameter, not three. That is not a convenience: with a free
+  // parabola a pixel of landmark noise tips one canine and not the other, and the fan stops being a fan. The smile curve
+  // is fitted freely, because that one follows the teeth rather than the design.
+  let slopeAt: ((x: number) => number) | null = null;
+  if (midX === undefined) {
+    const f = parabola(points);
+    if (f) slopeAt = (x: number) => 2 * f.a * (x - f.mx) + f.b;
+  } else {
+    const f = parabolaApex(points, midX);
+    if (f) slopeAt = (x: number) => 2 * f.a * (x - f.apexX);
+  }
+  if (!slopeAt) return points.map(() => 0);
+  // the axis is perpendicular to the tangent: a tangent of (1, slope) has a normal of (-slope, 1) or (slope, -1);
+  // measured as an angle from straight up (0, -1), so a vertical arch gives 0.
+  return points.map((q) => Math.atan(slopeAt!(q.x)));
+}
+
+/** A parabola whose apex is fixed on the midline: y = c + a (x - apexX)^2, two parameters by least squares. */
+export function parabolaApex(points: readonly Pt[], apexX: number): { a: number; apexX: number; worst: number } | null {
+  const n = points.length;
+  if (n < 3) return null;
+  // centre the quadratic term so the normal equations are two by two
+  let s2 = 0, s4 = 0, t0 = 0, t2 = 0;
+  for (const q of points) {
+    const u = q.x - apexX;
+    const u2 = u * u;
+    s2 += u2;
+    s4 += u2 * u2;
+    t0 += q.y;
+    t2 += u2 * q.y;
+  }
+  const det = n * s4 - s2 * s2;
+  if (Math.abs(det) < 1e-9) return null;
+  const c = (t0 * s4 - s2 * t2) / det;
+  const a = (n * t2 - s2 * t0) / det;
+  let worst = 0;
+  for (const q of points) worst = Math.max(worst, Math.abs(q.y - (c + a * (q.x - apexX) * (q.x - apexX))));
+  return { a, apexX, worst };
 }
 
 export interface Parabola {
@@ -194,6 +248,12 @@ export interface Parabola {
 export function parabola(points: readonly Pt[]): Parabola | null {
   const n = points.length;
   if (n < 3) return null;
+  // A flat set is a parabola with a = b = 0, and the normal equations are singular for it: answer it directly rather than
+  // handing a caller NaN.
+  const y0 = points[0].y;
+  if (points.every((q) => Math.abs(q.y - y0) < 1e-9)) {
+    return { a: 0, b: 0, c: y0, mx: points.reduce((s2, q) => s2 + q.x, 0) / n, at: () => y0, worst: 0 };
+  }
   // Centre x before fitting, for conditioning: a frame 1500 px wide gives x^4 terms of order 1e12 otherwise.
   const mx = points.reduce((s, q) => s + q.x, 0) / n;
   let s0 = n, s1 = 0, s2 = 0, s3 = 0, s4 = 0, t0 = 0, t1 = 0, t2 = 0;
@@ -278,6 +338,85 @@ export interface Design {
   notes: string[];
 }
 
+/** A point on a polyline sorted by x, interpolated: the incisal anchor's height under each tooth. */
+export function lerpAt(pts: readonly Pt[], x: number): number {
+  if (!pts.length) return 0;
+  if (x <= pts[0].x) return pts[0].y;
+  for (let i = 1; i < pts.length; i++) {
+    if (x <= pts[i].x) {
+      const t = (x - pts[i - 1].x) / (pts[i].x - pts[i - 1].x || 1);
+      return pts[i - 1].y + t * (pts[i].y - pts[i - 1].y);
+    }
+  }
+  return pts[pts.length - 1].y;
+}
+
+/** What the face gives the design: the mouth's two corners, the inner lower lip, a midline point, the lip opening. */
+export interface MouthLandmarks {
+  cornerR: Pt;
+  cornerL: Pt;
+  /** points along the inner lower lip, in any order, px */
+  lowerLip: Pt[];
+  /** a point on the facial midline at the height of the mouth, px */
+  midline: Pt;
+  /** the inner lip opening, px: the incisal edges sit a little above the lower lip by this share */
+  opening: number;
+  /** the smile's own half-width, px, so the curve can be carried past the last tooth */
+  smileHalfPx: number;
+}
+
+/** The mouth's own frame: the corner line's angle, and the two coordinate changes the drawing needs. */
+export interface MouthFrame {
+  refs: FrameRefs;
+  /** the mouth-corner line's angle in the frame, radians */
+  angle: number;
+  /** frame px -> the mouth's local frame (x along the corner line, y down it) */
+  local: (q: Pt) => Pt;
+  /** the mouth's local frame -> frame px */
+  toCanvas: (q: Pt) => Pt;
+  /** the lower lip's points in the local frame, sorted across */
+  lowerLipLocal: Pt[];
+}
+
+/**
+ * Derive the design's references from the mouth, which is the only place the two are joined: the overlay calls this with
+ * live landmarks, and the offscreen proof calls it with the same landmarks moved. One derivation, so what the proof shows
+ * is what the overlay draws.
+ */
+export function mouthRefs(m: MouthLandmarks): MouthFrame {
+  const th = Math.atan2(m.cornerL.y - m.cornerR.y, m.cornerL.x - m.cornerR.x);
+  const o0 = { x: (m.cornerR.x + m.cornerL.x) / 2, y: (m.cornerR.y + m.cornerL.y) / 2 };
+  const cs = Math.cos(-th);
+  const sn = Math.sin(-th);
+  const local = (q: Pt): Pt => ({ x: (q.x - o0.x) * cs - (q.y - o0.y) * sn, y: (q.x - o0.x) * sn + (q.y - o0.y) * cs });
+  const c = Math.cos(th);
+  const s2 = Math.sin(th);
+  const toCanvas = (q: Pt): Pt => ({ x: o0.x + q.x * c - q.y * s2, y: o0.y + q.x * s2 + q.y * c });
+  const lowerLipLocal = m.lowerLip.map(local).sort((a, b) => a.x - b.x);
+  const mid = local(m.midline);
+  const iw = Math.hypot(m.cornerL.x - m.cornerR.x, m.cornerL.y - m.cornerR.y);
+  const span = iw * 0.88;
+  const wc = span / (2 * (RED_RATIO[0] + RED_RATIO[1] + RED_RATIO[2]));
+  const xs: number[] = [];
+  let acc = mid.x - wc * (RED_RATIO[0] + RED_RATIO[1] + RED_RATIO[2]);
+  RED_RATIO.forEach((r) => {
+    xs.push(acc + (r * wc) / 2);
+    acc += r * wc;
+  });
+  return {
+    refs: {
+      midX: mid.x,
+      incisal: xs.map((x) => ({ x, y: lerpAt(lowerLipLocal, x) - m.opening * 0.04 })),
+      pxPerMm: wc / DECLARED_CENTRAL_MM,
+      smileHalfPx: m.smileHalfPx,
+    },
+    angle: th,
+    local,
+    toCanvas,
+    lowerLipLocal,
+  };
+}
+
 export interface FrameRefs {
   /** the dental midline at the height of the incisal edges, px */
   midX: number;
@@ -311,7 +450,7 @@ export function designFromRefs(refs: FrameRefs, mode: DesignMode = "propose"): D
     for (const q of placed) q.y = curve.at(q.x);
     notes.push("Incisal edges moved onto the fitted smile curve; that is the proposal, not the tooth that is there.");
   }
-  const axes = archAxes(placed);
+  const axes = archAxes(placed, refs.midX);
   // Height is the declared central height, not each tooth's own width over the constant: the constant is a central's
   // width to height, and a canine 0.56 of a central's width is not 0.56 of its height - it is nearly as tall and comes to
   // a cusp. So every tooth is the central's height times its own height ratio, and carries its own width separately.
@@ -332,7 +471,9 @@ export function designFromRefs(refs: FrameRefs, mode: DesignMode = "propose"): D
       widthMm,
       widthPx,
       heightPx,
-      outline: placeForm(kind, { incisal, width: widthPx, height: heightPx, axisRad }),
+      // The distal side is away from the midline: slots 0-2 are the patient's right, so their distal corner is on the
+      // screen-left side of each tooth, and the other three mirror it.
+      outline: placeForm(kind, { incisal, width: widthPx, height: heightPx, axisRad, distalSide: i < 3 ? -1 : 1 }),
       basis: "proportion" as const,
     };
   });
