@@ -73,12 +73,19 @@ ok("both name the reshoot", () => {
 });
 
 console.log("\nD. the state is read from the carried fact, not from the sentence");
-ok("the resolver picks the sentence from ToothInput.boxed", () => {
+// Against the literal sentence, not against noOutlineReason's own output: comparing the resolver to the function it calls is
+// tautological, because reverting the sentence module changes both sides at once and the assertion stays green.
+const BOXED_LITERAL = "tooth 22: the outline did not trace on this photo, so there is no width to measure. A reshoot with the whole crown in frame is what can produce one.";
+const EMPTY_LITERAL = "tooth 12: nothing was detected in this slot, so there is no outline and no width to measure. If a tooth is there, a reshoot with the whole crown in frame is what can produce one.";
+ok("the resolver prints the boxed sentence, verbatim", () => {
   const rv = resolveValues({ teeth: [{ fdi: 22, boxed: true }, { fdi: 12, boxed: false }] });
   const r22 = rv.teeth.find((t) => t.fdi === 22)!.identity as { reason?: string };
+  assert.equal(r22.reason, BOXED_LITERAL, `fdi 22 read "${r22.reason}"`);
+});
+ok("and the empty-slot sentence, verbatim", () => {
+  const rv = resolveValues({ teeth: [{ fdi: 22, boxed: true }, { fdi: 12, boxed: false }] });
   const r12 = rv.teeth.find((t) => t.fdi === 12)!.identity as { reason?: string };
-  assert.equal(r22.reason, BOXED, `fdi 22 read "${r22.reason}"`);
-  assert.equal(r12.reason, noOutlineReason(12, false), `fdi 12 read "${r12.reason}"`);
+  assert.equal(r12.reason, EMPTY_LITERAL, `fdi 12 read "${r12.reason}"`);
 });
 ok("every design tooth carries a boolean boxed fact", () => {
   const tooth = (cx: number, bottom: number, w = 40, h = 52): any => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
