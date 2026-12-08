@@ -96,7 +96,16 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       (window as unknown as { __walls?: () => unknown }).__walls = () => {
         const g = toGray((src as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, src.width, src.height));
         const gy = verticalGradient(g);
-        const walls = d.teeth.filter((t) => t.real && t.real.length >= 3 && isDesignTooth(t.fdi)).map((t) => findWalls(t.fdi, t.real as Pt[], gy, src.width, src.height));
+        const set = d.teeth.filter((t) => t.real && t.real.length >= 3 && isDesignTooth(t.fdi));
+        const cx = (t: { real?: Pt[] }) => (t.real ?? []).reduce((a, q) => a + q.x, 0) / ((t.real ?? []).length || 1);
+        const ordered = [...set].sort((a, b) => cx(a) - cx(b));
+        const lum = new Float32Array(g.width * g.height);
+        for (let i = 0; i < lum.length; i++) lum[i] = g.data[i];
+        const walls = ordered.map((t, i) => {
+          const c = cx(t);
+          const prev = i > 0 ? cx(ordered[i - 1]) : c - 100, next = i < ordered.length - 1 ? cx(ordered[i + 1]) : c + 100;
+          return findWalls(t.fdi, t.real as Pt[], gy, src.width, src.height, lum, (prev + c) / 2, (c + next) / 2);
+        });
         return { walls, shared: sharedVerdicts(walls) };
       };
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
