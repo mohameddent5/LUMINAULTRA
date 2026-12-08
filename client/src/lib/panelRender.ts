@@ -651,9 +651,11 @@ export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   if (c.kind === "central" || c.kind === "lateral") {
     // the two labial lobes: apexes just above the middle, the legs splaying down and out to the incisal corners
     // each lobe is one arch: up its outer edge to its own apex, back down its inner edge. Two arches, not one V.
+    // the outer leg runs close to the wall all the way up, so the lobe line reads as following the outline rather than
+    // converging on the middle of the crown
     const arch: [number, number][] = [
-      [0.97, 0.09], [0.86, 0.15], [0.7, 0.24], [0.53, 0.33], [0.4, 0.42],
-      [0.53, 0.45], [0.7, 0.4], [0.86, 0.35], [0.97, 0.31],
+      [0.97, 0.1], [0.86, 0.13], [0.7, 0.18], [0.55, 0.25], [0.42, 0.33],
+      [0.55, 0.34], [0.7, 0.3], [0.86, 0.27], [0.97, 0.25],
     ];
     fineLine(ctx, poly(arch), style, alpha);
     fineLine(ctx, poly(arch.map(([f, u]) => [f, 1 - u] as [number, number])), style, alpha);

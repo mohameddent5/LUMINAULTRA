@@ -195,7 +195,10 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
     const u = -1 + (2 * i) / n;
     // the dome, sheared so the corner on the mesial side sits sharper (lower) and the distal corner higher and rounder
     const shear = mesial * 0.28 * u;
-    local.push({ x: u * edgeHalf * hw, y: dip * (1 - u * u) * (1 - shear) - mesial * 0.035 * h * u });
+    // the edge is a flatter curve that turns down more steeply at its ends (a superellipse, exponent 1.5) instead of a
+    // parabola, so each incisal corner reads as a corner with a radius rather than as a wall meeting a flat edge
+    const dome = dip * (1 - Math.pow(Math.abs(u), 1.5));
+    local.push({ x: u * edgeHalf * hw, y: dome * (1 - shear) - mesial * 0.035 * h * u });
   }
   // 2. up the right side: out to the widest point, then in to the cervical neck
   for (let i = 1; i <= n * 2; i++) { const t = i / (n * 2); local.push({ x: halfAt(t) * hw, y: -h * t }); }
