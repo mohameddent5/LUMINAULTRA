@@ -46,6 +46,15 @@ x545-554 is a stroke cut by the frame edge. Recorded so the exclusion can be red
 5. **Contacts-with-bright-flanks as an enamel finder.** Beard produces contact-like short vertical
    runs with bright flanks at crown spacing; brightness, smoothness and row clustering all fail to
    separate them from a tooth row on these frames.
+6. **Depth magnitude at the gingival margin.** The shipped MiDaS model's step across the drawn
+   margin grows with offset on every frame (23d3965c -7.75 to -13.97, lower margin -13.32 to
+   -41.68, 5ac0b880 -6.96 to -17.99, 96b3ff91 +3.52 to +4.91, a3a4fe01 -1.56 to -4.24), which is a
+   ramp and not a step, and 100% of margin columns exceed 0.05 in absolute, so its magnitude cannot
+   separate margin from no margin.
+7. **Depth-normal curvature at the gingival margin.** Median distance from the curvature maximum to
+   the drawn margin is 22.0 px pooled over 1234 columns, with 11.3% within 5 px, against a
+   luminance rule that already reaches 12.0 px fitted and 20.0/17.0/23.0 px held out. Not better, so
+   it dies.
 
 ## The aperture
 
@@ -107,6 +116,58 @@ Measured with mediapipe 1.3.0 and `face_landmarker.task`: 478 points on a full-f
 in it, so the landmark route cannot produce an aperture on any of the 21. Landmarks are the webcam
 path; the photograph path is image-derived. Both must present the same shape downstream and say
 which source produced them.
+
+## One contact is one line, not two
+
+The detector counted the two flanks of a drawn contact as two contacts. A drawn contact is a dark
+line a few columns wide, so the smoothed profile offers one minimum per flank: on the drawn plate
+the detector found 12 contacts and 11 crowns against 7 and 6 drawn, in pairs 4 px apart. The clean
+tip does the same on its own pairs (938/946, 8 px apart), so the defect is not the depth stage's.
+
+A candidate is now dropped when a darker column sits within 8 px of it, ties going left. That is two
+profile cells, and a real contact is many cells from its neighbour, so nothing real can be inside
+the window. The plate now gives 7 contacts and 6 crowns, each within 4 px of the drawn position,
+heights 9.92 mm against 10.00 drawn, and the fit's k 19.31 px/mm against 20.00 (-3.5 per cent).
+
+On the nine photographs the same rule costs 11 of 70 spans and 5 of 48 found incisal edges, and the
+depth floor on top costs 18 more spans and 13 more found edges. Rates twice, surviving spans then
+the original seventy: tip 48/70 (69%); dedupe 43/59 (73%) then 43/70 (61%); dedupe plus floor
+30/41 (73%) then 30/70 (43%). The floor does not move the rate at all. It earns its place on the
+drawn plate, where it rejects the shading valleys beside each drawn line, and not on photographs.
+It sits behind `__lumDepthFloor` so the comparison runs the same code either way.
+
+## The depth channel: a larger ramp is still a ramp, and the shape cue dies
+
+MiDaS v2.1 small (`client/public/models/lumina_depth.onnx`, 1x3x256x256 in, 1x256x256 inverse depth
+out, ImageNet mean and std, nearest upscale, as `client/src/lib/depthModel.ts` consumes it), read at
+the drawn magenta margin of five frames, in the model's own depth units, below minus above at matched
+offsets:
+
+| frame | 8 px | 34 px |
+| --- | --- | --- |
+| image-23d3965c, upper margin | -7.75 | -13.97 |
+| image-23d3965c, lower margin | -13.32 | -41.68 |
+| image-5ac0b880 | -6.96 | -17.99 |
+| image-96b3ff91 | +3.52 | +4.91 |
+| image-a3a4fe01 | -1.56 | -4.24 |
+
+Luminance on the same margin for comparison: +3.8 to +10.5 levels, a* +0.3, b* +0.1, saturation 0.0.
+The depth ramp is larger and its sign is consistent on four of five frames (crown nearer the camera
+than gum), but the magnitude grows with offset on every frame and 100% of columns exceed 0.05 in
+absolute, so magnitude is not the discriminator and the channel does not give the boundary either.
+
+Shape, not magnitude, was the next test: normals from the depth gradient, curvature taken as the
+change of the normal down the column, and the row of maximum curvature compared with the drawn
+margin. Pooled over 1234 margin columns on the six frames that carry a drawn margin: median distance
+to the margin 22.0 px, 11.3% within 5 px, 22.2% within 10 px. Per-frame medians 16.0, 17.0, 22.0,
+24.0, 26.0 and 28.0 px. The bar was the luminance rule's own 12.0 px fitted and 20.0/17.0/23.0 px
+held out (within 5 px on 24%, 6%, 12%, 10%). It is not better, so it dies.
+
+What follows is the workstream owner's decision on 9 December, not a measurement: the gingival
+margin is the patient's own anatomy and the design does not move it, while the incisal edge, the
+contacts and the widths are what the drawing has to get right and those are measurable. So the
+aperture stays conservative and errs low, the margin is stated as approximate on the face of the
+drawing, and the gum boundary becomes a named limitation for phase two.
 
 ## Owed
 
