@@ -1,6 +1,6 @@
 import type { SamTeeth, SamBox } from "./samTeeth";
 import { ensureSamFiles } from "./modelStore";
-import { samTeethRobust, preloadSam as preloadMain, getSamStage, getPerf } from "./samTeeth";
+import { samTeethRobust, preloadSam as preloadMain, getSamStage } from "./samTeeth";
 
 let worker: Worker | null | undefined;
 let seq = 0;
@@ -33,7 +33,10 @@ export function preloadSam(): void {
 
 export interface SamAttempt { label: string; ok: boolean; stage?: string; error?: string; env?: string; ms: number }
 /** What each try did, so the screen can show the real stage and error instead of a generic notice. */
-export const samReport: { attempts: SamAttempt[]; perf: string[] } = { attempts: [], perf: [] };
+// What the clinical UI receives about a reading: which attempts ran and how each ended. The perf log deliberately does not
+// travel on this object. It used to, as the same array perfLog pushes into, and two disclosures in studio.tsx printed it
+// verbatim, so a failed reading showed the dentist the internal box-fate line. Diagnostics stay in globalThis.__samPerf.
+export const samReport: { attempts: SamAttempt[] } = { attempts: [] };
 /** Ruling 6: what resolution each stage actually ran at, and why the finder ladder stepped down. Read once per case. */
 export const samStages: { finder: number | null; fit: number | null; refine: number | null; stepDown: string[] } = { finder: null, fit: null, refine: null, stepDown: [] };
 
@@ -66,7 +69,7 @@ function runInWorker(p: Plan, canvas: HTMLCanvasElement, roi: SamBox | null, onP
       const d = e.data;
       if (d.id !== id) return;
       if (d.progress !== undefined) { onProgress?.(d.progress); return; }
-      if (d.perf) { samReport.perf = d.perf; (globalThis as { __samPerf?: string[] }).__samPerf = d.perf; }
+      if (d.perf) { (globalThis as { __samPerf?: string[] }).__samPerf = d.perf; }
       if (d.diag) (globalThis as { __samDiagOut?: unknown }).__samDiagOut = d.diag;
       // measurement only: the crop and canvases the worker's last pass ran on, so the page can print them
       if (d.crop) (globalThis as { __samCropOut?: unknown }).__samCropOut = d.crop;
@@ -104,7 +107,7 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
   const dbg = typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamFail") : null;
   if (dbg === "fail") throw new Error("the tooth finder did not start on this device");
   if (dbg === "hang") return new Promise<SamTeeth | null>(() => {});
-  samReport.attempts = []; samReport.perf = [];
+  samReport.attempts = [];
   samStages.finder = null; samStages.fit = null; samStages.refine = null; samStages.stepDown = [];
   const ps = plans();
   const canWorker = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof createImageBitmap !== "undefined";
@@ -122,7 +125,6 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
         const g = globalThis as { __samThreads?: number; __samSide?: number };
         g.__samSide = p.side; (globalThis as { __samDF?: number }).__samDF = curDf(); if (p.threads) g.__samThreads = p.threads;
         res = await withStall((touch) => samTeethRobust(canvas, roi, (f) => { touch(); onProgress?.(f); }, mouth), p.limitMs, 40000, HARD_MS);
-        samReport.perf = getPerf();
       }
       samReport.attempts.push({ label: p.label, ok: true, ms: Math.round(performance.now() - t0) });
       samStages.finder = p.side;
