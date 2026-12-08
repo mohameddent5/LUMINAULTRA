@@ -304,3 +304,79 @@ appears on a refusing case, is absent on a printing one, follows the object when
 thresholds: 870 yellow + 782 cyan = 1,652 by PIL/libjpeg decode, and 976 + 1,082 = 2,058 through Chrome's canvas decode. The gap
 is the decoder. Neither number enters a distribution until the method is fixed, and the guard runs on Chrome's decode, so that is
 the method its distribution is measured by.
+
+---
+
+## Amendment 6, 2026-12-08T02:15+02:00: clinical-sample is the fixture the condition is met on, and the two must-haves are exercised there
+
+Written after Main's queue of 2026-12-08T02:05. The condition above, written against out1, stands unchanged and is not replaced.
+This amendment names a second fixture and records the two must-haves on it. Nothing in clauses 1 to 18 is edited.
+
+**Why a second fixture.** out1 is an inked export (Amendment 5), so every reading on it is "observed on inked input". The
+condition needs one fixture whose input is clean. clinical-sample.png is it: `client/public/samples/clinical-sample.png`,
+1572x735, sha256 `1a360dbab1967f388d04825833aad1810bcc2206c94131adbdd012fe034b221f`, 0 yellow, 0 cyan, 0 stroke-shaped pieces at
+1572x735, at 1280x598 and at 1024x479. The fixture travels with the condition, so the hash is restated here rather than cited.
+
+**What is met on clinical-sample, and what is not.** Clauses 1 to 4, 5, 8, 9, 10, 15, 16, 17 and 18 are met there as written. The
+two millimetre rows of the report (gum show and incisal edge against the lip) are not met and stay marked unexercised:
+clinical-sample has no face in the frame, so it carries no facial midline and no lip edge. The face-scale family therefore stays
+unexercised, and the note says exactly "no clean fixture until the pilot".
+
+**The values that must be absent on clinical-sample, fixed before this run.** The run fails if any of these appears: the 7-versus-6
+count (a surface saying seven teeth while the table lists six), the phantom 14 in the inventory, the double claim with anchors 44 px
+apart on one pointed crown, 22 accepted and printed at 48 % with 4.1 mm on the wrong crown, the central boxes at 181 and 186 px
+against a 109 px lateral, and the midline band about 35 % wide.
+
+**One exception, declared in advance.** The 4.1 mm on 22 is on that list and it still appears. It is recorded as an expected
+failure until the double-claim rule lands, not as a pass, and no clause is relaxed for it. A run that carries an expected failure
+is a partial pass by the condition's own terms, and the condition forbids reporting a partial pass as a pass.
+
+### The run: build dbbce13, frame sha256 1a360dbab1967f388d04825833aad1810bcc2206c94131adbdd012fe034b221f
+
+Route: `sh script/build-static.sh`, then the served `/build.json` id asserted equal to `git rev-parse --short HEAD` (dbbce13)
+before any measurement. clinical-sample loaded through the app's own sample button, caliper set to 8.5 mm, Trace step read.
+
+Per-tooth table, verbatim cells:
+
+| Tooth | Width mm | Crown height mm (gum step) | W/H |
+| --- | --- | --- | --- |
+| 11 Central | 8.4 | not found | n/a |
+| 12 Lateral | 5.0 * | 5.9 | 85% |
+| 13 Canine | not verified | not verified | n/a |
+| 21 Central | 8.6 | not found | n/a |
+| 22 Lateral | 4.1 * | not found | n/a |
+| 23 Canine | not verified | not verified | n/a |
+
+Reference line, verbatim: "Widths relative to the average of 11 and 21. Denominator: the mean of the two traced centrals, 2 teeth."
+Grade line, verbatim: "2 of 6 teeth not verified: 13, 23. The grade is capped below "usable with care" until these are verified."
+
+**Must-have 1, the finder refusal: PASS.** The refusal set is {13, 23}, and it is the same set in three places that resolve
+separately: every cell of those two rows prints "not verified" with no number; the chips dataset carries
+`{"fdi":13,"text":"not verified"}` and `{"fdi":23,"text":"not verified"}`; the per-tooth `rv` array carries
+`{"fdi":13,"withheld":"unverified"}` and `{"fdi":23,"withheld":"unverified"}` and null for the other four. The grade line names
+the same two teeth and carries its reason before the cap.
+
+**Must-have 2, the table withholding test: PASS.** A refused tooth prints no millimetre value in any column: 13 and 23 read
+"not verified" in both the width and the crown-height column, and "n/a" for W/H. The width denominator is built from verified
+centrals only (2 teeth) and no refused tooth enters it. The six chips match the six rows one to one, by FDI and by value:
+13 "not verified", 12 "5.0 mm", 11 "8.4 mm", 21 "8.6 mm", 22 "4.1 mm", 23 "not verified".
+
+**The expected failure, with its evidence.** The row named 22 prints 4.1 mm, and it rests on a contour that is not a distinct right
+lateral. On the same build the outline editor exposes 7 traced contours in crop coordinates (crop x offset 27): x 172-230 (w 58),
+228-329 (w 101), 330-433 (w 103), 434-610 (w 176), 607-788 (w 181), 828-910 (w 82), 854-975 (w 121). The chips place 13 at x 284,
+12 at 382, 11 at 516, 21 at 710, 22 at 871, 23 at 907, so 22 is the 828-910 contour (w 82) and 23 is the 854-975 contour (w 121).
+Those two overlap over 56 px, and there is no contour over 788-828, the gap where a right lateral would sit. The left lateral,
+row 12, rests on a 103 px contour. The scale is about 21 px per mm on this plate (176 px reads 8.4 mm, 181 px reads 8.6 mm), so
+4.1 mm is what an 82 px fragment converts to. The 7th contour, 172-230, is drawn and carries no row, which is clause 16
+behaviour and not a finding. The 7-versus-6 value the absent list forbids is a printed surface saying seven teeth against a table
+of six; nothing printed says seven. The contour count is 7 and the row count is 6, and that is recorded as the mechanism behind
+the shifted row, not as a separate defect.
+
+**Scope of this run, stated so it is not read as wider.** It read the per-tooth table, the chips dataset, the `rv` array, the grade
+line and the reference line on the Trace step. It did not read the printed report page, the inventory, the saved case, the Share
+card or the SVG, so the absent-values list is checked only where this run looked: the printed count is not checked here, the
+phantom 14 is not checked here, the midline band width is not checked here, and the central box widths read 176 and 181 px against
+103 px on the left lateral this run, which differs from the 181, 186 and 109 px in the absent list without that being evidence the
+underlying defect is gone.
+
+Artefact: `/downloads/musthave-table-clinical.png`, the table region as rendered on build dbbce13.
