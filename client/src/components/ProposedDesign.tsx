@@ -9,6 +9,7 @@ import { ANTERIOR_DESIGN_SET, isDesignTooth } from "@/lib/designSet";
 import { crownGate, findWalls, gateSummary, sharedVerdicts, verticalGradient } from "@/lib/wallDetect";
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
 import { withheldBrowserNote } from "@/lib/dentistReport";
+import { marginVerdict } from "@/lib/captureMargin";
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
 import { renderPanel, panelLayout, DEFAULT_STYLE, type ToothContour } from "@/lib/panelRender";
@@ -608,6 +609,10 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         {corr.shown.length > 0 && <ul className={`${muted} list-disc pl-5`}>{corr.shown.map((c) => <li key={c.text}>{c.text}</li>)}</ul>}
         {corr.refused.length > 0 && <p className="text-sm text-amber-700" data-testid="corrections-refused">{correctionRefusedText(corr.refused)}</p>}
         {(() => { const note = withheldBrowserNote(d); return note ? <p className={`${muted} text-sm`} data-testid="len-note">{note}</p> : null; })()}
+        {/* The capture verdict, handed back from where the outlines exist: the capture step cannot see the gum margin, and the
+            dentist is still with the patient at this point, so this is the last moment a retake is cheap. Labelled as a capture
+            verdict because it is not a check the capture step made. */}
+        <p className={`${muted} text-sm`} data-testid="capture-verdict">{`Capture verdict: ${marginVerdict(d).sentence}`}</p>
         {d.counts && d.counts.inferred > 0 && <p className={`${muted} text-sm`} data-testid="arch-note">{d.counts.detected} teeth were detected on this photo and {d.counts.inferred} more {d.counts.inferred === 1 ? "is" : "are"} inferred from the arch model, drawn dashed and marked inferred: widths from published mean maxillary crown widths as ratios of the central, placed along the fitted incisal arc and foreshortened toward the corners by the arch angle and the head turn. Inferred outlines are not measurements and do not enter any number, any width or the core-metric coverage. Check them by eye before using them.</p>}
         {d.modification && <p className={`${muted} text-sm`} data-testid="mod-note">At the biting edge the proposed outlines sit a mean {Math.abs(d.modification.meanDxPx)} px sideways and {Math.abs(d.modification.meanDyPx)} px up or down from the photographed teeth (largest {d.modification.maxShiftPx} px across {d.modification.compared} compared teeth){d.modification.flagged > 0 ? `; ${d.modification.flagged} moved by more than the measurement error (>${Math.round(d.modification.flagPx)} px)` : ""}. A shift that is the same up or down on every tooth is the ideal crown height, not a per-tooth change. {d.overlaps === 0 ? "No proposed outline crosses the tooth beside it." : `${d.overlaps} proposed outline${d.overlaps === 1 ? "" : "s"} cross the tooth beside it: check those contacts by eye.`} These are proposals, not measurements.</p>}
         </details>

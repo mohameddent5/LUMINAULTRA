@@ -30,6 +30,11 @@ export function marginVerdict(d: AutoDesign | null | undefined): MarginVerdict {
         "Gum margin: not checked, because the tooth outlines were not available when this verdict ran. No crown height can be measured until they are: retake with the lip held clear of the gum.",
     };
   const without = d.traced.filter((t) => t.heightNotPlaced).map((t) => t.fdi).sort((a, b) => a - b);
+  // A traced tooth with neither a height nor a withheld-height reason was never attempted. It is named rather than left out
+  // of the denominator, because a count that quietly excludes the tooth that failed is the same fault as a share whose
+  // denominator drops a tooth.
+  const attempted = new Set(d.traced.filter((t) => t.hMm != null || t.heightWithheld).map((t) => t.fdi));
+  const notAttempted = d.traced.filter((t) => !t.heightNotPlaced && !attempted.has(t.fdi)).map((t) => t.fdi).sort((a, b) => a - b);
   if (!without.length)
     return {
       state: "checked",
@@ -40,9 +45,12 @@ export function marginVerdict(d: AutoDesign | null | undefined): MarginVerdict {
   return {
     state: "checked",
     teethWithoutMargin: without,
+    // The symptom, not a cause. This verdict knows the flag is unset; it does not know whether the lip covered the gum, whether
+    // the gum was in frame but ambiguous, or whether the design stage declined for its own reason. Naming a cause it did not
+    // check is the defect this product keeps removing, and a wrong cause sends the dentist to fix the wrong thing.
     sentence:
-      `Gum margin: not placed on ${list(without)} (${without.length} of ${d.traced.length} traced teeth), so no crown height can be measured ${all ? "on any of them" : "there"}. ` +
-      (d.gumShown ? "" : "The upper lip covers the gum line in this photograph. ") +
-      "Retake with the lip held clear of the gum, or place the margin by hand along each neck.",
+      `Gum margin: not placed on ${list(without)} (${without.length} of ${d.traced.length} traced teeth), so no crown height can be measured ${all ? "on any of them" : "there"}.` +
+      (notAttempted.length ? ` No crown-height attempt was recorded for ${list(notAttempted)}, so they are named here rather than left out of the count.` : "") +
+      " The gum margin was not visible in this photograph. Retake with the lip held clear of the gum, or place the margin by hand along each neck.",
   };
 }
