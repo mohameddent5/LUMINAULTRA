@@ -348,7 +348,16 @@ export function resolveFromDesign(input: {
  * drift apart. A ratio exists only where the resolver carries one (a traced ratio); a withheld ratio writes no entry and has no
  * number to judge.
  */
-export function whSurface(wh: Resolved<number>): { entry: number | null; colour: "amber" | "slate"; checkByEye: boolean } {
+export function whSurface(
+  wh: Resolved<number>,
+  /**
+   * The reason the crown height was withheld, from the row that decided it (autoDesign's heightWithheld). The flag
+   * is a projection of that one fact and is NOT a second test of the ratio: a ratio that looks wrong is what the
+   * withheld height already says, and two independent tests of the same thing is how the table and the canvas end
+   * up telling different stories about one tooth.
+   */
+  heightWithheld?: string | null,
+): { entry: number | null; colour: "amber" | "slate"; checkByEye: boolean } {
   const v = "value" in wh && typeof wh.value === "number" && Number.isFinite(wh.value) ? wh.value : null;
-  return { entry: v, colour: v !== null && Math.abs(v - 0.75) > 0.12 ? "amber" : "slate", checkByEye: v !== null && (v < 0.5 || v > 1.15) };
+  return { entry: v, colour: v !== null && Math.abs(v - 0.75) > 0.12 ? "amber" : "slate", checkByEye: !!heightWithheld };
 }
