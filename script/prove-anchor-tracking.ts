@@ -106,6 +106,19 @@ for (const p of poses) {
       widthMm: t.widthMm,
     })),
     curve: d.curve ? { a: d.curve.a, b: d.curve.b, c: d.curve.c, mx: d.curve.mx } : null,
+    // The coefficients above are in the mouth's OWN frame. A drawing works in canvas coordinates, so the curve is also
+    // sampled here through the same toCanvas the outlines went through: handing a renderer local coefficients to plot in
+    // canvas space put the curve a couple of hundred pixels above the teeth, which is exactly the kind of silent
+    // space-mix a picture hides and a number does not.
+    curvePts: (() => {
+      if (!d.curve || !d.curveFrom || !d.curveTo) return null;
+      const out2: Pt[] = [];
+      for (let n = 0; n <= 48; n++) {
+        const x = d.curveFrom.x + ((d.curveTo.x - d.curveFrom.x) * n) / 48;
+        out2.push(frame.toCanvas({ x, y: d.curve.at(x) }));
+      }
+      return out2;
+    })(),
     from: d.curveFrom ? frame.toCanvas(d.curveFrom) : null,
     to: d.curveTo ? frame.toCanvas(d.curveTo) : null,
     curveIsLocal: true,

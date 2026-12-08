@@ -82,17 +82,14 @@ for i, p in enumerate(poses):
     # the design itself
     for t in p["teeth"]:
         dr.line([P(q, cx, cy) for q in t["outline"]] + [P(t["outline"][0], cx, cy)], fill=INK, width=2)
-    if p.get("curve") and p.get("from") and p.get("to"):
-        a, b, c, mx = p["curve"]["a"], p["curve"]["b"], p["curve"]["c"], p["curve"]["mx"]
-        # The design carries the curve out to the corners of the smile, which is far wider than a panel framed on the teeth.
-        # Here it is drawn only across the mouth plus a margin: the far arms of the parabola would otherwise cross the panel
-        # as a stray diagonal and read as a drawing error rather than as the curve running past the teeth.
+    if p.get("curvePts"):
+        # The curve is sampled in canvas coordinates by the proof itself, because the coefficients are in the mouth's own
+        # frame and plotting them here would put the curve above the teeth. It is drawn only across the mouth plus a margin:
+        # the design carries it out to the corners of the smile, which is far wider than a panel framed on the teeth, and the
+        # far arms would cross the panel as a stray diagonal.
         xa = min(t["incisal"]["x"] for t in p["teeth"]) - 50
         xb = max(t["incisal"]["x"] for t in p["teeth"]) + 50
-        pts = []
-        for n in range(49):
-            x = xa + (xb - xa) * n / 48
-            pts.append(P({"x": x, "y": a * (x - mx) ** 2 + b * (x - mx) + c}, cx, cy))
+        pts = [P(q, cx, cy) for q in p["curvePts"] if xa <= q["x"] <= xb]
         for n in range(0, len(pts) - 1, 2):   # dashed
             dr.line([pts[n], pts[n + 1]], fill=CURVE, width=2)
     im.paste(pan, ((i % COLS) * PW, (i // COLS) * PH))
