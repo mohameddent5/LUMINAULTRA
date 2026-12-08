@@ -513,11 +513,15 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only (lip covers the neck)" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
-      const dw = det.bw * mmPerPx;
+      // The measured width, not the crop box: det.bw carries three pixels of crop margin on each side because the same box
+      // is the crop for the convex fill (smileEngine.ts). det.mw is the component's own extent. Falling back to bw keeps a
+      // caller that predates the field working, and that fallback is the only path where the margin is still in the number.
+      const dwPx = det.mw ?? det.bw;
+      const dw = dwPx * mmPerPx;
       const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
       traced.push(tr);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
-      if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) { correctionsFdi.push(fdi); corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`); }
+      if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) { correctionsFdi.push(fdi); corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dwPx - W[i]).toFixed(0)} px (traced ${dwPx.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`); }
       if (photo) {
         const gy = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
         if (gy !== null && gy >= y0 + det.by - 0.02 * det.bh && gy <= y0 + det.by + 0.4 * det.bh) {

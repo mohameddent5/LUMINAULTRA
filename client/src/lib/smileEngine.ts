@@ -32,6 +32,9 @@ export interface Tooth {
   by: number;
   bw: number;
   bh: number;
+  /** the component's own horizontal extent, with no crop margin: the number a width measurement must read, since bw
+   *  exists to give the convex fill a border and carries three pixels of margin on each side */
+  mw: number;
   /** RGBA, bbox sized: own pixels plus convex-fill pixels */
   full: ImageData;
   /** RGBA, bbox sized: own pixels only */
@@ -166,6 +169,22 @@ function hull(points: [number, number][]): [number, number][] {
   lo.pop();
   up.pop();
   return lo.concat(up);
+}
+
+/** The crop margin around a tooth's mask. The box is not only a measurement box: it is the crop for the convex fill and the
+ *  smoothing on the same mask, and those need a border around the component, so the box is padded by three pixels each side.
+ *  The width the app reports must not inherit that padding, so the component's own extent is returned separately as `mw`.
+ *  Exported so the padding and its clipping can be tested without a browser. */
+export const MASK_CROP_PAD = 3;
+export function maskBox(x0: number, y0: number, x1: number, y1: number, w: number, h: number) {
+  const bx = Math.max(0, x0 - MASK_CROP_PAD);
+  const by = Math.max(0, y0 - MASK_CROP_PAD);
+  const bw = Math.min(w, x1 + MASK_CROP_PAD + 1) - bx;
+  const bh = Math.min(h, y1 + MASK_CROP_PAD + 1) - by;
+  /** the component's own extent, no crop margin: what a width measurement must read */
+  const mw = x1 - x0 + 1;
+  const mh = y1 - y0 + 1;
+  return { bx, by, bw, bh, mw, mh, padX: bw - mw, padY: bh - mh };
 }
 
 export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): TeethEngine | null {
@@ -403,10 +422,7 @@ export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): T
       tilt = dev;
     }
 
-    const bx = Math.max(0, x0 - 3);
-    const by = Math.max(0, y0 - 3);
-    const bw = Math.min(w, x1 + 4) - bx;
-    const bh = Math.min(h, y1 + 4) - by;
+    const { bx, by, bw, bh, mw } = maskBox(x0, y0, x1, y1, w, h);
 
     // convex fill, only where no other tooth lives
     const inFill = new Uint8Array(bw * bh);
@@ -523,6 +539,7 @@ export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): T
       by,
       bw,
       bh,
+      mw,
       full: new ImageData(full, bw, bh),
       own: new ImageData(own, bw, bh),
     });

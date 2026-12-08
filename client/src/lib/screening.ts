@@ -8,7 +8,7 @@
 import { buildInventory, inventoryFinding, type FdiInventory } from "./fdiInventory";
 
 export type P2 = { x: number; y: number };
-export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number; /** the tooth's own mask pixels, when the finder provides them (M8.2 hardware check reads them) */ own?: { data: Uint8ClampedArray; width: number; height: number } }
+export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; /** the component's own extent with no crop margin; when absent the width falls back to bw, which carries three pixels of crop margin on each side because that box is also the fill's crop */ mw?: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number; /** the tooth's own mask pixels, when the finder provides them (M8.2 hardware check reads them) */ own?: { data: Uint8ClampedArray; width: number; height: number } }
 import { endSides, endSideText, type EndSide } from "./spacingGeometry";
 import { hardwareInTeeth } from "./bracesCheck";
 import { poseFromMatrixEstimate } from "./poseDepth";
