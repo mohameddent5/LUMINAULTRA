@@ -199,3 +199,12 @@ adding such a tooth to the fixture's contour set does not raise the crown count,
 no path for the tooth, and a design built with boxes and no photograph is all ratio entries with nothing drawn. Proven by
 injection: relaxing `crownOf`'s `contour.length < 5` guard turns the short-contour assertion red, and relaxing
 `designSvg`'s `ring.length >= 3` filter turns the export assertion red, each one assertion and nothing else.
+
+`test:namegatebehaviour` (8 December 2026) gates what the identity gate does with a refusal, which the source-text assertion in
+`test-identity-name-gate.ts` section D could only stand in for. It drives `autoDesign` with four synthetic boxes, one adjacent
+pair sharing 30% of the narrower span, and asserts on the returned design: two slots refused with code `overlap`, each naming
+the contour it collides with, the measured share 0.30, neither refused fdi in the traced rows, and the far side still named so
+the refusal is local. Proven by injection: disabling the overlap comparison turns three assertions red (nothing refused, no
+names, both fdis still traced); removing the `continue` that skips the traced row turns the traced-rows assertion red. Note for
+the record: this test is not red against db0906c, because that commit already carries the consequence - the wiring landed at
+a4e1ffb - so the assertion it replaces was red on text, not on behaviour.
