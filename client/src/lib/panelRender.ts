@@ -48,7 +48,21 @@ export type ToothContour = {
    * photograph never showed. Set by whoever looked at the frame; the panel never guesses it.
    */
   cervicalTruncated?: boolean;
+  /**
+   * The detection's verdict on this contour against the enamel boundary. `verified` means the trace follows the enamel edge
+   * closely enough that a width taken off it is evidence; `partial` means it follows it in places; `unverified` means the
+   * trace is not evidence of that edge. The panel does not decide this and never guesses it: absent means unverified.
+   */
+  widthVerification?: WidthVerification;
 };
+
+/**
+ * How far a traced contour can be trusted as the enamel boundary, which is what a width is taken against:
+ *   verified   - the trace follows the enamel edge; a width off it is evidence
+ *   partial    - it follows the edge in places
+ *   unverified - the trace is not evidence of that edge
+ */
+export type WidthVerification = "verified" | "partial" | "unverified";
 
 export type PanelStyle = {
   /** Output width in px. The frame keeps the photograph's own aspect. */
@@ -65,6 +79,8 @@ export type PanelStyle = {
     anatomy: string;
     mark: string;
     zenith: string;
+    /** the width mark: this crown's width is traced but not verified against the enamel boundary */
+    verify: string;
     caption: string;
   };
 };
@@ -82,6 +98,7 @@ export const DEFAULT_STYLE: PanelStyle = {
     anatomy: "#ffffff",
     mark: "#d9503f",
     zenith: "#2f3a86",
+    verify: "#eda63a",
     caption: "#e8e2d8",
   },
 };
@@ -300,7 +317,7 @@ export function spanAtY(ring: Pt[], y: number): { x0: number; x1: number } | nul
   return lo < hi ? { x0: lo, x1: hi } : null;
 }
 
-type Crown = {
+export type Crown = {
   fdi: number;
   /** the proposed crown form, which is what the panel draws */
   ring: Pt[];
@@ -309,6 +326,8 @@ type Crown = {
   /** false when this crown is drawn as its own trace because there is no proposal for it */
   proposed: boolean;
   refused: boolean;
+  /** the detection's verdict on the contour this crown came from, carried through to the width mark and the expansion */
+  widthVerification: WidthVerification;
   /** unit vector along the tooth's own long axis, pointing to the incisal edge */
   normal: Pt;
   x0: number;
@@ -456,6 +475,7 @@ export function crownOf(
   enamelTopY: number | null = null,
   enamelTopFromTrace = false,
   rollDeg = 0,
+  widthVerification: WidthVerification = "unverified",
 ): Crown | null {
   if (!contour || contour.length < 5) return null;
   const measured = smoothRing(resampleClosed(contour, 288), sigmaPx);
@@ -622,6 +642,7 @@ export function crownOf(
     measured,
     proposed,
     refused,
+    widthVerification,
     ctrl: bs ? bs.ctrl : null,
     normal: { x: -axis.y, y: axis.x },
     x0,
@@ -713,6 +734,22 @@ export function drawPhoto(ctx: CanvasRenderingContext2D, img: CanvasImageSource,
   ctx.restore();
 }
 
+/**
+ * A crown is drawn only when the design covers it and the detection gave a verdict to draw it. An outline is a finding, so
+ * the panel draws findings and leaves the photograph alone where it has none: no outline, no dashed trace, no faint
+ * version, nothing on the tooth. The reason is in the expansion by FDI, so nothing is lost by leaving it bare.
+ */
+export function crownIsDrawn(c: Crown): boolean {
+  return (
+    c.proposed &&
+    !c.outsideDesignSet &&
+    !c.refused &&
+    !c.maskUnusable &&
+    !c.shapeImplausible &&
+    c.widthVerification === "verified"
+  );
+}
+
 /** One crown's outline: a single smooth closed curve at constant weight, with a faint dark edge so it holds on enamel. */
 export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle) {
   ctx.save();
@@ -746,8 +783,13 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
     ctx.stroke();
   };
   const dash = [style.lineWidth * 3.4, style.lineWidth * 2.8];
-  const strokeRun = (pts: Pt[], solid: boolean) => {
+  const strokeRun = (pts: Pt[], solid: boolean, clip?: [number, number, number, number]) => {
     ctx.save();
+    if (clip) {
+      ctx.beginPath();
+      ctx.rect(clip[0], clip[1], clip[2], clip[3]);
+      ctx.clip();
+    }
     ctx.globalAlpha = solid ? 1 : 0.5;
     ctx.setLineDash(solid ? [] : dash);
     ctx.beginPath();
@@ -764,8 +806,16 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   // point, and broken above it - and where no enamel point was supplied the incisal edge is still solid, with everything
   // above it broken, because nothing else about that crown is verified.
   const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
-  const runs = cutRuns(c.ring, c.enamelTop === null ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY));
-  for (const r of runs) if (!r.below) strokeRun(r.pts, false);
+  const topY = c.enamelTop === null ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
+  // the part of the form above the highest visible enamel is a proposal standing in for a margin the frame does not show,
+  // and it is drawn as a short broken stub a few pixels above that point, never as the rest of the arc. The form is built
+  // to the tooth type's height at the measured width, which on a frame where the lip covers the margin can be most of a
+  // crown taller than the part the photograph shows; drawing all of it put an outline on the upper lip and doubled the
+  // apparent height of those crowns, and a reader who calls that wrong is right.
+  // and it stops there. No stub, no dashes, nothing across the crown above that line: a flat broken line over a crown
+  // reads as a gingival margin, and the margin being unknown is the one thing this panel must not imply. An open top
+  // cannot be misread - it says the drawing stops where the photograph stops - and the expansion carries the height.
+  const runs = cutRuns(c.ring, topY);
   // the incisal end can still run off the picture, and that end is broken too
   const solidParts: Pt[][] = [];
   for (const r of runs) {
@@ -810,6 +860,13 @@ export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
   ctx.save();
   ctx.beginPath();
   pathThrough(ctx, c.ring, true);
+  ctx.clip();
+  // the anatomy is laid out in the crown's own frame, which runs the whole proposed height, and only the part the frame
+  // shows may be drawn: the same line the outline goes broken at stops the anatomy too
+  const shownTop =
+    c.enamelTop === null ? c.y1 - Math.max(2, c.height * 0.1) : Math.min(c.enamelTop, c.y1 - Math.max(2, c.height * 0.1));
+  ctx.beginPath();
+  ctx.rect(0, shownTop, style.width, style.height - shownTop);
   ctx.clip();
 
   // the crown's widest point: the lobes are placed against it, not against the (narrower) width at the incisal third,
@@ -1006,19 +1063,42 @@ export function drawLeanLimit(ctx: CanvasRenderingContext2D, c: Crown, style: Pa
 }
 
 /**
+ * The fraction of the crown's axis, from the cervical end, where the ring it is drawn with is widest: the level the width
+ * mark sits at. Read off the drawn ring, so it is the same question for a proposed form and for a bare trace.
+ */
+export function widestBand(c: Crown): number {
+  let best = 0.4;
+  let widest = -1;
+  for (let i = 0; i <= 12; i++) {
+    const f = 0.15 + (0.6 * i) / 12;
+    const s = spanAtT(c, f);
+    if (s && s.v1 - s.v0 > widest) {
+      widest = s.v1 - s.v0;
+      best = f;
+    }
+  }
+  return best;
+}
+
+/**
+ * NOT DRAWN ON THE PANEL any more: a crown whose width is unverified is not drawn at all, so the bar has nothing to sit
+ * on. Kept because it is the record of what the mark was, and the mark itself is gone from the surface.
+ *
  * The width mark: one short bar across the crown at its widest band, along the crown's own width, where the lean mark is
- * two ticks along its axis at each wall. It says the widest point this crown is drawn with is the tooth type's, not this
- * tooth's. A bar rather than a clause: the reader sees which crown to distrust without reading a sentence at the foot of
- * the drawing, and the expansion says why.
+ * two ticks along its axis at each wall. It says this crown's width is traced but not verified against the enamel
+ * boundary: the trace is not evidence of that edge, so the width drawn off it is a proposal's width, not a measurement.
+ * A bar on the crown rather than a clause on the panel, so a reader sees which widths to distrust without reading
+ * anything, and the expansion names the reason.
  */
 export function drawWidthLimit(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle, showTicks = true) {
-  if (!c.proposed || c.shapeFromTrace || !showTicks) return;
-  const f = Math.min(0.6, Math.max(0.2, c.widestAtUsed));
+  // outside the design set there is no design width to verify, and the dashed trace already says so
+  if (c.outsideDesignSet || c.widthVerification === "verified" || !showTicks) return;
+  const f = widestBand(c);
   const span = spanAtT(c, f);
   if (!span) return;
   ctx.save();
-  ctx.strokeStyle = style.colours.zenith;
-  ctx.globalAlpha = 0.85;
+  ctx.strokeStyle = style.colours.verify;
+  ctx.globalAlpha = 0.95;
   ctx.lineWidth = style.lineWidth * 1.2;
   ctx.lineCap = "round";
   const at = (u: number): Pt => {
@@ -1150,15 +1230,24 @@ export function drawMidline(ctx: CanvasRenderingContext2D, crowns: Crown[], styl
 /** The whole panel: photograph, then every piece of line work, in the order a dentist reads it. */
 /**
  * How much of a sentence the panel is entitled to:
- *   measured   - read off this frame's own trace
+ *   measured   - a length in millimetres, against a scale in the frame. Nothing on this panel carries it yet: there is no
+ *                scale, so it is the tier the panel earns the day one arrives, never a synonym for a trace in pixels
+ *   traced     - read off this frame's own trace, in the frame's pixels
  *   anatomical - supplied by the tooth type, because the frame cannot show it
  *   proposal   - the design itself, which is not a measurement of this patient
- *   unresolved - the frame could not resolve it, so the drawing substitutes or refuses
+ *   unresolved - the frame or the detection could not resolve it, so the drawing substitutes or refuses
  *   method     - how a value was arrived at, where the obvious reading of it would be wrong
  */
-export type CaveatTier = "measured" | "anatomical" | "proposal" | "unresolved" | "method";
+export type CaveatTier = "measured" | "traced" | "anatomical" | "proposal" | "unresolved" | "method";
 
+/**
+ * One line of the expansion. This shape is the contract a screen reads to fill its "how this was made" panel: a stable
+ * `id` per line, the tier that says how much the panel is entitled to it, the sentence, and the crowns it is about (empty
+ * means the whole panel). A line is added for a new caveat and removed when it stops being true, never renumbered, and
+ * `text` is written to be shown to a clinician as it stands.
+ */
 export interface PanelCaveat {
+  id: string;
   tier: CaveatTier;
   /** the sentence, in words a clinician reads once */
   text: string;
@@ -1167,17 +1256,166 @@ export interface PanelCaveat {
 }
 
 /**
- * The one sentence the canvas carries: what kind of number this is, what the marks mean, and the single thing that would
- * turn it into a measurement. Those are the three things a reader needs before trusting any line on the panel. It carries
- * no per-crown detail and no number - the crowns carry their own marks, the expansion carries the reasons.
+ * The sentence the canvas carries: what kind of number this is, what the marks mean, and the single thing that would turn
+ * it into a measurement. Those are the three things a reader needs before trusting any line on the panel. It carries no
+ * per-crown detail and no number - the crowns carry their own marks, the expansion carries the reasons.
+ *
+ * "Traced", not "measured": a width off this frame is read in the frame's own pixels, and measured is kept for millimetres
+ * against a scale. Saying measured here would spend a word the panel will need later.
  */
 export const CANVAS_SENTENCE =
-  "An anatomical proposal at the width measured on this frame, not a measurement of this patient; the marks name the crowns the frame did not resolve, and the gingival margin from detection is what would make it one.";
+  "An anatomical proposal at the width traced from this frame, not a measurement of this patient; the crowns this frame did not resolve are not drawn, and a detected gingival margin and a scale in the frame are what would make it one.";
 
 /** What the canvas says when the frame supported no form at all: the sentence above would be a claim about a drawing that
  * is not there. */
 export const CANVAS_SENTENCE_NONE =
-  "Nothing on this frame could be proposed: every outline here is the frame's own trace, and the expansion says what stopped each one.";
+  "Nothing on this frame could be proposed: no crown here carried a verdict to be drawn, and the expansion says what stopped each one.";
+
+/** Every crown in the design set carries the width mark, so the mark has stopped being a distinction. */
+export function everyCrownWidthMarked(crowns: Crown[]): boolean {
+  const inSet = crowns.filter((c) => !c.outsideDesignSet);
+  const marked = inSet.filter((c) => c.widthVerification !== "verified");
+  return marked.length > 1 && marked.length === inSet.length;
+}
+
+/** Every drawn crown carries the lean mark, so the mark has stopped being a distinction. */
+export function everyCrownLeanMarked(proposed: Crown[]): boolean {
+  const marked = proposed.filter((c) => c.leanUnresolved);
+  return marked.length > 1 && marked.length === proposed.length && proposed.length > 1;
+}
+
+/**
+ * The sentence for this panel: the standing one, plus the fact the marks cannot state when every crown would carry them.
+ * Never a paragraph - at most the sentence and two short clauses - and it says the same thing the suppressed marks said.
+ */
+export function canvasSentence(crowns: Crown[]): string {
+  const proposed = crowns.filter((c) => c.proposed);
+  const base = proposed.length ? CANVAS_SENTENCE : CANVAS_SENTENCE_NONE;
+  const clauses: string[] = [];
+  if (everyCrownLeanMarked(proposed)) clauses.push("the lean is not repeatable on any crown here");
+  if (!clauses.length) return base;
+  return base.replace(/\.\s*$/, "") + ", and " + clauses.join(", and ") + ".";
+}
+
+/**
+ * What a caller that already holds the panel's per-tooth facts passes in. The app's design panel has the contour it drew,
+ * whether a form was drawn for that crown, and the tier facts the renderer recorded; that is the whole input the expansion
+ * needs, so the app can read the same caveat list the PNG was built from without running the drawing again.
+ */
+export type PanelCrownInput = {
+  fdi: number;
+  /** the traced contour this crown was drawn from, when the caller has it; only its extent is used here */
+  contour?: Pt[];
+  /** true when a form was drawn for this crown */
+  proposed?: boolean;
+  refused?: boolean;
+  widthVerification?: WidthVerification;
+  leanUnresolved?: boolean;
+  unresolvedHeight?: boolean;
+  tooTruncated?: boolean;
+  shapeImplausible?: boolean;
+  shapeFromTrace?: boolean;
+  maskUnusable?: boolean;
+  /** where the shape took its widest point: the trace's value, the table's, and how far the trace's moved */
+  widestAtUsed?: number;
+  widestAtTable?: number;
+  widestSpread?: number | null;
+  enamelTopProvisional?: boolean;
+  /** the ends of this crown the frame does not show */
+  truncated?: { cervical?: boolean; incisal?: boolean };
+};
+
+/**
+ * Wrap the app's per-tooth facts as Crowns so panelCaveats() can read them. The crowns this returns carry the facts the
+ * expansion is built from and no geometry: they are for the caveat list, never for drawing, and a caller that wants to
+ * draw calls renderPanel instead. Nothing is derived here - a fact the caller does not state takes the conservative
+ * default, so a caller that forgets one gets an extra line in the expansion rather than a missing one.
+ */
+export function crownsFromPanel(input: PanelCrownInput[]): Crown[] {
+  return input.map((t) => {
+    const contour = t.contour ?? [];
+    const xs = contour.map((p) => p.x);
+    const ys = contour.map((p) => p.y);
+    const x0 = xs.length ? Math.min(...xs) : 0;
+    const x1 = xs.length ? Math.max(...xs) : 0;
+    const y0 = ys.length ? Math.min(...ys) : 0;
+    const y1 = ys.length ? Math.max(...ys) : 0;
+    return {
+      fdi: t.fdi,
+      ring: contour,
+      measured: contour,
+      proposed: t.proposed === true,
+      refused: t.refused === true,
+      widthVerification: t.widthVerification ?? "unverified",
+      normal: { x: 0, y: 1 },
+      x0,
+      x1,
+      y0,
+      y1,
+      cx: (x0 + x1) / 2,
+      cy: (y0 + y1) / 2,
+      axis: { x: 0, y: 1 },
+      incisal: { x: (x0 + x1) / 2, y: y1 },
+      cervical: { x: (x0 + x1) / 2, y: y0 },
+      height: y1 - y0,
+      width: x1 - x0,
+      axisLength: y1 - y0,
+      kind: kindOf(t.fdi),
+      truncated: { cervical: t.truncated?.cervical === true, incisal: t.truncated?.incisal === true },
+      formFit: null,
+      unresolvedHeight: t.unresolvedHeight === true,
+      tooTruncated: t.tooTruncated === true,
+      leanUnresolved: t.leanUnresolved === true,
+      tiltEstimateDeg: 0,
+      tiltMomentDeg: 0,
+      tiltFromMidlineDeg: 0,
+      maskUnusable: t.maskUnusable === true,
+      shapeImplausible: t.shapeImplausible === true,
+      shapeFromTrace: t.shapeFromTrace === true,
+      widestAtUsed: t.widestAtUsed ?? 0,
+      widestAtTable: t.widestAtTable ?? 0,
+      widestSpread: t.widestSpread ?? null,
+      enamelTop: null,
+      enamelTopProvisional: t.enamelTopProvisional === true,
+      tiltSpread: null,
+      outsideDesignSet: !inDesignSet(t.fdi),
+      visibleTop: y0,
+      visibleBottom: y1,
+      contour,
+      cervicalFlag: false,
+    };
+  });
+}
+
+export type PanelMarks = {
+  /** crowns carrying the width bar, by FDI, ascending */
+  width: number[];
+  /** crowns carrying the lean ticks, by FDI, ascending */
+  lean: number[];
+  /** crowns drawn with a form, which is what carries the incisal mark, by FDI, ascending */
+  form: number[];
+};
+
+/**
+ * What the panel puts on its crowns, by FDI, from the same rules the drawing uses: renderPanel draws from this, so the
+ * drawing and this list cannot disagree. A harness checks the PNG's pixels against it, and a screen can show it without
+ * reading pixels. The density rule is applied here - a mark that would land on every crown comes off the crowns, and the
+ * canvas sentence carries the line instead.
+ */
+export function panelMarks(crowns: Crown[]): PanelMarks {
+  // a mark qualifies a crown that is drawn: on a crown the panel leaves as bare photograph there is nothing to qualify,
+  // and the state it carried is a row in the expansion instead
+  const drawn = crowns.filter(crownIsDrawn);
+  const fdis = (cs: Crown[]) =>
+    cs
+      .map((c) => c.fdi)
+      .sort((a, b) => a - b);
+  // always empty, and kept in the shape so a caller reading this contract does not break: a crown whose width is not
+  // verified is not drawn, and a mark on a crown that is not drawn has nothing to qualify
+  const width: number[] = [];
+  const lean = everyCrownLeanMarked(drawn) ? [] : fdis(drawn.filter((c) => c.leanUnresolved));
+  return { width, lean, form: fdis(drawn) };
+}
 
 /**
  * The expansion: every sentence the panel can say about itself, each with its tier, so nothing true about the drawing is
@@ -1189,90 +1427,120 @@ export function panelCaveats(crowns: Crown[]): PanelCaveat[] {
       .filter(f)
       .map((c) => c.fdi)
       .sort((a, b) => a - b);
-  const proposed = crowns.filter((c) => c.proposed);
+  const drawn = crowns.filter(crownIsDrawn);
+  const inSet = crowns.filter((c) => !c.outsideDesignSet);
   const out: PanelCaveat[] = [
     {
+      id: "proposal",
       tier: "proposal",
-      text: "This panel is a proposal built from anatomy at the width measured on this frame, not a measurement of this patient.",
+      text: "This panel is a proposal built from anatomy at the width traced from this frame, not a measurement of this patient.",
       fdi: [],
     },
     {
+      id: "what-would-make-it-a-measurement",
       tier: "proposal",
-      text: "What would make it a measurement: the gingival margin from detection. Nothing else about the design is missing.",
+      text: "What would make it a measurement: a detected gingival margin and a scale in the frame. Nothing else about the design is missing.",
       fdi: [],
     },
   ];
-  if (proposed.length) {
+  if (drawn.length) {
     out.push({
-      tier: "measured",
-      text: "Width and incisal edge are measured from the trace on this frame.",
-      fdi: proposed.map((c) => c.fdi).sort((a, b) => a - b),
+      id: "traced-width-and-edge",
+      tier: "traced",
+      text: "Width and incisal edge are traced from this frame, in the frame's own pixels. Nothing here is measured in millimetres.",
+      fdi: drawn.map((c) => c.fdi).sort((a, b) => a - b),
     });
     out.push({
+      id: "tilt-from-midline",
       tier: "method",
       text: "Tilt is measured from the dental midline, not the image edge, so a rolled head is not read as lean on every tooth at once.",
       fdi: [],
     });
   }
-  const height = fdiOf((c) => c.unresolvedHeight);
+  const partlyVerified = inSet.filter((c) => c.widthVerification === "partial").map((c) => c.fdi).sort((a, b) => a - b);
+  if (partlyVerified.length)
+    out.push({
+      id: "width-partly-verified",
+      tier: "unresolved",
+      text: "The contour on this crown follows the enamel edge only in places, so its width is traced rather than verified, and the crown is not drawn.",
+      fdi: partlyVerified,
+    });
+  const unverified = inSet.filter((c) => c.widthVerification === "unverified").map((c) => c.fdi).sort((a, b) => a - b);
+  if (unverified.length)
+    out.push({
+      id: "width-not-verified",
+      tier: "unresolved",
+      text: "The detection could not verify these contours against the enamel edge, so their widths are traced rather than verified, and none of these crowns is drawn.",
+      fdi: unverified,
+    });
+  const height = fdiOf((c) => crownIsDrawn(c) && c.unresolvedHeight);
   if (height.length)
     out.push({
+      id: "height-anatomical",
       tier: "anatomical",
-      text: "Crown height on these crowns is the tooth type's, not the photograph's: the frame does not show their gingival margin, and the part above the visible crown is drawn as not resolved.",
+      text: "Crown height on these crowns is the tooth type's, not the photograph's: the frame does not show their gingival margin, and the part of the form above the visible enamel is the type's, not this tooth's.",
       fdi: height,
     });
   const far = fdiOf((c) => c.tooTruncated);
   if (far.length)
     out.push({
+      id: "too-little-in-frame",
       tier: "unresolved",
       text: "The frame shows too little of these crowns to measure their height at all; what is drawn above the visible part is the tooth type's.",
       fdi: far,
     });
-  const broken = fdiOf((c) => c.truncated.incisal);
+  const broken = fdiOf((c) => crownIsDrawn(c) && c.truncated.incisal);
   if (broken.length)
     out.push({
-      tier: "measured",
+      id: "ends-broken",
+      tier: "method",
       text: "These crowns run off the edge of the frame; the end the frame does not show is drawn broken, never closed.",
       fdi: broken,
     });
-  const lean = fdiOf((c) => c.leanUnresolved);
+  const lean = fdiOf((c) => crownIsDrawn(c) && c.leanUnresolved);
   if (lean.length)
     out.push({
+      id: "lean-not-repeatable",
       tier: "unresolved",
       text: "The lean did not repeat when the contour was traced again, so the angle drawn is the most the fit will believe; the crown carries a mark at each wall.",
       fdi: lean,
     });
-  const widthMoved = fdiOf((c) => c.proposed && !c.shapeFromTrace && c.widestSpread !== null);
-  if (widthMoved.length)
-    out.push({
-      tier: "unresolved",
-      text: "The widest point of these crowns did not repeat, so the tooth type's shape is used rather than this tooth's; the crown carries a bar at that level.",
-      fdi: widthMoved,
-    });
-  const widthUnknown = fdiOf((c) => c.proposed && !c.shapeFromTrace && c.widestSpread === null);
-  if (widthUnknown.length)
-    out.push({
-      tier: "unresolved",
-      text: "The widest point of these crowns could not be measured from the trace at all, so the tooth type's shape is used; the crown carries a bar at that level.",
-      fdi: widthUnknown,
-    });
-  const traceWidest = fdiOf((c) => c.proposed && c.shapeFromTrace && Math.abs(c.widestAtUsed - c.widestAtTable) > 0.1);
+  const traceWidest = fdiOf((c) => crownIsDrawn(c) && c.shapeFromTrace && Math.abs(c.widestAtUsed - c.widestAtTable) > 0.1);
   if (traceWidest.length)
     out.push({
-      tier: "measured",
-      text: "On these crowns the widest point comes from the trace, not the tooth type.",
+      id: "widest-point-from-trace",
+      tier: "method",
+      text: "On these crowns the widest point of the shape comes from the trace rather than the tooth type.",
       fdi: traceWidest,
+    });
+  const tableWidest = fdiOf((c) => crownIsDrawn(c) && !c.shapeFromTrace && c.widestSpread !== null);
+  if (tableWidest.length)
+    out.push({
+      id: "widest-point-from-table",
+      tier: "method",
+      text: "The widest point of these crowns did not repeat between redraws, so the tooth type's shape is used rather than this tooth's.",
+      fdi: tableWidest,
+    });
+  const unknownWidest = fdiOf((c) => crownIsDrawn(c) && !c.shapeFromTrace && c.widestSpread === null);
+  if (unknownWidest.length)
+    out.push({
+      id: "widest-point-unmeasured",
+      tier: "method",
+      text: "The widest point of these crowns could not be measured off the trace at all, so the tooth type's shape is used.",
+      fdi: unknownWidest,
     });
   const implausible = fdiOf((c) => c.shapeImplausible);
   if (implausible.length)
     out.push({
+      id: "shape-not-possible",
       tier: "unresolved",
-      text: "The shape the fit asked for on these crowns is not one that tooth can be, so each is drawn as its own trace, dashed, and takes no part in the arc, the contacts or the midline.",
+      text: "The shape the fit asked for on these crowns is not one that tooth can be, so none of them is drawn, and none takes part in the arc, the contacts or the midline.",
       fdi: implausible,
     });
-  const standIn = fdiOf((c) => c.enamelTopProvisional);
+  const standIn = fdiOf((c) => crownIsDrawn(c) && c.enamelTopProvisional);
   if (standIn.length)
     out.push({
+      id: "enamel-from-trace",
       tier: "method",
       text: "The enamel line on these crowns is the trace's own top, not the detection's.",
       fdi: standIn,
@@ -1280,22 +1548,25 @@ export function panelCaveats(crowns: Crown[]): PanelCaveat[] {
   const refused = fdiOf((c) => c.refused);
   if (refused.length)
     out.push({
+      id: "refused",
       tier: "unresolved",
-      text: "The detection refused these crowns; each is drawn as its own trace, dashed, and takes no part in the arc, the contacts or the midline.",
+      text: "The detection refused these crowns; none of them is drawn, and none takes part in the arc, the contacts or the midline.",
       fdi: refused,
     });
   const masked = fdiOf((c) => c.maskUnusable);
   if (masked.length)
     out.push({
+      id: "axis-unusable",
       tier: "unresolved",
-      text: "The long axis of these crowns is too far from the midline to be a tooth's lean, so the trace is what the frame supports and no form is drawn.",
+      text: "The long axis of these crowns is too far from the midline to be a tooth's lean, so the frame supports only their trace and the crown is not drawn.",
       fdi: masked,
     });
   const outside = fdiOf((c) => c.outsideDesignSet);
   if (outside.length)
     out.push({
+      id: "outside-design-set",
       tier: "unresolved",
-      text: "These teeth are outside the design set (FDI 11 to 23); they are drawn as their own trace, never as a form.",
+      text: "These teeth are outside the design set (FDI 11 to 23), so they are not drawn.",
       fdi: outside,
     });
   return out;
@@ -1333,7 +1604,13 @@ export function drawCanvasSentence(
 
 export function renderPanel(
   ctx: CanvasRenderingContext2D,
-  opts: { image: CanvasImageSource; teeth: ToothContour[]; style?: Partial<PanelStyle> },
+  opts: {
+    image: CanvasImageSource;
+    teeth: ToothContour[];
+    style?: Partial<PanelStyle>;
+    /** called with the crowns the panel placed, once they are drawn: for a harness that checks the pixels against them */
+    onCrowns?: (crowns: Crown[]) => void;
+  },
 ): PanelCaveat[] {
   const style: PanelStyle = { ...DEFAULT_STYLE, ...(opts.style ?? {}) };
   ctx.clearRect(0, 0, style.width, style.height);
@@ -1350,6 +1627,8 @@ export function renderPanel(
         0,
         t.enamelTopY ?? null,
         t.enamelTopFromTrace === true,
+        0,
+        t.widthVerification ?? "unverified",
       ),
     )
     .filter((c): c is Crown => !!c)
@@ -1366,8 +1645,18 @@ export function renderPanel(
   const crowns = built.map((c) => {
     const side = c.cx < (mid0 ?? c.cx) ? -1 : 1;
     return (
-      crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side, c.enamelTop, c.enamelTopProvisional, rollDeg) ??
-      c
+      crownOf(
+        c.fdi,
+        c.contour,
+        sigma,
+        c.refused,
+        c.cervicalFlag,
+        side,
+        c.enamelTop,
+        c.enamelTopProvisional,
+        rollDeg,
+        c.widthVerification,
+      ) ?? c
     );
   });
   if (crowns.length === 0) return [];
@@ -1394,26 +1683,29 @@ export function renderPanel(
     const poly = crownPoly(c.formFit, c.kind as CrownKind, 16, { ...ANATOMY[c.kind], mesial });
     if (poly.length > 8) c.ring = smoothRing(resampleClosed(poly, 288), sigma);
   }
-  drawIncisalArc(ctx, proposed, style);
-  for (const c of proposed) drawAnatomy(ctx, c, style, midline ?? c.cx);
-  for (const c of crowns) drawOutline(ctx, c, style);
-  for (const c of proposed) drawMarks(ctx, c, style);
-  // a mark on every crown is not a distinction: when the lean is unresolved on every drawn crown the caption says it once
-  // and the per-crown ticks come off, and they go back on the moment it is unresolved on some and not others
-  const leanMarked = proposed.filter((c) => c.leanUnresolved);
-  // a one-crown panel is a fixture, and its whole job is to show the mark, so the rule gets an exception there
-  const everyCrownMarked =
-    leanMarked.length > 1 && leanMarked.length === proposed.length && proposed.length > 1;
-  for (const c of proposed) drawLeanLimit(ctx, c, style, !everyCrownMarked);
-  // the width mark: the widest point this crown is drawn with is the tooth type's, not this tooth's. Unlike the lean mark
-  // it is never taken off for being on every crown - a panel whose widths all came from the table is exactly the panel a
-  // reader needs to distrust, so every crown that has that mark keeps it.
-  for (const c of proposed) drawWidthLimit(ctx, c, style);
-  drawContacts(ctx, proposed, style);
-  drawMidline(ctx, proposed, style);
+  // a crown the frame did not resolve is not drawn at all, so it takes no part in the arc, the anatomy, the contacts or
+  // the midline: one wrong line through a tooth is worse than the bare photograph
+  const drawn = crowns.filter(crownIsDrawn);
+  drawIncisalArc(ctx, drawn, style);
+  for (const c of drawn) drawAnatomy(ctx, c, style, midline ?? c.cx);
+  for (const c of drawn) drawOutline(ctx, c, style);
+  for (const c of drawn) drawMarks(ctx, c, style);
+  // a mark on every crown is not a distinction: when the lean is unresolved on every drawn crown the per-crown ticks come
+  // off, and they go back on the moment it is unresolved on some and not others. A one-crown panel keeps them, because
+  // that is a fixture and its whole job is to show the mark.
+  // one rule for both marks, computed once: panelMarks is the same function a harness checks the pixels against, so the
+  // drawing and the reported marks cannot disagree
+  const marks = panelMarks(crowns);
+  const leanSet = new Set(marks.lean);
+  for (const c of drawn) drawLeanLimit(ctx, c, style, leanSet.has(c.fdi));
+  // no width bar: a crown whose width is unverified is not drawn, so the bar has nothing to sit on. The state is a row in
+  // the expansion, which is where a state on a crown that is not drawn belongs.
+  drawContacts(ctx, drawn, style);
+  drawMidline(ctx, drawn, style);
   // the canvas carries one sentence - what kind of number this is, what the marks mean, and the one thing that would
   // make it a measurement - and nothing else. Every per-crown caveat is a mark on that crown, and every reason behind a
   // mark is in the expansion, so a reader is not handed a paragraph to decode at the foot of the drawing.
-  drawCanvasSentence(ctx, style, proposed.length ? CANVAS_SENTENCE : CANVAS_SENTENCE_NONE);
+  drawCanvasSentence(ctx, style, canvasSentence(crowns));
+  opts.onCrowns?.(crowns);
   return panelCaveats(crowns);
 }

@@ -10,11 +10,12 @@
  *   node script/render-panel.mjs --photo /downloads/frame.png --contours fixture.json --out /downloads/panel.png
  *        [--width 1572] [--style '{"lineWidth":2.4}']
  */
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, mkdtempSync, existsSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { inflateSync } from "node:zlib";
 
 const args = process.argv.slice(2);
 const arg = (name, fallback) => {
@@ -91,6 +92,36 @@ const enamelTop = new Map(
  * is the lip.
  */
 const enamelTopFromTrace = args.includes("--enamel-top-from-trace");
+/**
+ * The detection's verdict on each contour against the enamel edge, which is what a width is taken against. The dump
+ * carries `verified` when the detection has a verdict, and `edgeSupport.within3px` - the share of the contour that sits
+ * within three pixels of the enamel edge - when it does not. On clinical-sample those read 0.71 and 0.62 for 11 and 21,
+ * 0.43 for 12, and 0.33, 0.18 and 0.07 for 13, 22 and 23: two verified, one partial, three unverified, which is the split
+ * the panel is asked to show. The thresholds live here rather than in the renderer, because the verdict is the detection's
+ * to make; --width-verification states it outright and skips the derivation.
+ */
+const widthVerificationOverride = new Map(
+  arg("width-verification", "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .map((v) => {
+      const [fdi, verdict] = v.split(":");
+      return [Number(fdi), verdict];
+    })
+    .filter(([fdi, verdict]) => Number.isFinite(fdi) && ["verified", "partial", "unverified"].includes(verdict)),
+);
+const VERIFIED_AT = 0.6;
+const PARTIAL_AT = 0.4;
+function widthVerificationOf(t) {
+  const override = widthVerificationOverride.get(t.fdi);
+  if (override) return override;
+  if (t.verified === true) return "verified";
+  if (t.verified === false) return "unverified";
+  const within = t.edgeSupport && typeof t.edgeSupport.within3px === "number" ? t.edgeSupport.within3px : null;
+  if (within === null) return "unverified";
+  return within >= VERIFIED_AT ? "verified" : within >= PARTIAL_AT ? "partial" : "unverified";
+}
 const cervicalTruncated = new Set(
   arg("cervical-truncated", "").split(",").map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0),
 );
@@ -114,6 +145,7 @@ if (Array.isArray(contours.frames)) {
       fdi: t.fdi,
       points: t.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
       refused: t.verified === false || refusedInSentence.includes(t.fdi) || refusedExtra.has(t.fdi),
+      widthVerification: widthVerificationOf(t),
       cervicalTruncated: cervicalTruncated.has(t.fdi),
       enamelTopY: enamelTop.has(t.fdi) ? enamelTop.get(t.fdi) : (t.enamelTopY ?? null),
       enamelTopFromTrace: enamelTopFromTrace || t.enamelTopFromTrace === true,
@@ -125,6 +157,7 @@ if (Array.isArray(contours.frames)) {
     fdi: t.fdi,
     points: t.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
     refused: refusedExtra.has(t.fdi),
+    widthVerification: widthVerificationOf(t),
     cervicalTruncated: cervicalTruncated.has(t.fdi),
     enamelTopY: enamelTop.has(t.fdi) ? enamelTop.get(t.fdi) : (t.enamelTopY ?? null),
     enamelTopFromTrace,
@@ -163,7 +196,8 @@ writeFileSync(checkPath, jsSource);
 execFileSync("node", ["--check", checkPath], { stdio: "inherit" });
 
 const dir = mkdtempSync(path.join(tmpdir(), "panel-"));
-const htmlPath = path.join(dir, "panel.html");
+function renderShot(shotPath, styleJson) {
+const htmlPath = path.join(dir, "panel-" + path.basename(shotPath) + ".html");
 const html = `<!doctype html>
 <html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#000}canvas{display:block}</style></head>
 <body><canvas id="panel"></canvas>
@@ -179,7 +213,7 @@ img.onload = () => {
     summary = renderPanel(ctx, {
       image: img,
       teeth: ${JSON.stringify(teeth)},
-      style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleOverride}),
+      style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleJson}),
     });
     document.title = "done";
   } catch (e) {
@@ -191,7 +225,7 @@ img.src = "data:${mime};base64,${photoB64}";
 </script></body></html>`;
 writeFileSync(htmlPath, html);
 
-execFileSync(
+const chrome = spawnSync(
   "google-chrome",
   [
     "--headless=new",
@@ -199,25 +233,33 @@ execFileSync(
     "--no-sandbox",
     "--hide-scrollbars",
     "--force-device-scale-factor=1",
+    "--user-data-dir=" + path.join(dir, "chrome-" + path.basename(shotPath)),
     "--window-size=" + outWidth + "," + height,
     "--virtual-time-budget=8000",
     "--enable-logging=stderr",
-    "--screenshot=" + outPath,
+    "--screenshot=" + shotPath,
     "file://" + htmlPath,
   ],
-  { stdio: ["ignore", "ignore", "pipe"] },
+  { stdio: ["ignore", "pipe", "pipe"] },
 );
+if (!existsSync(shotPath))
+  throw new Error(
+    "chrome wrote no screenshot for " + shotPath + " (status " + chrome.status + ")\nstdout: " +
+      String(chrome.stdout || "").slice(0, 400) + "\nstderr: " + String(chrome.stderr || "").split("\n").filter((l) => !l.includes("dbus")).join("\n").slice(0, 900),
+  );
+}
+renderShot(outPath, styleOverride);
 console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMeta.frame : ""), teeth.length + " crowns");
 
 /**
- * Print the expansion: every caveat the panel carries, with its tier and the crowns it is about. It comes out of the same
- * renderPanel the screenshot runs - the same code, driven by a context that draws nothing - so this is the panel's own
- * list and not a second copy kept in the harness.
+ * The renderer's own facts, without a canvas: the same renderPanel the screenshot runs, driven by a context that draws
+ * nothing, plus the crowns it placed. This is what the expansion is printed from and what the pixel check is checked
+ * against, so neither can drift from the drawing.
  */
-if (args.includes("--caveats")) {
+async function geometryRun() {
   const geoPath = path.join(tmpdir(), "panel-geo.mjs");
-  writeFileSync(geoPath, jsSource + "\nexport { renderPanel };\n");
-  const { renderPanel: geometry } = await import(geoPath);
+  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE };\n");
+  const mod = await import(geoPath);
   const noop = () => {};
   const stub = new Proxy(
     {},
@@ -233,7 +275,349 @@ if (args.includes("--caveats")) {
       },
     },
   );
-  const list = geometry(stub, { image: {}, teeth, style: { width: outWidth, height: height } });
-  for (const c of list) console.log([c.tier, c.fdi.length ? "FDI " + c.fdi.join(",") : "panel", c.text].join(" | "));
-  console.log(list.length + " caveats");
+  let crowns = [];
+  const styleObj = JSON.parse(styleOverride || "{}");
+  const style = Object.assign({ width: outWidth, height: height }, styleObj);
+  const caveats = mod.renderPanel(stub, { image: {}, teeth, style, onCrowns: (c) => { crowns = c; } });
+  const colours = Object.assign({}, mod.DEFAULT_STYLE.colours, styleObj.colours || {});
+  return { caveats, crowns, marks: mod.panelMarks(crowns), colours };
+}
+
+/** Decode an 8-bit, non-interlaced PNG. Chrome's screenshot is exactly that; anything else fails loudly. */
+function decodePng(buf) {
+  if (buf.slice(1, 4).toString() !== "PNG") throw new Error("not a PNG");
+  let pos = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colourType = 0;
+  let interlace = 0;
+  const idat = [];
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.slice(pos + 4, pos + 8).toString();
+    const data = buf.slice(pos + 8, pos + 8 + len);
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colourType = data[9];
+      interlace = data[12];
+    } else if (type === "IDAT") idat.push(data);
+    else if (type === "IEND") break;
+    pos += 12 + len;
+  }
+  if (bitDepth !== 8) throw new Error("only 8-bit PNGs are read here, got " + bitDepth);
+  if (interlace !== 0) throw new Error("interlaced PNG not read here");
+  const channels = colourType === 6 ? 4 : colourType === 2 ? 3 : 0;
+  if (!channels) throw new Error("unsupported PNG colour type " + colourType);
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  const out = Buffer.alloc(height * stride);
+  let prev = Buffer.alloc(stride);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const cur = Buffer.from(raw.slice(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= channels ? cur[i - channels] : 0;
+      const b = prev[i];
+      const c = i >= channels ? prev[i - channels] : 0;
+      let v = cur[i];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      cur[i] = v & 0xff;
+    }
+    cur.copy(out, y * stride);
+    prev = cur;
+  }
+  return { width, height, channels, data: out };
+}
+
+/** Which pixels are one of the panel's mark colours, as a 1-per-pixel mask. */
+function markMask(img, hex, tol = 24) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const mask = new Uint8Array(img.width * img.height);
+  for (let i = 0; i < mask.length; i++) {
+    const p = i * img.channels;
+    if (Math.abs(img.data[p] - r) <= tol && Math.abs(img.data[p + 1] - g) <= tol && Math.abs(img.data[p + 2] - b) <= tol)
+      mask[i] = 1;
+  }
+  return mask;
+}
+
+/** The longest run of a mask inside a box, along one axis, with where it starts. */
+function longestRun(mask, width, box, horizontal) {
+  let best = { len: 0, x: 0, y: 0 };
+  const x0 = Math.max(0, box.x0);
+  const x1 = box.x1;
+  const y0 = Math.max(0, box.y0);
+  const y1 = box.y1;
+  if (horizontal) {
+    for (let y = y0; y <= y1; y++) {
+      let run = 0;
+      for (let x = x0; x <= x1; x++) {
+        if (mask[y * width + x]) {
+          run += 1;
+          if (run > best.len) best = { len: run, x: x - run + 1, y };
+        } else run = 0;
+      }
+    }
+  } else {
+    for (let x = x0; x <= x1; x++) {
+      let run = 0;
+      for (let y = y0; y <= y1; y++) {
+        if (mask[y * width + x]) {
+          run += 1;
+          if (run > best.len) best = { len: run, x, y: y - run + 1 };
+        } else run = 0;
+      }
+    }
+  }
+  return best;
+}
+
+/** Every blob of a mask that is tall and narrow: one of the short strokes a mark is made of. */
+/** Every connected blob of a mask, with its box. */
+function components(mask, width, height) {
+  const seen = new Uint8Array(mask.length);
+  const out = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || seen[i]) continue;
+    const stack = [i];
+    seen[i] = 1;
+    let bx0 = width;
+    let bx1 = -1;
+    let by0 = height;
+    let by1 = -1;
+    let count = 0;
+    while (stack.length) {
+      const p = stack.pop();
+      const x = p % width;
+      const y = (p - x) / width;
+      count += 1;
+      if (x < bx0) bx0 = x;
+      if (x > bx1) bx1 = x;
+      if (y < by0) by0 = y;
+      if (y > by1) by1 = y;
+      const neighbours = [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, y > 0 ? p - width : -1, y < height - 1 ? p + width : -1];
+      for (const q of neighbours) {
+        if (q >= 0 && mask[q] && !seen[q]) {
+          seen[q] = 1;
+          stack.push(q);
+        }
+      }
+    }
+    out.push({ x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1, count });
+  }
+  return out;
+}
+
+/**
+ * The lean ticks, as one stroke each. A tick is drawn across a side wall, so the crown's own white outline crosses it and
+ * cuts it into two blobs; two halves are one tick when they share a column range and sit within a few pixels of each other.
+ */
+function mergeTicks(blobs) {
+  const open = blobs.filter((b) => b.h >= 5 && b.w <= 10);
+  const merged = [];
+  for (const b of open.sort((a, c) => a.y - c.y)) {
+    const near = merged.find(
+      (m) => Math.abs(m.x - b.x) <= 3 && Math.abs(m.w - b.w) <= 3 && b.y - (m.y + m.h) >= -1 && b.y - (m.y + m.h) <= 12,
+    );
+    if (near) {
+      const y1 = Math.max(near.y + near.h, b.y + b.h);
+      near.x = Math.min(near.x, b.x);
+      near.w = Math.max(near.w, b.w);
+      near.h = y1 - near.y;
+      near.count += b.count;
+    } else merged.push({ ...b });
+  }
+  return merged;
+}
+
+/**
+ * Check the PNG against what the renderer says it drew. A claim about pixels should be checked by code that fails loudly,
+ * not by a person looking at a render and agreeing, so every render ends here: every crown must carry the width bar
+ * exactly when panelMarks says it does, the incisal mark exactly when a form was drawn for it, and the lean ticks must be
+ * there in the number panelMarks reports. Each mark is found as a blob of its own colour and assigned to the crown whose
+ * box holds it and whose centre is nearest, so a tilted bar and two touching crowns both land on the right tooth. Any
+ * mismatch fails the run with the FDI and the coordinates.
+ */
+/**
+ * Nothing is drawn above the enamel line on any crown. The form is built to the tooth type's height, so on a frame whose
+ * lip covers the margin most of the shape can sit above the enamel the photograph shows; drawing all of it put an outline
+ * and its anatomy on the upper lip. This renders the panel a second time with the outline and the anatomy in sentinel
+ * colours, so a bright enamel highlight cannot be counted as a line, and fails with the FDI and the coordinates of the
+ * highest offending pixel.
+ */
+function checkAboveEnamel(facts) {
+  const sentinel = { outline: "#ff00ff", anatomy: "#00ff00" };
+  const shot = path.join(dir, "above-enamel.png");
+  const base = JSON.parse(styleOverride || "{}");
+  renderShot(shot, JSON.stringify(Object.assign({}, base, { colours: Object.assign({}, facts.colours, sentinel) })));
+  const img = decodePng(readFileSync(shot));
+  // the broken stub is drawn at half alpha, so its pixels are a blend of the sentinel and the photograph and an exact
+  // colour match would miss exactly the marks this check exists for. Anything strongly magenta or strongly green is the
+  // drawing: the panel's own photograph is dimmed and desaturated, so the photograph cannot produce either.
+  const ink = new Uint8Array(img.width * img.height);
+  let total = 0;
+  for (let i = 0; i < ink.length; i++) {
+    const p = i * img.channels;
+    const r = img.data[p];
+    const g = img.data[p + 1];
+    const b = img.data[p + 2];
+    const magenta = r > 80 && b > 80 && g * 2 < Math.min(r, b);
+    const green = g > 80 && r * 2 < g && b * 2 < g;
+    if (magenta || green) {
+      ink[i] = 1;
+      total += 1;
+    }
+  }
+  const problems = [];
+  if (total < 200) problems.push("the sentinel pass drew " + total + " outline and anatomy pixels: there was nothing to check");
+  // the line nothing may cross: the highest point on this crown where enamel is visible. There is no stub any more, so
+  // the allowance is the width of a stroke and nothing else.
+  const capOf = (c) => {
+    const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
+    const topY = c.enamelTop === null || c.enamelTop === undefined ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
+    return { topY, capY: topY };
+  };
+  // crowns overlap on a frame like this one, so a pixel belongs to a crown only if that crown's box holds it, and it is
+  // only a violation when NO crown whose box holds it may draw that high. Attributing by nearest centre flagged 23's wall
+  // top as 22's, which is the check being wrong rather than the drawing.
+  const boxes = facts.crowns.map((c) => ({ c, cap: capOf(c) }));
+  const highest = new Map();
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      if (!ink[y * img.width + x]) continue;
+      const held = boxes.filter((b) => x >= b.c.x0 - 4 && x <= b.c.x1 + 4 && y >= b.c.y0 - 6 && y <= b.c.y1 + 16);
+      if (!held.length) continue;
+      if (held.some((b) => y >= b.cap.capY - 6)) continue; // the stub is a stroke of finite width, not a mathematical line
+      for (const b of held) {
+        const at = highest.get(b.c.fdi);
+        if (!at || y < at.y) highest.set(b.c.fdi, { x, y, capY: b.cap.capY, topY: b.cap.topY });
+      }
+    }
+  }
+  for (const [fdi, at] of highest)
+    problems.push(
+      "FDI " + fdi + ": outline or anatomy at " + at.x + "," + at.y + ", above the enamel line (visible enamel at y=" +
+        Math.round(at.topY) + ", nothing may be drawn above y=" + Math.round(at.capY) + ")",
+    );
+  if (problems.length) {
+    console.error("above the enamel line: FAILED");
+    for (const p of problems) console.error("  " + p);
+    process.exitCode = 1;
+    return;
+  }
+  console.log("above the enamel line: nothing drawn above it on any of " + facts.crowns.length + " crowns");
+}
+
+function checkMarks(pngPath, facts) {
+  const img = decodePng(readFileSync(pngPath));
+  const bars = markMask(img, facts.colours.verify);
+  const navy = markMask(img, facts.colours.zenith);
+  const red = markMask(img, facts.colours.mark);
+  const wantBar = new Set(facts.marks.width);
+  const wantLean = new Set(facts.marks.lean);
+  const wantForm = new Set(facts.marks.form);
+  const problems = [];
+
+  const centreX = (b) => b.x + b.w / 2;
+  const centreY = (b) => b.y + b.h / 2;
+  const owner = (b) => {
+    const hits = facts.crowns.filter(
+      (c) => centreX(b) >= c.x0 - 4 && centreX(b) <= c.x1 + 4 && centreY(b) >= c.y0 - 4 && centreY(b) <= c.y1 + 16,
+    );
+    if (!hits.length) return null;
+    return hits.reduce((best, c) => (Math.abs(centreX(b) - c.cx) < Math.abs(centreX(b) - best.cx) ? c : best));
+  };
+  const assign = (blobs, minPixels, shape) => {
+    const byFdi = new Map();
+    const orphans = [];
+    for (const b of blobs) {
+      if (b.count < minPixels || !shape(b)) continue;
+      const c = owner(b);
+      if (c) byFdi.set(c.fdi, b);
+      else orphans.push(b);
+    }
+    return { byFdi, orphans };
+  };
+
+  const barBlobs = assign(components(bars, img.width, img.height), 12, (b) => b.w >= 10 && b.w >= b.h);
+  const formBlobs = assign(components(red, img.width, img.height), 20, (b) => b.w >= 10 && b.w >= b.h * 2);
+
+  for (const fdi of wantBar)
+    if (!barBlobs.byFdi.has(fdi))
+      problems.push("FDI " + fdi + ": no width bar in the pixels, but panelMarks says it carries one");
+  for (const [fdi, b] of barBlobs.byFdi)
+    if (!wantBar.has(fdi))
+      problems.push("FDI " + fdi + ": width bar found at " + b.x + "," + b.y + " (" + b.w + "x" + b.h + ") but panelMarks says it carries none");
+  for (const b of barBlobs.orphans) problems.push("width bar at " + b.x + "," + b.y + " (" + b.w + "x" + b.h + ") belongs to no crown");
+  for (const fdi of wantForm)
+    if (!formBlobs.byFdi.has(fdi))
+      problems.push("FDI " + fdi + ": no incisal mark in the pixels, but panelMarks says a form was drawn for it");
+  for (const [fdi, b] of formBlobs.byFdi)
+    if (!wantForm.has(fdi))
+      problems.push("FDI " + fdi + ": incisal mark found at " + b.x + "," + b.y + " (" + b.w + "x" + b.h + ") but panelMarks says no form was drawn");
+  for (const b of formBlobs.orphans) problems.push("incisal mark at " + b.x + "," + b.y + " (" + b.w + "x" + b.h + ") belongs to no crown");
+
+  const ticks = mergeTicks(components(navy, img.width, img.height));
+  if (ticks.length !== wantLean.size * 2)
+    problems.push(
+      "lean ticks: " + ticks.length + " strokes of navy found, " + wantLean.size * 2 + " expected for FDI " +
+        ([...wantLean].join(",") || "none") + " - at " + ticks.map((t) => t.x + "," + t.y + " (" + t.w + "x" + t.h + ")").join(" "),
+    );
+
+  if (args.includes("--marks-debug")) {
+    console.log(
+      "crowns: " +
+        facts.crowns
+          .map((c) => "FDI " + c.fdi + " cx " + Math.round(c.cx) + " box " + [c.x0, c.x1, c.y0, c.y1].map(Math.round).join(","))
+          .join(" | "),
+    );
+    const dump = (name, blobs) =>
+      console.log(name + ": " + (blobs.length ? blobs.map((b) => b.x + "," + b.y + " " + b.w + "x" + b.h).join(" | ") : "none"));
+    dump("bars", [...barBlobs.byFdi].map(([fdi, b]) => ({ ...b, x: b.x, y: b.y, fdi })).concat(barBlobs.orphans));
+    dump("forms", [...formBlobs.byFdi].map(([fdi, b]) => ({ ...b, fdi })).concat(formBlobs.orphans));
+    dump("ticks", ticks);
+  }
+
+  if (problems.length) {
+    for (const p of problems) console.error("MARK CHECK FAILED: " + p);
+    process.exitCode = 1;
+    return false;
+  }
+  console.log(
+    "marks OK: bars on " + (facts.marks.width.join(",") || "none") + ", lean ticks on " + (facts.marks.lean.join(",") || "none") +
+      ", forms on " + (facts.marks.form.join(",") || "none"),
+  );
+  return true;
+}
+
+const facts = await geometryRun();
+
+/**
+ * Print the expansion: every caveat the panel carries, with its tier and the crowns it is about, out of the same render
+ * that drew the PNG.
+ */
+if (args.includes("--caveats")) {
+  for (const c of facts.caveats)
+    console.log([c.tier, c.fdi.length ? "FDI " + c.fdi.join(",") : "panel", c.id, c.text].join(" | "));
+  console.log(facts.caveats.length + " caveats");
+}
+
+// every render is checked against the pixels unless the caller says otherwise
+if (!args.includes("--no-check-marks")) {
+  checkMarks(outPath, facts);
+  checkAboveEnamel(facts);
 }

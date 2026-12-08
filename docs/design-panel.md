@@ -28,41 +28,92 @@ No numbers. No millimetres, no rulers, no percentages, no offsets.
 The canvas carries one sentence. It says what kind of number this is, what the marks mean, and the one thing that would
 turn the drawing into a measurement:
 
-> An anatomical proposal at the width measured on this frame, not a measurement of this patient; the marks name the
-> crowns the frame did not resolve, and the gingival margin from detection is what would make it one.
+> An anatomical proposal at the width traced from this frame, not a measurement of this patient; the marks name the
+> crowns the frame did not resolve, and a detected gingival margin and a scale in the frame are what would make it one.
+
+"Traced", not "measured": a width off this frame is read in the frame's own pixels, and measured is kept for millimetres
+against a scale. Saying measured here would spend a word the panel needs the day a scale arrives.
 
 Everything per-tooth is a mark on that crown, and every reason behind a mark is in the expansion. Seven caveats in a row
 at the foot of the drawing was a paragraph nobody reads past the third line, and each of them was there because it was
 true. The same facts, one per crown as a mark and one per line in the expansion, are read.
 
-The marks, all in the panel's own dark blue except the incisal stroke:
+The marks, one colour each, because one colour cannot carry two meanings:
 
 | mark | what it says |
 | --- | --- |
-| a short red stroke along the incisal edge | the edge is measured on this frame |
-| a short dark dash above the cervical margin | the margin is where the frame shows it, not the lip |
-| two short ticks along the axis, at each wall, in the incisal third | the lean did not repeat; the angle drawn is the most the fit will believe |
-| one short bar across the crown at its widest band | the widest point drawn is the tooth type's, not this tooth's |
-| a lighter, dashed outline | no form is drawn here: refused, an unusable axis, outside the design set, or a shape the fit asked for that this tooth cannot be |
+| a short red stroke along the incisal edge | the edge is traced on this frame |
+| a short dark navy dash above the cervical margin | the margin is where the frame shows it, not the lip |
+| two short navy ticks along the axis, at each wall, in the incisal third | the lean did not repeat; the angle drawn is the most the fit will believe |
 
-A mark on every crown is not a distinction, so the lean ticks come off when the lean is not repeatable on every drawn
-crown; the expansion still carries that line, per crown. The width bar is never taken off that way: a panel whose widths
-all came from the table is exactly the panel a reader needs to distrust, and on the clinical sample it lands on all four
-proposed crowns.
+**A mark qualifies a crown that is drawn, and a crown that is not drawn carries no mark at all.** There is nothing on a bare
+photograph for a mark to qualify, so the state it would have carried is a row in the expansion, by FDI. That is why there is
+no width bar any more: a crown whose width the detection did not verify is not drawn, and a bar across a crown nobody drew is
+a mark on the photograph.
 
-The expansion is produced by the renderer rather than kept beside it. `panelCaveats()` returns every line for the crowns
-it was given, each with its tier and the crowns it is about, and `--caveats` prints it out of the same `renderPanel` that
-drew the PNG. The tiers:
+The width verdict still decides the panel, and it is not about the tooth type. A contour can follow the enamel edge closely
+enough to be evidence for a width, follow it in places, or not be evidence of it at all, and the panel does not decide which:
+the verdict arrives with the contour, as `widthVerification` on each `ToothContour`. What changed is what the panel does with
+it. It used to draw the crown and put an amber bar across it; now a crown that is not `verified` is not drawn, so the verdict
+decides whether there is a crown on the frame at all. On the clinical sample that is two drawn and five bare - 11 and 21
+verified, 12 partial, 13, 22 and 23 unverified, 14 outside the design set - and the expansion names every one that is bare and
+why. A panel that shows nothing because the frame supports nothing is the honest output.
 
-- `measured` - read off this frame's own trace.
+One rule for both marks: a mark on every crown is not a distinction, so when a condition holds on every crown its mark
+comes off and the canvas sentence carries the line instead. On the clinical sample neither rule bites.
+
+The expansion is produced by the renderer rather than kept beside it, and its shape is a contract:
+
+    type CaveatTier = "measured" | "traced" | "anatomical" | "proposal" | "unresolved" | "method"
+    interface PanelCaveat { id: string; tier: CaveatTier; text: string; fdi: number[] }
+
+`panelCaveats(crowns)` returns every line for the crowns it was given. `id` is stable per line, `fdi` is the crowns the
+line is about in ascending order (empty means the whole panel), and `text` is written to be shown as it stands. A line is
+added for a new caveat and removed when it stops being true, never renumbered.
+
+The tiers:
+
+- `measured` - a length in millimetres against a scale in the frame. Nothing on the panel carries it yet: there is no
+  scale, so it is the tier the panel earns the day one arrives, never a synonym for a trace in pixels.
+- `traced` - read off this frame's own trace, in the frame's pixels.
 - `anatomical` - supplied by the tooth type, because the frame cannot show it.
 - `proposal` - the design itself, which is not a measurement of this patient.
-- `unresolved` - the frame could not resolve it, so the drawing substitutes or refuses.
+- `unresolved` - the frame or the detection could not resolve it, so the drawing substitutes or refuses.
 - `method` - how a value was arrived at, where the obvious reading of it would be wrong.
 
+Two ways in, for a screen that holds the panel rather than the renderer:
+
+    renderPanel(ctx, { image, teeth, style })   -> PanelCaveat[]   // draws, and returns its own expansion
+    crownsFromPanel(facts: PanelCrownInput[])   -> Crown[]         // no canvas; feed the result to panelCaveats
+    panelCaveats(crowns: Crown[])               -> PanelCaveat[]
+    panelMarks(crowns: Crown[])                 -> { width, lean, form }   // which crowns carry which mark
+
+`PanelCrownInput` is the per-tooth facts a panel already holds: `fdi`, `contour`, `proposed`, `refused`,
+`widthVerification`, `leanUnresolved`, `unresolvedHeight`, `tooTruncated`, `shapeImplausible`, `shapeFromTrace`,
+`maskUnusable`, `widestAtUsed`, `widestAtTable`, `widestSpread`, `enamelTopProvisional` and `truncated`. The crowns
+`crownsFromPanel` returns carry those facts and no geometry: they are for the caveat list, never for drawing. A fact the
+caller does not state takes the conservative default, so a forgotten fact adds a line rather than losing one.
+
+The two paths were compared on the clinical sample: the list from `renderPanel` and the list from `crownsFromPanel` fed
+the same facts came out identical, line for line, thirteen of them.
+
+Every render also checks itself against its own pixels, because a claim about where a mark lands is not something a
+person should be confirming by eye. `checkMarks` decodes the PNG, finds each mark as a blob of its own colour, assigns it
+to the crown whose box holds it and whose centre is nearest - so a tilted tick and two touching crowns both land on the
+right tooth - and compares the result with `panelMarks`. A mark on a crown that should not carry one, a missing mark, a
+crown with an incisal mark that is not drawn, or the wrong number of lean ticks fails the run with the FDI and the
+coordinates. `--marks-debug` prints the crowns and the blobs it found, which is how the guard defect below was settled: on
+the guard frame the canine is not drawn and carries nothing, so no form was drawn for it.
+
+A second check renders the panel again with the outline and the anatomy in sentinel colours and fails if any of it lands
+above the highest visible enamel on any crown, because that is where a form built to the tooth type's height will go if the
+clipping ever comes out.
+
+`--caveats` prints that list from the same render the PNG came from, as `tier | FDI | id | text`.
+
 A line appears only when it is true of a crown on the panel. On the clinical sample, seven crowns with four proposed, the
-expansion is eleven lines; with 13 and 23 refused it is eleven again; with the canine's shape pushed outside its envelope
-it is twelve, the extra line being the crown whose form was refused.
+expansion is thirteen lines; with 13 and 23 refused it is thirteen again; with the canine's shape pushed outside its
+envelope it is fourteen, the extra line being the crown whose form was refused.
 
 ## Rendering one
 
@@ -99,11 +150,12 @@ The panel is a drawing over a measurement, and it says which is which:
 - **A proposed form, not a trace.** Each crown is a parametric form of that tooth's type (central, lateral, canine) placed
   on the measured crown: the contour supplies position, width and height, the tooth type supplies the shape. The raw trace
   is not drawn where a form exists, because a traced box is not a tooth.
-- **A refused crown is drawn as its own trace, dashed and lighter**, and takes no part in the incisal arc, the contact
-  lines, the midline or the surface anatomy. A refused placement is not a design.
-- **An end of a crown the frame does not show is drawn broken.** Where the lip covers the cervical margin, or the crown
-  runs off the edge of the picture, that end of the outline is dashed instead of solid. The panel never closes a cervical
-  margin the photograph did not show.
+- **A crown the frame did not resolve is not drawn at all.** Refused, an unusable axis, a shape outside the envelope,
+  outside the design set, or a width the detection did not verify: no outline, no dashed trace, no faint version, nothing
+  on the tooth. The photograph shows where the tooth is, and the expansion names every crown left bare and why.
+- **An end of a crown the frame does not show is left open.** Where the lip covers the cervical margin the walls stop at
+  the highest enamel the frame shows, clean and rounded, with nothing across the top. The panel never closes a cervical
+  margin the photograph did not show, and never draws a line that could be read as one.
 
 Two inputs the panel cannot read off a contour, and so takes from the caller who looked at the frame:
 
@@ -117,9 +169,13 @@ the refused set arrives as a list.
 
 On these frames the tracer reports no crown height. What it traces is the part of the crown the picture shows, and the top
 of that trace is the lip, not the gingival margin. So the panel takes the width as measured, takes the height from the
-tooth type's own width-over-height ratio, and anchors the form on the incisal edge. Everything above the visible crown is
-drawn broken, and the expansion records that the height is anatomical rather than measured. Where too little of a crown is
-in the frame for that to be anything but a tall tooth drawn into the lip, the panel refuses the form and leaves the trace.
+tooth type's own width-over-height ratio, and anchors the form on the incisal edge. The part of the form above the visible
+enamel is the type's, not this tooth's, and the expansion says it in those words: on a frame whose lip covers the margin
+that part can be most of a crown's height, so it is a proportion and not an observation. The walls stop where the enamel
+stops and nothing is drawn above that line: a broken line across the top of a crown reads as a gingival margin, and the
+margin being unknown is the one thing this panel must not imply. An open top cannot be misread - it says the drawing stops
+where the photograph stops - and the expansion carries the height. Where too little of a crown is in the frame for the form
+to be anything but a tall tooth drawn into the lip, the panel refuses the form and leaves the crown bare.
 
 The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
 never sit outside their crown.
@@ -163,26 +219,26 @@ others. A panel carrying a single drawn crown keeps its ticks, because that is a
 `script/fixtures/lean-20deg.json` is a contour rotated twenty degrees about its own centroid, kept as the regression case:
 the estimate must catch it, the crown must still be drawn, and the mark must fire.
 
-## Solid means verified, dashed means not
+## Solid means drawn, and nothing unverified is drawn
 
 One rule, no legend needed, and it survives being shrunk to fifty pixels:
 
-- **The incisal edge is always solid.** It is the one thing this panel measures.
-- **A wall is solid where its contour is verified against the enamel boundary**, and broken where it is not.
-- **The top is broken above the highest point on that tooth where enamel is visible.** The break happens on the two walls
-  where that height crosses them, not as a horizontal cut across the crown.
-- **A refused trace is entirely broken**, incisal edge included: nothing about a refused placement is verified.
+- **The incisal edge is solid.** It is the one thing this panel measures.
+- **A wall is solid where its contour is verified against the enamel boundary.**
+- **The top is open above the highest point on that tooth where enamel is visible**, at the height that line crosses the
+  two walls, with nothing drawn across the crown above it.
+- **A crown the frame did not resolve has no line at all**, so there is nothing on the panel to misread as a finding.
 
-Where no enamel point was supplied the incisal edge is still solid and everything above it is broken, because nothing else
-about that crown is verified.
-
+There are no dashes on the panel. Dashed outlines were the last thing removed, because a dashed outline is still an
+outline: it says the finder found something and the panel is being careful about it, when what the panel means is that
+there is nothing here it can defend.
 ## Where the crown is widest
 
 The widest point of a visible crown is a turning point in its width profile, well below the lip, so it needs neither the
-gingival margin nor a scale: it is measurable. It is measured from the traced contour in the crown's own frame, together
-with its repeatability under the same redrawn contours, and used in the form whenever it repeats and is not cut off by the
-lip. Where it does not repeat, the anatomy table's value is used and the crown carries a bar at that level, so a reader
-knows which of the two won. On the clinical capture it does not repeat on any crown: the width profiles of these traces are
+gingival margin nor a scale: it can be read off the trace. It is traced from the contour in the crown's own frame,
+together with its repeatability under the same redrawn contours, and used in the form whenever it repeats and is not cut
+off by the lip. Where it does not repeat, the anatomy table's value is used, and the expansion says which of the two won.
+On the clinical capture it does not repeat on any crown: the width profiles of these traces are
 nearly flat over a wide band, so the turning point moves a fifth of the crown height between redraws, and the table keeps
 the shape.
 
@@ -233,9 +289,9 @@ Two things keep a fitted shape honest. The incisal edge curve's exponent used to
 that stop, which means the bound was shaping the drawing rather than guarding it; it now runs down to 0.9, and the canine
 fit settles at 1.1 either way, so the range is a capability and not a change to the shape. The guard is a per-type
 plausibility envelope instead: each tooth type carries the range of widest point, edge width, taper, dome and exponent it
-could plausibly have, and a shape outside that envelope is not drawn as a form at all. That crown's trace is drawn dashed
-and lighter, and the expansion says the shape the fit asked for is not one that tooth can be. A wrong shape drawn with the
-panel's full confidence is worse than a shape the panel admits it could not resolve.
+could plausibly have, and a shape outside that envelope is not drawn at all: the crown stays as the photograph, and the
+expansion says the shape the fit asked for is not one that tooth can be. A wrong shape drawn with the panel's full
+confidence is worse than a shape the panel admits it could not resolve.
 
 Where the numbers come from has a resolution, and it is a few percent of the crown width rather than a pixel. His white
 line work runs from about 195 to 250 in brightness along its length, so at every threshold it breaks into dozens to
