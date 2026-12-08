@@ -311,7 +311,11 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
         </details>
       )}
       {(() => {
-        const dd = tableDesign;
+        // THE SHARED DESIGN for everything the table prints that is not a width chip: the crown height cells (t.hMm off dd.traced),
+        // the gum-shown flag, the scale tag and the tooth count all read the flow's one design when the flow hands one. The width
+        // chips above keep the file's own stripped design, and tableDesign remains only as the fallback for callers that pass
+        // nothing. Verdict and refusal wording come from rvTable, which reads the same shared object's resolution.
+        const dd = shared?.design ?? tableDesign;
         const tr = dd?.traced || [];
         // The ruling: when the cervical margin is behind the lip, no crown carries a measured height, so no row prints a
         // ratio - whatever path an individual cell's number came through. The height cell says not found and the ratio n/a.
