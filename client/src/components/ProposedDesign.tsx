@@ -6,6 +6,7 @@ import { drawDesignOverlay, designExport, setWithheldFdi } from "@/lib/designDra
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { edgeField, support, supportSides, wallSupport, incisalSpan, sobel, toGray, type Pt } from "@/lib/edgeSupport";
 import { ANTERIOR_DESIGN_SET, isDesignTooth } from "@/lib/designSet";
+import { findWalls, sharedVerdicts, verticalGradient } from "@/lib/wallDetect";
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
 import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
@@ -90,6 +91,14 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         refused: refusedList,
         teeth: d.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ verified: !refusedFdi.has(t.fdi), fdi: t.fdi, poly: ((t as unknown as { poly?: Pt[] }).poly ?? []).map((q: Pt) => [Math.round(q.x), Math.round(q.y)]), real: (t.real as Pt[]).map((q) => [Math.round(q.x), Math.round(q.y)]) })),
       });
+      // The wall detector, measured on the page: did each crown's window contain a ridge pair at all, and do neighbours agree on
+      // the boundary they share. Debug only, like the measurements above.
+      (window as unknown as { __walls?: () => unknown }).__walls = () => {
+        const g = toGray((src as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, src.width, src.height));
+        const gy = verticalGradient(g);
+        const walls = d.teeth.filter((t) => t.real && t.real.length >= 3 && isDesignTooth(t.fdi)).map((t) => findWalls(t.fdi, t.real as Pt[], gy, src.width, src.height));
+        return { walls, shared: sharedVerdicts(walls) };
+      };
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
       // a reference. Debug only, like the measurements above.
       (window as unknown as { __drawPanel?: () => string }).__drawPanel = () => {
