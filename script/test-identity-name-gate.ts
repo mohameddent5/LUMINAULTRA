@@ -100,7 +100,9 @@ console.log("\nC. the report: the slot is named, and the misnaming cannot come b
     { fdi: 23, name: "Canine", wMm: 5.8, hMm: null, wh: null, axisDeg: null, heightNotPlaced: true },
   ];
   const unresolved = [{ fdi: 22, side: "L" as const, name: "Lateral L", code: "overlap_and_width" as const, widthPx: 101, refPx: 164.6, widthShare: 101 / 164.6, overlapPx: 69, overlapWith: 23, overlapShare: 69 / 101 }];
-  const teeth = [11, 12, 13, 21, 22, 23].map((fdi) => ({ fdi }));
+  // Boxed and traced, as the design's own teeth are: the count reads `boxed` and `real`, so a bare {fdi} cannot say whether a
+  // slot had a box.
+  const teeth = [11, 12, 13, 21, 22, 23].map((fdi) => ({ fdi, boxed: true, real: traced.some((t) => t.fdi === fdi) ? [{}] : undefined }));
   const d = { traced, unresolved, extra: [], gumShown: false, lenSkipped: traced.length, teeth } as unknown as AutoDesign;
 
   const s = unresolvedSentences(d);
@@ -124,8 +126,11 @@ console.log("\nC. the report: the slot is named, and the misnaming cannot come b
   const count = countTeeth({ teeth, traced, unresolved });
   ok("the count lists the refused slot in its own field", JSON.stringify(count.unresolved) === "[22]", JSON.stringify(count.unresolved));
   ok("and does NOT call it a detected tooth with no row", !count.detectedNotMeasured.includes(22), JSON.stringify(count.detectedNotMeasured));
-  ok("the count is the five teeth the case can measure, not the six positions it covers", count.total === 5, String(count.total));
-  ok("and the refused slot is not in the measured list", !count.fdi.includes(22), JSON.stringify(count.fdi));
+  // Superseded by the denominator ruling: the count is the teeth the case carries (six positions here), and the refused slot is
+  // named beside it as unresolved rather than subtracted from it. Keeping it out of the list is what let the grade line stay
+  // silent about a tooth the gate had refused.
+  ok("the count is the six teeth the case carries, with the refused slot named beside it", count.total === 6, String(count.total));
+  ok("and the refused slot is in the count list, carried as unresolved rather than dropped", count.fdi.includes(22) && count.unresolved.includes(22), JSON.stringify(count.fdi));
   ok("the case does not disagree with itself", !count.disagree, count.reason);
   // The behavioural form of the wiring property: the refused slot is recorded as unresolved with the gate's own code, and
   // it carries no traced row. Read from the two lists the design carries, not from the branch that filled them.

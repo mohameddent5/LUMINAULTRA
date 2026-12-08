@@ -47,7 +47,7 @@ function twice(list: number[]): number[] {
   return uniqSorted(Array.from(dup));
 }
 
-export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; traced?: { fdi: number }[]; unresolved?: { fdi: number }[] }): ToothCount {
+export function countTeeth(d: { teeth: { fdi: number; extra?: boolean; boxed?: boolean; real?: unknown }[]; traced?: { fdi: number }[]; unresolved?: { fdi: number }[] }): ToothCount {
   const traced = d.traced ?? [];
   const detected = d.teeth.filter((t) => !t.extra).map((t) => t.fdi);
   // A traced row is NOT a contour. autoDesign pushes a traced row for every detected box, so a boxed tooth whose outline never
@@ -64,10 +64,17 @@ export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; trace
   // THE COUNT IS THE TEETH THE CASE CAN MEASURE. A detected tooth with no traced contour is a normal finder state, so it is
   // carried beside the count and kept out of the denominator, the ratio, the midline and every name - not turned into a
   // refusal. The case-level gate fires only when the case's own lists disagree about the same tooth.
-  const fdi = rows.filter((x) => toothSet.has(x));
+  // THE DENOMINATOR IS THE TEETH THE CASE CARRIES, not the ones that survived a trace. A boxed tooth whose outline did not
+  // trace is still a tooth this case has to account for, and a slot with no box is still a slot the case proposed; both are
+  // named beside the count rather than dropped out of it. Refusals are listed next to the number, never subtracted from it.
+  const fdi = uniqSorted(detected);
   const extras = uniqSorted(d.teeth.filter((t) => t.extra).map((t) => t.fdi));
-  const rowSet = new Set(rows);
-  const detectedNotMeasured = uniqSorted(detected.filter((x) => !rowSet.has(x) && !unresolvedSet.has(x)));
+  // Detected but not measured means a BOX exists and no contour does - `real` is the only marker of a contour, and a traced
+  // row is not one (autoDesign pushes a row for every box). Membership of `rows` cannot decide this: every boxed tooth has a
+  // row, so testing rows excluded exactly the teeth this list is for.
+  const contourOf = new Map(d.teeth.map((t) => [t.fdi, !!t.real]));
+  const boxedOf = new Map(d.teeth.map((t) => [t.fdi, t.boxed === true]));
+  const detectedNotMeasured = uniqSorted(detected.filter((x) => boxedOf.get(x) === true && contourOf.get(x) !== true && !unresolvedSet.has(x)));
   const duplicates = uniqSorted([...twice(detected), ...twice(traced.map((t) => t.fdi))]);
   const orphanRows = rows.filter((x) => !toothSet.has(x));
 

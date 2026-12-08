@@ -220,7 +220,12 @@ export const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }) =>
   if (!rt) return refusalText("not_read", "en");
   // A withheld width prints the reason the resolved values gave for it, so the page and the resolver cannot describe the same
   // tooth differently. "not found" was false for a tooth that was found, has a box and a traced row, and no traced outline.
-  if ("withheld" in rt.identity) return rt.identity.withheld === "not_detected" ? rt.identity.reason : refusalText("not_verified", "en");
+  // A withheld width prints the reason the resolved object gave for it, whatever the code. The sentence is the one the
+  // dentist reads ("the outline did not trace on this photo" / "nothing was detected in this slot ... if a tooth is there"),
+  // and the generic word is not a substitute for it: a cell that says only "not verified" has dropped the one fact it had.
+  // An identity failure keeps its one-word vocabulary ("not verified"); a tooth with no contour prints the sentence that
+  // says so, because that sentence is the fact the reader needs and the word would drop it.
+  if ("withheld" in rt.identity) return rt.identity.withheld === "unverified" ? refusalText("not_verified", "en") : rt.identity.reason;
   const v = rt.widthPctMeasured;
   if ("value" in v) return `${Math.round(v.value)} %`;
   // The identity check above passed, so a width missing from here is missing for a denominator reason, never for the outline.

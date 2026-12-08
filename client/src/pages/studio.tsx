@@ -1803,7 +1803,10 @@ export default function Studio() {
       // this block counting teeth off whatever list it happened to hold. It printed "of 7" beside a six-row table before.
       const count = dd.count;
       const refused = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld !== "not_detected").map((t) => t.fdi);
-      const notFound = rv.teeth.filter((t) => "withheld" in t.identity && (t.identity as { withheld: string }).withheld === "not_detected").map((t) => t.fdi);
+      // NOT FOUND IS NOT A STATE THIS PAGE CAN PRINT. A boxed tooth whose contour did not trace was found, and a slot with no
+      // box says "nothing was detected in this slot ... if a tooth is there", which hedges instead of asserting absence. Both
+      // used to arrive here as `not_detected` and the grade line called them "not found", which is the second inversion.
+      const notFound: number[] = [];
       // The same refusal travels to the screening rows as the centre of each refused tooth, so the edge line and the cant are
       // fitted through verified teeth only instead of through a box the table has already disowned.
       const bad = new Set([...rv.unverified, ...rv.notDetected]);

@@ -5,7 +5,7 @@ import { IDENTITY_IOU_FLOOR, toothIdentity, type ContactExport } from "./contact
 import { noOutlineReason } from "./noOutlineReason";
 import type { Pt } from "./contacts";
 
-export type WithheldCode = "unverified" | "not_detected" | "no_traced_height";
+export type WithheldCode = "unverified" | "not_detected" | "no_contour" | "no_traced_height";
 export type ReferenceKind = "central_average" | "smile_width_fallback";
 export type Resolved<T> = { value: T } | { withheld: WithheldCode; reason: string };
 
@@ -177,7 +177,12 @@ export function resolveValues(input: {
   for (const t of input.teeth) ids.set(t.fdi, { iou: iouByTooth.get(t.fdi) ?? 0, missing: !t.real || t.real.length < 3 });
   const unverified: number[] = [];
   const notDetected: number[] = [];
+  const boxedByFdi = new Map(input.teeth.map((t) => [t.fdi, t.boxed === true]));
   for (const [fdi, v] of Array.from(ids.entries())) {
+    // "not detected" is a claim about the finder, so it is only true where there is no box. A boxed tooth whose contour did
+    // not trace is a detected tooth with no measurement, which is "unverified", and the two were the same code before this.
+    // The list keeps its old shape: a missing contour is `notDetected` here (it is the list every "nothing to fit" caller
+    // reads), while the tooth's own identity code below distinguishes a box with no contour from a slot with no box.
     if (v.missing) notDetected.push(fdi);
     else if (v.iou < IDENTITY_IOU_FLOOR) unverified.push(fdi);
   }
@@ -226,14 +231,18 @@ export function resolveValues(input: {
     .sort((a, b) => a.fdi - b.fdi)
     .map((t) => {
       const v = ids.get(t.fdi) as { iou: number; missing: boolean };
+      // A missing contour is its own state, not "not detected" (which is a claim about the finder and is false where a box
+      // exists) and not "unverified" (which means a contour was found and failed identity). The sentence beside it already
+      // says which of the two cases it is; this code is what lets every surface group them without re-reading the words.
+      const missingCode: WithheldCode = "no_contour";
       const identity: Resolved<{ iou: number }> = v.missing
-        ? { withheld: "not_detected", reason: missingReason(t.fdi, t.boxed) }
+        ? { withheld: missingCode, reason: missingReason(t.fdi, t.boxed) }
         : v.iou < IDENTITY_IOU_FLOOR
           ? { withheld: "unverified", reason: unverifiedReason(t.fdi, v.iou) }
           : { value: { iou: v.iou } };
       const ok = "value" in identity;
       const blank: { withheld: WithheldCode; reason: string } = v.missing
-        ? { withheld: "not_detected", reason: missingReason(t.fdi, t.boxed) }
+        ? { withheld: missingCode, reason: missingReason(t.fdi, t.boxed) }
         : { withheld: "unverified", reason: unverifiedReason(t.fdi, v.iou) };
       return {
         fdi: t.fdi,
@@ -325,7 +334,10 @@ export function resolveFromDesign(input: {
   // (DesignTooth.extra says so). It used to reach this resolver anyway, which is how the grade line came to count 7 teeth on a
   // frame whose per-tooth table listed 6. The count gate owns which teeth the case is accountable for; this reads that list.
   const accountable = input.design.count ? new Set(input.design.count.fdi) : null;
-  const teeth: ToothInput[] = input.design.teeth.filter((t) => !t.extra && (!accountable || accountable.has(t.fdi))).map((t) => {
+  // Every tooth the design carries reaches this resolver except the validated extras beside the front six. The count gate used
+  // to filter here as well, and because the count was the traced survivors that filter silently removed the teeth the dentist
+  // most needs to see: a slot with no box got no sentence at all, and a gate-refused contour never reached a surface.
+  const teeth: ToothInput[] = input.design.teeth.filter((t) => !t.extra).map((t) => {
     const tr = traced.get(t.fdi);
     // W/H is carried only from a traced ratio, which comes from a real margin. The proposal's own w/h is crown height = width / 0.78 by
     // construction (0.78 for every ratio tooth, always): a design constant, not an observation of this tooth. Where the lip covers the

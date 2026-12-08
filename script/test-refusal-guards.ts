@@ -78,7 +78,11 @@ const design = (refuse: number[]) => ({
 {
   const six = [11, 12, 13, 21, 22, 23];
   const rows = (f: number[]) => f.map((fdi) => ({ fdi }));
-  const agree = countTeeth({ teeth: rows(six), traced: rows(six) });
+  // The design's own teeth carry `boxed` and `real`, and the count reads them: a tooth is "detected, not measured" when it has
+  // a box and no contour. These fixtures used to pass bare {fdi} objects, which was enough while the count inferred the state
+  // from a traced row - the inference that printed a no-box slot as detected and a boxed one as not found.
+  const teethOf = (all: number[], measured: number[]) => all.map((fdi) => ({ fdi, boxed: true, real: measured.includes(fdi) ? [{}] : undefined }));
+  const agree = countTeeth({ teeth: teethOf(six, six), traced: rows(six) });
   assert.equal(agree.total, 6);
   assert.equal(agree.disagree, false, "six teeth with six outlines agree");
   assert.equal(agree.reason, "", "an agreeing case carries no refusal sentence");
@@ -96,11 +100,14 @@ const design = (refuse: number[]) => ({
 
   // A detected tooth with no traced contour is a normal state, not a disagreement: it is carried beside the count and kept
   // out of everything a number is built from.
-  const untraced = countTeeth({ teeth: rows(six), traced: rows([11, 12, 13, 21, 22]) });
+  const untraced = countTeeth({ teeth: teethOf(six, [11, 12, 13, 21, 22]), traced: rows([11, 12, 13, 21, 22]) });
   assert.equal(untraced.disagree, false, "a detected tooth with no contour does not refuse the case");
-  assert.equal(untraced.total, 5, "the count is the teeth that can be measured");
+  // The denominator is the teeth the case carries, not the ones that survived a trace: 23 has a box, so it is one of the six
+  // teeth this case is accountable for, and it is named beside the count instead of being subtracted from it. The old
+  // assertion here (total 5, 23 out of the count list) encoded the other definition and was superseded by the ruling.
+  assert.equal(untraced.total, 6, "the count is the teeth the case carries, with the unmeasured one named beside it");
   assert.deepEqual(untraced.detectedNotMeasured, [23]);
-  assert.ok(!untraced.fdi.includes(23), "and the untraced tooth is never in the count list");
+  assert.ok(untraced.fdi.includes(23), "and the boxed tooth with no contour is in the count list, not subtracted from it");
 
   const orphan = countTeeth({ teeth: rows([11, 12, 13, 21, 22]), traced: rows(six) });
   assert.equal(orphan.disagree, true, "an outline with no tooth behind it refuses the case");
@@ -120,11 +127,17 @@ const design = (refuse: number[]) => ({
   assert.equal(rv.teeth.length, 6, "the resolver counts the accountable teeth, not the extras");
   assert.ok(!rv.teeth.some((t) => t.fdi === 14), "the premolar beside the front six never enters the resolver");
 
-  // an untraced detected tooth must never reach the denominator, the ratio, the midline or a name
+  // An untraced detected tooth must reach a surface so the page can say what happened to it, and must never carry a
+  // measurement. Dropping it at this filter is what left the grade line silent about it and the table with no sentence:
+  // a tooth that cannot be measured is not a tooth that does not exist.
   const designWithUntraced = { ...designWithExtra, count: untraced };
   const rv2 = resolveFromDesign({ design: designWithUntraced as never });
-  assert.equal(rv2.teeth.length, 5, "the untraced tooth is out of the resolver");
-  assert.ok(!rv2.teeth.some((t) => t.fdi === 23), "no row can name it");
+  const t23 = rv2.teeth.find((t) => t.fdi === 23);
+  assert.ok(t23, "the boxed tooth with no contour reaches the resolver, so a surface can say what happened to it");
+  // This fixture's tooth 23 has a contour and no traced row, so its identity is decided by the overlap check, not by the
+  // no-contour state (the count-partition fixture covers that one). What must hold here is that it is present and unmeasured.
+  assert.ok(!("value" in t23!.widthPctMeasured), "and no measured width exists for it");
+  assert.ok(!("value" in t23!.widthPctMeasured), "and no measured width exists for it");
 }
 
 
