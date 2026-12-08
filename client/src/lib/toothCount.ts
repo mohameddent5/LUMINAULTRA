@@ -50,6 +50,10 @@ function twice(list: number[]): number[] {
 export function countTeeth(d: { teeth: { fdi: number; extra?: boolean }[]; traced?: { fdi: number }[]; unresolved?: { fdi: number }[] }): ToothCount {
   const traced = d.traced ?? [];
   const detected = d.teeth.filter((t) => !t.extra).map((t) => t.fdi);
+  // A traced row is NOT a contour. autoDesign pushes a traced row for every detected box, so a boxed tooth whose outline never
+  // traced still has one - and then has no width. Only `real` on the design tooth means a contour exists. Reading membership of
+  // this set as "measured" is how a detected-but-untraced tooth came to be excluded from detectedNotMeasured while a slot with no
+  // box at all was included: the name says row, the reader hears measurement.
   const rows = uniqSorted(traced.map((t) => t.fdi));
   const toothSet = new Set(detected);
   // A slot the identity gate refused is accounted for: the design proposes at that position, and the contour there was found but
