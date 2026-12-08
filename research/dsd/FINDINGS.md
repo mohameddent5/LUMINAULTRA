@@ -176,5 +176,9 @@ drawing, and the gum boundary becomes a named limitation for phase two.
 - The lip line's top edge following the frenum dip.
 - Landmark dump scoring, once a dump arrives: it is a reference for what a live aperture looks
   like, not for the annotated frames.
-- `script/test-dsd-anchors.ts` is red by design: it names the zenith at (426,74) on the gum-visible
-  fixed frame, 290 px above that crown's top edge.
+- `script/test-dsd-anchors.ts` is green now, and its green is weaker than it looks: it asks whether
+  an anchor sits above its crown block's top edge, and on the gum-visible fixed frame the blocks now
+  extend above y54, so the three zeniths at (414,54), (442,61) and (466,76) pass a check that used
+  to catch them at y364. Those anchors are still in the lip region, roughly 500 px above the enamel
+  top near y560. The test should ask whether the zenith sits on a gum band, not whether it sits
+  inside a bounding box.
