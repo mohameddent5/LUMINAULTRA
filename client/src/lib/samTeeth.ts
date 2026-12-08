@@ -11,6 +11,7 @@
  *
  * Measured (private test): see docs/ and the project report. Not a clinical accuracy claim.
  */
+import { perfLog } from "./perfLog";
 import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
 import { findEndCandidates, columnLuma } from "./endTeeth";
 
@@ -545,7 +546,7 @@ export async function samTeeth(
     const m2 = new Uint8Array(n);
     let area = 0, x0 = ow, x1 = 0, y0 = oh, y1 = 0, sy = 0, sl = 0, sr = 0;
     for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) { const i = y * ow + x; if (lab[i] === bestId) { m2[i] = 1; area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; sy += y; sl += lum[i]; sr += red[i]; } }
-    return { m: m2, iou: k0.iou, area, x0, x1, y0, y1, cy: sy / area, lum: sl / area, red: sr / area };
+    return { m: m2, iou: k0.iou, area, x0, x1, y0, y1, cy: sy / area, lum: sl / area, red: sr / area, origin: "refined" };
   };
   // two neighbouring teeth are often returned as one merged mask: ask again for the gap between accepted teeth, telling the model which teeth are NOT wanted
   {
@@ -1002,8 +1003,8 @@ function autoToothRoi(canvas: Cvs): SamBox | null {
  */
 export const MAX_CANDIDATES = 150;
 
-export function perfLog(s: string): void { const g = globalThis as { __samPerf?: string[] }; (g.__samPerf ||= []).push(s); }
-export function getPerf(): string[] { return (globalThis as { __samPerf?: string[] }).__samPerf || []; }
+export { perfLog, getPerf } from "./perfLog";
+
 
 /** Adds teeth the enhanced pass found that sit clear of every tooth already found (under 25% box overlap), in the same row band. Never moves or removes a tooth from the first pass. */
 function mergeExtra(a: SamTeeth, b: SamTeeth): SamTeeth {

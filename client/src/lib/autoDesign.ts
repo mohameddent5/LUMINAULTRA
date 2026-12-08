@@ -3,7 +3,7 @@ import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
 import { gingivalTop } from "./gingival";
 import { countTeeth, type ToothCount } from "./toothCount";
 import { nameGate, type GateNeighbour } from "./toothNameGate";
-import { perfLog } from "./samTeeth";
+import { perfLog } from "./perfLog";
 
 /**
  * Idealized proposal for the upper anterior six, generated from norms and a few robust anchors. It is not a trace of the photo.
@@ -253,6 +253,9 @@ export const RATIO_SETS: Record<RatioSetId, { label: string; r: [number, number,
   photo70: { label: "Photo-measured about 0.70 / 0.75", r: [0.525, 0.7, 1], basis: "Perceived frontal widths: lateral to central 0.67 in men and 0.70 in women, canine to lateral 0.74 and 0.71 (South Indian, n=240, https://pmc.ncbi.nlm.nih.gov/articles/PMC4589712/); lateral to central 0.72 and canine to lateral 0.80 (Thai, n=140, PMC6797460). Our own rounding: lateral 0.70, canine 0.75 of the lateral, so 0.525 of the central. Populations differ; Egyptian norms not found." },
 };
 const NAMES = ["Canine", "Lateral", "Central"];
+/** Which autoDesign call a print belongs to: the panel path calls it more than once, and identical lines in a dump read as
+ * one call repeated rather than several calls. */
+let fateCall = 0;
 
 let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit") === "own" ? "own" : "ideal"; } catch { return "ideal"; } })();
 /** Design mode: "own" draws each tooth at its own detected width and position (shape still idealized); "ideal" uses the ratio ladder (papers) with a pull toward the real tooth. */
@@ -279,7 +282,21 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     try { return photo ? photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height) : null; } catch { return null; }
   })();
   const GOLD = RATIO_SETS[ratioSet].r;
+  // What happened to each box the frame handed over, keyed by the box object and written at the branch that decides it,
+  // nowhere else. `also` carries a second recorded fate when a path drew a box the ladder never slotted, so the print names
+  // both instead of letting the last writer win silently.
+  const fateOf = new Map<unknown, { fate: string; also?: string }>();
+  const noteFate = (t: unknown, fate: string) => {
+    const prev = fateOf.get(t);
+    if (!prev) { fateOf.set(t, { fate }); return; }
+    if (prev.fate === fate) return;
+    fateOf.set(t, { fate, also: prev.fate });
+  };
+  // design teeth pushed, counted where each is pushed, so the print can ask whether every drawn tooth wrote a fate
+  let drawnCount = 0;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
+  // the row filter is a decision, so the boxes it removes are recorded here rather than inferred from their absence later
+  for (const t of inp.teeth) if (!t.incisalDown) noteFate(t, "lower row (not measured)");
   lastRefusal = "";
   if (up.length < 3) { lastRefusal = `Only ${up.length} upper teeth were found.`; return null; }
   const { lines: lines0 } = autoLines(inp);
@@ -372,15 +389,20 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const lenCorr: { fdi: number; text: string }[] = []; // crown-length lines are kept only when the real gum margin was found on at least 4 teeth
   const traced: AutoDesign["traced"] = [];
   const unresolved: AutoDesign["unresolved"] = [];
-  // What happened to each box the frame handed over, keyed by the box itself. Written where the decision is taken so the
-  // print cannot disagree with the branch it describes; read only by the box-fate line at the end.
-  const fateOf = new Map<unknown, string>();
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
   let fitted = 0, nGumFound = 0, nLenSkipped = 0;
   // The detections on each side, nearest the midline first. Hoisted out of the loop because the identity gate compares a
   // contour with the contour at the neighbouring slot, including the central on the other side of the midline.
   const mineOf = (sd: "R" | "L") => sel.filter((t) => (sd === "R" ? x0 + t.cx < midX : x0 + t.cx >= midX)).sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX));
   const mineBySide = { R: mineOf("R"), L: mineOf("L") };
+  // The ladder only ever looks at the three nearest the midline on each side. That is a decision taken here, so the boxes
+  // it leaves out are recorded here: a box outside that set is not examined by the ladder, and the print says so from this
+  // record rather than from a box having no other fate.
+  {
+    const slotted = new Set<unknown>();
+    for (const side of ["R", "L"] as const) mineBySide[side].slice(0, 3).forEach((t) => slotted.add(t));
+    for (const t of up) if (!slotted.has(t)) noteFate(t, "no slot (not one of the three nearest the midline on its side)");
+  }
   for (const side of ["R", "L"] as const) {
     const sgn = side === "R" ? -1 : 1; // patient's right is image left
     let off = 0, lastOut = 0;
@@ -560,8 +582,9 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         : null;
       if (gate && !gate.ok) {
         unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: measuredPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
-        fateOf.set(det, `dropped: ${gate.code}`);
+        noteFate(det, `dropped: ${gate.code}`);
       }
+      drawnCount++;
       teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
@@ -575,7 +598,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const dw = dwPx * mmPerPx;
       const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
       traced.push(tr);
-      fateOf.set(det, `named ${fdi}`);
+      noteFate(det, `named ${fdi}`);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
       if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) { correctionsFdi.push(fdi); corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dwPx - W[i]).toFixed(0)} px (traced ${dwPx.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`); }
       if (photo) {
@@ -750,6 +773,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const col = c.filter((q) => Math.abs(q.x - cxp) < Math.max(2, 0.12 * w));
         const edge = col.length ? Math.max(...col.map((q) => q.y)) : yb;
         const top = col.length ? Math.min(...col.map((q) => q.y)) : yt;
+        drawnCount++;
+        noteFate(t, `extra Premolar ${side} ${(side === "R" ? 14 : 24) + k}`);
         teeth.push({ real: c, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
       });
     }
@@ -873,22 +898,36 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       edgeCurveDrawn = out; incBasisDrawn = "smooth curve fitted through the drawn incisal edges";
     }
   }
-  // Box fate: every box the frame handed over, with the one place it ended up. Named means it has a traced row; dropped
-  // means the identity gate refused it and this prints the gate's own code; no slot means the loop never examined it, because
-  // it was not one of the six nearest the midline or not one of the three nearest on its own side. The three counts must sum
-  // to the boxes in, and the line says so only when they do. Additive: no decision in this function reads this block.
+  // Box fate. Both this line and the samTeeth provenance line key each box by its ordinal in x (#1 is the leftmost box of
+  // the row), because the two lines describe the same boxes with different extents: the provenance line prints the pass's
+  // component box, this line prints the crop box the design is handed, so on the clinical frame #1 is x173-228 there and
+  // x170-233 here, and the ordinal joins them only when both lines report the same count, which this line prints.
+  // Coordinates here are canvas px (region offset added); the provenance line is canvas px as well.
+  // Pass 2's boxes are NOT covered by this line: they reach the design by a separate path that prints no fate, so this line
+  // is not the whole frame's accounting and must not be read as one.
+  // The per-box tally is bookkeeping and adds up by construction. What can fail are the three cross-checks below: named
+  // against the traced rows the design carries, dropped against its unresolved refusals, and teeth drawn against the drawn
+  // fates recorded for them, which catches a path that draws a tooth without recording what it drew from.
   {
-    const tally = { named: 0, dropped: 0, noSlot: 0 };
-    const rows = up.map((t) => {
-      const head = `x${Math.round(t.bx)}-${Math.round(t.bx + t.bw)} y${Math.round(t.by)}-${Math.round(t.by + t.bh)}`;
+    const ord = new Map<unknown, number>();
+    up.forEach((t, i) => ord.set(t, i + 1));
+    const bucket = (f: string) => (f.startsWith("named") ? "named" : f.startsWith("dropped") ? "dropped" : f.startsWith("extra") ? "extra" : f.startsWith("no slot") ? "noSlot" : f.startsWith("lower") ? "lower" : "bad");
+    const cnt: Record<string, number> = { named: 0, dropped: 0, extra: 0, noSlot: 0, lower: 0, bad: 0 };
+    const rows: string[] = [], fails: string[] = [];
+    for (const t of inp.teeth) {
+      const head = `#${ord.get(t) ?? "-"} x${Math.round(x0 + t.bx)}-${Math.round(x0 + t.bx + t.bw)} y${Math.round(y0 + t.by)}-${Math.round(y0 + t.by + t.bh)}`;
       const f = fateOf.get(t);
-      if (f) { if (f.startsWith("named")) tally.named++; else tally.dropped++; return `${head} ${f}`; }
-      tally.noSlot++;
-      return `${head} no slot (never examined)`;
-    });
-    const sum = tally.named + tally.dropped + tally.noSlot;
-    const rec = sum === up.length ? "reconciled" : `DOES NOT RECONCILE: ${sum} fates for ${up.length} boxes`;
-    perfLog(`box fate: ${up.length} in, ${tally.named} named, ${tally.dropped} dropped, ${tally.noSlot} no slot (${rec}): ${rows.join(" | ")}`);
+      if (!f) { fails.push(`${head} has no recorded fate`); continue; }
+      const b = bucket(f.fate);
+      if (b === "bad") { fails.push(`${head} has an unrecognised fate "${f.fate}"`); continue; }
+      cnt[b]++;
+      rows.push(`${head} ${f.fate}${f.also ? ` (also recorded: ${f.also})` : ""}`);
+    }
+    if (cnt.named !== traced.length) fails.push(`named ${cnt.named} does not match ${traced.length} traced rows`);
+    if (cnt.dropped !== unresolved.length) fails.push(`dropped ${cnt.dropped} does not match ${unresolved.length} unresolved entries`);
+    if (drawnCount !== cnt.named + cnt.dropped + cnt.extra) fails.push(`drew ${drawnCount} teeth but recorded ${cnt.named + cnt.dropped + cnt.extra} drawn fates`);
+    fateCall++;
+    perfLog(`box fate [call ${fateCall}]: ${inp.teeth.length} in (${up.length} upper measured, ${inp.teeth.length - up.length} lower excluded), ${cnt.named} named, ${cnt.dropped} dropped, ${cnt.extra} extra, ${cnt.noSlot} no slot, ${cnt.lower} lower row${fails.length ? `, ${fails.length} FAILURE` : ""}: ${rows.concat(fails.map((f) => `FAILURE: ${f}`)).join(" | ")}`);
   }
   return {
     extra: extraContours, spanPx: span, spanMm: span * mmPerPx, widthAnchor: cAnch === u ? "smile_width_fallback" : "central_average",

@@ -1451,7 +1451,7 @@ export default function Studio() {
           const pg = g.analysis.polygon, pxs = pg.map((q) => q.x), pys = pg.map((q) => q.y), mw = Math.max(...pxs) - Math.min(...pxs), mh = Math.max(...pys) - Math.min(...pys);
           if (mw / g.c.width < 0.16 || mh / Math.max(1, mw) < 0.09) { note = "Smile too narrow to read. Only a thin strip of teeth shows. Try a wider smile with the lips apart, closer to the camera, and tap to try again. No design is drawn."; perfLog("refused: mouth too small or too thin"); }
         }
-        if (!g.sam && !note && !samEngineFailed) note = `The reading finished (${((performance.now() - tB) / 1000).toFixed(0)} s) but no design is drawn.${getSamMode() === "fast" ? " You are in Fast mode: scroll down, tap Accurate and re-run." : ""} Reason: ${[...samReport.perf, ...getPerf()].filter((x) => /refused|reading ended|region|rejected|exception/.test(x)).join("; ") || "unknown"}.\nDetail: ${[...samReport.perf, ...getPerf()].join("; ")}`;
+        if (!g.sam && !note && !samEngineFailed) note = `The reading finished (${((performance.now() - tB) / 1000).toFixed(0)} s) but no design is drawn.${getSamMode() === "fast" ? " You are in Fast mode: scroll down, tap Accurate and re-run." : ""} Reason: ${[...samReport.perf, ...getPerf()].filter((x) => /refused|reading ended|region|rejected|exception/.test(x)).join("; ") || "unknown"}.`;
         if (samEngineFailed) note = `The tooth-reading engine failed on this device. This is not a problem with your photo, and no design is drawn. All three tries failed (worker, smaller input, page):\n${samReportText()}`;
         apply(g);
         setMsg(note);

@@ -127,6 +127,10 @@ console.log("\nC. the report: the slot is named, and the misnaming cannot come b
   ok("the count is the five teeth the case can measure, not the six positions it covers", count.total === 5, String(count.total));
   ok("and the refused slot is not in the measured list", !count.fdi.includes(22), JSON.stringify(count.fdi));
   ok("the case does not disagree with itself", !count.disagree, count.reason);
+  // The behavioural form of the wiring property: the refused slot is recorded as unresolved with the gate's own code, and
+  // it carries no traced row. Read from the two lists the design carries, not from the branch that filled them.
+  ok("a refused slot is recorded as unresolved, with the gate's own code", unresolved.some((u) => u.fdi === 22 && !!u.code), JSON.stringify(unresolved.map((u) => u.fdi)));
+  ok("and the refused slot carries no traced row", !traced.some((t) => t.fdi === 22), JSON.stringify(traced.map((t) => t.fdi)));
   const v = marginVerdict(d);
   ok("the gum-margin sentence counts the traced list, so it reads 5 of 5", /\(5 of 5 traced teeth\)/.test(v.sentence), v.sentence);
 }
@@ -138,7 +142,9 @@ console.log("\nD. the wiring: the gate is called where the name is assigned");
   ok("autoDesign calls it", /nameGate\(\{/.test(src));
   ok("the positional assignment with no gate is gone", !/const fdi = \(side === "R" \? 10 : 20\) \+ slot \+ 1;/.test(src));
   ok("the positional number is now a slot number", /const slotFdi = \(side === "R" \? 10 : 20\) \+ slot \+ 1;/.test(src));
-  ok("a refused slot is recorded before anything is named", /if \(gate && !gate\.ok\)\s*unresolved\.push/.test(src));
+  // The source-text assertion that used to sit here (a regex for `if (gate && !gate.ok) unresolved.push`) is gone: it broke
+  // the moment that branch needed a second statement, which is a property of the text, not of the gate. The property it
+  // stood for is asserted behaviourally at the end of section C, on the same design, and can fail there.
   ok("and the traced row is skipped after the refusal", /if \(gate && !gate\.ok\) continue;/.test(src));
 }
 
