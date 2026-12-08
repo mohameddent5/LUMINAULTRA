@@ -37,6 +37,9 @@ def _load(name, path):
     return mod
 
 
+UP_FRACTION = 0.35     # of the enamel band height, above it: the gingiva band
+DOWN_FRACTION = 0.18   # of the enamel band height, below it: the lower margin
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 em = _load("extract_marks", os.path.join(HERE, "extract_marks.py"))
 ar = _load("aperture_ref", os.path.join(HERE, "aperture_ref.py"))
@@ -109,33 +112,29 @@ def aperture(rgb):
     ys, xs = np.nonzero(enamel)
     ey0, ey1, ex0, ex1 = ys.min(), ys.max(), xs.min(), xs.max()
 
-    # cavity: dark interior beside the enamel, inside the arch's own neighbourhood
-    near = ndimage.binary_dilation(enamel, iterations=max(6, int(0.02 * h)))
-    dark = (L < np.percentile(L[band], 12)) & near
-    seed = ndimage.binary_closing(enamel | dark, structure=np.ones((3, 3), bool), iterations=3)
-    seed = ndimage.binary_fill_holes(seed)
-
-    # grow within low-gradient tissue, bounded to the enamel band's neighbourhood, so the
-    # aperture can include the gingiva inside the opening but cannot run out into the face
-    gy, gx = np.gradient(ndimage.uniform_filter(L, size=3))
-    grad = np.hypot(gx, gy)
-    free = grad < np.percentile(grad[band], 68)
-    pad_y = int(0.75 * (ey1 - ey0) + 0.01 * h)
-    pad_x = int(0.05 * (ex1 - ex0) + 0.01 * w)
-    bound = np.zeros_like(L, bool)
-    bound[max(0, ey0 - pad_y):min(h, ey1 + pad_y), max(0, ex0 - pad_x):min(w, ex1 + pad_x)] = True
-    room = free & bound
-    lab2, n2 = ndimage.label(room | seed)
-    if n2 == 0:
-        return None, "the seed did not reach any growable region"
-    hit = np.unique(lab2[seed])
-    region = np.isin(lab2, hit[hit > 0])
-    region = ndimage.binary_fill_holes(ndimage.binary_closing(region, structure=np.ones((3, 3), bool), iterations=4))
+    # No growth. A luminance-gradient flood crosses a soft lip edge by construction, so the
+    # aperture is a measured extension of the enamel band instead: a fraction of the band's own
+    # height above it for the gingiva, a fraction below it for the lower margin, and the band's
+    # own horizontal extent. The fractions are per-frame measurements of the band, not fixed px.
+    bh = max(1, ey1 - ey0)
+    bw = max(1, ex1 - ex0)
+    up = int(round(UP_FRACTION * bh))
+    down = int(round(DOWN_FRACTION * bh))
+    side = int(round(0.02 * bw))
+    # the opening is a lens, not a box: an ellipse inscribed in the same measured extent keeps the
+    # corners of the box from lying on lip, which is the one direction that must not happen
+    x0, x1 = max(0, ex0 - side), min(w - 1, ex1 + side)
+    y0, y1 = max(0, ey0 - up), min(h - 1, ey1 + down)
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    rx, ry = max(1.0, (x1 - x0) / 2.0), max(1.0, (y1 - y0) / 2.0)
+    yy, xx = np.mgrid[0:h, 0:w]
+    region = (((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2) <= 1.0
     if region.sum() < 5000:
         return None, f"the region those bound is only {int(region.sum())} px"
     ys, xs = np.nonzero(region)
-    note = (f"source: photograph (no landmark ring). enamel band y{ey0}-{ey1} x{ex0}-{ex1}, "
-            f"aperture {int(region.sum())} px, bbox x{xs.min()}-{xs.max()} y{ys.min()}-{ys.max()}")
+    note = (f"source: photograph (no landmark ring). enamel band y{ey0}-{ey1} x{ex0}-{ex1} "
+            f"(height {bh}), aperture {int(region.sum())} px, bbox x{xs.min()}-{xs.max()} "
+            f"y{ys.min()}-{ys.max()}, extension {up} px up / {down} px down")
     return region, note
 
 
