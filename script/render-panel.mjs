@@ -85,6 +85,12 @@ const enamelTop = new Map(
     })
     .filter(([fdi, y]) => Number.isFinite(fdi) && Number.isFinite(y)),
 );
+/**
+ * Use each tooth's own traced top as its enamel top, for a frame where the detection side has not sent the value yet. The
+ * panel says so in the caption: the trace's box top is not the enamel boundary, and on a mask that runs up into the lip it
+ * is the lip.
+ */
+const enamelTopFromTrace = args.includes("--enamel-top-from-trace");
 const cervicalTruncated = new Set(
   arg("cervical-truncated", "").split(",").map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0),
 );
@@ -110,6 +116,7 @@ if (Array.isArray(contours.frames)) {
       refused: t.verified === false || refusedInSentence.includes(t.fdi) || refusedExtra.has(t.fdi),
       cervicalTruncated: cervicalTruncated.has(t.fdi),
       enamelTopY: enamelTop.has(t.fdi) ? enamelTop.get(t.fdi) : (t.enamelTopY ?? null),
+      enamelTopFromTrace: enamelTopFromTrace || t.enamelTopFromTrace === true,
     }));
   const skipped = (pick.teeth ?? []).filter((t) => !Array.isArray(t.points) || t.points.length < 5);
   if (skipped.length) console.error("no contour: " + skipped.map((t) => t.fdi + (t.reason ? " (" + t.reason + ")" : "")).join(", "));
@@ -120,6 +127,7 @@ if (Array.isArray(contours.frames)) {
     refused: refusedExtra.has(t.fdi),
     cervicalTruncated: cervicalTruncated.has(t.fdi),
     enamelTopY: enamelTop.has(t.fdi) ? enamelTop.get(t.fdi) : (t.enamelTopY ?? null),
+    enamelTopFromTrace,
   }));
 }
 

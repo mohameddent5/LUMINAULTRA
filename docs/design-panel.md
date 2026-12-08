@@ -94,6 +94,13 @@ its vertices land, and the long axis is the axis perpendicular to the major one,
 it is tall and its major axis lies across the tooth. The previous code took the major axis itself as the long axis, which
 measured a horizontal line and called it vertical, and returned the clamp on every crown.
 
+Then the estimate has to survive being traced again. A principal axis is ill-conditioned on a shape close to isotropic, and
+a mask that takes in some lip is close to isotropic, so the tilt is measured for repeatability: the contour is redrawn
+twelve times with a pixel or two of jitter on every boundary point and the whole boundary a pixel or two further in or
+out, and the spread of the resulting estimates is reported. A spread past five degrees means the tilt is not a
+measurement, and the crown is marked unresolved whatever the number does to the drawing. The seed is fixed, so the same
+contour gives the same spread on every render.
+
 The optimiser then refines the tilt inside a two-degree window around that estimate, taking the angle whose form covers
 the traced crown best. It is not allowed to wander: if the best angle sits on the edge of the window, the trace and the
 form disagree about the lean and the crown is marked unresolved rather than given a number the evidence did not support.
@@ -108,17 +115,31 @@ says it once and the per-crown ticks come off; they go back on the moment it is 
 `script/fixtures/lean-20deg.json` is a contour rotated twenty degrees about its own centroid, kept as the regression case:
 the estimate must clamp it, the crown must still be drawn, and the mark must fire.
 
+## Solid means verified, dashed means not
+
+One rule, no legend needed, and it survives being shrunk to fifty pixels:
+
+- **The incisal edge is always solid.** It is the one thing this panel measures.
+- **A wall is solid where its contour is verified against the enamel boundary**, and broken where it is not.
+- **The top is broken above the highest point on that tooth where enamel is visible.** The break happens on the two walls
+  where that height crosses them, not as a horizontal cut across the crown.
+- **A refused trace is entirely broken**, incisal edge included: nothing about a refused placement is verified.
+
+Where no enamel point was supplied the incisal edge is still solid and everything above it is broken, because nothing else
+about that crown is verified.
+
 ## Where the enamel ends
 
-A form is solid only over enamel the photograph actually shows. Above the highest point on that tooth where enamel is
-visible the outline is drawn broken, and the break happens on the two walls where that height crosses them, not as a
-horizontal cut across the crown. That height cannot be read off a contour - a lip over the margin looks like a margin in
-the trace - so it arrives per tooth from the same detection that refuses the crown height:
+That height cannot be read off a contour - a lip over the margin looks like a margin in the trace - so it arrives per
+tooth from the same detection that refuses the crown height:
 
     --enamel-top 11:238,21:226      highest visible enamel on each tooth, in source pixels
 
-A tooth with no such value gets a wholly broken outline, because then nothing is known about where its gum is. A solid
-line up there would assert a gum line the frame never resolved, which is the same defect as printing a height.
+A tooth with no such value gets a wholly broken outline above its incisal edge, because then nothing is known about
+where its gum is. A solid line up there would assert a gum line the frame never resolved, which is the same defect as
+printing a height. `--enamel-top-from-trace` uses each tooth's own traced top as a stand-in while detection has not sent
+the real value, and the caption says so: the trace's box top is not the enamel boundary, and on a mask that runs up into
+the lip it is the lip.
 
 ## The design set
 

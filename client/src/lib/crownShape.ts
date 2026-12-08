@@ -136,6 +136,55 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
   };
 }
 
+/**
+ * How far the tilt estimate moves when the contour is redrawn the way a real trace would be: a pixel or two of jitter on
+ * every boundary point, and the whole boundary sitting a pixel or two further in or out as a threshold setting changes.
+ * Returns the full spread in degrees over those draws, or null when the contour is too small to measure.
+ *
+ * A principal axis is ill-conditioned on a shape that is close to isotropic, and a mask that takes in some lip is close
+ * to isotropic. So the estimate is only worth drawing if it survives being traced again: this is the number that says
+ * whether the tilt is a measurement or an artefact of where the mask happened to stop.
+ */
+export function tiltSpreadDeg(pts: readonly P2[], draws = 12, jitterPx = 1.5, offsetPx = 2): number | null {
+  if (!pts || pts.length < 8) return null;
+  const base = principalTiltDeg(pts);
+  if (base === null) return null;
+  let cx = 0, cy = 0;
+  for (const p of pts) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= pts.length;
+  cy /= pts.length;
+  // a fixed seed: the same contour must give the same spread every time it is drawn, or the panel would change on reload
+  let seed = 0x2f6e2b1;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  const gauss = () => {
+    const u = Math.max(1e-9, rnd());
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rnd());
+  };
+  let lo = base, hi = base;
+  for (let d = 0; d < draws; d++) {
+    // a threshold change moves the whole boundary in or out; tracing noise moves each point on its own
+    const offset = (rnd() * 2 - 1) * offsetPx;
+    const jitter = jitterPx * (0.5 + rnd());
+    const moved = pts.map((p) => {
+      const dx = p.x - cx, dy = p.y - cy;
+      const len = Math.max(1e-6, Math.hypot(dx, dy));
+      const k = (len + offset) / len;
+      return { x: cx + dx * k + gauss() * jitter, y: cy + dy * k + gauss() * jitter };
+    });
+    const t = principalTiltDeg(moved);
+    if (t === null) continue;
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  }
+  return hi - lo;
+}
+
 /** Inside a closed polygon, by ray casting. */
 function insidePoly(poly: readonly P2[], x: number, y: number): boolean {
   let inside = false;
