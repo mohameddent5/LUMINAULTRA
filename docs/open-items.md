@@ -3670,3 +3670,21 @@ nothing. Raising the share is the increment after this one.
 The `window.__outline` hook (526c10e) already returns, per design crown, the gradient across the contour normal by
 region - left, right, cervical, incisal, all - with the point count, median and mean. The drop measure needs the signed
 inward-minus-outward version of the same pass.
+
+## Correction to the drop measure's use, 2026-12-08T07:12+02:00 - do not cull wall ink on it
+
+The region split from the app's own pipeline (a805720) showed the drop lives in the incisal third (78 on 13, 61 on 11,
+61 on 21, 54 on 12) and is much weaker on the walls - and on 12's left wall it is MINUS 5.2, the outside brighter than
+the crown. That negative is the artefact the audit warned about, not a wrong trace: the embrasure is a few pixels wide
+and the neighbouring crown is lit, so a fixed outward window lands on bright enamel and the drop collapses.
+
+So: draw the runs the measure can vouch for on the INCISAL and CERVICAL regions, leave the walls as they are, and say in
+the expansion which regions are vouched for and which are not ("incisal and cervical supported, walls interpolated").
+Culling walls with this measure would erase ink that is probably correct, and it would erase most on the crowns with the
+brightest neighbours.
+
+The wall measure, when it is built: sample the outside only where it is not another crown - stop the outward ray at the
+first local minimum, or take the darkest value within the embrasure rather than the mean over a fixed window. The walls
+are where the error lives, so this is worth doing properly.
+
+Wiring first. This is the commit after it.
