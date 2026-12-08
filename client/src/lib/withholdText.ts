@@ -123,7 +123,7 @@ export function cantRefusedRowAr(): { label: string; value: string; note: string
  * direction. Digits stay Western in both locales, as they do everywhere else in the Arabic strings, and the Arabic comma
  * separates the list so a right-to-left sentence does not carry a left-to-right list separator.
  */
-export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; resolution?: string | null; designRefused?: string | null; lang?: UiLang }): string {
+export function shareFooterText(o: { acceptable: boolean; tier: string; capReason?: string | null; caseId?: string | null; refused: number[]; detectedNotMeasured?: number[]; nothingTraced?: boolean; resolution?: string | null; designRefused?: string | null; designDrawn?: number[]; designWithheld?: number[]; lang?: UiLang }): string {
   const lang = o.lang ?? uiLang();
   const sep = lang === "ar" ? "، " : ", ";
   const head = o.acceptable ? (lang === "ar" ? "تم التحقق من الالتقاط" : "Capture verified") : lang === "ar" ? "التقاط منخفض الثقة" : "Low-confidence capture";
@@ -138,8 +138,11 @@ export function shareFooterText(o: { acceptable: boolean; tier: string; capReaso
   const none = o.nothingTraced ? noOutlinesLine(lang) : "";
   // The analysis resolution travels with the card under its own name, so it cannot be read as the confidence letter.
   const res = o.resolution ? o.resolution : "";
-  // A card may not carry a design the panel refused, so it carries the reason the design is missing instead.
-  const noDesign = o.designRefused ? o.designRefused : "";
+  // The design segment is chosen from what was DRAWN, not from what was refused: a card whose picture carries crowns may not
+  // say no design is drawn, and a card with no crowns must still name the reason. His wording, verbatim.
+  const drawn = (o.designDrawn ?? []).slice().sort((a, b) => a - b);
+  const withheld = (o.designWithheld ?? []).slice().sort((a, b) => a - b);
+  const noDesign = drawn.length && withheld.length ? designDrawnLine(drawn, withheld, lang) : drawn.length ? "" : o.designRefused ? o.designRefused : "";
   return [head, conf, consent, cse, count, refused, none, res, noDesign].filter(Boolean).join("  |  ");
 }
 
@@ -168,6 +171,22 @@ export function resolutionLineText(px: number | null | undefined, lang: UiLang =
  * showing one is worse than showing nothing. So the surface names the tooth that holds it up and the action that fixes it,
  * and the same sentence travels to the Share card so the card cannot draw what the panel refused.
  */
+/**
+ * The share card's design segment when some crowns were drawn and some withheld. It goes to whoever receives the card, not to
+ * the operator, so it names no panel and gives no instruction: the drawn teeth first, the withheld ones second, in the word the
+ * rest of the product already uses for a withheld measurement.
+ */
+export function designDrawnLine(drawn: number[], withheld: number[], lang: UiLang = uiLang()): string {
+  // It describes a design that was partly drawn: with one list empty there is nothing to say, and an empty half would print as
+  // "drawn for ; 13 is withheld". The caller picks a different sentence for those two states.
+  if (!drawn.length || !withheld.length) return "";
+  // "11 and 21", "13, 22 and 23": the same list style the rest of the product's sentences use, so the card reads as prose.
+  const list = (a: number[]) =>
+    a.length <= 1 ? a.join("") : lang === "ar" ? `${a.slice(0, -1).join("، ")} و${a[a.length - 1]}` : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`;
+  if (lang === "ar") return `يُرسَم التصميم للأسنان ${list(drawn)}؛ ${list(withheld)} محجوبة.`;
+  return `The design is drawn for ${list(drawn)}; ${list(withheld)} ${withheld.length === 1 ? "is" : "are"} withheld.`;
+}
+
 export function designRefusedLine(o: { fdi: number | null; width?: boolean }, lang: UiLang = uiLang()): string {
   if (o.width) {
     return lang === "ar"

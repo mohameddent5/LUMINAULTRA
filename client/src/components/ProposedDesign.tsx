@@ -551,8 +551,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     full.width = fullLay ? fullLay.width : src.width;
     full.height = fullLay ? fullLay.height : src.height;
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
-    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => crownIsDrawn(c) && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); } });
+    // The drawn list is published here, in the same callback that paints the crowns, so the footer and the picture come from
+    // one fact. A layer that draws no panel publishes an empty list rather than leaving the last one standing.
+    designExport.drawn = [];
+    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => crownIsDrawn(c) && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); designExport.drawn = drawnCrowns.current.map((c) => c.fdi); } });
     else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
+    designExport.withheld = refusedList.slice();
+    try { window.dispatchEvent(new Event("lumina:design-drawn")); } catch { /* no window (server render) */ }
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
     // A machine-readable signal that this panel has finished drawing, so an automated check waits for the render rather than for a
     // clock. It is the only reliable "the panel is up" fact the page emits, and without it a slow frame is indistinguishable from

@@ -10,7 +10,16 @@ const CROWN_WH_CLAMP_ON = true;
 type G = CanvasRenderingContext2D;
 
 /** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
-export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: number; sy: number; sw: number; sh: number } | null; refused: { fdi: number | null; width?: boolean; sentence: string } | null } = { canvas: null, crop: null, refused: null };
+export const designExport: {
+  canvas: HTMLCanvasElement | null;
+  crop: { sx: number; sy: number; sw: number; sh: number } | null;
+  refused: { fdi: number | null; width?: boolean; sentence: string } | null;
+  /** The crowns the panel actually stroked, by FDI. The share footer describes what was drawn from this list, never from the
+   *  refused list, so a card cannot say nothing is drawn while the picture above it carries crowns. */
+  drawn: number[];
+  /** The design teeth the panel withheld, by FDI, for the same sentence. */
+  withheld: number[];
+} = { canvas: null, crop: null, refused: null, drawn: [], withheld: [] };
 
 /**
  * Teeth whose outline the width check refused. NO OUTLINE OF AN UNVERIFIED TOOTH IS DRAWN AS A FINDING ON ANY SURFACE:

@@ -1857,9 +1857,17 @@ export default function Studio() {
   // THE PATIENT FOOTER, computed once. Both the card that is downloaded or shared and the Share step that shows it read this
   // one string, so what the dentist sees before sending is exactly what goes out, and the count line comes from the same count
   // object the Design, Tracing and Report surfaces read rather than from a copy of the sentence.
+  // The panel publishes the crowns it stroked on an event, because it is a canvas: without this the footer memo keeps the
+  // sentence it computed before the design existed, and a card can go out describing a design that was drawn after it.
+  const [designDrawnVersion, setDesignDrawnVersion] = useState(0);
+  useEffect(() => {
+    const bump = () => setDesignDrawnVersion((v) => v + 1);
+    window.addEventListener("lumina:design-drawn", bump);
+    return () => window.removeEventListener("lumina:design-drawn", bump);
+  }, []);
   const patientFooter = useMemo(
-    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), designRefused: designExport.refused?.sentence ?? null, lang: lang === "ar" ? "ar" : "en" }),
-    [quality, tier, gradeCap, caseId, gradeInfo, nothingTraced, analysisRes, lang],
+    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), designRefused: designExport.refused?.sentence ?? null, designDrawn: designExport.drawn, designWithheld: designExport.withheld, lang: lang === "ar" ? "ar" : "en" }),
+    [quality, tier, gradeCap, caseId, gradeInfo, nothingTraced, analysisRes, lang, designDrawnVersion],
   );
 
   /* compare slider */
