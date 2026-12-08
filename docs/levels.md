@@ -118,3 +118,76 @@ Nothing about the design itself needs to be supplied: the drawing is a closed-fo
 tracking proof (`script/prove-anchor-tracking.ts`) is the evidence that it does not wobble when they move. What makes level 2
 real is the test in the section above, the anchors landing inside several dentists' band on the annotated frames. Until that
 passes, the layer keeps printing LEVEL 1 PROPOSE, and no output of it is described as level 2.
+
+### The field types
+
+The shapes below are the contract. They are written as TypeScript because that is what the layer is, and every one of them
+is either a field that exists on `FrameRefs` or `DrawOpts` today or a field named here so the detector can fill it without
+guessing which of two readings is meant.
+
+```ts
+/** A point in the SOURCE PIXELS of the frame: x to the right, y downward, origin at the frame's top-left corner. */
+type Pt = { x: number; y: number };
+
+/** The cervical margin of one tooth, as three named points. The ends are named, not ordered, so nothing has to be inferred. */
+type Margin = {
+  centre: Pt;  // the highest point of the margin: the zenith the crown is clamped to
+  mesial: Pt;  // the end of the margin toward the dental midline
+  distal: Pt;  // the other end
+};
+
+/** What a detector hands the layer, one entry per slot. */
+type DetectorOutput = {
+  /** exactly six entries, in KIND_ORDER: right canine, right lateral, right central, left central, left lateral, left canine */
+  incisal: (Pt | null)[];
+  /** six entries; the centre is consumed today, mesial and distal are reserved for the patient's own scallop */
+  margin: (Margin | Pt | null)[];
+  /** six entries: which tooth each anchor is, so the form library is indexed by type and not by position */
+  tooth: ("canine" | "lateral" | "central")[];
+  /** six entries: whether the anchors for that tooth were found on this frame */
+  found: boolean[];
+  /** six entries in 0 to 1: how much the detector trusts that tooth's anchors */
+  confidence: number[];
+  /** millimetres to the pixel of THIS frame, or null when the frame carries no known dimension */
+  pxPerMm: number | null;
+  /** the mouth aperture as a closed polygon in source pixels, first point not repeated at the end */
+  aperture: Pt[];
+};
+```
+
+**Coordinate space, and scaled frames.** Everything above is in the source pixels of the frame as delivered: no crop, no
+letterbox, no normalisation to 0 to 1, no resampling. The layer derives the mouth's own local frame internally (that is what
+`mouthRefs` does) and callers never supply local coordinates. If a frame is resampled by a factor k before it reaches the
+layer, every coordinate and `pxPerMm` are multiplied by k, and the frame the layer is told about is the resampled one. The
+layer never rescales a frame or an anchor, so a mismatch between the pixels the detector measured and the pixels the drawing
+lands on is a contract violation, not something it can repair.
+
+**Null, empty, and zero.** Every array is exactly six entries, in `KIND_ORDER`, always. `null` means "this tooth was not
+found or not supplied". A point of `{x: 0, y: 0}` is a real coordinate in the corner of the frame and is never a stand-in for
+null, and a width or a height of 0 is never read as "unknown". An empty array, or a shorter one, is a contract violation:
+the layer fills the missing slots from the last anchor at the midline and emits a note naming each slot it filled, so a
+missing tooth becomes a stated default rather than a silent one. `pxPerMm: null` is the ordinary level-1 case and means every
+width on the drawing is a proportion; it is not an error.
+
+**The margin: a point or a short line.** The type `FrameRefs.margin` accepts today is a single `Pt` per slot, and that is
+the shape to hand over now: `{x, y}` of the margin's centre. The three-point `Margin` above is the shape the field widens to
+when the scallop becomes the patient's, and it is written down so the ends are named from the start rather than ordered later.
+The layer consumes the centre: it is the zenith the crown is clamped to. The mesial and distal ends are reserved, and supplying
+them now costs nothing and changes nothing in the drawing; they are what will let the cervical scallop be the patient's
+instead of the form library's. The ends are named rather than ordered because the scallop's asymmetry depends on which end is
+mesial, and a detector filling an ordered pair would have to guess.
+
+**Found and confidence, and what changes in the drawing.** `found[i]` is a boolean; `confidence[i]` is 0 to 1. Neither is
+consumed yet, and this paragraph says exactly what that means: today the layer uses every anchor it is handed, so filling
+`found` or `confidence` with any value changes nothing at all. What they will do when the fields are added is fixed here so
+that the drawing and the flag cannot disagree later:
+
+- `confidence >= 0.5` and `found: true`: the anchor is used as measured, and the tooth is drawn from it.
+- `0.2 <= confidence < 0.5`: the anchor is used, and the tooth is marked on the drawing as a low-confidence placement so a
+  dentist can see which crown to check first.
+- `confidence < 0.2`, or `found: false`, or a null anchor: the tooth is placed on the fitted smile curve rather than on a
+  measured edge, marked as such on the tooth, and counted in one sentence on the drawing ("N of the 6 crowns are placed on
+  the fitted curve, not on a measured edge"). A tooth placed that way never prints a measured-looking figure.
+
+The thresholds are stated here rather than left to the drawing so that a detector can be scored against them, and so that a
+later change to them is a change to this document first.

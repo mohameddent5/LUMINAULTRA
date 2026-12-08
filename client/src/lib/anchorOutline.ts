@@ -512,7 +512,15 @@ export interface FrameRefs {
 export function designFromRefs(refs: FrameRefs, mode: DesignMode = "propose"): Design {
   const notes: string[] = [];
   const centralPx = DECLARED_CENTRAL_MM * refs.pxPerMm;
-  const edges = KIND_ORDER.map((_, i) => refs.incisal[i] ?? { x: refs.midX, y: refs.incisal[refs.incisal.length - 1]?.y ?? 0 });
+  const edges = KIND_ORDER.map((_, i) => {
+    const given = refs.incisal[i];
+    if (given) return given;
+    // A short incisal array is a contract violation (six entries, null for a tooth that was not found), but a drawing with a
+    // hole in it is worse than a stated default: the slot is filled from the last anchor at the midline and the note says so,
+    // rather than the caller's missing tooth quietly becoming a tooth.
+    notes.push(`Slot ${i} (${KIND_ORDER[i]}): no incisal anchor was supplied for this slot, so it is placed at the midline at the last anchor's height and is not on any edge of this frame.`);
+    return { x: refs.midX, y: refs.incisal[refs.incisal.length - 1]?.y ?? 0 };
+  });
   const curve = parabola(edges);
   if (mode === "trace") {
     notes.push("Trace needs the two anchors found on this frame, which is level 2 and not built: these outlines are proportions, so they are not a trace of these crowns.");

@@ -338,6 +338,19 @@ ok(trace.teeth.every((t, i) => near(t.incisal.y, refs.incisal[i].y, 1e-9)), "tra
   }
 }
 
+// 10. A SHORT ANCHOR ARRAY. The contract is six entries with null for a tooth that was not found. A short array is a
+// violation, and the layer fills the slot from the last anchor and SAYS SO rather than quietly inventing a tooth.
+{
+  const short = designFromRefs({ ...refs, incisal: refs.incisal.slice(0, 4) }, "propose");
+  ok(short.teeth.length === 6, `a four-anchor array drew ${short.teeth.length} teeth, expected the six slots to be filled`);
+  ok(
+    short.notes.some((n) => n.includes("no incisal anchor was supplied")),
+    "a four-anchor array filled two slots without saying that nothing was supplied for them",
+  );
+  const full = designFromRefs(refs, "propose");
+  ok(!full.notes.some((n) => n.includes("no incisal anchor was supplied")), "a complete anchor array reported a missing anchor");
+}
+
 if (fail.length) {
   console.error("test-anchor-outline: FAIL");
   for (const f of fail) console.error("  - " + f);
