@@ -5,15 +5,28 @@ import { IDENTITY_IOU_FLOOR, toothIdentity, type ContactExport } from "./contact
 import { noOutlineReason } from "./noOutlineReason";
 import type { Pt } from "./contacts";
 
-export type WithheldCode = "unverified" | "not_detected" | "no_contour" | "no_traced_height";
+export type WithheldCode = "unverified" | "not_detected" | "no_contour" | "no_detection" | "no_traced_height";
 export type ReferenceKind = "central_average" | "smile_width_fallback";
 export type Resolved<T> = { value: T } | { withheld: WithheldCode; reason: string };
 
-export type ToothInput = { fdi: number; real?: Pt[]; /** whether a detection box existed for this slot, carried beside the outline from the design tooth so the missing-outline sentence names the state instead of a cause */ boxed?: boolean; poly?: Pt[]; /** the proposal's ratio against the app's anchor */ widthRel?: number; /** the traced width in millimetres, the measured column */ wMm?: number; wh?: number; tiltDeg?: number };
+/**
+ * A tooth whose boundary was never identified, in the two states that must never be one code:
+ *   "no_contour"   a detection box exists and the outline did not trace: the finder found something and no measurement exists
+ *   "no_detection" no box exists at all: this slot is not a detection, so nothing there was verified and nothing was refused
+ * It is NOT a withheld identity. A withheld identity means a contour was found and did not pass the identity check; these
+ * two mean no contour was ever found, so there was nothing to identify. Carrying them as `withheld` made every surface that
+ * groups by the code print a detected-but-unmeasured tooth as "not verified" and then name it a second time beside the
+ * count, which is the defect this shape removes. The sentence is the only thing that distinguishes the two states, and the
+ * code is carried separately so a surface that wants to group them has to say which of the two it means.
+ */
+export type NotMeasuredCode = "no_contour" | "no_detection";
+export type ToothIdentity = Resolved<{ iou: number }> | { notMeasured: NotMeasuredCode; reason: string };
+
+export type ToothInput = { fdi: number; real?: Pt[]; /** the identity gate refused this position: a contour was found there and not identified as this tooth, which outranks "no contour" - a name was refused, and that is the fact the dentist has to see */ gateRefused?: string; /** whether a detection box existed for this slot, carried beside the outline from the design tooth so the missing-outline sentence names the state instead of a cause */ boxed?: boolean; poly?: Pt[]; /** the proposal's ratio against the app's anchor */ widthRel?: number; /** the traced width in millimetres, the measured column */ wMm?: number; wh?: number; tiltDeg?: number };
 
 export type ResolvedTooth = {
   fdi: number;
-  identity: Resolved<{ iou: number }>;
+  identity: ToothIdentity;
   /** the PROPOSAL's width ratio (widthRel): what the drawn outline is, not what the traced tooth measures */
   widthPct: Resolved<number>;
   /** the MEASURED width ratio (traced millimetres over the reference's own denominator): what the PDF's width column prints */
@@ -234,14 +247,21 @@ export function resolveValues(input: {
       // A missing contour is its own state, not "not detected" (which is a claim about the finder and is false where a box
       // exists) and not "unverified" (which means a contour was found and failed identity). The sentence beside it already
       // says which of the two cases it is; this code is what lets every surface group them without re-reading the words.
-      const missingCode: WithheldCode = "no_contour";
-      const identity: Resolved<{ iou: number }> = v.missing
-        ? { withheld: missingCode, reason: missingReason(t.fdi, t.boxed) }
+      const missingCode: WithheldCode = t.boxed === true ? "no_contour" : "no_detection";
+      // A gate refusal comes first: the position was looked at, a contour was there, and no tooth was named. Reporting that as
+      // "no contour identified" would drop the one fact the case has about it. Only a position the gate never judged can be
+      // "not measured for want of a contour".
+      const identity: ToothIdentity = t.gateRefused
+        ? { withheld: "unverified", reason: `no tooth is named at this position: the contour there did not pass the identity check (${t.gateRefused}), so nothing at it is measured` }
+        : v.missing
+        ? { notMeasured: missingCode as NotMeasuredCode, reason: missingReason(t.fdi, t.boxed) }
         : v.iou < IDENTITY_IOU_FLOOR
           ? { withheld: "unverified", reason: unverifiedReason(t.fdi, v.iou) }
           : { value: { iou: v.iou } };
       const ok = "value" in identity;
-      const blank: { withheld: WithheldCode; reason: string } = v.missing
+      const blank: { withheld: WithheldCode; reason: string } = t.gateRefused
+        ? { withheld: "unverified", reason: `no tooth is named at this position: the contour there did not pass the identity check (${t.gateRefused}), so nothing at it is measured` }
+        : v.missing
         ? { withheld: missingCode, reason: missingReason(t.fdi, t.boxed) }
         : { withheld: "unverified", reason: unverifiedReason(t.fdi, v.iou) };
       return {
@@ -318,6 +338,8 @@ export function resolveValues(input: {
 export function resolveFromDesign(input: {
   design: {
     teeth: { fdi: number; real?: Pt[]; boxed?: boolean; poly?: Pt[]; widthRel?: number; wh?: number; extra?: boolean; heightFrom?: string }[];
+    /** the identity gate's refusals, by slot: a contour was found there and not identified as that tooth */
+    unresolved?: { fdi: number; code: string }[];
     traced?: { fdi: number; wMm: number; wh: number | null; axisDeg: number | null }[];
     spanPx?: number;
     spanMm?: number;
@@ -337,12 +359,15 @@ export function resolveFromDesign(input: {
   // Every tooth the design carries reaches this resolver except the validated extras beside the front six. The count gate used
   // to filter here as well, and because the count was the traced survivors that filter silently removed the teeth the dentist
   // most needs to see: a slot with no box got no sentence at all, and a gate-refused contour never reached a surface.
+  // The identity gate's refusals travel with the tooth: a slot the gate refused was looked at and not identified, which is a
+  // different state from a slot whose outline never traced, and the resolver has to be told which one it is looking at.
+  const refusedAt = new Map((input.design.unresolved ?? []).map((u) => [u.fdi, u.code]));
   const teeth: ToothInput[] = input.design.teeth.filter((t) => !t.extra).map((t) => {
     const tr = traced.get(t.fdi);
     // W/H is carried only from a traced ratio, which comes from a real margin. The proposal's own w/h is crown height = width / 0.78 by
     // construction (0.78 for every ratio tooth, always): a design constant, not an observation of this tooth. Where the lip covers the
     // neck the height is also only the visible part. Neither goes into a list headed as measured.
-    return { fdi: t.fdi, real: t.real, boxed: t.boxed, poly: t.poly, widthRel: t.widthRel, wMm: tr?.wMm, wh: tr?.wh ?? undefined, tiltDeg: tr?.axisDeg ?? undefined };
+    return { fdi: t.fdi, real: t.real, boxed: t.boxed, gateRefused: refusedAt.get(t.fdi), poly: t.poly, widthRel: t.widthRel, wMm: tr?.wMm, wh: tr?.wh ?? undefined, tiltDeg: tr?.axisDeg ?? undefined };
   });
   return resolveValues({
     teeth,

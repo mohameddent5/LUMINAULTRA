@@ -225,6 +225,9 @@ export const widthCell = (r: ResolvedValues, t: { fdi: number; wMm: number }) =>
   // and the generic word is not a substitute for it: a cell that says only "not verified" has dropped the one fact it had.
   // An identity failure keeps its one-word vocabulary ("not verified"); a tooth with no contour prints the sentence that
   // says so, because that sentence is the fact the reader needs and the word would drop it.
+  // No contour was identified: the cell prints the sentence that says which of the two states it is (a box whose outline did
+  // not trace, or a slot with no box), because that sentence is the fact the reader needs and a one-word code would drop it.
+  if ("notMeasured" in rt.identity) return rt.identity.reason;
   if ("withheld" in rt.identity) return rt.identity.withheld === "unverified" ? refusalText("not_verified", "en") : rt.identity.reason;
   const v = rt.widthPctMeasured;
   if ("value" in v) return `${Math.round(v.value)} %`;

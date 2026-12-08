@@ -37,6 +37,9 @@ export function refusalText(state: RefusalState, lang: UiLang = uiLang()): strin
 
 /** The state behind one resolved tooth, or null when it printed a value. */
 export function refusalOfIdentity(identity: unknown): RefusalState | null {
+  // No contour was identified at all: the tooth was not verified, and it was not "not found" either - the two states the
+  // resolver now carries apart (no_contour / no_detection) both land on this one word, which is the only claim they share.
+  if (identity && typeof identity === "object" && "notMeasured" in identity) return "not_verified";
   if (identity && typeof identity === "object" && "withheld" in identity) {
     return (identity as { withheld: string }).withheld === "not_detected" ? "not_found" : "not_verified";
   }

@@ -200,7 +200,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
       }
       if (cv.current) {
         cv.current.dataset.chips = JSON.stringify(chips);
-        cv.current.dataset.rv = JSON.stringify(rv0 ? rv0.teeth.map((t) => ({ fdi: t.fdi, withheld: "withheld" in t.identity ? t.identity.withheld : null })) : []);
+        cv.current.dataset.rv = JSON.stringify(rv0 ? rv0.teeth.map((t) => ({ fdi: t.fdi, withheld: "withheld" in t.identity ? t.identity.withheld : "notMeasured" in t.identity ? t.identity.notMeasured : null })) : []);
       }
     }
   }, [lines, src, showW, mm, input, calMm, cantWithheld, design, rv, lang]); // eslint-disable-line react-hooks/exhaustive-deps

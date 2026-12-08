@@ -137,7 +137,9 @@ const design = (refuse: number[]) => ({
   // This fixture's tooth 23 has a contour and no traced row, so its identity is decided by the overlap check, not by the
   // no-contour state (the count-partition fixture covers that one). What must hold here is that it is present and unmeasured.
   assert.ok(!("value" in t23!.widthPctMeasured), "and no measured width exists for it");
-  assert.ok(!("value" in t23!.widthPctMeasured), "and no measured width exists for it");
+  // The line here was a copy of the one above it, so it asserted nothing twice. This is the property it stood where it should
+  // have been: the tooth is unmeasured AND its identity is not a value - nothing about it was verified.
+  assert.ok(!("value" in t23!.identity), "and its identity is not a value: the tooth is not verified");
 }
 
 

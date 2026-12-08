@@ -162,6 +162,17 @@ for (const [label, d] of [["A", A], ["B", B], ["C", C]] as const) {
     const wrong = gateRefused.filter((f) => s.notFound.includes(f));
     assert.deepEqual(wrong, [], `${JSON.stringify(wrong)} are carried as unresolved by the count (contour found, not identified) and printed as "not found" by the grade line`);
   });
+  ok(`E(${label}): a tooth is named ONCE on the grade line, not once as detected-not-measured and again as not verified`, () => {
+    const tok = (f: number) => new RegExp(`(^|[^0-9])${f}([^0-9]|$)`, "g");
+    const twice = d.count.detectedNotMeasured.filter((f) => (s.gradeLine.match(tok(f)) ?? []).length > 1);
+    assert.deepEqual(twice, [], `${JSON.stringify(twice)} are named twice: once as "Detected, not measured" and again in the "teeth not verified" count, which claims a verification was attempted and failed`);
+  });
+  ok(`E(${label}): a slot with no box is never described as not verified`, () => {
+    const m = s.gradeLine.match(/teeth not verified: ([0-9, ]+)/);
+    const listed = m ? m[1].split(",").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x)) : [];
+    const wrong = unboxed(d).filter((f) => listed.includes(f));
+    assert.deepEqual(wrong, [], `${JSON.stringify(wrong)} have no detection box and are named in the "teeth not verified" list (${JSON.stringify(listed)}), which asserts something was there to verify`);
+  });
   ok(`E(${label}): every detected-not-measured tooth the count names appears on the grade line`, () => {
     const named = (f: number) => new RegExp(`(^|[^0-9])${f}([^0-9]|$)`).test(s.gradeLine);
     const missing = d.count.detectedNotMeasured.filter((f) => !named(f));
