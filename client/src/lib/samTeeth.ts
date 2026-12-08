@@ -1096,10 +1096,17 @@ async function samTeethRobustInner(canvas: Cvs, roi?: SamBox | null, onProgress?
     const by = Math.max(0, Math.round(y0) - pad), bh = Math.min(canvas.height - by, Math.round(y1 - y0) + 2 * pad);
     if (bh > 0.15 * canvas.height) {
       onProgress?.(1.2);
+      perfLog(`second pass: band y${by}-${by + bh} of ${canvas.height}, first pass found ${first.count} teeth, ${first.boxes.length} boxes`);
       try {
         const band = await samTeeth(canvas, { x: 0, y: by, w: canvas.width, h: bh }, undefined, mouth);
-        if (band) return splitWithBand(first, band, by);
-      } catch { /* keep the first result */ }
+        if (band) {
+          const out = splitWithBand(first, band, by);
+          perfLog(`second pass result: band found ${band.count}, merged to ${out.count} teeth, ${out.boxes.length} boxes (first had ${first.boxes.length})`);
+          return out;
+        }
+        perfLog("second pass result: band pass returned nothing, first result kept");
+      } catch { perfLog("second pass result: band pass threw, first result kept"); }
+      return first;
     }
   }
   if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
