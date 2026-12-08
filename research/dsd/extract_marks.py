@@ -172,10 +172,15 @@ def analyse(path, overlay_dir=None):
     ap = clean(bridge(masks["aperture_purple"]), 400, close_iter=2)
     aperture = None
     if ap.any():
-        filled = ndimage.binary_fill_holes(ap)
-        enclosed = int(filled.sum() - ap.sum())
+        # the drawn loop can break by a few px where it crosses a highlight; grow until it holds
+        for grow in (1, 2, 3, 4, 5):
+            ap = clean(bridge(masks["aperture_purple"], grow), 400, close_iter=2)
+            filled = ndimage.binary_fill_holes(ap)
+            enclosed = int(filled.sum() - ap.sum())
+            if enclosed >= 5000:
+                break
         ys, xs = np.nonzero(ap)
-        aperture = dict(px=int(ap.sum()), enclosed_px=enclosed,
+        aperture = dict(px=int(ap.sum()), enclosed_px=enclosed, grow_px=grow,
                         bbox=[int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
                         closed=bool(enclosed >= 5000))
     margins = comps(clean(bridge(masks["margin_magenta"]), 200, close_iter=3))
@@ -233,11 +238,14 @@ def main():
         return 0
     rows = [analyse(p, args.overlays or None) for p in files]
     print(f"{len(rows)} image(s) from {args.dir}\n")
-    print(f"{'image':24s} {'size':11s} {'outlines':>8s} {'closed':>6s} {'contact':>7s} {'zenith':>6s} {'incisal':>7s} {'margin':>6s} {'midline':>7s}")
+    print("every column names the colour it came from: outlines cyan, closed cyan+red, contacts black,\n"
+          "zenith yellow, incisal red, margin magenta, midline green, aperture purple\n")
+    print(f"{'image':24s} {'size':11s} {'outl_cy':>8s} {'cls_cy+rd':>9s} {'cont_bk':>8s} {'zen_yl':>7s} {'inc_rd':>7s} {'mar_mg':>7s} {'mid_gn':>7s} {'ap_pp':>7s}")
     for r in rows:
         print(f"{r['file']:24s} {str(r['size'][0]) + 'x' + str(r['size'][1]):11s} {r['outlines_drawn']:8d} "
-              f"{r['outlines_closed']:6d} {r['contacts']:7d} {r['zeniths']:6d} {r['incisal_strokes']:7d} "
-              f"{r['margin_strokes']:6d} {r['midline_strokes']:7d}")
+              f"{r['outlines_closed']:9d} {r['contacts']:8d} {r['zeniths']:7d} {r['incisal_strokes']:7d} "
+              f"{r['margin_strokes']:7d} {r['midline_strokes']:7d} "
+              f"{(r.get('aperture') or {}).get('enclosed_px', 0):7d}")
     t = lambda k: sum(r[k] for r in rows)
     print(f"\nTOTAL outlines {t('outlines_drawn')} | closed contours {t('outlines_closed')} | contacts {t('contacts')} | "
           f"zeniths {t('zeniths')} | incisal strokes {t('incisal_strokes')} | margin strokes {t('margin_strokes')} | "
