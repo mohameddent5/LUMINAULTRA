@@ -38,6 +38,11 @@ export type Wall = {
   /** how far the fit sits from the trace's own wall, and from the midpoint between the two crown centres */
   offsetPrior: number;
   offsetMid: number;
+  /** the row the wall was measured on: the middle of the band it was averaged over, in working pixels. A contact needs a y as
+   * well as an x, or a notch cut into an outline lands at the right horizontal place and the wrong height. */
+  y: number;
+  /** the rows the column score was averaged over, so the y travels with the extent it was measured on */
+  band: { y0: number; y1: number };
   wallClass: WallClass;
   /** one short clause a person can read: why this wall took the class it took */
   why: string;
@@ -148,7 +153,7 @@ export function findWalls(fdi: number, pts: WallPt[], gy: Float32Array, w: numbe
     const lo = Math.round(mid - bw * search), hi = Math.round(mid + bw * search);
     const cols: { x: number; s: number }[] = [];
     for (let x = Math.max(1, lo); x <= Math.min(w - 2, hi); x++) cols.push({ x, s: colScore(x) });
-    if (cols.length < 5) return { x: prior, strength: 0, found: false, polarity: "none", contrast: 0, offsetPrior: 0, offsetMid: prior - mid, wallClass: "none", why: "the window was too narrow to search" };
+    if (cols.length < 5) return { x: prior, y: Math.round((band.y0 + band.y1) / 2), band: { y0: band.y0, y1: band.y1 }, strength: 0, found: false, polarity: "none", contrast: 0, offsetPrior: 0, offsetMid: prior - mid, wallClass: "none", why: "the window was too narrow to search" };
     const vals = cols.map((c) => c.s);
     const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
     const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) * (b - mean), 0) / vals.length) || 1e-6;
@@ -199,7 +204,7 @@ export function findWalls(fdi: number, pts: WallPt[], gy: Float32Array, w: numbe
       why = `a ${(st.med).toFixed(1)} luma step on ${pct}% of the rows, but ${distinct.length} edges share the window`;
     }
     else { wallClass = "rejected"; why = `neither a dip nor a sustained step (${amp.toFixed(1)} luma, ${pct}% of rows)`; }
-    return { x: best.x, strength: best.s, found, polarity, contrast: amp, offsetPrior: best.x - prior, offsetMid: best.x - mid, wallClass, why };
+    return { x: best.x, y: Math.round((band.y0 + band.y1) / 2), band: { y0: band.y0, y1: band.y1 }, strength: best.s, found, polarity, contrast: amp, offsetPrior: best.x - prior, offsetMid: best.x - mid, wallClass, why };
   };
   return { fdi, left: searchSide(leftPrior, midLeft), right: searchSide(rightPrior, midRight), band };
 }

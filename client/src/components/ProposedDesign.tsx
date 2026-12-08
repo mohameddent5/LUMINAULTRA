@@ -109,7 +109,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         // The gate is per crown and needs BOTH walls to be contact-class. Agreement is reported beside it because agreement on a
         // highlight is still agreement, and reading the two together is the only way to see that.
         const gate = crownGate(walls);
-        return { walls, shared: sharedVerdicts(walls), gate, summary: gateSummary(gate) };
+        return { width: g.width, height: g.height, walls, shared: sharedVerdicts(walls), gate, summary: gateSummary(gate) };
       };
       // The drawing, rendered from the contours the page holds, at 1:1 on the source resolution, so a panel can be judged beside
       // a reference. Debug only, like the measurements above.
