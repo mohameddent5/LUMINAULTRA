@@ -14,6 +14,12 @@ import {
   type WindowSource,
 } from "../client/src/lib/assessment";
 import { censoredLower, estimated, estimatedNoSd, measured, notObservable } from "../client/src/lib/measurement";
+import {
+  PLACEHOLDER_BOUNDARY_SD_MM,
+  boundaryBound,
+  withBoundaryBound,
+  type ContourResidual,
+} from "../client/src/lib/boundarySd";
 
 let f = 0;
 const check = (n: string, ok: boolean) => {
@@ -143,6 +149,62 @@ const w = (low: number | null, high: number | null, src: WindowSource = UNCAL) =
   check("text for a deviation says outside", d.includes("outside"));
   const i = formatFinding(assess("c", "zenith offset", measured(0.70, 2.12, "mm", "probe"), win));
   check("text for indeterminate says cannot tell", i.includes("cannot tell"));
+}
+
+
+// --- the boundary bound: worst contour, weakest coverage, coverage gates the number ---------------------
+{
+  const SCALE = 1 / 21.3; // mm per px on the ruler frame
+  const r = (tooth: string, medianPx: number, fracWithin: number, n = 120): ContourResidual => ({ tooth, medianPx, fracWithin, n });
+
+  const two = [r("11", 4, 0.95), r("13", 30, 0.9)];
+  const b = boundaryBound(two, SCALE);
+  check("boundary bound is measured, not the placeholder", b.kind === "lower_bound");
+  const mm = b.kind === "lower_bound" ? b.mm : -1;
+  check("the WORST contour sets the bound, not the mean", Math.abs(mm - 30 * SCALE) < 1e-9);
+  check("...and it is not the mean of the two", Math.abs(mm - ((4 + 30) / 2) * SCALE) > 1e-3);
+  check("...and the bound names the contour that set it", b.kind === "lower_bound" && b.tooth === "13");
+  check("...and the note says the true error is at least this", b.kind === "lower_bound" && b.note.includes("at least"));
+
+  const weak = boundaryBound([r("11", 4, 0.95), r("13", 2, 0.72)], SCALE);
+  check("coverage is the WEAKEST contour's, not the worst's", weak.kind === "lower_bound" && weak.coverage === 0.72);
+
+  const lowCov = boundaryBound([r("11", 4, 0.95), r("13", 2, 0.35)], SCALE);
+  check("a low-coverage contour produces no number at all", lowCov.kind === "no_measure");
+  check("...and the refusal states the coverage", lowCov.kind === "no_measure" && lowCov.coverage === 0.35);
+  check("...and names the contour", lowCov.kind === "no_measure" && lowCov.why.includes("13"));
+
+  const few = boundaryBound([r("11", 4, 0.95, 6)], SCALE);
+  check("too few points produces no number", few.kind === "no_measure");
+
+  const none = boundaryBound([], SCALE);
+  check("no residual at all -> the placeholder", none.kind === "placeholder" && none.mm === PLACEHOLDER_BOUNDARY_SD_MM);
+  check("...and the note labels it a PLACEHOLDER in the output", none.kind === "placeholder" && none.note.includes("PLACEHOLDER"));
+
+  check("no scale -> no measure", boundaryBound(two, 0).kind === "no_measure");
+}
+
+// --- a lower-bound sd can never support a "within" -------------------------------------------------------
+{
+  const win = w(0.3, 1.2);
+  const tight = boundaryBound([{ tooth: "11", medianPx: 2, fracWithin: 0.95, n: 120 }], 1 / 21.3);
+  const v = withBoundaryBound(0.8, "mm", "contour agreement", tight);
+  check("a bound becomes an estimated value whose basis says so", v.status === "estimated" && v.basis.includes("lower bound"));
+  const a = assess("a", "a", v, win, { sdIsLowerBound: true });
+  check("a value that would read within instead reads indeterminate", a.status === "indeterminate");
+  check("...and the sentence says the error is a lower bound", a.why.includes("lower bound"));
+  const far = assess("b", "b", withBoundaryBound(3.0, "mm", "contour agreement", tight), win, { sdIsLowerBound: true });
+  check("a deviation still stands on a lower-bound error", far.status === "deviation");
+  // an error wider than the window blocks a "within" but must not block a supported deviation
+  const wideBound = boundaryBound([{ tooth: "11", medianPx: 30, fracWithin: 0.95, n: 120 }], 1 / 21.3);
+  const wideFar = assess("w", "w", withBoundaryBound(3.0, "mm", "contour agreement", wideBound), win, { sdIsLowerBound: true });
+  check("an error wider than the window still permits a deviation", wideFar.status === "deviation");
+  const wideMid = assess("wm", "wm", withBoundaryBound(0.8, "mm", "contour agreement", wideBound), win, { sdIsLowerBound: true });
+  check("...but not a within, and it says the error is wider than the window", wideMid.status === "indeterminate" && wideMid.why.includes("wider than the window"));
+  const none = withBoundaryBound(0.8, "mm", "contour agreement", boundaryBound([{ tooth: "11", medianPx: 3, fracWithin: 0.2, n: 120 }], 1 / 21.3));
+  check("a coverage refusal becomes a number with no sd", none.status === "estimated_no_sd");
+  const ai = assess("c", "c", none, win);
+  check("...so the finding is indeterminate on the INPUT side", ai.status === "indeterminate" && ai.limiting === "input");
 }
 
 console.log(f === 0 ? "\nassessment: all checks passed" : `\nassessment: ${f} FAILED`);

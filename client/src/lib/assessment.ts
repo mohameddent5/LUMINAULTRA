@@ -96,7 +96,13 @@ function winText(w: IdealWindow): string {
  * probability bands. A value at the centre of a window with an error wider than the window is `indeterminate` and
  * `limiting: "measurement"`, which is the defect this function exists to prevent.
  */
-export function assess(id: string, label: string, value: Measurement, window: IdealWindow): Finding {
+export function assess(
+  id: string,
+  label: string,
+  value: Measurement,
+  window: IdealWindow,
+  opts: { sdIsLowerBound?: boolean } = {},
+): Finding {
   const provisional = window.source.kind === "uncalibrated";
   const base = { kind: "finding" as const, id, label, value, window, provisional };
   const indet = (limiting: Limiting, why: string): Finding =>
@@ -118,13 +124,9 @@ export function assess(id: string, label: string, value: Measurement, window: Id
 
   const { low, high } = window;
   const width = low !== null && high !== null ? high - low : null;
-  if (width !== null && value.sd > width / 2) {
-    return indet(
-      "measurement",
-      `the finder's own error (±${value.sd.toFixed(2)} ${value.unit}) is wider than the window (${winText(window)}), ` +
-        `so this reading cannot settle it whatever the value is`,
-    );
-  }
+  // An error wider than the window cannot support a "within" or an indeterminate-with-a-probability, but it can
+  // still support a deviation: a larger error only raises the probability of one, so that verdict is left standing.
+  const wideError = width !== null && value.sd > width / 2;
 
   const pInWindow =
     value.sd === 0
@@ -135,6 +137,18 @@ export function assess(id: string, label: string, value: Measurement, window: Id
   const status: FindingStatus =
     pDeviation >= PLACEHOLDER_DECISION_P_HIGH ? "deviation" : pDeviation <= PLACEHOLDER_DECISION_P_LOW ? "within" : "indeterminate";
 
+  if (wideError && status !== "deviation") {
+    return Object.freeze({
+      ...base,
+      status: "indeterminate" as const,
+      limiting: "measurement" as const,
+      pInWindow: null,
+      why:
+        `the finder's own error (±${value.sd.toFixed(2)} ${value.unit}) is wider than the window (${winText(window)}), ` +
+        `so this reading cannot settle it whatever the value is`,
+    });
+  }
+
   if (status === "indeterminate") {
     return Object.freeze({
       ...base,
@@ -144,12 +158,28 @@ export function assess(id: string, label: string, value: Measurement, window: Id
       why: `the reading sits too close to the edge of ${winText(window)} for its own error (±${value.sd.toFixed(2)} ${value.unit})`,
     });
   }
+  // A lower-bound sd understates the error, so it can never support a "within": the true error is at least this, and
+  // a larger one could put the value outside. A deviation only strengthens as the error grows, so it stands.
+  if (status === "within" && opts.sdIsLowerBound) {
+    return Object.freeze({
+      ...base,
+      status: "indeterminate" as const,
+      limiting: "measurement" as const,
+      pInWindow,
+      why: `the error is a lower bound (±${value.sd.toFixed(2)} ${value.unit} at least), so the true error could put this outside ${winText(window)}`,
+    });
+  }
   return Object.freeze({
     ...base,
     status,
     limiting: "none" as const,
     pInWindow,
-    why: status === "within" ? `inside ${winText(window)}` : `outside ${winText(window)}`,
+    why:
+      status === "within"
+        ? `inside ${winText(window)}`
+        : opts.sdIsLowerBound
+          ? `outside ${winText(window)} even on the smallest error it could have`
+          : `outside ${winText(window)}`,
   });
 }
 
