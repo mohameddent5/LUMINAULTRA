@@ -113,7 +113,8 @@
       "test:units",
       "test:capturegate",
       "test:measurement",
-      "test:mirrorline"
+      "test:mirrorline",
+      "test:assessment"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
     "test:scallop": "tsx script/test-scallop.ts",
@@ -222,7 +223,8 @@
     "test:clause5": "tsx script/test-clause5-nomeasure.ts",
     "test:gradeline": "tsx script/test-grade-line.ts",
     "test:capturerefusal": "tsx script/test-capture-refusal.ts",
-    "test:mirrorline": "tsx script/test-mirror-line.ts"
+    "test:mirrorline": "tsx script/test-mirror-line.ts",
+    "test:assessment": "tsx script/test-assessment.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
