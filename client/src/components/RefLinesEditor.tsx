@@ -6,7 +6,7 @@ import { autoLines, measureLines, type Finding, type P2, type RefLines, type Scr
 import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang, type RefusalState } from "@/lib/withholdText";
 import { resolutionVerdict } from "@/lib/analysisResolution";
 import { notMeasuredNote, noOutlinesLine } from "@/lib/withholdText";
-import { rowStateOf, toothRowCells, widthFromOutline } from "@/lib/toothRowStatus";
+import { numberStatesForCase, rowStateOf, toothRowCells, widthFromOutline } from "@/lib/toothRowStatus";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -165,6 +165,19 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
       const tracedMm = new Map((dd0?.traced ?? []).map((t) => [t.fdi, t.wMm]));
       const rvBy = new Map((rv0?.teeth ?? []).map((t) => [t.fdi, t]));
       const conts = dd0 ? tracedContours(dd0) : [];
+      // WHERE THE TABLE WITHHOLDS THE WIDTH, THE CHIP SHOWS THE TOOTH NUMBER AND NO VALUE AT ALL. The photograph is the surface
+      // where a number reads most like a measurement, so it is the place to claim least: a bare number still says which tooth
+      // the label belongs to, and the reason lives in the table and on the card, where there is room for a sentence. No dash, no
+      // symbol and no shorter word for the state: the vocabulary is carrying enough weight already.
+      const widthWithheld = dd0 && rv0
+        ? new Set(
+            [...numberStatesForCase({
+              teeth: dd0.teeth.map((t) => ({ fdi: t.fdi, real: t.real ?? null, boxed: t.boxed === true })),
+              identities: rv0.teeth.map((x) => ({ fdi: x.fdi, identity: x.identity })),
+              tracedFdis: (dd0.traced ?? []).map((t) => t.fdi),
+            })].filter(([, st2]) => !st2.ok).map(([fdi]) => fdi),
+          )
+        : new Set<number>();
       const base = Math.max(10, Math.round(src.width / 90));
       const chips: { fdi: number | null; x: number; text: string }[] = [];
       for (const c of conts) {
@@ -176,7 +189,8 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
         const mmTraced = tracedMm.get(c.fdi);
         let w1 = st ? refusalText(st, lang) : "";
         if (!w1) {
-          if (cal && typeof mmTraced === "number") w1 = `${mmTraced.toFixed(1)} mm`;
+          if (widthWithheld.has(c.fdi)) w1 = String(c.fdi);
+          else if (cal && typeof mmTraced === "number") w1 = `${mmTraced.toFixed(1)} mm`;
           else if ("value" in r.widthPctMeasured) w1 = `${Math.round(r.widthPctMeasured.value)} %`;
           else w1 = refusalText("no_reference", lang);
         }
