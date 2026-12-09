@@ -372,6 +372,36 @@ export function attachByIdentity(
   return { pts: null, reason: hits.length === 0 ? "none" : "ambiguous", count: hits.length };
 }
 
+/**
+ * Renumber after a tooth is added to the row, whether by insert or by split: both add one tooth at `at`.
+ *
+ * FDI numbers a quadrant from the midline outward, so a tooth added at `at` pushes the teeth outward of it one place further
+ * from the midline, which is +1 on the same side only. A line that was drawn on one of those teeth must be renumbered in the
+ * same operation, or it goes on pointing at the tooth that used to be there: not a wrong-tooth bug that looks like one, but a
+ * line jumping one tooth after the edit he uses most.
+ *
+ * A tooth pushed past the last slot of its quadrant (x5) has no number left. It comes back null rather than being given a
+ * number that belongs to another tooth, and the caller must say which lines that happened to.
+ *
+ * The same function is applied to the row's numbers and to every line's, so the two cannot drift apart.
+ */
+export function renumberAfterAdd<T extends number | null>(fdis: T[], at: number): T[] {
+  // Which side of the midline the new tooth falls on, read from the tooth next to it rather than assumed: the right quadrant
+  // (1x, 4x) runs outward to the left in image order, the left (2x, 3x) outward to the right. Getting this backwards
+  // renumbers every line across the midline, which is a worse fault than the one being fixed, so the direction is read.
+  const anchor = fdis[at - 1] ?? fdis[at];
+  if (anchor === null || anchor === undefined) return fdis.slice();
+  const quad = Math.floor(anchor / 10); // FDI quadrant: 1 upper right, 2 upper left, 3 lower left, 4 lower right
+  const rightSide = quad === 1 || quad === 4;
+  return fdis.map((f, i) => {
+    if (f === null) return f;
+    if (Math.floor(f / 10) !== quad) return f; // another quadrant keeps its numbers
+    const outwardOfInsert = rightSide ? i < at : i >= at;
+    if (!outwardOfInsert) return f;
+    return (f % 10 >= 5 ? null : f + 1) as T;
+  });
+}
+
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
   const tr0 = tracedContours(d).filter((t) => !isWithheld(t.fdi));
