@@ -69,6 +69,10 @@ rather than pick one.
    which stopped being placed. That list is shown before stage 2 starts.
 2. **The provenance record beside the polygons**, one per contour, carrying the slot name and the band note.
    `setManualContours` keeps its signature; nothing infers provenance from geometry.
+   **Stage 3, noted while it is fresh.** An added line reaches the design through `manualAdds` with fdi 0 and no tooth
+   identity, and a taken proposal that had nowhere to land ends up in exactly that state. So it is not an edge case: the
+   report has to have a sentence for a line with no tooth identity, saying plainly that it has none, rather than picking a
+   tooth for it or leaving it unaccounted.
 3. **The report reads the record**: his line is his; a proposal he moved and took is his edit with its origin; a proposal he
    took untouched is a suggestion and never a measurement; the band note is a note on that line, never a finding about the
    patient; a missing record makes the report say it cannot tell.
