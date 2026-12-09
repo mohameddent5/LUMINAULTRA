@@ -34,7 +34,7 @@ function exportEdits(): void {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch { /* nothing to export */ }
 }
-export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds, so no proposal can reach the design, the resolved values or the report. */ proposals?: { pts: Pt[]; name: number | null }[] }) {
+export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals, onProposalAccepted }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds on their own account, so a proposal cannot reach the design, the resolved values or the report by existing. */ proposals?: { pts: Pt[]; name: number | null }[]; onProposalAccepted?: (r: { index: number; name: number | null; moved: boolean }) => void }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
@@ -52,6 +52,14 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   const [dragMsg, setDragMsg] = useState("");
   const cv = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ t: number; i: number; start?: Pt[] } | null>(null);
+  /** A proposal point being dragged, and the shapes he has moved. A moved proposal is his own shape; an untouched one is
+   *  still a proposal, and accepting it records that rather than laundering it into a measured outline. */
+  const dragP = useRef<{ i: number; k: number } | null>(null);
+  const [propEdits, setPropEdits] = useState<Record<number, { pts: Pt[]; moved: boolean }>>({});
+  const [acceptedUnchanged, setAcceptedUnchanged] = useState<{ name: number | null; pts: Pt[] }[]>([]);
+  /** Proposals he has taken. A taken proposal stops being offered: otherwise the page shows the same shape twice, once as a
+   *  proposal and once as his, and a reader cannot tell which line is which. */
+  const [taken, setTaken] = useState<number[]>([]);
   const undo = useRef<{ c: Pt[][]; r: Pt[][] }[]>([]);
   useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setLog([]); setArmed(false); undo.current = []; }, [auto0, caseKey]);
   // The user's control points are state: a tooth that was edited keeps them exactly (re-sampling the outline would move the dragged point).
@@ -112,7 +120,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     // Imported proposals, in their own colour and with their own word, drawn after everything else so they can be seen over
     // the finder's outlines. They are NOT part of polys: they never enter the design, the resolved values or the report, and
     // the dentist corrects them by accepting them into his own row, which is a separate action.
-    (proposals ?? []).forEach((pr) => {
+    (proposals ?? []).forEach((pr0, pi) => {
+      if (taken.includes(pi)) return;
+      const pr = { pts: propEdits[pi]?.pts ?? pr0.pts, name: pr0.name };
       if (pr.pts.length < 3) return;
       g.save();
       g.setLineDash([lw * 1.6, lw * 2.4]);
@@ -130,19 +140,54 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       const cx2 = Math.min(Math.max(top.x, crop.x + tw2 / 2 + 2), crop.x + crop.w - tw2 / 2 - 2);
       g.fillStyle = "rgba(59,7,100,0.88)"; g.fillRect(cx2 - tw2 / 2, top.y - th2 - 4, tw2, th2);
       g.fillStyle = "#e9d5ff"; g.fillText(txt, cx2, top.y - 6);
+      // the points he can take hold of: small, violet, the same shape as his own handles but a quarter of their size, so a
+      // proposal reads as something to move rather than as a finished line
+      pr.pts.forEach((q) => { g.fillStyle = "rgba(233,213,255,0.95)"; g.beginPath(); g.arc(q.x, q.y, Math.max(2, hr * 0.5), 0, Math.PI * 2); g.fill(); });
       g.restore();
     });
-    c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, proposals: (proposals ?? []).length, proposalNames: (proposals ?? []).map((q) => q.name), crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
-  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx, proposals]);
+    // Accepted with nothing moved: it is still a proposal, and it says so on the page.
+    acceptedUnchanged.forEach((a) => {
+      if (a.pts.length < 3) return;
+      g.save();
+      g.strokeStyle = "rgba(192,132,252,0.75)"; g.lineWidth = lw * 1.1;
+      g.beginPath(); a.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.closePath(); g.stroke();
+      const top = a.pts.reduce((m, q) => (q.y < m.y ? q : m), a.pts[0]);
+      const fs3 = Math.max(10, Math.round(crop.w / 62));
+      g.font = `600 ${fs3}px sans-serif`; g.textAlign = "center";
+      const txt = a.name === null ? "accepted, unchanged" : `accepted, unchanged: proposal ${a.name}`;
+      const tw3 = g.measureText(txt).width + 8, th3 = fs3 + 6;
+      const cx3 = Math.min(Math.max(top.x, crop.x + tw3 / 2 + 2), crop.x + crop.w - tw3 / 2 - 2);
+      g.fillStyle = "rgba(59,7,100,0.9)"; g.fillRect(cx3 - tw3 / 2, top.y - th3 - 4, tw3, th3);
+      g.fillStyle = "#f5e9ff"; g.fillText(txt, cx3, top.y - 6);
+      g.restore();
+    });
+    c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, proposals: (proposals ?? []).length, proposalNames: (proposals ?? []).map((q) => q.name), taken, proposalMoved: Object.keys(propEdits).filter((k) => propEdits[+k]?.moved).map((k) => (proposals ?? [])[+k]?.name ?? null), acceptedUnchanged: acceptedUnchanged.map((a) => a.name), crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
+  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx, proposals, propEdits, acceptedUnchanged, taken]);
   const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y }; };
   const down = (e: React.PointerEvent) => {
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
     cps.forEach((cp, t) => cp.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < tol && (!best || d < best.d)) best = { t, i, d }; }));
     setDragMsg("");
+    let bp: { i: number; k: number; d: number } | null = null;
+    (proposals ?? []).forEach((pr, i) => { if (taken.includes(i)) return; (propEdits[i]?.pts ?? pr.pts).forEach((q, k) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < tol && (!bp || d < (bp as { d: number }).d)) bp = { i, k, d }; }); });
+    if (bp && (!best || (bp as { d: number }).d < (best as { d: number }).d)) {
+      dragP.current = { i: (bp as { i: number }).i, k: (bp as { k: number }).k };
+      try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* a synthetic pointer has no capture target */ }
+      return;
+    }
     if (armed) { insertAt(p); return; }
     if (best) { drag.current = { t: (best as { t: number }).t, i: (best as { i: number }).i, start: cur[(best as { t: number }).t] }; undo.current.push({ c: cur, r: row }); (e.target as Element).setPointerCapture?.(e.pointerId); }
   };
   const move = (e: React.PointerEvent) => {
+    const dp = dragP.current;
+    if (dp) {
+      const pr = (proposals ?? [])[dp.i]; if (!pr) return;
+      const p = pos(e);
+      const base = propEdits[dp.i]?.pts ?? pr.pts;
+      const pts = base.map((q, k) => (k === dp.k ? p : q));
+      setPropEdits((m) => ({ ...m, [dp.i]: { pts, moved: true } }));
+      return;
+    }
     const d = drag.current; if (!d) return;
     const p = pos(e); const r = applyEdit(auto[d.t], cur[d.t], d.t, d.i, p, { left: cur[d.t - 1] && toPolygon(cpOf(cur[d.t - 1])), right: cur[d.t + 1] && toPolygon(cpOf(cur[d.t + 1])) }, K, cpOf(cur[d.t]));
     // A tooth never flips: an edge dragged past the middle of its own tooth, or one that would leave it under 40 percent of its width, is refused and the edge stays where it was.
@@ -158,6 +203,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     (drag.current as { last?: EditLogEntry; pt?: Pt }) && ((drag.current as unknown as { last: EditLogEntry; pt: Pt }).last = r.entry, (drag.current as unknown as { pt: Pt }).pt = p);
   };
   const up = () => {
+    if (dragP.current) { dragP.current = null; return; }
     const d = drag.current as (typeof drag.current & { last?: EditLogEntry; pt?: Pt }) | null; drag.current = null;
     if (d && d.last) { setLog((l) => [...l, d.last!]); saveEdits([d.last], caseKey); void refineTooth(d.t, cur[d.t], d.pt); }
   };
@@ -206,6 +252,46 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     setFitted((f) => f + 1);
   };
   const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setArmed(false); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
+  /**
+   * Take a proposal. Two cases, and the difference is the honesty of the line:
+   *
+   *   moved    He changed at least one point, so the shape on the page is his: it enters his row through the same path a
+   *            drawn tooth takes (undo, the edit log, the design), and from there it is an ordinary outline of his.
+   *   unchanged He took the shape as it stood. Nothing about it is his, so it stays a proposal: it is recorded as accepted
+   *            unchanged, drawn as a proposal, and the report reads it as a suggestion. Acceptance alone never turns a
+   *            proposal into a measured line.
+   */
+  const acceptProposal = (i: number) => {
+    const pr = (proposals ?? [])[i]; if (!pr) return;
+    const ed = propEdits[i];
+    const pts = ed?.pts ?? pr.pts;
+    if (ed?.moved && pts.length >= 3) {
+      const shift = pts.map((q, k) => Math.hypot(q.x - pr.pts[Math.min(k, pr.pts.length - 1)].x, q.y - pr.pts[Math.min(k, pr.pts.length - 1)].y));
+      const entry: EditLogEntry = { tooth: cur.length, point: -1, maxShiftPx: Math.round(Math.max(...shift) * 10) / 10, meanShiftPx: Math.round((shift.reduce((a, v) => a + v, 0) / shift.length) * 10) / 10, overlaps: [] };
+      undo.current.push({ c: cur, r: row });
+      insSet.current.add(pts);
+      setRow((r) => [...r, pts]);
+      setCur((c) => [...c, pts]);
+      setLog((l) => [...l, entry]);
+      saveEdits([entry], caseKey);
+      setPropEdits((m) => { const n = { ...m }; delete n[i]; return n; });
+    } else {
+      setAcceptedUnchanged((a) => (a.some((q) => q.pts === pr.pts) ? a : [...a, { name: pr.name, pts }]));
+    }
+    setTaken((t) => [...t, i]);
+    onProposalAccepted?.({ index: i, name: pr.name, moved: !!ed?.moved });
+  };
+  /** A double click inside a proposal takes it. Inside is the polygon, so a click on his own outline never lands here. */
+  const acceptAt = (e: React.MouseEvent) => {
+    const c = cv.current!, r = c.getBoundingClientRect();
+    const p = { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y };
+    const list = proposals ?? [];
+    for (let i = 0; i < list.length; i++) {
+      if (taken.includes(i)) continue;
+      const pts = propEdits[i]?.pts ?? list[i].pts;
+      if (pts.length >= 3 && pointInPoly(p, pts)) { acceptProposal(i); return; }
+    }
+  };
   const undoOne = () => { const p = undo.current.pop(); if (!p) return; if (p.r.length !== row.length) setRow(p.r); setCur(p.c); };
   const ovalIn = (nx0: number, nx1: number, ny0: number, ny1: number): Pt[] => Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return { x: (nx0 + nx1) / 2 + Math.cos(a) * (nx1 - nx0) / 2, y: (ny0 + ny1) / 2 + Math.sin(a) * (ny1 - ny0) / 2 }; });
   /** One gesture: tap inside a tooth to split it there, tap in a gap to insert a tooth, tap past the end to add one. Refused with a visible reason, never squeezed in. */
@@ -282,7 +368,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     <div className={`rounded-2xl p-5 space-y-3 ${card}`} data-testid="contour-editor">
       <h3 className="font-semibold">Tooth outlines</h3>
       <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. A tooth you add is drawn dashed white: that one is your estimate, not a finding. The dashed grey line is the finder's own outline of the tooth, not your estimate. A tooth whose outline the width check refused is shown muted and labelled outline not confirmed, with no handles: to use that tooth, place it yourself with Add tooth. Drag a blue point to correct an outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
-      <canvas ref={cv} className="w-full h-auto rounded-xl touch-none" data-testid="contour-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+      <canvas ref={cv} className="w-full h-auto rounded-xl touch-none" data-testid="contour-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={acceptAt} />
       <div className="flex flex-wrap gap-2 items-center text-sm">
         <button type="button" className="underline min-h-[44px]" onClick={undoOne} data-testid="contour-undo">Undo</button>
         <button type="button" className={`underline min-h-[44px] ${armed ? "font-semibold" : ""}`} onClick={() => setArmed((a) => !a)} data-testid="contour-insert">{armed ? "Tap the photo where the tooth goes" : "Insert or split a tooth"}</button>
