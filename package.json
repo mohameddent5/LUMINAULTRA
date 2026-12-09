@@ -106,7 +106,8 @@
       "test:clause5",
       "test:gradeline",
       "test:capturerefusal",
-      "test:proposedoutline"
+      "test:proposedoutline",
+      "test:capturegate"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
     "test:scallop": "tsx script/test-scallop.ts",
@@ -206,6 +207,7 @@
     "test:footernames": "tsx script/test-footer-one-name.ts",
     "test:countpartition": "tsx script/test-count-partition-inversions.ts",
     "test:proposedoutline": "tsx script/test-proposed-outline.ts",
+    "test:capturegate": "tsx script/test-capture-gate.ts",
     "test:clause5": "tsx script/test-clause5-nomeasure.ts",
     "test:gradeline": "tsx script/test-grade-line.ts",
     "test:capturerefusal": "tsx script/test-capture-refusal.ts"
