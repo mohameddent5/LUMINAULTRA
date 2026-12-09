@@ -193,6 +193,7 @@
     "test:detect": "tsx script/test-detect.ts",
     "test:realframes": "tsx script/test-real-frames.ts",
     "test:synthetic": "tsx script/test-synthetic-scale.ts",
+    "measure:synthetic-contacts": "tsx script/measure-synthetic-contacts.ts",
     "test:anchors": "tsx script/test-anchor-outline.ts",
     "test:variants": "tsx script/test-variants.ts",
     "test:neutralpatch": "tsx script/test-neutral-patch.ts",

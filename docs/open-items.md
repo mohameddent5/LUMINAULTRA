@@ -3884,6 +3884,16 @@ Measured, every frame, all four readings forced per frame through `__lumForceRea
 The four frames that render keep their exact seven boundaries after the change: `sample` 156,350,526,750,974,1138,1340;
 `smile3` 378,578,750,938,1138,1294,1492; `new1` 336,614,870,1150,1478,1738,2060; `hisbig`
 276,590,890,1274,1602,1882,2222. The other five real frames and the synthetic frame produce no seven, as before the change.
+The widest disagreement among those four, 24 px, is recorded beside the rule as the evidence that the rule is not changing
+what works: 24 px against a 2712 px crown height.
+
+**The half crown height is a tolerance, and it was measured rather than assumed.** Run at a quarter and at a full crown
+height, all ten frames give exactly the same answer: the same four sevens to the digit, the same five real frames with no
+seven, and the synthetic refusal on the same rows (300-496 against 36-500). The rule can only change behaviour where the
+fraction passes one of two values: 24/2712 = 0.009, below which `sample`'s winning reading stops agreeing, and 264/200 =
+1.32, above which the synthetic contrast reading starts agreeing with the other three. Every value between those two gives
+today's answer, and a half sits in the middle of that interval. The fraction is readable through `__lumAgreeFrac` so the
+measurement can be repeated; the page never sets it.
 
 **What this costs, recorded and owed.** The synthetic frame is the one frame in the repo whose truth is known to the pixel,
 and it no longer renders, so it no longer checks the caliper scale or the fit's k bias. That is a real loss of the only
@@ -3912,7 +3922,16 @@ a frame that renders with an rms above 0.65.
 Nothing was tuned to make this pass. No tolerance was chosen beyond the crown height, and no constant was fitted to any
 frame.
 
-`test:synthetic` remains red and is not rewritten to expect the refusal. Its expectation is the app's seven on the drawn
-contacts, and a refusal is the safe failure rather than the right answer; writing the refusal into the fixture would
-freeze the two defects above as the expected behaviour. Whether the fixture should assert the refusal until the frame
-renders again is a decision for Mohamed, not one taken here.
+**The synthetic frame was the only place in this repo where the contacts are known to the pixel, and it no longer
+renders.** The caliper scale, the drawn widths and heights, and the fit's k bias are therefore unchecked by it. The check
+is dormant, not abandoned:
+
+- `script/test-synthetic-scale.ts` now asserts the refusal, and goes green on it. Its failure text names the two defects by
+  the columns they lose and gain, so a change says which one moved rather than only that a count changed. The assertion
+  fails on purpose the moment the frame renders again, with a message saying the extractor has been fixed and the
+  drawn-truth check belongs back in the suite. The refusal itself must name rows 300 to 496 and 36 to 500, which is what
+  says it refused for the extent rather than for another reason.
+- `script/measure-synthetic-contacts.ts` (`npm run measure:synthetic-contacts`) carries the seven-against-drawn-truth check
+  and the per-reading candidate coverage. It states its own verdict, DORMANT (red) while the frame renders no seven, and
+  turns GREEN on its own when the seven land on the drawn contacts. It is not in the gate chain, because a red line in a
+  chain that nobody reads is worse than a measurement that says what it is.

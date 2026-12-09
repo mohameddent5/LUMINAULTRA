@@ -1099,9 +1099,14 @@ function detectCore(
     // contrast reading's 36-500 disagrees with the 300-496 that three other readings agree on by 264 px against a 200 px
     // crown height. Those two cases are a factor of eleven apart, which is why this needs no tolerance beyond the crown
     // height itself.
+    // Half a crown height is a tolerance, and it is the only one in this rule. `__lumAgreeFrac` exists so that the choice
+    // can be measured rather than assumed: at a quarter and at a full crown height the four frames that render keep their
+    // exact sevens and the synthetic frame still refuses, so the rule does not turn on where in that range the fraction
+    // sits. The page never sets it. See docs/open-items.md.
+    const agreeFrac = Number((globalThis as any).__lumAgreeFrac ?? 0.5);
     const crownOf = (d: Detect): number => (Number.isFinite(d.heightPx) && d.heightPx > 0 ? d.heightPx : NaN);
     const agrees = (a: Detect, b: Detect): boolean => {
-      const tol = Math.min(crownOf(a), crownOf(b)) / 2;
+      const tol = Math.min(crownOf(a), crownOf(b)) * agreeFrac;
       if (!Number.isFinite(tol) || tol <= 0) return true;
       const am = a.debug.mouth;
       const bm = b.debug.mouth;
