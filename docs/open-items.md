@@ -3957,3 +3957,27 @@ two harnesses is how two numbers start disagreeing.
 `origin/HEAD` is `appjet`, whose tip is 2026-12-04 23:32 and which is 753 commits behind `luminultra/measurement-type`.
 Anyone who clones this repository gets a tree four days old by default, with a design page that does not carry the detector
 described above. Not changed here, and not this work's call to change, but recorded so that it is not lost.
+
+## The environment the scored set needs, and the instruction that kept it out (recorded 9 December 2026)
+
+The scored set cannot run without two python packages that were not in this environment. They are now installed, into the
+user site of the development box, with this exact command:
+
+    pip install --user scikit-image onnxruntime
+
+which brought scikit-image 0.25.2, onnxruntime 1.23.2, and with them flatbuffers 25.12.19, imageio 2.38.0, lazy-loader
+0.6, mpmath 1.3.0, networkx 3.4.2, protobuf 7.36.2, sympy 1.14.0 and tifffile 2025.5.10, on top of numpy 2.2.6 and
+scipy 1.15.3 that were already present. `dsd-masks.py` and `dsd-coverage.py` import `skimage`; the app's own SAM wrapper
+that `dsd-score.py` loads needs `onnxruntime`.
+
+They were kept out by a standing instruction of main's, given on 7 December 12:45 verbatim as "Do not install anything.",
+in the same message that said main had installed torch 2.14.1+cpu and ultralytics 8.4.230 in its own environment and run
+the checkpoint there. That instruction was a division of labour for the checkpoint run, not a rule of Mohamed's, and it
+outlived its reason: on 9 December 01:20 the same channel records that the detection workstream could not run the landmark
+model "because the package is not installed in its environment", on the same day this branch was being asked to verify
+things that need packages. Main lifted it on 9 December 15:41 and asked that a block of this kind be named as a policy
+cost rather than worked around. Recorded because the next environment question should start from this paragraph.
+
+Still missing for the scored set, and not fixed by the install: step 1 of the chain is `script/segment-diag.mjs`, and
+`dsd-score.py` loads `script/tooth-outlines.py` from the repo. Neither is on this branch. `HARNESS.md` puts the first on
+`dsd/prelabel-loop`, which is not on origin as of 9 December 15:41.
