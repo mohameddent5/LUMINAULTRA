@@ -430,7 +430,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                   label: `${t.name}`,
                   width: wd,
                   height: noGum
-                    ? { state: "not_measured", px: null, note: "gum margin not placed at the neck", sentence: null }
+                    ? { state: "not_measured", px: null, note: "the gum margin was placed at too few teeth for this photo to trust a height", sentence: null }
                     : t.hMm == null
                       ? { state: "withheld", px: null, note: "gum margin read on the wrong structure", sentence: t.heightWithheld ?? null }
                       : { state: "ok", px: t.hMm, note: null, sentence: null },

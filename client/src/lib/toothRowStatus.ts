@@ -262,7 +262,7 @@ export interface HeightResult {
    * was placed and the height it gives is out of proportion to the same crown's width */
   state: "ok" | "not_measured" | "withheld";
   px: number | null;
-  /** the short words for the Note column, e.g. "gum margin not placed at the neck" */
+  /** the short words for the Note column, e.g. "the gum margin was placed at too few teeth for this photo to trust a height" */
   note: string | null;
   /** the full dentist-facing sentence, shown under the table */
   sentence: string | null;
@@ -346,7 +346,13 @@ export function toothRowCells(input: RowInput): RowCells {
   // not "out of proportion to the width", because on a tooth whose own width is withheld that compares against a refused
   // number. "not placed" is the one cause the app does know at that tooth.
   if (height.state === "withheld") notes.push("height withheld: out of proportion");
-  else if (height.state === "not_measured") notes.push("height withheld: gum margin not placed at the neck");
+  // THE NOTE SAYS WHAT THE RULE DECIDED, NOT WHAT THE RULE CANNOT SEE. It read "height withheld: gum margin not placed at
+  // the neck", which is a claim about the photo, and it is false at a tooth whose own margin WAS placed: the case withholds
+  // every height when the gum margin was placed at too few teeth to trust one (autoDesign's gumShown, nGumFound < 4), and
+  // that decision reaches a tooth that would have stood on its own. The note now states the decision, which is true at every
+  // row it is printed on, whatever the per-tooth facts are. Whether one placed margin should be enough for its own tooth is
+  // a clinical question for the dentist, not a wording one, and it is open.
+  else if (height.state === "not_measured") notes.push("height withheld: the gum margin was placed at too few teeth for this photo to trust a height");
 
   const scope: RowScope = width.widthPx == null || height.state !== "ok" ? "in_part" : "measured";
   return {

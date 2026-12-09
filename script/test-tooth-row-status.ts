@@ -165,7 +165,12 @@ for (const state of ["withheld", "not_measured"] as const) {
   // not survive into the cell, because it contradicts the long reason in the same cell.
   if (state === "withheld" && /wrong structure|neck/i.test(cells.note)) fail(`the withheld Note carries a cause the app disclaims: "${cells.note}"`);
   if (state === "withheld" && !/out of proportion/.test(cells.note)) fail(`the withheld Note does not say out of proportion: "${cells.note}"`);
-  if (state === "not_measured" && !/not placed at the neck/.test(cells.note)) fail(`the not-measured Note does not say not placed at the neck: "${cells.note}"`);
+  // THE NOTE STATES THE RULE'S DECISION, NOT A CAUSE IT CANNOT SEE. It read "gum margin not placed at the neck", a claim
+  // about the photo that is false at a tooth whose own margin was placed: the case withholds every height when the margin was
+  // placed at too few teeth to trust one, and that decision reaches a tooth that would have stood alone. The note now says
+  // what the case-level rule decided. Whether one placed margin should be enough for its own tooth is the dentist's call.
+  if (state === "not_measured" && !/too few teeth/.test(cells.note)) fail(`the not-measured Note does not state the case-level decision: "${cells.note}"`);
+  if (state === "not_measured" && /not placed at the neck/.test(cells.note)) fail(`the not-measured Note asserts a per-tooth cause the case-level rule cannot see: "${cells.note}"`);
 }
 
 // THE STATE WORD OUTRANKS THE ROW'S EXISTENCE. A tooth whose contour was found and then refused by the identity check has a
