@@ -33,6 +33,7 @@ import {
   ratioFromPx,
 } from "../client/src/lib/propagate";
 import { calibrateFromLandmarks, calibrationMeasurement, formatMillimetres, lengthMeasurement, manualCalibration } from "../client/src/lib/clinicalScale";
+import { PLACEHOLDER_COVERAGE_K, achievableToleranceMm, checkResolution, requiredPxPerMm } from "../client/src/lib/resolutionGate";
 import { CENTRAL_W_OVER_H_TARGET, SIDE_W_OVER_H_TARGET } from "../client/src/lib/proportionTargets";
 import { W_OVER_H } from "../client/src/lib/detectEdges";
 import { DECLARED_W_OVER_H } from "../client/src/lib/anchorOutline";
@@ -236,6 +237,28 @@ check("the central target names its source", CENTRAL_W_OVER_H_TARGET.source.leng
 check("the central target says it is not checked for Egyptian patients", CENTRAL_W_OVER_H_TARGET.checkedForEgyptianPatients === false && /Egyptian/.test(CENTRAL_W_OVER_H_TARGET.note));
 check("the side value is 0.73 and does not govern the central", SIDE_W_OVER_H_TARGET.value === 0.73 && !SIDE_W_OVER_H_TARGET.appliesTo.includes("central"));
 check("both drawing constants read the target, so there is one number to edit", W_OVER_H === CENTRAL_W_OVER_H_TARGET.value && DECLARED_W_OVER_H === CENTRAL_W_OVER_H_TARGET.value);
+
+// ---- the resolution refusal gate (extras.py section D, the one part of that file we took) -------------------------------
+check("their own self-test identity: 0.5 mm at a 1 px sd needs 1.96*sqrt(2)/0.5 px/mm", Math.abs(requiredPxPerMm(0.5, 1.0) - (PLACEHOLDER_COVERAGE_K * Math.SQRT2) / 0.5) < 1e-12);
+check("the tolerance round-trips through the requirement", Math.abs(achievableToleranceMm(requiredPxPerMm(0.5, 1.0), 1.0) - 0.5) < 1e-12);
+check("a budget that clears the requirement passes", checkResolution({ pxPerMm: 10, sdPx: 1, tolMm: 0.5 }).ok);
+check("a budget that cannot support the claim refuses, and names the numbers", (() => {
+  const v = checkResolution({ pxPerMm: 3, sdPx: 1, tolMm: 0.5 });
+  return !v.ok && Math.abs(v.requiredPxPerMm - 5.544) < 1e-3 && Math.abs(v.achievableTolMm - 0.924) < 1e-3 && /px\/mm/.test(v.reason!) && /0\.92 mm/.test(v.reason!);
+})());
+check("halving the tolerance doubles the pixels per millimetre", Math.abs(requiredPxPerMm(0.25, 1) - 2 * requiredPxPerMm(0.5, 1)) < 1e-12);
+check("a noisier landmark needs proportionally more pixels per millimetre", Math.abs(requiredPxPerMm(0.5, 2) - 2 * requiredPxPerMm(0.5, 1)) < 1e-12);
+check("a budget with no pixel density, no tolerance or a negative sd throws", throws(() => checkResolution({ pxPerMm: 0, sdPx: 1, tolMm: 0.5 })) && throws(() => checkResolution({ pxPerMm: 10, sdPx: 1, tolMm: 0 })) && throws(() => checkResolution({ pxPerMm: 10, sdPx: -1, tolMm: 0.5 })));
+check("the refusal arrives as a Measurement with no number, before anything is formatted", (() => {
+  const m = lengthMeasurement(100, iris, { sdPx: 1, tolMm: 0.5 });
+  const s2 = formatMillimetres(m);
+  return m.status === "not_observable" && !("value" in m) && s2.startsWith("\u2014") && /not observable/.test(s2) && /px\/mm/.test(s2);
+})());
+check("the gate only refuses, it never promotes: a frame that clears it gives the same estimate", (() => {
+  const bare = lengthMeasurement(100, iris);
+  const cleared = lengthMeasurement(100, iris, { sdPx: 0.1, tolMm: 2 });
+  return bare.status === "estimated_no_sd" && cleared.status === "estimated_no_sd" && cleared.value === bare.value && cleared.sdUnknown === bare.sdUnknown;
+})());
 
 // ---- the revert proofs: what must NOT compile ------------------------------------------------------------------------
 const dir = join(process.cwd(), "script", ".tmp-measurement-guard");

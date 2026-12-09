@@ -27,6 +27,7 @@ export const INTERPUPILLARY_MM = 63;
 export const BIZYGOMATIC_MM = 140;
 
 import { estimatedNoSd, format, notObservable, type Measurement } from "./measurement";
+import { checkResolution } from "./resolutionGate";
 
 export type CalibrationMethod = "iris" | "interpupillary" | "face-width" | "manual";
 
@@ -253,13 +254,30 @@ export function calibrateFromLandmarks(
 export const toMillimetres = (pixels: number, calibration: Calibration) =>
   calibration.mmPerPixel > 0 ? pixels * calibration.mmPerPixel : 0;
 
+/** The frame's pixel density, which is what the resolution gate needs. Reciprocal of mmPerPixel, 0 when uncalibrated. */
+export const pxPerMmOf = (calibration: Calibration) =>
+  calibration.mmPerPixel > 0 ? 1 / calibration.mmPerPixel : 0;
+
 /**
  * A pixel length in millimetres, as a Measurement. Every scale we can build today is estimated: the three facial
  * references have no cited sd, and a clinician's own reference entry records none either, so the sd is named unknown
  * rather than set to a number nobody measured.
+ *
+ * The optional `budget` is the resolution gate (extras.py section D): supply the pixel sd of the landmarks and the
+ * tolerance the caller means to claim, and a frame too coarse for that claim comes back not_observable with the numbers
+ * in its reason. The refusal happens here, before any surface can format a number, because a Measurement with no value
+ * cannot print one. Omit the budget and nothing changes.
  */
-export const lengthMeasurement = (pixels: number, calibration: Calibration): Measurement => {
+export const lengthMeasurement = (
+  pixels: number,
+  calibration: Calibration,
+  budget?: { readonly sdPx: number; readonly tolMm: number },
+): Measurement => {
   if (!(calibration.mmPerPixel > 0)) return notObservable("mm", calibration.note);
+  if (budget) {
+    const verdict = checkResolution({ pxPerMm: pxPerMmOf(calibration), sdPx: budget.sdPx, tolMm: budget.tolMm });
+    if (!verdict.ok) return notObservable("mm", verdict.reason!);
+  }
   const basis =
     calibration.method === "manual"
       ? `scaled by the clinician's own reference (${calibration.label})`
