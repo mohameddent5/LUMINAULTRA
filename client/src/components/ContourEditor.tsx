@@ -509,6 +509,18 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       <h3 className="font-semibold">Tooth outlines</h3>
       <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. A tooth you add is drawn dashed white: that one is your estimate, not a finding. The dashed grey line is the finder's own outline of the tooth, not your estimate. A tooth whose outline the width check refused is shown muted and labelled outline not confirmed, with no handles: to use that tooth, place it yourself with Add tooth. Drag a blue point to correct an outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
       <canvas ref={cv} className="w-full h-auto rounded-xl touch-none" data-testid="contour-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={acceptAt} />
+      {/* One control per suggested outline, in his words: a double click on the canvas is not a gesture anyone finds. The button
+          goes through the same take as the double click, so a suggestion the app could not place is refused the same way. */}
+      {(proposals ?? []).some((_, i) => !taken.includes(i)) && (
+        <div className="flex flex-wrap gap-2 items-center text-sm" data-testid="proposal-controls">
+          <span className={muted}>Suggested outlines:</span>
+          {(proposals ?? []).map((pr, i) => taken.includes(i) ? null : (
+            <button key={i} type="button" className="underline min-h-[44px]" onClick={() => acceptProposal(i)} data-testid={`contour-take-${i}`}>
+              {pr.name === null ? "Use this outline" : `Use outline ${pr.name}`}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2 items-center text-sm">
         <button type="button" className="underline min-h-[44px]" onClick={undoOne} data-testid="contour-undo">Undo</button>
         <button type="button" className={`underline min-h-[44px] ${armed ? "font-semibold" : ""}`} onClick={() => setArmed((a) => !a)} data-testid="contour-insert">{armed ? "Tap the photo where the tooth goes" : "Insert or split a tooth"}</button>

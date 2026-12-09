@@ -41,8 +41,9 @@ import { pointInPoly } from ${JSON.stringify(resolve(root, "client/src/lib/conto
 const CONTOURS = ${JSON.stringify(contours)};
 const FDIS: (number | null)[] = ${JSON.stringify(fdis)};
 const EXTRA = ${JSON.stringify(extra)};
-// A suggested outline the app offered with no tooth under it and no name: the case the take must refuse.
-const PROP = ${JSON.stringify(extra.map((q) => ({ x: q.x - 60, y: q.y })))};
+// A suggested outline the app offered with no tooth under it and no name: the case the take must refuse. It sits below the row,
+// inside the editor's crop, where the app drew nothing.
+const PROP = ${JSON.stringify(contours[0].map((q) => ({ x: q.x, y: q.y + 150 })))};
 const ROW = [...CONTOURS, EXTRA];
 // The width check refused the second tooth in the fixture: the record must carry that state for its line.
 const refusedX = CONTOURS[1].reduce((a, q) => a + q.x, 0) / CONTOURS[1].length;
@@ -100,6 +101,20 @@ img.onload = async () => {
       probe("afterSplit", { sentence: sentence(), splitMsg: document.querySelector('[data-testid="contour-add-reason"]')?.textContent ?? null });
     }
     probe("afterUnnamed", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null, notes: document.querySelectorAll('[data-testid="manual-unplaced"]').length });
+    if (stage === 4) {
+      // The take control beside the suggestion, clicked the way a dentist would: no hidden gesture.
+      const btn = document.querySelector('[data-testid="contour-take-0"]') as HTMLButtonElement | null;
+      probe("buttonLabel", btn?.textContent ?? null);
+      btn?.click();
+      await wait(400);
+      const r0 = getProvenance("mount");
+      probe("afterTake", {
+        refusal: document.querySelector('[data-testid="contour-drag-reason"]')?.textContent ?? null,
+        lines: r0?.lines.length ?? null,
+        refused: r0?.refusedSuggestions.length ?? null,
+        stillOffered: !!document.querySelector('[data-testid="contour-take-0"]'),
+      });
+    }
     const rec = getProvenance("mount");
     probe("record", rec ? {
       lines: rec.lines.length,
@@ -137,11 +152,12 @@ const run = (stage, shot) => {
   // the DOM lowercases attribute names, so data-afterNamed is written data-afternamed
   const pick = (k) => { const m = dom.match(new RegExp('data-' + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) + '="([^"]*)"')); return m ? m[1].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&") : null; };
   const g = (k) => (pick(k) ? JSON.parse(pick(k)) : null);
-  return { dblSeen: pick("dblSeen"), dbl: g("dbl"), before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), afterSplit: g("afterSplit"), afterTake: g("afterTake"), record: g("record"), err: pick("err"), done: pick("done") };
+  return { afterTake: g("afterTake"), buttonLabel: pick("buttonLabel"), before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), afterSplit: g("afterSplit"), afterTake: g("afterTake"), record: g("record"), err: pick("err"), done: pick("done") };
 };
 const named = run(1, `${prefix}-named-edit.png`);
 const unnamed = run(2, `${prefix}-sentence.png`);
 const split = run(3, `${prefix}-split.png`);
+const take = run(4, `${prefix}-refused-take.png`);
 console.log(JSON.stringify({
   shots: { namedEdit: `${prefix}-named-edit.png`, sentence: `${prefix}-sentence.png` },
   // stage 1: a named line dragged. The page must say nothing.
@@ -149,6 +165,7 @@ console.log(JSON.stringify({
   // stage 2: the constructed unnamed line dragged. The page must name the fact.
   unnamedLine: unnamed,
   split: split,
+  refusedTake: take,
 }, null, 1));
 
 // The gate is the rendered page, not the function: what the component prints when a line lands, and when one does not.
@@ -178,5 +195,13 @@ check("a split keeps one entry per line, so the row grew by one", sp?.lines === 
 check("...both halves are marked derived by a split", (sp?.split ?? []).length === 2, JSON.stringify(sp?.split));
 check("...and both inherit the origin and the tooth of the line they came from (his correction of 11)", (sp?.split ?? []).every((x) => x === "hand:11"), JSON.stringify(sp?.split));
 check("...and nothing is recorded as a refused suggestion when nothing was refused", sp?.refusedSuggestions === 0, String(sp?.refusedSuggestions));
+// The take control, clicked: a suggestion with no tooth under it is refused, not added and captioned.
+const tk = take.afterTake;
+check("the take control is labelled in his words", take.buttonLabel === "Use this outline", String(take.buttonLabel));
+check("a take with no tooth to land on is refused in his terms", /could not be placed on a tooth/.test(tk?.refusal ?? ""), tk?.refusal);
+check("...the refusal says what is missing, not what the record lacks", /the app drew no tooth where it sits/.test(tk?.refusal ?? ""), tk?.refusal);
+check("...no line was added to the drawing by the refused take", tk?.lines === 5, String(tk?.lines));
+check("...the outline stays a suggestion he can still take", tk?.stillOffered === true, String(tk?.stillOffered));
+check("...and the record carries the refused suggestion", tk?.refused === 1, String(tk?.refused));
 console.log(bad === 0 ? "\nunplaced note: all checks passed" : `\nunplaced note: ${bad} FAILED`);
 process.exit(bad === 0 ? 0 : 1);
