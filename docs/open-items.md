@@ -3935,3 +3935,25 @@ is dormant, not abandoned:
   and the per-reading candidate coverage. It states its own verdict, DORMANT (red) while the frame renders no seven, and
   turns GREEN on its own when the seven land on the drawn contacts. It is not in the gate chain, because a red line in a
   chain that nobody reads is worse than a measurement that says what it is.
+
+## Which branch this work is on, and the default branch that is not it (recorded 9 December 2026)
+
+The extent guard (9918157) and the synthetic assertion (b1eb520) are on `luminultra/measurement-type`, and that is the line
+the app is built from: the last static deploy, `origin/gh-pages` 26ae6d6, records that it was built from
+`luminultra/diag-relay`, and diag-relay is an ancestor of measurement-type. So nothing recorded above was measured on a
+branch nobody serves. The worry that it might have been was main's, and it was wrong; it is written down here so it does not
+stand uncorrected.
+
+The extraction of the segmenter's `autoSeed`, `buildSeeded` and `buildRegion` out of `client/src/pages/studio.tsx` into
+`client/src/lib/toothRegion.ts` is on that same line, as its own commit (36563cb, cherry-picked with -x from 412f5a2 on
+`luminultra/edge-support-harness`), so the seed fix that follows can be measured, reverted or bisected without touching it.
+Its neutrality rests on two things and not on a third: the three function bodies are textually identical to the ones it
+replaced (66, 27 and 51 lines, only the export keyword dropped), and the gate is 107 of 107 at 36563cb. The per-frame
+ten-frame table is NOT yet run, because `script/edge-support.mjs` dies in its own page with a zero-width `getImageData` on
+every photograph tried, including `client/public/samples/synthetic-20px-per-mm.png`. The seed fix therefore waits for the
+decode path that works, which is coming with the segmenter's own harness, rather than growing a second measurement path:
+two harnesses is how two numbers start disagreeing.
+
+`origin/HEAD` is `appjet`, whose tip is 2026-12-04 23:32 and which is 753 commits behind `luminultra/measurement-type`.
+Anyone who clones this repository gets a tree four days old by default, with a design page that does not carry the detector
+described above. Not changed here, and not this work's call to change, but recorded so that it is not lost.
