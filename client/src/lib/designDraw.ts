@@ -281,6 +281,9 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
 /** Display-only outline fullness for the clean layer, percent grown about each tooth centre (3 = the long-standing default). Does not touch any measurement. */
 type Pt0 = { x: number; y: number };
 let manualContours: Pt0[][] | null = null;
+/** The FDI of each entry in manualContours, or null where the line has no name. It travels BESIDE the polygons, never
+ *  derived from them: setManualContours keeps its signature, and nothing may infer a tooth from a shape. */
+let manualFdis: (number | null)[] | null = null;
 /** The dentist's hand-edited outlines (from the Trace step). Used in the default view in place of the automatic outline of the same tooth. */
 export function setManualContours(c: Pt0[][] | null): void { manualContours = c && c.length ? c : null; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
 /** Fewest points an extra contour needs before it is drawn as a tooth: a coarse trace is a blob, not an outline. */
@@ -294,6 +297,8 @@ const EDGE_PAST = 0;
 const DRAW_INSET = 0.92;
 let manualAdds: Pt0[][] = [];
 /** Outlines the dentist added by hand for a tooth the finder missed. Drawn dashed (an estimate), never counted in any measurement. */
+export function setManualFdis(f: (number | null)[] | null): void { manualFdis = f; }
+export function getManualFdis(): (number | null)[] | null { return manualFdis; }
 export function setManualAdds(c: Pt0[][]): void { manualAdds = c; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
 let cleanIdeal = false;
 /** Crown-model outlines (OFF until it is verified visually against the references and the PDF export): the clean outline is drawn from a fitted crown instead of a spline through the raw

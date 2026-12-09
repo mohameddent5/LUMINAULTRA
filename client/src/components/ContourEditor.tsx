@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { setManualContours, setManualAdds } from "@/lib/designDraw";
+import { setManualContours, setManualAdds, setManualFdis } from "@/lib/designDraw";
 import { bandNote, lipShare } from "@/lib/proposalImport";
 import { refusalText } from "@/lib/withholdText";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, polyArea, type Pt, type EditLogEntry } from "@/lib/contourEdit";
@@ -35,12 +35,21 @@ function exportEdits(): void {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch { /* nothing to export */ }
 }
-export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals, contourNames, onProposalAccepted }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds on their own account, so a proposal cannot reach the design, the resolved values or the report by existing. */ proposals?: { pts: Pt[]; name: number | null }[]; /** the slot name of each outline in `contours`, where the page knows one: a taken proposal then replaces its own tooth by name */ contourNames?: (number | null)[]; onProposalAccepted?: (r: { index: number; name: number | null; moved: boolean; tooth: number }) => void }) {
+export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals, contourNames, contourFdis, onProposalAccepted }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds on their own account, so a proposal cannot reach the design, the resolved values or the report by existing. */ proposals?: { pts: Pt[]; name: number | null }[]; /** the slot name of each outline in `contours`, where the page knows one: a taken proposal then replaces its own tooth by name */ contourNames?: (number | null)[]; /** the FDI of each outline in `contours`, where the page knows one: it travels with the line so the design attaches a line to its own tooth instead of the nearest one */ contourFdis?: (number | null)[]; onProposalAccepted?: (r: { index: number; name: number | null; moved: boolean; tooth: number }) => void }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
   // The automatic row, plus any tooth the user split or inserted inside it (those are the user's own estimates, drawn dashed like added end teeth).
   const [row, setRow] = useState<Pt[][]>(auto0);
+  /** Each row line's FDI, kept with the line and never re-derived: a line's name is what it was drawn as, not where it ended
+   *  up. A line the editor creates (insert, split, a taken proposal with no tooth to land on) has no name yet, so it is null
+   *  and the page says so rather than guessing one. */
+  const autoFdis = useMemo(() => {
+    const pairs = contours.map((c, i) => ({ c, fdi: contourFdis?.[i] ?? null }));
+    pairs.sort((a, b) => Math.min(...a.c.map((p) => p.x)) - Math.min(...b.c.map((p) => p.x)));
+    return pairs.map((p) => p.fdi);
+  }, [contours, contourFdis]);
+  const [rowFdis, setRowFdis] = useState<(number | null)[]>(autoFdis);
   const insSet = useRef(new WeakSet<Pt[]>());
   const [armed, setArmed] = useState(false);
   const auto = useMemo(() => [...addL, ...row, ...addR], [row, addL, addR]);
@@ -69,8 +78,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   /** Proposals he has taken. A taken proposal stops being offered: otherwise the page shows the same shape twice, once as a
    *  proposal and once as his, and a reader cannot tell which line is which. */
   const [taken, setTaken] = useState<number[]>([]);
-  const undo = useRef<{ c: Pt[][]; r: Pt[][] }[]>([]);
-  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setLog([]); setArmed(false); undo.current = []; }, [auto0, caseKey]);
+  const undo = useRef<{ c: Pt[][]; r: Pt[][]; f?: (number | null)[] }[]>([]);
+  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setRowFdis(autoFdis); setLog([]); setArmed(false); undo.current = []; }, [auto0, caseKey]);
   // The user's control points are state: a tooth that was edited keeps them exactly (re-sampling the outline would move the dragged point).
   const ctrl = useRef(new WeakMap<Pt[], Pt[]>());
   const cpOf = (c: Pt[]) => ctrl.current.get(c) ?? controlPoints(c, K);
@@ -82,7 +91,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     setManualContours(log.length && ed.length ? ed : null);
     setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR || insSet.current.has(auto[t])));
   }, [polys, log.length, nL, nR]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { setManualContours(null); setManualAdds([]); }, [caseKey]);
+  useEffect(() => () => { setManualContours(null); setManualAdds([]); setManualFdis(null); }, [caseKey]);
+  // The names travel beside the polygons, never inside them.
+  useEffect(() => { setManualFdis(rowFdis); }, [rowFdis]);
   const crop = useMemo(() => {
     const xs = auto.flat().map((q) => q.x), ys = auto.flat().map((q) => q.y);
     if (!xs.length) return { x: 0, y: 0, w: src.width, h: src.height };
@@ -297,7 +308,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     setLog((l) => [...l, entry]); saveEdits([entry], caseKey);
     setFitted((f) => f + 1);
   };
-  const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setArmed(false); setCur(auto0); undo.current = []; setLog((l) => [...l]); };
+  const reset = () => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setArmed(false); setCur(auto0); setRowFdis(autoFdis); undo.current = []; setLog((l) => [...l]); };
   /**
    * Take a proposal. Two cases, and the difference is the honesty of the line:
    *
@@ -340,11 +351,13 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       const shift = pts.map((q, k) => Math.hypot(q.x - pr.pts[Math.min(k, pr.pts.length - 1)].x, q.y - pr.pts[Math.min(k, pr.pts.length - 1)].y));
       const at = target === -1 ? cur.length : target;
       const entry: EditLogEntry = { tooth: at, point: -1, maxShiftPx: Math.round(Math.max(...shift) * 10) / 10, meanShiftPx: Math.round((shift.reduce((a, v) => a + v, 0) / shift.length) * 10) / 10, overlaps: [] };
-      undo.current.push({ c: cur, r: row });
       insSet.current.add(pts);
       const next = target === -1 ? [...cur, pts] : cur.map((c, k) => (k === target ? pts : c));
+      undo.current.push({ c: cur, r: row, f: rowFdis });
       setCur(next);
       setRow(next);
+      // A take that replaces a tooth keeps that tooth's name; a take with no tooth to land on has none, and says so.
+      setRowFdis(target === -1 ? [...rowFdis, null] : rowFdis);
       setLog((l) => [...l, entry]);
       saveEdits([entry], caseKey);
       setPropEdits((m) => { const n = { ...m }; delete n[i]; return n; });
@@ -371,7 +384,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       if (pts.length >= 3 && pointInPoly(p, pts)) { acceptProposal(i); return; }
     }
   };
-  const undoOne = () => { const p = undo.current.pop(); if (!p) return; if (p.r.length !== row.length) setRow(p.r); setCur(p.c); };
+  const undoOne = () => { const p = undo.current.pop(); if (!p) return; if (p.f) setRowFdis(p.f); if (p.r.length !== row.length) setRow(p.r); setCur(p.c); };
   const ovalIn = (nx0: number, nx1: number, ny0: number, ny1: number): Pt[] => Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return { x: (nx0 + nx1) / 2 + Math.cos(a) * (nx1 - nx0) / 2, y: (ny0 + ny1) / 2 + Math.sin(a) * (ny1 - ny0) / 2 }; });
   /** One gesture: tap inside a tooth to split it there, tap in a gap to insert a tooth, tap past the end to add one. Refused with a visible reason, never squeezed in. */
   const insertAt = (p: Pt) => {
@@ -380,7 +393,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     const bb = polys.map((q) => ({ x0: Math.min(...q.map((v) => v.x)), x1: Math.max(...q.map((v) => v.x)), y0: Math.min(...q.map((v) => v.y)), y1: Math.max(...q.map((v) => v.y)) }));
     const refuse = (m: string) => { setAddMsg(m); };
     const off = nL; // row teeth sit between the added end teeth in cur
-    const put = (curNext: Pt[][], rowNext: Pt[][], fresh: Pt[][]) => { undo.current.push({ c: cur, r: row }); fresh.forEach((f) => insSet.current.add(f)); setRow(rowNext); setCur(curNext); setAddMsg(""); };
+    // A line keeps the name of the row entry it came from; a line the editor creates here has none yet, so it is null.
+    const fdisOf = (rowNext: Pt[][]) => rowNext.map((q) => { const i = row.indexOf(q); return i >= 0 ? rowFdis[i] ?? null : null; });
+    const put = (curNext: Pt[][], rowNext: Pt[][], fresh: Pt[][]) => { undo.current.push({ c: cur, r: row, f: rowFdis }); fresh.forEach((f) => insSet.current.add(f)); setRow(rowNext); setRowFdis(fdisOf(rowNext)); setCur(curNext); setAddMsg(""); };
     if (cur.length - nL - nR !== row.length) { refuse("Insert is not available while end teeth are added with the buttons. Undo them first."); return; }
     const t = polys.findIndex((q) => pointInPoly(p, q));
     if (t >= 0) {
