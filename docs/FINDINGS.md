@@ -18,3 +18,13 @@ What changed: only the name. The identity state's English word is now "outline n
 Where the mapping is proved: `npm run test:gradeline` (the cap line names the identity refusals and never the partial tooth, and the partial sentence names it beside them), `npm run test:report` (the width cell prints "outline not confirmed" for a refused outline), `npm run test:refusal` and `npm run test:sharecount` (the page and the share footer print the new word), `npm run test:cardnames` (the card names a tooth with no form and its reason), `npm run test:units` (no unit word disagrees with the state the surface was rendered in).
 
 The word "verified" still appears in the codebase where it belongs to edge support, to a contact wall check, and in historical comments that quote the old wording. If you are grepping for "not verified" and find nothing, this is why it is gone.
+
+## A directory-wide `git add` takes another agent's uncommitted work. Stage by path.
+
+**What happened.** A commit whose subject was a vocabulary change staged with `git add -A client/src script docs/FINDINGS.md`. The tree also carried two uncommitted files that were somebody else's work in progress (`client/src/lib/detectEdges.ts`, `script/probe-frame.ts`, owned by segmentation). `-A` plus a directory pathspec took them. The pathspec I thought I wrote was not the one git applied: a directory matches everything under it, including files I had never read.
+
+**Where it lives in history.** `ba6124f` on `luminultra/panel-wiring` carries both files and should not. `86555c3` immediately after it restores both to the tip's version and puts the working-tree edits back uncommitted. The tip's tree is clean; a checkout of `ba6124f` alone will show segmentation's unfinished depth work, which is what it is. If you find that commit by surprise, that is why it is there, and it is not a decision anyone made about that work.
+
+**The rule.** Stage by path, never by directory, whenever the tree is shared or carries work you did not write. `git add <file> <file>` or `git add -p`, and check `git status` after staging rather than before. If a staging command has a directory in it, list the files it matched and read the list.
+
+**Recovering from it.** Restore the files to the tip's version in a new commit (no history rewrite), then put the working-tree content back uncommitted with `git show <bad-commit>:<path> > <path>`, and hand the owner a patch: `git diff -- <paths>`. A patch file is a home for work in progress; a shared working tree is not, and neither is a commit that should not have it.
