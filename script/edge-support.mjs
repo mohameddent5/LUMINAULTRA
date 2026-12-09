@@ -52,7 +52,9 @@ if (!photoPath) {
 }
 const repo = path.resolve(import.meta.dirname, "..");
 const outJson = arg("json", "");
-const maxWidth = Number(arg("max-width", "0"));
+// 0 means "no downscale". It used to be passed through as a scale factor of 0/maxW, which zeroed the canvas and made
+// getImageData throw IndexSizeError "the source width is 0" on every photo, including the repo's own synthetic sample.
+const maxWidth = Number(arg("max-width", "0")) || Infinity;
 const depthFloor = (arg("depth-floor", "on") || "on").toLowerCase();
 if (!["on", "off"].includes(depthFloor)) {
   console.error("--depth-floor takes on or off");
@@ -131,8 +133,9 @@ ${js}
         // The photo goes onto the canvas the way studio.tsx's toCanvas does it (studio.tsx:490), because the
         // resampling decides the edge field: same width-based scale, plain 2d context, Chrome's default smoothing
         // quality. Changing any of the three moves the distance field and the medians with it.
-        const maxW = ${maxWidth};
-        const s = Math.min(1, maxW / img.naturalWidth);
+        const maxW = ${maxWidth === Infinity ? 0 : maxWidth};
+        // maxW 0 = no limit. A zero here would make the canvas 0 px wide and every getImageData call throw.
+        const s = maxW > 0 ? Math.min(1, maxW / img.naturalWidth) : 1;
         const c = document.getElementById("src");
         c.width = Math.round(img.naturalWidth * s);
         c.height = Math.round(img.naturalHeight * s);
