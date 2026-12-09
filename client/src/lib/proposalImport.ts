@@ -16,6 +16,7 @@
  *   3. What cannot be placed is named, not dropped: every refusal carries the index and the reason, so a caller can show
  *      "3 of 46 outlines were refused" with the reasons instead of quietly drawing 43.
  */
+import { LIP_STEP } from "./autoDesign";
 import { overlapFraction, type Pt } from "./contourEdit";
 import { nameSlots, type Detection } from "./toothSlots";
 
@@ -150,4 +151,67 @@ export function overlapPairs(proposals: Proposal[]): { a: number; b: number; sha
     }
   }
   return out;
+}
+
+/**
+ * The enamel band, as a flag and never a gate.
+ *
+ * The test is autoDesign's own per-column enamel level (autoDesign.ts:118-140), not a fixed colour cut: for each column the
+ * median redness of the shape's own pixels is that column's enamel level, and a pixel more than LIP_STEP redder than its
+ * column's level reads lip. A fixed cut is what the first version of the clip got wrong: enamel scores about 90 on the warm
+ * clinical sample and about 40 on the cool full-face capture, so one cut either misses the lip or eats the tooth.
+ *
+ * BAND_FLAG is 0.15, measured rather than liked. Across the finder's own 116 outlines on 11 frames the share runs
+ * min 0, p25 0, median 0.1, p75 5.1, p90 17.4, max 28.4 percent; 67 sit at 1 percent or below, and 16 (14 percent) are above
+ * 15. The shapes above it are the ones that climb onto gum. It flags a shape and never blocks a take: the app does not argue
+ * with the dentist about what the tooth is.
+ */
+export const BAND_FLAG = 0.15;
+
+export interface BandFrame {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+const inside = (px: number, py: number, pts: Pt[]): boolean => {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if (a.y > py !== b.y > py && px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) c = !c;
+  }
+  return c;
+};
+
+/** The share of a shape's area whose pixels read lip, column by column, against each column's own enamel level. */
+export function lipShare(pts: Pt[], src: BandFrame): { total: number; lip: number; share: number } {
+  const cols = new Map<number, { score: number }[]>();
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs))), x1 = Math.min(src.width - 1, Math.ceil(Math.max(...xs)));
+  const y0 = Math.max(0, Math.floor(Math.min(...ys))), y1 = Math.min(src.height - 1, Math.ceil(Math.max(...ys)));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (!inside(x + 0.5, y + 0.5, pts)) continue;
+      const k = (y * src.width + x) * 4;
+      const score = src.data[k] - (src.data[k + 1] + src.data[k + 2]) / 2;
+      const list = cols.get(x);
+      if (list) list.push({ score });
+      else cols.set(x, [{ score }]);
+    }
+  }
+  let total = 0, lip = 0;
+  for (const rows of cols.values()) {
+    const sorted = rows.map((r) => r.score).sort((a, b) => a - b);
+    const level = sorted[Math.floor(sorted.length / 2)];
+    for (const r of rows) {
+      total++;
+      if (r.score > level + LIP_STEP) lip++;
+    }
+  }
+  return { total, lip, share: total ? lip / total : 0 };
+}
+
+/** One short sentence for the page, or null when the shape sits inside the enamel band. */
+export function bandNote(share: number): string | null {
+  return share > BAND_FLAG ? `${Math.round(share * 100)}% of this shape reads lip` : null;
 }

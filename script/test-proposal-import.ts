@@ -4,7 +4,8 @@
  * The three rules the module states are the three things tested here: a refusal is always named with its index and reason, a
  * name comes only from a midline the app actually has, and nothing in this path produces a measurement.
  */
-import { nameProposals, overlapPairs, parseProposals, type Proposal } from "../client/src/lib/proposalImport";
+import { BAND_FLAG, bandNote, lipShare, nameProposals, overlapPairs, parseProposals, type Proposal } from "../client/src/lib/proposalImport";
+import { LIP_STEP } from "../client/src/lib/autoDesign";
 
 let f = 0;
 const check = (n: string, ok: boolean, extra = "") => {
@@ -96,6 +97,29 @@ console.log("\nnothing here is a measurement");
   const p: Proposal = parseProposals(doc, frame).proposals[0];
   const keys = Object.keys(p).sort().join();
   check("a proposal carries a shape, a box, a name and a source, and no number", keys === "box,name,pts,source", keys);
+}
+
+console.log("\nthe enamel band, as a flag");
+{
+  const W = 40, H = 60;
+  const mk = (lipRows: number) => {
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const k = (y * W + x) * 4, lip = y >= H - lipRows;
+      data[k] = lip ? 245 : 190; data[k + 1] = 100; data[k + 2] = 100; data[k + 3] = 255;
+    }
+    return { data, width: W, height: H };
+  };
+  const rect = [{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }];
+  check("enamel alone reads no lip", lipShare(rect, mk(0)).share === 0);
+  const band = lipShare(rect, mk(12));
+  check("a 12-row lip band over 60 rows reads a fifth of the area", Math.abs(band.share - 0.2) < 0.001, JSON.stringify(band));
+  check("the denominator is the shape's own pixel count", band.total === W * H && band.lip === W * 12, `${band.total}/${band.lip}`);
+  check("a fifth on lip is flagged, one short sentence", bandNote(band.share) === "20% of this shape reads lip", String(bandNote(band.share)));
+  check("a shape inside the band is not flagged", bandNote(0.05) === null);
+  check("the flag does not block anything: it returns a sentence, not a refusal", typeof bandNote(0.9) === "string");
+  check("the cut is the module's stated flag", BAND_FLAG === 0.15);
+  check("the level is autoDesign's own lip step, not a second copy of the number", LIP_STEP === 40);
 }
 
 console.log(f === 0 ? "\nproposals: all checks passed" : `\nproposals: ${f} FAILED`);

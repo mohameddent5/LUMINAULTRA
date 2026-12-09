@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setManualContours, setManualAdds } from "@/lib/designDraw";
+import { bandNote, lipShare } from "@/lib/proposalImport";
 import { refusalText } from "@/lib/withholdText";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, polyArea, type Pt, type EditLogEntry } from "@/lib/contourEdit";
 import { samFit } from "@/lib/samClient";
@@ -43,6 +44,10 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   const insSet = useRef(new WeakSet<Pt[]>());
   const [armed, setArmed] = useState(false);
   const auto = useMemo(() => [...addL, ...row, ...addR], [row, addL, addR]);
+  /** The photograph's pixels once, for the enamel-band flag. A shape whose area reads lip gets one short sentence; it is a
+   *  diagnostic, never a refusal, so nothing here can stop a take. */
+  const bandSrc = useMemo(() => { try { return src.getContext("2d")?.getImageData(0, 0, src.width, src.height) ?? null; } catch { return null; } }, [src]);
+  const propBand = useMemo(() => (proposals ?? []).map((q) => (bandSrc ? bandNote(lipShare(q.pts, bandSrc).share) : null)), [proposals, bandSrc]);
   const [cur, setCur] = useState<Pt[][]>(auto0);
   const [log, setLog] = useState<EditLogEntry[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
@@ -58,6 +63,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   const [propEdits, setPropEdits] = useState<Record<number, { pts: Pt[]; moved: boolean }>>({});
   const [acceptedUnchanged, setAcceptedUnchanged] = useState<{ name: number | null; pts: Pt[]; at: number }[]>([]);
   const [proposalRefused, setProposalRefused] = useState<{ name: number | null; reason: string }[]>([]);
+  /** The band note of each line he took from a proposal, by contour index: it is shown on the proposal before the take and on
+   *  the line after it, and it never blocks anything. */
+  const [takenNote, setTakenNote] = useState<Record<number, string>>({});
   /** Proposals he has taken. A taken proposal stops being offered: otherwise the page shows the same shape twice, once as a
    *  proposal and once as his, and a reader cannot tell which line is which. */
   const [taken, setTaken] = useState<number[]>([]);
@@ -137,10 +145,19 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       const fs2 = Math.max(10, Math.round(crop.w / 62));
       g.font = `600 ${fs2}px sans-serif`; g.textAlign = "center";
       const txt = pr.name === null ? "proposal" : `proposal ${pr.name}`;
+      const note = propBand[pi] ?? null;
       const tw2 = g.measureText(txt).width + 8, th2 = fs2 + 6;
       const cx2 = Math.min(Math.max(top.x, crop.x + tw2 / 2 + 2), crop.x + crop.w - tw2 / 2 - 2);
       g.fillStyle = "rgba(59,7,100,0.88)"; g.fillRect(cx2 - tw2 / 2, top.y - th2 - 4, tw2, th2);
       g.fillStyle = "#e9d5ff"; g.fillText(txt, cx2, top.y - 6);
+      if (note) {
+        // one short sentence, under the name, so the shape is flagged before he takes it
+        g.font = `600 ${fs2}px sans-serif`;
+        const nw = g.measureText(note).width + 8;
+        const nx = Math.min(Math.max(top.x, crop.x + nw / 2 + 2), crop.x + crop.w - nw / 2 - 2);
+        g.fillStyle = "rgba(120,53,15,0.92)"; g.fillRect(nx - nw / 2, top.y + 4, nw, th2);
+        g.fillStyle = "#fde68a"; g.fillText(note, nx, top.y + th2 + 2);
+      }
       // the points he can take hold of: small, violet, the same shape as his own handles but a quarter of their size, so a
       // proposal reads as something to move rather than as a finished line
       pr.pts.forEach((q) => { g.fillStyle = "rgba(233,213,255,0.95)"; g.beginPath(); g.arc(q.x, q.y, Math.max(2, hr * 0.5), 0, Math.PI * 2); g.fill(); });
@@ -156,15 +173,37 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       g.save();
       g.font = `600 ${fs3}px sans-serif`; g.textAlign = "center";
       const txt = a.name === null ? "accepted, unchanged" : `accepted, unchanged: proposal ${a.name}`;
+      const note = takenNote[a.at] ?? null;
       const tw3 = g.measureText(txt).width + 8, th3 = fs3 + 6;
       const cx3 = Math.min(Math.max(top.x, crop.x + tw3 / 2 + 2), crop.x + crop.w - tw3 / 2 - 2);
       const ly = Math.max(crop.y + 2, top.y - th3 - 4);
       g.fillStyle = "rgba(59,7,100,0.9)"; g.fillRect(cx3 - tw3 / 2, ly, tw3, th3);
       g.fillStyle = "#f5e9ff"; g.fillText(txt, cx3, ly + th3 - 7);
+      if (note) {
+        g.font = `600 ${fs3}px sans-serif`;
+        const nw = g.measureText(note).width + 8;
+        const nx = Math.min(Math.max(top.x, crop.x + nw / 2 + 2), crop.x + crop.w - nw / 2 - 2);
+        g.fillStyle = "rgba(120,53,15,0.92)"; g.fillRect(nx - nw / 2, ly - th3 - 2, nw, th3);
+        g.fillStyle = "#fde68a"; g.fillText(note, nx, ly - 4);
+      }
       g.restore();
     });
-    c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, proposals: (proposals ?? []).length, proposalNames: (proposals ?? []).map((q) => q.name), taken, proposalRefused: proposalRefused.map((r) => r.reason), proposalMoved: Object.keys(propEdits).filter((k) => propEdits[+k]?.moved).map((k) => (proposals ?? [])[+k]?.name ?? null), acceptedUnchanged: acceptedUnchanged.map((a) => a.name), crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
-  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx, proposals, propEdits, acceptedUnchanged, taken, proposalRefused]);
+    Object.entries(takenNote).forEach(([k, note]) => {
+      const poly = cur[+k];
+      if (!poly || poly.length < 3) return;
+      const top = poly.reduce((m, q) => (q.y < m.y ? q : m), poly[0]);
+      const fs4 = Math.max(10, Math.round(crop.w / 62));
+      g.save();
+      g.font = `600 ${fs4}px sans-serif`; g.textAlign = "center";
+      const w4 = g.measureText(note).width + 8, h4 = fs4 + 6;
+      const x4 = Math.min(Math.max(top.x, crop.x + w4 / 2 + 2), crop.x + crop.w - w4 / 2 - 2);
+      const y4 = Math.max(crop.y + 2, top.y - h4 - 18);
+      g.fillStyle = "rgba(120,53,15,0.92)"; g.fillRect(x4 - w4 / 2, y4, w4, h4);
+      g.fillStyle = "#fde68a"; g.fillText(note, x4, y4 + h4 - 7);
+      g.restore();
+    });
+    c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, proposals: (proposals ?? []).length, proposalNames: (proposals ?? []).map((q) => q.name), taken, bandNotes: propBand, takenNote, proposalRefused: proposalRefused.map((r) => r.reason), proposalMoved: Object.keys(propEdits).filter((k) => propEdits[+k]?.moved).map((k) => (proposals ?? [])[+k]?.name ?? null), acceptedUnchanged: acceptedUnchanged.map((a) => a.name), crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
+  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx, proposals, propEdits, acceptedUnchanged, taken, proposalRefused, propBand, takenNote]);
   const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y }; };
   const down = (e: React.PointerEvent) => {
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
@@ -304,6 +343,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       setLog((l) => [...l, entry]);
       saveEdits([entry], caseKey);
       setPropEdits((m) => { const n = { ...m }; delete n[i]; return n; });
+      if (propBand[i]) setTakenNote((m) => ({ ...m, [at]: propBand[i]! }));
       setTaken((t) => [...t, i]);
       onProposalAccepted?.({ index: i, name: pr.name, moved: true, tooth: at });
       return;
