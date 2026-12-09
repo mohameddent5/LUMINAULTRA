@@ -36,6 +36,9 @@ export interface LineProvenance {
   /** how many photo pixels the mask this line was traced from was eroded by, before tracing; null when the line is not the app's
    *  own traced outline or no erosion was applied. Carried so the record can say an outline was eroded and by how much. */
   erosionPx: number | null;
+  /** what the mask came in, when it came in more than one piece: the pieces dropped, their area, and whether together they are
+   *  more than a tenth of the piece the outline was traced from. Carried so a half-outline cannot read as a whole crown. */
+  maskFragments: { dropped: number; droppedArea: number; fragmented: boolean } | null;
 }
 
 export interface ProvenanceRecord {
@@ -44,6 +47,9 @@ export interface ProvenanceRecord {
   /** suggested outlines the app offered and could not put on a tooth, so they were refused rather than added: the one case
    *  where our failure would otherwise reach the drawing as his own work */
   refusedSuggestions: (number | null)[];
+  /** teeth whose mask was there and whose outline was not traced, with the reason the tracer gave: a tooth with a mask and no
+   *  outline must never be quiet, so the record says it and says why */
+  refusedMasks: { fdi: number | null; why: string }[];
 }
 
 /** What the editor knows about one line when it decides its origin. Every field is a fact the editor recorded when the line
@@ -72,8 +78,8 @@ export function originOf(f: LineFacts): { origin: Origin; fromProposal: number |
   return { origin: "finder", fromProposal: null };
 }
 
-export function buildRecord(caseKey: string, lines: LineProvenance[], refusedSuggestions: (number | null)[] = []): ProvenanceRecord {
-  return { caseKey, lines, refusedSuggestions };
+export function buildRecord(caseKey: string, lines: LineProvenance[], refusedSuggestions: (number | null)[] = [], refusedMasks: { fdi: number | null; why: string }[] = []): ProvenanceRecord {
+  return { caseKey, lines, refusedSuggestions, refusedMasks };
 }
 
 let record: ProvenanceRecord | null = null;
@@ -109,6 +115,10 @@ export function provenanceReportLines(rec: ProvenanceRecord | null): { title: st
     if (l.outlineRefused) parts.push("refused by the width check, so not a finding");
     if (l.acceptedUntouched !== null) parts.push("a suggestion he accepted as it stood, so not a measurement");
     if (l.erosionPx) parts.push(`traced from a mask eroded by ${l.erosionPx} px`);
+    if (l.maskFragments && l.maskFragments.dropped > 0) {
+      const f = l.maskFragments;
+      parts.push(`traced from a mask that came in ${f.dropped + 1} pieces, ${f.droppedArea} px outside the kept one dropped${f.fragmented ? ", more than a tenth of it, so this outline may be one piece of the tooth" : ""}`);
+    }
     if (l.band !== null) parts.push(l.band);
     return `${name}: ${parts.join("; ")}.`;
   });
@@ -117,6 +127,11 @@ export function provenanceReportLines(rec: ProvenanceRecord | null): { title: st
     lines.push(n === 1
       ? "A suggested outline could not be placed on a tooth, so it was not used."
       : `${n} suggested outlines could not be placed on a tooth, so they were not used.`);
+  }
+  // A tooth whose mask was there and whose outline was not traced: named, with the tracer's own reason. The alternative is a tooth
+  // that silently has no outline, which is the failure this record exists to prevent.
+  for (const m of rec.refusedMasks) {
+    lines.push(`${m.fdi === null ? "A tooth" : `tooth ${m.fdi}`}: the mask was there and no outline was traced (${m.why}).`);
   }
   return { title, lines };
 }

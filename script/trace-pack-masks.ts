@@ -16,6 +16,7 @@ const arg = (name: string, fallback?: string) => {
   return i >= 0 ? process.argv[i + 1] : fallback;
 };
 const work = arg("work") ?? "/tmp/dsd-work";
+const override = arg("radius");
 const man = JSON.parse(readFileSync(`${work}/manifest.json`, "utf8")) as { frame: string; label: string; w: number; h: number; bin: string; matched_fdi: number | null }[];
 const out = man.map((m) => {
   const alpha = readFileSync(m.bin);
@@ -23,9 +24,9 @@ const out = man.map((m) => {
   for (let i = 0; i < m.w * m.h; i++) { data[i * 4] = 220; data[i * 4 + 1] = 225; data[i * 4 + 2] = 230; data[i * 4 + 3] = alpha[i]; }
   const img = { data, width: m.w, height: m.h };
   const before = maskContour(img, 0, 0); // the tracer as it was: no erosion
-  const radius = maskErodePx(Math.max(m.w, m.h)); // the radius the app ships for this frame's long side
+  const radius = override !== undefined ? Number(override) : maskErodePx(Math.max(m.w, m.h)); // shipped radius, or a sweep value
   const after = traceMask(img, 0, 0, radius);
-  return { frame: m.frame, label: m.label, w: m.w, h: m.h, matched_fdi: m.matched_fdi, before, after: after.poly, erosionPx: after.erosionPx, askedPx: radius };
+  return { frame: m.frame, label: m.label, w: m.w, h: m.h, matched_fdi: m.matched_fdi, before, after: after.poly, erosionPx: after.erosionPx, askedPx: radius, fragments: after.fragments, refused: after.refused };
 });
 writeFileSync(`${work}/traced.json`, JSON.stringify(out));
 const miss = out.filter((o) => !o.before || !o.after).length;

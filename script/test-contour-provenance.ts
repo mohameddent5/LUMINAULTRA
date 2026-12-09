@@ -31,7 +31,7 @@ console.log("where a shape came from, in the order the rules apply");
 console.log("\na suggestion he accepted as it stood is never his line");
 {
   // An untouched take does not change the line: the app's outline stays the app's, and the suggestion is recorded beside it.
-  const line: LineProvenance = { fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: 21, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null };
+  const line: LineProvenance = { fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: 21, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, maskFragments: null };
   const rec = buildRecord("case-a", [line]);
   const got = rec.lines[0];
   check("the outline is still the app's own", got.origin === "finder", got.origin);
@@ -53,16 +53,16 @@ console.log("\na line split from another is derived, not fresh");
 
 console.log("\na refused outline can never read as a finding");
 {
-  const refused = buildRecord("case-a", [{ fdi: 13, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: true, erosionPx: null }]).lines[0];
-  const confirmed = buildRecord("case-a", [{ fdi: 12, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null }]).lines[0];
+  const refused = buildRecord("case-a", [{ fdi: 13, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: true, erosionPx: null, maskFragments: null }]).lines[0];
+  const confirmed = buildRecord("case-a", [{ fdi: 12, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, maskFragments: null }]).lines[0];
   check("the refused state travels with its own line", refused.outlineRefused === true && confirmed.outlineRefused === false, JSON.stringify([refused.outlineRefused, confirmed.outlineRefused]));
   check("...and does not change the origin, so the report can say both facts", refused.origin === "finder" && confirmed.origin === "finder", JSON.stringify([refused.origin, confirmed.origin]));
 }
 
 console.log("\nthe band note is a note on the line");
 {
-  const withBand = buildRecord("case-a", [{ fdi: 13, origin: "hand", fromProposal: null, acceptedUntouched: null, band: "lip-coloured enamel, so the band reads as lip", derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null }]).lines[0];
-  const without = buildRecord("case-a", [{ fdi: 12, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null }]).lines[0];
+  const withBand = buildRecord("case-a", [{ fdi: 13, origin: "hand", fromProposal: null, acceptedUntouched: null, band: "lip-coloured enamel, so the band reads as lip", derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, maskFragments: null }]).lines[0];
+  const without = buildRecord("case-a", [{ fdi: 12, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, maskFragments: null }]).lines[0];
   check("a measured band note travels with its own line", /lip-coloured/.test(withBand.band ?? ""), String(withBand.band));
   check("a line with no measurement carries null, not an empty note", without.band === null, String(without.band));
   check("the note does not become the line's origin or its name", withBand.origin === "hand" && withBand.fdi === 13, JSON.stringify(withBand));
@@ -70,7 +70,7 @@ console.log("\nthe band note is a note on the line");
 
 console.log("\na record belongs to one case");
 {
-  setProvenance(buildRecord("case-a", [{ fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null }]));
+  setProvenance(buildRecord("case-a", [{ fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, maskFragments: null }]));
   check("the case that wrote the record reads it", (getProvenance("case-a")?.lines.length ?? 0) === 1);
   check("another case is refused rather than handed this case's lines", getProvenance("case-b") === null);
   setProvenance(null);
@@ -87,7 +87,7 @@ console.log("\nthe report's lines say no more than the record holds");
   check("his correction", one(line({ fdi: 21, origin: "hand" })) === "21: his correction of the app's outline.", one(line({ fdi: 21, origin: "hand" })));
   check("his edit of a suggestion", one(line({ fdi: 12, origin: "proposal-moved", fromProposal: 12 })) === "12: his edit of a suggested outline.", one(line({ fdi: 12, origin: "proposal-moved" })));
   check("a tooth he placed, with no tooth name", one(line({ fdi: null, origin: "added" })) === "No tooth name: a tooth he placed himself.", one(line({ fdi: null, origin: "added" })));
-  check("a refused outline says refused and says not a finding", one(line({ fdi: 22, outlineRefused: true, erosionPx: null })) === "22: the app's own outline; refused by the width check, so not a finding.", one(line({ fdi: 22, outlineRefused: true, erosionPx: null })));
+  check("a refused outline says refused and says not a finding", one(line({ fdi: 22, outlineRefused: true, erosionPx: null, maskFragments: null })) === "22: the app's own outline; refused by the width check, so not a finding.", one(line({ fdi: 22, outlineRefused: true, erosionPx: null, maskFragments: null })));
   check("an accepted suggestion says it is not a measurement", one(line({ fdi: 13, acceptedUntouched: 13 })) === "13: the app's own outline; a suggestion he accepted as it stood, so not a measurement.", one(line({ fdi: 13, acceptedUntouched: 13 })));
   check("a split half says which tooth it came from", one(line({ fdi: 11, origin: "hand", derivedBy: "split", splitFromFdi: 11 })) === "11: his correction of the app's outline; split from 11.", one(line({ fdi: 11, origin: "hand", derivedBy: "split", splitFromFdi: 11 })));
   check("a measured band note is carried as the note it is", one(line({ fdi: 12, band: "lip-coloured enamel" })) === "12: the app's own outline; lip-coloured enamel.", one(line({ fdi: 12, band: "lip-coloured enamel" })));

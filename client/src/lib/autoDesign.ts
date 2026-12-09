@@ -29,7 +29,7 @@ function countWithDbg<T extends { disagree?: boolean; reason?: string }>(c: T): 
   return c;
 }
 
-export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** how many photo pixels the mask this outline was traced from was eroded by, before tracing; absent when the tooth has no traced outline. Carried so the provenance record can say an outline was eroded and by how much. */ erosionPx?: number; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "visible part only" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number; /** whether a detection exists for this tooth, which is what a missing outline reports: true for a ladder slot with a box and for the extra premolar, which the segmenter found and drew a box for, and false only where no box was found at all. Carried so the sentence names the state, not a cause. */ boxed: boolean }
+export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** how many photo pixels the mask this outline was traced from was eroded by, before tracing; absent when the tooth has no traced outline. Carried so the provenance record can say an outline was eroded and by how much. */ erosionPx?: number; /** what the mask this outline came from was made of, when it came in more than one piece */ maskFragments?: MaskFragments; /** why no outline was traced from this tooth's mask, when a mask was there and the tracer refused it: carried so the record can say it instead of leaving the tooth quiet */ outlineRefusedWhy?: string; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "visible part only" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number; /** whether a detection exists for this tooth, which is what a missing outline reports: true for a ladder slot with a box and for the extra premolar, which the segmenter found and drew a box for, and false only where no box was found at all. Carried so the sentence names the state, not a cause. */ boxed: boolean }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
   teeth: DesignTooth[];
@@ -269,6 +269,65 @@ export function erodeMaskPx<T extends { data: Uint8ClampedArray | number[]; widt
   return { data, width: w, height: h } as T;
 }
 
+/** What a mask came in: how many pieces were dropped, how big they were, and whether that is more than a fragment. */
+export interface MaskFragments {
+  /** how many pieces besides the kept one were dropped */
+  dropped: number;
+  /** their total area, in mask pixels */
+  droppedArea: number;
+  /** the area of the piece the outline was traced from */
+  keptArea: number;
+  /** the dropped pieces together are more than a tenth of the kept one: the mask may be one tooth in pieces, and an outline
+   *  from one piece must not read as the whole crown */
+  fragmented: boolean;
+}
+
+/** A mask's connected pieces, 4-connectivity on the same alpha > 40 the tracer reads. */
+function maskPieces(img: { data: Uint8ClampedArray | number[]; width: number; height: number }): { label: Int32Array; areas: number[] } {
+  const w = img.width, h = img.height, label = new Int32Array(w * h).fill(-1), areas: number[] = [];
+  const stack: number[] = [];
+  for (let i = 0; i < w * h; i++) {
+    if (label[i] >= 0 || img.data[i * 4 + 3] <= 40) continue;
+    const id = areas.length;
+    let area = 0;
+    label[i] = id; stack.push(i);
+    while (stack.length) {
+      const p = stack.pop()!; area++;
+      const x = p % w, y = (p - x) / w;
+      if (x > 0 && label[p - 1] < 0 && img.data[(p - 1) * 4 + 3] > 40) { label[p - 1] = id; stack.push(p - 1); }
+      if (x + 1 < w && label[p + 1] < 0 && img.data[(p + 1) * 4 + 3] > 40) { label[p + 1] = id; stack.push(p + 1); }
+      if (y > 0 && label[p - w] < 0 && img.data[(p - w) * 4 + 3] > 40) { label[p - w] = id; stack.push(p - w); }
+      if (y + 1 < h && label[p + w] < 0 && img.data[(p + w) * 4 + 3] > 40) { label[p + w] = id; stack.push(p + w); }
+    }
+    areas.push(area);
+  }
+  return { label, areas };
+}
+
+/**
+ * The mask the outline is traced from: its LARGEST piece, with the pieces that were dropped counted rather than forgotten.
+ *
+ * The tracer walks one boundary from one seed pixel, so it always traces exactly one piece and it used to trace whichever piece
+ * happened to start first in reading order. A two-pixel speck above the tooth therefore took the trace, produced a two-point path,
+ * and the whole mask was refused: a tooth with a mask and no outline, and nothing said why. That is the failure this replaces.
+ *
+ * One rule and no size floor: keep the largest piece by area, count the rest. Whether what was dropped matters is a second,
+ * separate fact and is carried with it, because a mask that is genuinely one tooth in two halves must not hand the dentist a
+ * half-outline that looks like the whole crown. The pieces are not stitched back together: that would invent a boundary.
+ */
+export function largestPiece(img: { data: Uint8ClampedArray | number[]; width: number; height: number }, fragments?: MaskFragments | null): { img: { data: Uint8ClampedArray | number[]; width: number; height: number }; fragments: MaskFragments | null } {
+  const { label, areas } = maskPieces(img);
+  if (areas.length <= 1) return { img, fragments: fragments ?? null };
+  let best = 0;
+  for (let i = 1; i < areas.length; i++) if (areas[i] > areas[best]) best = i;
+  const kept = areas[best];
+  const dropped = areas.length - 1;
+  const droppedArea = areas.reduce((a, v, i) => a + (i === best ? 0 : v), 0);
+  const data = new Uint8ClampedArray(img.data);
+  for (let i = 0; i < label.length; i++) if (label[i] !== best) data[i * 4 + 3] = 0;
+  return { img: { data, width: img.width, height: img.height }, fragments: { dropped, droppedArea, keptArea: kept, fragmented: droppedArea > 0.1 * kept } };
+}
+
 /**
  * The outline of one kept mask, traced after the mask has been eroded by `erodePx` photo pixels.
  *
@@ -276,20 +335,29 @@ export function erodeMaskPx<T extends { data: Uint8ClampedArray | number[]; widt
  * one and nothing downstream has to remember that a mask was shrunk. The full erosion is used when the mask survives it; when it
  * does not, the largest smaller radius that still traces is used, down to none, so a small tooth keeps an outline and its record
  * says the radius its outline really came from instead of the one that was asked for.
+ *
+ * It also says what it did with the mask: which pieces were dropped, and, when nothing could be traced, why - so a tooth with a
+ * mask and no outline is never quiet.
  */
-export function traceMask(img: { data: Uint8ClampedArray | number[]; width: number; height: number } | undefined | null, ox: number, oy: number, erodePx: number): { poly: P2[] | null; erosionPx: number } {
-  if (!img || !img.width || !img.height) return { poly: null, erosionPx: 0 };
+export function traceMask(img: { data: Uint8ClampedArray | number[]; width: number; height: number } | undefined | null, ox: number, oy: number, erodePx: number): { poly: P2[] | null; erosionPx: number; fragments: MaskFragments | null; refused: string | null } {
+  if (!img || !img.width || !img.height) return { poly: null, erosionPx: 0, fragments: null, refused: "there was no mask to trace" };
+  const { img: kept, fragments } = largestPiece(img);
+  let lit = 0;
+  for (let i = 3; i < kept.data.length; i += 4) if (kept.data[i] > 40) lit++;
+  if (lit < 40) return { poly: null, erosionPx: 0, fragments, refused: `the mask has ${lit} px, under the ${40} px the tracer needs` };
   // Half-pixel steps: the radius carries the tracer's pull correction, so it is not a whole number, and a mask too small for the
   // full radius still traces at the largest radius it survives.
   const want = Math.max(0, erodePx);
   const steps = Math.floor(want / 0.5);
   for (let i = 0; i <= steps; i++) {
     const px = Math.round((want - i * 0.5) * 100) / 100;
-    const poly = maskContour(erodeMaskPx(img, px), ox, oy);
-    if (poly) return { poly, erosionPx: px };
+    const poly = maskContour(erodeMaskPx(kept, px), ox, oy);
+    if (poly) return { poly, erosionPx: px, fragments, refused: null };
   }
-  return { poly: maskContour(img, ox, oy), erosionPx: 0 };
+  const poly = maskContour(kept, ox, oy);
+  return { poly, erosionPx: 0, fragments, refused: poly ? null : "the mask has no closed boundary the tracer can follow" };
 }
+
 
 /** Mask used for the outline: the tooth's own pixels when they cover most of the filled shape (tighter to the crown), else the filled shape minus neighbours' pixels. */
 export function tightMask(t: { bx: number; by: number; bw: number; bh: number; full?: ImageData; own?: ImageData }, all: { bx: number; by: number; bw: number; bh: number; own?: ImageData }[], src?: { data: Uint8ClampedArray; width: number; height: number } | null, ox0 = 0, oy0 = 0): ImageData | undefined {
@@ -708,7 +776,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: gateSpanPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
         noteFate(det, `dropped: ${gate.code}`);
       }
-      teeth.push({ boxed: !!det, real: realPoly ?? undefined, erosionPx: realTrace?.erosionPx, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ boxed: !!det, real: realPoly ?? undefined, erosionPx: realTrace?.erosionPx, maskFragments: realTrace?.fragments ?? undefined, outlineRefusedWhy: realTrace?.refused ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       // The measured width, not the crop box: det.bw carries three pixels of crop margin on each side because the same box
@@ -861,8 +929,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const med = (v: (number | null)[]) => { const a = v.filter((x): x is number => x !== null).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] : null; };
     const rowLuma = med(sel.map(lum)), rowSat = med(sel.map(sat));
     const rowCy = sel.length ? sel.reduce((s2, t) => s2 + (y0 + t.by + t.bh), 0) / sel.length : 0;
-    const pairs = extraMasks.map((t) => { const r = traceMask(mk(t), x0 + t.bx, y0 + t.by, erodePx); return { t, c: r.poly, erosionPx: r.erosionPx }; })
-      .filter((p): p is { t: (typeof extraMasks)[number]; c: P2[]; erosionPx: number } => !!p.c && p.c.length > 6);
+    const pairs = extraMasks.map((t) => { const r = traceMask(mk(t), x0 + t.bx, y0 + t.by, erodePx); return { t, c: r.poly, erosionPx: r.erosionPx, fragments: r.fragments, refused: r.refused }; })
+      .filter((p): p is { t: (typeof extraMasks)[number]; c: P2[]; erosionPx: number; fragments: MaskFragments | null; refused: string | null } => !!p.c && p.c.length > 6);
     const why = ({ t, c }: { t: (typeof extraMasks)[number]; c: P2[] }): string | null => {
       const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
       const w2 = Math.max(...xs) - Math.min(...xs), h2 = Math.max(...ys) - Math.min(...ys);
@@ -892,7 +960,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         return { ...p, cx2: (Math.min(...xs) + Math.max(...xs)) / 2 };
       }).filter((p) => (side === "R" ? p.cx2 < midX : p.cx2 >= midX))
         .sort((a, b) => Math.abs(a.cx2 - midX) - Math.abs(b.cx2 - midX)).slice(0, 2);
-      near.forEach(({ c, t, erosionPx }, k) => {
+      near.forEach(({ c, t, erosionPx, fragments }, k) => {
         const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
         const x1 = Math.min(...xs), x2 = Math.max(...xs), yt = Math.min(...ys), yb = Math.max(...ys);
         const w = x2 - x1, h = yb - yt, cxp = (x1 + x2) / 2;
@@ -900,7 +968,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const edge = col.length ? Math.max(...col.map((q) => q.y)) : yb;
         const top = col.length ? Math.min(...col.map((q) => q.y)) : yt;
         noteFate(t, `extra Premolar ${side} ${(side === "R" ? 14 : 24) + k}`);
-        teeth.push({ boxed: true, real: c, erosionPx, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
+        teeth.push({ boxed: true, real: c, erosionPx, maskFragments: fragments ?? undefined, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
       });
     }
   }

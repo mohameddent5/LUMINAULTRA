@@ -162,7 +162,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
 }
 
 /** Touching-contact closing: where two neighbouring real contours leave a small gap, move each facing side half the gap toward the other (never more than 14 % of a tooth width). Pure geometry on the contours. */
-export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; y: number }[]; axis: [{ x: number; y: number }, { x: number; y: number }]; wPx: number; erosionPx: number | null }[] {
+export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; y: number }[]; axis: [{ x: number; y: number }, { x: number; y: number }]; wPx: number; erosionPx: number | null; maskFragments: import("./autoDesign").MaskFragments | null }[] {
   const ts = d.teeth.filter((t) => t.real && t.real.length > 6).map((t) => {
     const xs = t.real!.map((q) => q.x);
     return { t, pts: t.real!.map((q) => ({ x: q.x, y: q.y })), x0: Math.min(...xs), x1: Math.max(...xs) };
@@ -182,7 +182,7 @@ export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; 
     const tilt = Math.atan2(ax, -ay); const tc = Math.max(-0.44, Math.min(0.44, tilt)); ax = Math.sin(tc); ay = -Math.cos(tc);
     const ys = pts.map((q) => q.y), L = Math.max(...ys) - Math.min(...ys);
     const xs = pts.map((q) => q.x);
-    return { fdi: t.fdi, pts, axis: [{ x: mx - ax * L * 0.4, y: my - ay * L * 0.4 }, { x: mx + ax * L * 0.4, y: my + ay * L * 0.4 }] as [{ x: number; y: number }, { x: number; y: number }], wPx: Math.max(...xs) - Math.min(...xs), erosionPx: t.erosionPx ?? null };
+    return { fdi: t.fdi, pts, axis: [{ x: mx - ax * L * 0.4, y: my - ay * L * 0.4 }, { x: mx + ax * L * 0.4, y: my + ay * L * 0.4 }] as [{ x: number; y: number }, { x: number; y: number }], wPx: Math.max(...xs) - Math.min(...xs), erosionPx: t.erosionPx ?? null, maskFragments: t.maskFragments ?? null };
   });
 }
 

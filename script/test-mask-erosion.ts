@@ -9,7 +9,7 @@
  *
  * Run with: npm run test:mask-erosion
  */
-import { EROSION_PULL_CORRECTION_PX, EROSION_PX_AT_1280, TRACER_PULL_PX, erodeMaskPx, maskContour, maskErodePx, traceMask } from "../client/src/lib/autoDesign";
+import { EROSION_PULL_CORRECTION_PX, EROSION_PX_AT_1280, TRACER_PULL_PX, erodeMaskPx, largestPiece, maskContour, maskErodePx, traceMask } from "../client/src/lib/autoDesign";
 import { buildRecord, provenanceReportLines, type LineProvenance } from "../client/src/lib/contourProvenance";
 
 let f = 0;
@@ -28,6 +28,8 @@ const boxOf = (m: M) => {
   return { x0, x1, y0, y1 };
 };
 const polyBox = (p: { x: number; y: number }[]) => ({ x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) });
+const line = (o: Partial<LineProvenance>): LineProvenance => ({ fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, maskFragments: null, ...o });
+const one = (l: LineProvenance) => provenanceReportLines(buildRecord("c", [l], [])).lines.join(" ");
 
 console.log("the erosion is exact, in the mask's own pixels");
 {
@@ -88,11 +90,39 @@ console.log("\nthe radius follows the photograph, and what the app ships");
   const disk = maskOf(90, 90, (x, y) => Math.hypot(x - 45, y - 45) <= 30);
   check("the seam applies the radius for the photograph, fraction included, and reports what it used", traceMask(disk, 0, 0, maskErodePx(1280)).erosionPx === maskErodePx(1280), String(traceMask(disk, 0, 0, maskErodePx(1280)).erosionPx));
   check("the correction is smaller than the measured pull, because the drawn line moves in steps", EROSION_PULL_CORRECTION_PX > 0 && EROSION_PULL_CORRECTION_PX < TRACER_PULL_PX && maskErodePx(1280) < EROSION_PX_AT_1280, `${EROSION_PULL_CORRECTION_PX} of ${TRACER_PULL_PX} -> ${maskErodePx(1280)}`);
-  const line = (o: Partial<LineProvenance>): LineProvenance => ({ fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, ...o });
-  const one = (l: LineProvenance) => provenanceReportLines(buildRecord("c", [l], [])).lines.join(" ");
   check("the record carries the radius per line", buildRecord("c", [line({ erosionPx: 4 })], []).lines[0].erosionPx === 4);
   check("a line traced from an eroded mask says so", /traced from a mask eroded by 4 px/.test(one(line({ erosionPx: 4 }))), one(line({ erosionPx: 4 })));
   check("a line with no erosion says nothing about erosion", !/eroded/.test(one(line({ erosionPx: null }))), one(line({ erosionPx: null })));
+}
+
+console.log("\na mask that comes in pieces is traced from its largest piece, and what was dropped is carried");
+{
+  // a tooth with a two-pixel speck above it: the speck used to take the trace and the whole mask was refused
+  const speck = maskOf(60, 80, (x, y) => (x >= 15 && x <= 44 && y >= 30 && y <= 69) || (x === 30 && y <= 1) || (x === 31 && y === 1));
+  const r = traceMask(speck, 0, 0, 2);
+  check("a tooth with a speck above it now traces", !!r.poly && r.poly.length >= 8, String(r.poly ? r.poly.length : null));
+  check("...and the speck is counted, not silently dropped", !!r.fragments && r.fragments.dropped === 1 && r.fragments.droppedArea === 3, JSON.stringify(r.fragments));
+  check("...and a speck of a few pixels is not called a fragmented mask", !!r.fragments && !r.fragments.fragmented, JSON.stringify(r.fragments));
+  const box = r.poly ? polyBox(r.poly) : null;
+  check("...and the outline is the tooth's, not the speck's", !!box && box.y0 > 20 && box.x0 > 8, JSON.stringify(box));
+  // one tooth in two halves: the dropped half is most of the mask, so the outline may not read as a whole crown
+  const halves = maskOf(80, 60, (x, y) => (x >= 10 && x <= 34 && y >= 10 && y <= 49) || (x >= 40 && x <= 64 && y >= 10 && y <= 49));
+  const h = traceMask(halves, 0, 0, 2);
+  check("two halves trace from one half", !!h.poly && h.poly.length >= 8);
+  check("...and the record says the mask was fragmented", !!h.fragments && h.fragments.dropped === 1 && h.fragments.fragmented, JSON.stringify(h.fragments));
+  const single = maskOf(60, 80, (x, y) => x >= 15 && x <= 44 && y >= 30 && y <= 69);
+  check("a mask in one piece carries no fragment note", traceMask(single, 0, 0, 2).fragments === null);
+  const tiny = maskOf(20, 20, (x, y) => x >= 8 && x <= 12 && y >= 8 && y <= 12);
+  const t = traceMask(tiny, 0, 0, 2);
+  check("a mask under the tracer's floor says so in words rather than nothing", t.poly === null && !!t.refused && /under the 40 px/.test(t.refused), String(t.refused));
+  const lp = largestPiece(single);
+  check("a mask in one piece is handed back untouched", lp.fragments === null && lp.img === single);
+  const fragLine = line({ maskFragments: { dropped: 1, droppedArea: 120, fragmented: true } });
+  check("a line traced from a fragmented mask says so and says what it may be", /came in 2 pieces, 120 px outside the kept one dropped, more than a tenth/.test(one(fragLine)), one(fragLine));
+  const plain = line({ maskFragments: { dropped: 1, droppedArea: 3, fragmented: false } });
+  check("a speck is named but not called a fragment", /came in 2 pieces, 3 px/.test(one(plain)) && !/more than a tenth/.test(one(plain)), one(plain));
+  const refusedLine = provenanceReportLines(buildRecord("c", [], [], [{ fdi: 22, why: "the mask has 12 px, under the 40 px the tracer needs" }])).lines;
+  check("a mask with no outline is named in the record with the tracer's reason", refusedLine.length === 1 && /tooth 22: the mask was there and no outline was traced \(the mask has 12 px/.test(refusedLine[0]), JSON.stringify(refusedLine));
 }
 
 console.log(f === 0 ? "\nmask erosion: all checks passed" : `\nmask erosion: ${f} FAILED`);

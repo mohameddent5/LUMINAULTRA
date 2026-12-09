@@ -110,6 +110,7 @@ def main():
     ap.add_argument("--pack", required=True)
     ap.add_argument("--work", default="/tmp/dsd-erosion-work")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--radius", default=None, help="override the shipped radius, for a sweep")
     a = ap.parse_args()
     pack = os.path.abspath(a.pack)
     if pack.startswith(REPO + os.sep):
@@ -117,7 +118,10 @@ def main():
     work = os.path.abspath(a.work)
     os.makedirs(work, exist_ok=True)
     man = decode(pack, work)
-    subprocess.run(["npx", "tsx", os.path.join(REPO, "script", "trace-pack-masks.ts"), "--work", work], check=True, cwd=REPO)
+    cmd = ["npx", "tsx", os.path.join(REPO, "script", "trace-pack-masks.ts"), "--work", work]
+    if a.radius is not None:
+        cmd += ["--radius", str(a.radius)]
+    subprocess.run(cmd, check=True, cwd=REPO)
     traced = json.load(open(os.path.join(work, "traced.json")))
     frames = {}
     for t in traced:
@@ -182,7 +186,9 @@ def main():
         radii[str(t["erosionPx"])] = radii.get(str(t["erosionPx"]), 0) + 1
     out = {"pack_masks": len(traced), "references": len(ok), "radius_used": radii,
            "aggregate": agg, "per_frame": per_frame,
-           "no_contour": [{"frame": t["frame"], "label": t["label"], "fdi": t["matched_fdi"]} for t in traced if not t["before"] or not t["after"]],
+           "no_contour": [{"frame": t["frame"], "label": t["label"], "fdi": t["matched_fdi"], "why": t.get("refused")} for t in traced if not t["after"]],
+           "no_contour_before": [{"frame": t["frame"], "label": t["label"], "fdi": t["matched_fdi"]} for t in traced if not t["before"]],
+           "masks_in_pieces": [{"frame": t["frame"], "label": t["label"], "fdi": t["matched_fdi"], **t["fragments"]} for t in traced if t.get("fragments")],
            "radius_reduced": [{"frame": t["frame"], "label": t["label"], "fdi": t["matched_fdi"], "asked": t["askedPx"], "used": t["erosionPx"]} for t in traced if t["erosionPx"] != t["askedPx"]],
            "per_reference": rows}
     print(json.dumps({k: out[k] for k in ("pack_masks", "references", "radius_used", "aggregate")}, indent=1))

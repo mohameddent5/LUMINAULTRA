@@ -317,6 +317,14 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
   // How much each traced outline's mask was eroded by, in the same order: carried to the editor so the provenance record can say
   // an outline was eroded and by how much, without anyone re-deriving it from the shape.
   const traceErosion = useMemo(() => { try { return shared.design ? tracedContours(shared.design).map((t) => t.erosionPx) : null; } catch { return null; } }, [shared]);
+  // What each traced outline's mask came in, in the same order, so the record can say an outline came from a mask in pieces.
+  const traceFragments = useMemo(() => { try { return shared.design ? tracedContours(shared.design).map((t) => t.maskFragments) : null; } catch { return null; } }, [shared]);
+  // Every tooth whose mask was there and whose outline was not traced, with the reason: a box with no outline is never silent.
+  const refusedMasks = useMemo(() => {
+    try {
+      return (shared.design?.teeth ?? []).filter((t) => t.boxed && !t.real && t.outlineRefusedWhy).map((t) => ({ fdi: t.fdi as number | null, why: t.outlineRefusedWhy! }));
+    } catch { return []; }
+  }, [shared]);
   // One refusal list for the whole flow, computed from the same design call the Trace table uses, so the design step and the
   // SVG it exports withhold exactly what the table withholds. Refusal state should live in one place, not per surface.
   // ONE DESIGN, ONE RESOLVE, ONE RESULT. His ruling: one result feeds the verdict, the panel and the table. This is that one
@@ -334,7 +342,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
             className={`min-h-[44px] px-4 rounded-full border text-base flex-1 ${step === k ? "lu-btn text-white border-transparent" : "border-transparent"}`}>{l}</button>
         ))}
       </div>
-      <div hidden={step !== "trace"} className="space-y-3">{input.captureRefusal ? null : <>{guided && <p className={`text-sm ${muted}`} data-testid="trace-optional">A guided capture does not need any tracing: the design and the measurements are automatic. Open this only to change an outline by hand. Every change is logged and can be undone.</p>}<RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} analysisResolution={analysisResolution} shared={shared} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} contourFdis={traceFdis ?? undefined} contourErosion={traceErosion ?? undefined} caseKey={caseKey} muted={muted} card={card} mouth={mouth || null} refusedCx={input.refusedCx} />}</>}</div>
+      <div hidden={step !== "trace"} className="space-y-3">{input.captureRefusal ? null : <>{guided && <p className={`text-sm ${muted}`} data-testid="trace-optional">A guided capture does not need any tracing: the design and the measurements are automatic. Open this only to change an outline by hand. Every change is logged and can be undone.</p>}<RefLinesEditor calMm={calMm} src={src} input={input} caseKey={caseKey} muted={muted} card={card} analysisResolution={analysisResolution} shared={shared} />{traceContours && traceContours.length > 1 && <ContourEditor src={src} contours={traceContours} contourFdis={traceFdis ?? undefined} contourErosion={traceErosion ?? undefined} contourFragments={traceFragments ?? undefined} refusedMasks={refusedMasks} caseKey={caseKey} muted={muted} card={card} mouth={mouth || null} refusedCx={input.refusedCx} />}</>}</div>
       <div hidden={step !== "design"}><ProposedDesign ratioSet={ratioSet} calMm={calMm} src={src} input={input} flags={flags} muted={muted} card={box} withheld={withheldFdi} shared={shared} /></div>
       <div hidden={step !== "report"}><details className={`${card} rounded-2xl p-3`}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Calibrate mm (optional)</summary>
       <label className={`flex flex-wrap items-center gap-2 text-base ${muted}`}>Central incisor width in mm (caliper)

@@ -114,11 +114,131 @@
    "app_within3_after": 0.972
   }
  },
- "no_contour": [
+ "no_contour": [],
+ "no_contour_before": [
   {
    "frame": "333f1ae5",
    "label": "tooth_14",
    "fdi": null
+  }
+ ],
+ "masks_in_pieces": [
+  {
+   "frame": "2b5a384f",
+   "label": "tooth_01",
+   "fdi": null,
+   "dropped": 1,
+   "droppedArea": 321,
+   "keptArea": 2427,
+   "fragmented": true
+  },
+  {
+   "frame": "2b5a384f",
+   "label": "tooth_04",
+   "fdi": null,
+   "dropped": 4,
+   "droppedArea": 285,
+   "keptArea": 1431,
+   "fragmented": true
+  },
+  {
+   "frame": "2b5a384f",
+   "label": "tooth_05",
+   "fdi": null,
+   "dropped": 1,
+   "droppedArea": 22,
+   "keptArea": 1392,
+   "fragmented": false
+  },
+  {
+   "frame": "2b5a384f",
+   "label": "tooth_08",
+   "fdi": 14,
+   "dropped": 1,
+   "droppedArea": 12,
+   "keptArea": 2734,
+   "fragmented": false
+  },
+  {
+   "frame": "2b5a384f",
+   "label": "tooth_11",
+   "fdi": null,
+   "dropped": 1,
+   "droppedArea": 53,
+   "keptArea": 2021,
+   "fragmented": false
+  },
+  {
+   "frame": "333f1ae5",
+   "label": "tooth_01",
+   "fdi": null,
+   "dropped": 1,
+   "droppedArea": 19,
+   "keptArea": 4277,
+   "fragmented": false
+  },
+  {
+   "frame": "333f1ae5",
+   "label": "tooth_03",
+   "fdi": null,
+   "dropped": 1,
+   "droppedArea": 10,
+   "keptArea": 15564,
+   "fragmented": false
+  },
+  {
+   "frame": "333f1ae5",
+   "label": "tooth_09",
+   "fdi": null,
+   "dropped": 2,
+   "droppedArea": 6,
+   "keptArea": 1737,
+   "fragmented": false
+  },
+  {
+   "frame": "333f1ae5",
+   "label": "tooth_14",
+   "fdi": null,
+   "dropped": 2,
+   "droppedArea": 3,
+   "keptArea": 1509,
+   "fragmented": false
+  },
+  {
+   "frame": "44297b43",
+   "label": "tooth_08",
+   "fdi": null,
+   "dropped": 1,
+   "droppedArea": 19,
+   "keptArea": 1735,
+   "fragmented": false
+  },
+  {
+   "frame": "6314925c",
+   "label": "tooth_11",
+   "fdi": null,
+   "dropped": 1,
+   "droppedArea": 2,
+   "keptArea": 519,
+   "fragmented": false
+  },
+  {
+   "frame": "7ecd10a9",
+   "label": "tooth_01",
+   "fdi": null,
+   "dropped": 4,
+   "droppedArea": 93,
+   "keptArea": 1980,
+   "fragmented": false
+  },
+  {
+   "frame": "b073d815",
+   "label": "tooth_03",
+   "fdi": null,
+   "dropped": 1,
+   "droppedArea": 87,
+   "keptArea": 610,
+   "fragmented": true
   }
  ],
  "radius_reduced": [],
@@ -348,7 +468,7 @@
    "after": {
     "iou": 0.0,
     "usable": false,
-    "median_signed_px": 165.17,
+    "median_signed_px": 194.28,
     "within3_px": 0.0,
     "label": "tooth_01",
     "erosionPx": 3.75,
@@ -400,7 +520,7 @@
    "after": {
     "iou": 0.0,
     "usable": false,
-    "median_signed_px": 40.53,
+    "median_signed_px": 67.14,
     "within3_px": 0.0,
     "label": "tooth_01",
     "erosionPx": 3.75,
