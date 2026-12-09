@@ -299,6 +299,10 @@ let manualAdds: Pt0[][] = [];
 /** Outlines the dentist added by hand for a tooth the finder missed. Drawn dashed (an estimate), never counted in any measurement. */
 export function setManualFdis(f: (number | null)[] | null): void { manualFdis = f; }
 export function getManualFdis(): (number | null)[] | null { return manualFdis; }
+/** What the last draw did with his lines: the page gets one sentence from this, and only when something is unplaced. */
+let manualPlacement: { attached: number; unplaced: { fdi: number | null; reason: string }[] } = { attached: 0, unplaced: [] };
+export function getManualPlacement(): { attached: number; unplaced: { fdi: number | null; reason: string }[] } { return manualPlacement; }
+export function resetManualPlacement(): void { manualPlacement = { attached: 0, unplaced: [] }; }
 export function setManualAdds(c: Pt0[][]): void { manualAdds = c; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
 let cleanIdeal = false;
 /** Crown-model outlines (OFF until it is verified visually against the references and the PDF export): the clean outline is drawn from a fitted crown instead of a spline through the raw
@@ -327,26 +331,6 @@ function polyPath(g: G, poly: Pt[]): () => void {
     for (let i = 1; i <= n; i++) { const p = poly[i % n], q = mid(p, poly[(i + 1) % n]); g.quadraticCurveTo(p.x, p.y, q.x, q.y); }
     g.closePath();
   };
-}
-
-/**
- * Which of his manual contours belongs to this traced outline, and whether anything belongs to it at all.
- *
- * The rule, unchanged since it was first written and now testable without a canvas: the manual contour with the nearest
- * centroid wins, and only when it sits nearer than `guard` times the traced outline's width. Exported so
- * script/test-manual-attach.ts can state what it does and what it cannot do, without a design being drawn.
- *
- * What it cannot do, and this is why it is being replaced: it has no identity. Two neighbouring anteriors are closer to each
- * other than half a tooth width, so a line can attach to the wrong tooth, and a line with no outline near it is attached to
- * nothing and disappears without a word. `attached: null` is that second case, named rather than silent.
- */
-export function attachManual(pts: Pt[], manuals: Pt[][], guard = 0.5): { pts: Pt[]; attached: Pt[] | null; distance: number } {
-  const cen = (a: Pt[]) => ({ x: a.reduce((u, q) => u + q.x, 0) / a.length, y: a.reduce((u, q) => u + q.y, 0) / a.length });
-  const c0 = cen(pts), wd = Math.max(...pts.map((q) => q.x)) - Math.min(...pts.map((q) => q.x));
-  let best: Pt[] | null = null, bd = Infinity;
-  for (const m of manuals) { const c1 = cen(m), dd = Math.hypot(c1.x - c0.x, c1.y - c0.y); if (dd < bd) { bd = dd; best = m; } }
-  const wins = !!best && bd < guard * wd;
-  return { pts: wins ? best! : pts, attached: wins ? best : null, distance: bd };
 }
 
 /**
@@ -383,7 +367,18 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   // two centrals that differ by more than 15% in width usually mean one mask is merged with a neighbour or clipped: the wider outline is drawn dashed (uncertain), nothing else changes
   const c1 = tr0.find((t) => t.fdi === 11), c2 = tr0.find((t) => t.fdi === 21);
   const uncertain = c1 && c2 && Math.max(c1.wPx, c2.wPx) / Math.max(1, Math.min(c1.wPx, c2.wPx)) > 1.15 ? (c1.wPx > c2.wPx ? c1 : c2) : null;
-  const swapManual = (pts: Pt[]): Pt[] => (manualContours ? attachManual(pts, manualContours).pts : pts);
+  // Identity only. There is no geometric fallback: a fallback that exists is a fallback that gets used, and the centroid rule
+  // is how a line reached the wrong tooth. A line that cannot be placed is recorded here so the page can say so once.
+  resetManualPlacement();
+  const swapManual = (pts: Pt[], fdi: number): Pt[] => {
+    if (!manualContours) return pts;
+    const names = manualFdis && manualFdis.length === manualContours.length ? manualFdis : null;
+    if (!names) { manualPlacement.unplaced.push({ fdi, reason: "no names" }); return pts; }
+    const r = attachByIdentity(manualContours.map((m, i) => ({ pts: m, fdi: names[i] })), fdi);
+    if (r.reason !== "attached") manualPlacement.unplaced.push({ fdi, reason: r.reason });
+    else manualPlacement.attached++;
+    return r.pts ?? pts;
+  };
   // Extra contours are teeth the finder detected outside the front six. Only the ones that sit next to the row are drawn:
   // on his photo the finder also returns one contour out on the cheek, and drawn as an outline it reads as a stray box on
   // the face rather than as a tooth. An extra more than about one tooth-width beyond the row's edge is not drawn at all -
@@ -399,7 +394,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   // An extra contour is only a usable outline when its own trace is dense enough to be a tooth. On his photo the contour
   // beyond the last front tooth traced 16 points against 36-44 on every real tooth, and drawn as a crown it read as a box
   // on the gum. A coarse trace is not drawn; extras are not measured either way, so no number changes.
-  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain, fdi: t.fdi })), ...d.extra.filter((pts) => pts.length >= EXTRA_MIN_PTS && nearRow(pts)).map((pts) => ({ pts: swapManual(pts), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
+  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts, t.fdi), dash: t === uncertain, fdi: t.fdi })), ...d.extra.filter((pts) => pts.length >= EXTRA_MIN_PTS && nearRow(pts)).map((pts) => ({ pts: swapManual(pts, 0), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
   // idealized look (default): a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
