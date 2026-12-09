@@ -52,7 +52,19 @@ rather than pick one.
    `off = nL` and writes row positions, and `insSet` marks the lines he placed. Carry that identity with the contour, attach
    on identity first, use geometry only where identity is absent, and there attach nothing rather than the nearest.
 
-   **The token, and why a row index is not one.** A row index is a position, not an identity: `insertAt` changes `nL` and
+   **The row is teeth, not a sequence, so nothing renumbers.** The design's row is a list of teeth that each already carry
+their own FDI: `tracedContours` (designDraw.ts:165) returns `{fdi, pts, axis, wPx}` per tooth and each `d.teeth` entry
+carries `t.fdi` and a name like "Central". A tooth's number comes from its anatomy, not from its place in a list. So if the
+app misses 12 and he adds it, the new line is 12 and 11 and 13 keep their names; splitting an outline that spans 11 and 21
+gives two lines labelled 11 and 21 and nothing else moves. A renumbering rule was written, tested and deleted for this
+reason: it was a tested-looking invitation to relabel a design.
+
+**A line's name is what it was drawn as, not where it ended up.** If he drags a line across the midline, the name stays with
+the line and is never re-derived from its position, and no code may re-name a line because it moved. A line named at
+creation when the page has no midline comes back unnamed with a null FDI, so it lands in the `none` case and is said on the
+page rather than dropped.
+
+**The token, and why a row index is not one.** A row index is a position, not an identity: `insertAt` changes `nL` and
    shifts every row after it, so an index stored with a line stops meaning the tooth it was drawn on the moment he inserts or
    splits. Attaching on a stale index is the same wrong-tooth bug wearing a different hat. The only identity that survives an
    insert, a split and a delete is the one the design already holds: the FDI of the traced contour the line was drawn on. So
