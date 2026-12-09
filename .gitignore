@@ -28,3 +28,6 @@ __pycache__/
 *.pyc
 docs/regress/fresh-*.png
 docs/regress/.fresh-*.png
+
+# private patient data packs are never in the tree
+**/dsd-reference-pack/
