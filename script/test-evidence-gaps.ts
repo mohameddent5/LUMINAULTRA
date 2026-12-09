@@ -62,9 +62,19 @@ console.log("\nthe page: a row a gap took away leaves a name behind");
   check("the smile-arc row really is absent", !ids(rows).includes("smile-arc"));
   const gap = rows.find((r) => r.id === "gap-lip-not-visible");
   check("a lip gap row is printed in its place", !!gap, ids(rows).join());
-  check("...it names the rows it took", !!gap && /smile arc and the gum show/.test(gap.note));
+  // the upper-lip landmark is present here, so the gum show is still printed and the sentence may not say it was lost
+  check("...it names only the row it took", !!gap && /the smile arc is not read/.test(gap.note) && !/gum show/.test(gap.note), gap?.note);
   check("...it carries the route to close it", !!gap && /Retake with the lips in frame/.test(gap.note));
   check("...and it is a note, not a fault", gap?.level === "note");
+  check("...and its value is not \"n/a\", which the report hides", gap?.value === "not measured", String(gap?.value));
+}
+{
+  // both lip landmarks gone: the sentence names both rows, because both are gone
+  const noMarks = { glabella: { x: 300, y: 40 }, subnasale: { x: 300, y: 210 }, stomion: { x: 300, y: 240 }, menton: { x: 300, y: 330 } };
+  const rows = screen({ face: face({ lowerLip: undefined, marks: noMarks }), teeth: teeth(), region } as any);
+  const gap = rows.find((r) => r.id === "gap-lip-not-visible");
+  check("no lip landmarks at all: the sentence names both rows", !!gap && /smile arc and the gum show/.test(gap.note), gap?.note);
+  check("...and the gum-show row really is gone there", !ids(rows).includes("gum-show"), ids(rows).join());
 }
 {
   const rows = screen({ face: face(), teeth: teeth(5), region } as any);

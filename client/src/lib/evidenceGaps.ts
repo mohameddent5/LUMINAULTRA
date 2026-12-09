@@ -90,6 +90,33 @@ export function gapText(id: EvidenceGapId, lang: UiLang = "en"): string {
   return EVIDENCE_GAPS[id].text[lang];
 }
 
+/** How a lost row is named inside a gap sentence. Only the rows a gap can actually take need an entry. */
+const ROW_NAME: Readonly<Record<string, Readonly<Record<UiLang, string>>>> = {
+  "smile-arc": { en: "smile arc", ar: "قوس الابتسامة" },
+  "gum-show": { en: "gum show", ar: "ظهور اللثة" },
+  contacts: { en: "contact rows", ar: "صفوف التلامس" },
+  embrasures: { en: "embrasure rows", ar: "صفوف الفراغات" },
+  mm: { en: "millimetre values", ar: "القيم بالملّيمترات" },
+};
+
+/**
+ * The sentence, worded for the rows that were ACTUALLY lost.
+ *
+ * The table's `text` is the sentence for the worst case, and printing it regardless was a false claim on the page: with the
+ * lower lip missing but the upper-lip landmark found, the smile arc goes and the gum show stays (it is measured from the
+ * upper lip and the box top), yet the row said both were not read. A gap sentence may only name what it took.
+ */
+export function sentenceFor(id: EvidenceGapId, lost: readonly string[], lang: UiLang = "en"): string {
+  const g = EVIDENCE_GAPS[id];
+  if (id === "lip_not_visible" && lost.length === 1) {
+    const n = ROW_NAME[lost[0]]?.[lang] ?? lost[0];
+    return lang === "ar"
+      ? `الشفة السفلى غير ظاهرة في هذه الصورة، لذلك لا يُقرأ ${n}: يُقاس بالنسبة إلى الشفة. هذا قياس لم يُجرَ لا عيب في الأسنان.`
+      : `The lower lip is not visible in this photo, so the ${n} is not read: it is measured against the lip. That is a measurement that was not made, not a fault in the teeth.`;
+  }
+  return g.text[lang];
+}
+
 const upperTeeth = (inp: ScreenInput) => inp.teeth.filter((t) => t.incisalDown).length;
 
 /** Which of the five gaps this frame has, from the evidence the app already holds. No detection is run twice. */
@@ -119,9 +146,12 @@ export function gapRows(inp: ScreenInput, present: ReadonlySet<string>, opts: { 
     out.push({
       id: `gap-${id.replace(/_/g, "-")}`,
       label: id === "lip_not_visible" ? "Lip not visible" : "Fewer than six front teeth",
-      value: "n/a",
+      // NOT "n/a": the report's own list hides "n/a" rows from the reader (Report filters them out of what needs a look),
+      // and a gap row that is hidden reads exactly like a pass, which is the defect this whole file exists to remove.
+      // "not measured" is the word the other withheld rows already use.
+      value: "not measured",
       level: "note",
-      note: `${g.text.en}${g.fix ? ` ${g.fix}` : ""}`,
+      note: `${sentenceFor(id, lost)}${g.fix ? ` ${g.fix}` : ""}`,
     });
   }
   return out;

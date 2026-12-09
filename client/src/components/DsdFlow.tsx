@@ -8,6 +8,7 @@ import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
 import type { Consensus } from "@/lib/consensus";
 import { smileArcFindings, endSideFindings, inventoryOf } from "@/lib/screening";
+import { gapRows } from "@/lib/evidenceGaps";
 import { inventoryFinding } from "@/lib/fdiInventory";
 import { autoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { metricCoverage, metricStates } from "@/lib/metricStates";
@@ -212,6 +213,10 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
         note: (cov.withheld.length ? `Not measurable on this photo: ${cov.withheld.map((w2) => `${w2.label} (${w2.reasons[0]})`).join("; ")}. ` : "") + "Each core metric is either measured or explicitly not measurable with its reason; nothing is filled in by assumption. No single score is given on purpose. Capture type is assumed to be a posed smile (no retracted-view classifier yet).",
       });
     }
+    // Item 4: a row a gap took off the page leaves a name instead of a hole. `f` is what this function actually built, so a
+    // gap row cannot sit beside the row it says is missing, and a gap that costs nothing prints nothing. The same call runs
+    // in screen(); this is the one the page and the printed report go through.
+    f.push(...gapRows(input, new Set(f.map((r) => r.id)), { pxPerMm: a.lines.pxPerMm }));
     return f;
 }
 
