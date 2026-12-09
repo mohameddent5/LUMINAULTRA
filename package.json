@@ -115,7 +115,8 @@
       "test:measurement",
       "test:mirrorline",
       "test:assessment",
-      "test:geombands"
+      "test:geombands",
+      "test:evidencegaps"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
     "test:scallop": "tsx script/test-scallop.ts",
@@ -226,7 +227,8 @@
     "test:capturerefusal": "tsx script/test-capture-refusal.ts",
     "test:mirrorline": "tsx script/test-mirror-line.ts",
     "test:assessment": "tsx script/test-assessment.ts",
-    "test:geombands": "tsx script/test-geometry-bands.ts"
+    "test:geombands": "tsx script/test-geometry-bands.ts",
+    "test:evidencegaps": "tsx script/test-evidence-gaps.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

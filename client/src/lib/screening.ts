@@ -7,6 +7,7 @@
  */
 import { buildInventory, inventoryFinding, type FdiInventory } from "./fdiInventory";
 import { geometryLevel } from "./geometryFamilies";
+import { gapRows } from "./evidenceGaps";
 
 export type P2 = { x: number; y: number };
 export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; /** the component's own extent with no crop margin; when absent the width falls back to bw, which carries three pixels of crop margin on each side because that box is also the fill's crop */ mw?: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number; /** the tooth's own mask pixels, when the finder provides them (M8.2 hardware check reads them) */ own?: { data: Uint8ClampedArray; width: number; height: number } }
@@ -446,6 +447,9 @@ export function screen(inp: ScreenInput): ScreenFinding[] {
       note: `Sharp edges or a blue cast inside most tooth masks read like brackets, wires or elastics. This is a guess from colour and edges, not a trained detector: on the M9 check it caught 2 of 3 braces photos and raised 1 false alarm on a mouth with no braces. The hardware stays inside the masks, so the incisal plane, the central edge difference and the smile arc are marked unreliable here. Masking it out of the outlines needs labelled bracket photos, which we do not have. Check those rows by eye.`,
     });
   }
+  // Item 4: a row a gap took off the page leaves a name instead of a hole. `present` is the ids actually built above, so a gap
+  // row can never appear beside the row it says is missing, and a gap that costs nothing prints nothing.
+  out.push(...gapRows(inp, new Set(out.map((r) => r.id)), { pxPerMm: lines.pxPerMm }));
   return out;
 }
 
