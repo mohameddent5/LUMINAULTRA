@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { ContourEditor } from "@/components/ContourEditor";
 import { tracedContours } from "@/lib/designDraw";
+import { PROVENANCE_EVENT, getProvenance, provenanceReportLines, type ProvenanceRecord } from "@/lib/contourProvenance";
 import { suggestCaptureType, lipEdgeClearanceCrowns, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
 import { autoLines, measureLines, scaleOf, type ScreenFinding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
@@ -223,7 +224,17 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     return f;
 }
 
-function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree, shared }: { capOverride?: CaptureTypeId; calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string; shared?: { design: ReturnType<typeof autoDesign> | null; rv: ReturnType<typeof resolveFromDesign> | null } }) {
+function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree, shared, caseKey }: { capOverride?: CaptureTypeId; calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string; caseKey: string; shared?: { design: ReturnType<typeof autoDesign> | null; rv: ReturnType<typeof resolveFromDesign> | null } }) {
+  // What the drawing did with his lines, read from the record the editor wrote for this photo. A missing record is said out
+  // loud rather than assumed to be the app's own outlines.
+  const [prov, setProv] = useState<ProvenanceRecord | null>(() => getProvenance(caseKey));
+  useEffect(() => {
+    const read = () => setProv(getProvenance(caseKey));
+    window.addEventListener(PROVENANCE_EVENT, read);
+    const t = setTimeout(read, 0);
+    return () => { window.removeEventListener(PROVENANCE_EVENT, read); clearTimeout(t); };
+  }, [caseKey]);
+  const provLines = provenanceReportLines(prov);
   const rows = useMemo(() => reportRows(input, src, calMm, agree, fs, capOverride, shared), [input.teeth, input.face, input.region.x0, input.region.y0, calMm, capOverride, shared]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showAll, setShowAll] = useState(false);
   const needLook = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
@@ -243,6 +254,12 @@ function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree,
         <div className="text-3xl font-semibold">{gum ? (gum.unreliable ? "not reliable, check by eye" : gum.value) : "not measurable"}{gum?.range && !gum.unreliable ? <span className="text-base font-normal opacity-75"> ({gum.range})</span> : null}</div>
         <div className={`${muted} text-sm`}>{basis}</div>
         <details className={`${muted} text-sm`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">How this was measured</summary>{gum ? gum.note : "Needs a face in frame (lip edge) and 4 or more upper teeth. Without a calibrated central width it assumes an 8.5 mm central incisor."}</details>
+      </div>
+      <div className="rounded-xl border border-white/20 p-3 mt-2" data-testid="report-provenance">
+        <div className={muted}>{provLines.title}</div>
+        <ul className="text-sm">
+          {provLines.lines.map((l, i) => <li key={i} data-testid={`provenance-line-${i}`}>{l}</li>)}
+        </ul>
       </div>
       <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" disabled={documentActionsClosed(input.captureRefusal)} onClick={() => { if (documentActionsClosed(input.captureRefusal)) return; printReport(rows, flags, calibrated, scTag.tag === "calibrated" ? "Calibrated on the caliper width entered" : "No millimetre scale: percent of a central width and pixels (no assumed iris or tooth width)"); }}>Print or save the report (one page)</button>
       <ul className="mt-3 divide-y divide-white/10">
@@ -323,7 +340,7 @@ export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, muted, 
       </label>
       </details>
       <label className="block text-sm" data-testid="capture-type-select">Photo type <select className="ml-2 rounded bg-transparent border border-white/30 p-1 min-h-[44px]" value={capOv} onChange={(e) => setCapOv(e.target.value as CaptureTypeId | "")}><option value="">Auto (suggested)</option>{(Object.keys(CAPTURE_TYPE_LABEL) as CaptureTypeId[]).map((k) => <option key={k} value={k}>{CAPTURE_TYPE_LABEL[k]}</option>)}</select></label>
-      <Report capOverride={capOv || undefined} calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} shared={shared} /></div>
+      <Report capOverride={capOv || undefined} calMm={calMm} agree={agree} src={src} fs={frameStats} input={input} flags={flags} muted={muted} card={box} caseKey={caseKey} shared={shared} /></div>
     </div>
   );
 }

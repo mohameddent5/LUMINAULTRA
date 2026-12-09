@@ -7,7 +7,7 @@
  *
  * Run with: npm run test:line-provenance
  */
-import { ORIGIN_WORDS, buildRecord, getProvenance, originOf, setProvenance, type LineProvenance } from "../client/src/lib/contourProvenance";
+import { ORIGIN_WORDS, buildRecord, getProvenance, originOf, provenanceReportLines, setProvenance, type LineProvenance } from "../client/src/lib/contourProvenance";
 
 let f = 0;
 const check = (name: string, ok: boolean, detail?: string) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${name}${!ok && detail ? ` (${detail})` : ""}`); if (!ok) f++; };
@@ -75,6 +75,25 @@ console.log("\na record belongs to one case");
   check("another case is refused rather than handed this case's lines", getProvenance("case-b") === null);
   setProvenance(null);
   check("no record reads as none, so the report can say it cannot tell", getProvenance("case-a") === null);
+}
+
+console.log("\nthe report's lines say no more than the record holds");
+{
+  const line = (o: Partial<LineProvenance>): LineProvenance => ({ fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, ...o });
+  const none = provenanceReportLines(null);
+  check("a missing record says it cannot tell, and never guesses the app drew them", none.lines.length === 1 && none.lines[0] === "Not recorded for this photo, so this report cannot say.", JSON.stringify(none));
+  const one = (l: LineProvenance) => provenanceReportLines(buildRecord("c", [l])).lines[0];
+  check("the app's own outline", one(line({ fdi: 11 })) === "11: the app's own outline.", one(line({ fdi: 11 })));
+  check("his correction", one(line({ fdi: 21, origin: "hand" })) === "21: his correction of the app's outline.", one(line({ fdi: 21, origin: "hand" })));
+  check("his edit of a suggestion", one(line({ fdi: 12, origin: "proposal-moved", fromProposal: 12 })) === "12: his edit of a suggested outline.", one(line({ fdi: 12, origin: "proposal-moved" })));
+  check("a tooth he placed, with no tooth name", one(line({ fdi: null, origin: "added" })) === "No tooth name: a tooth he placed himself.", one(line({ fdi: null, origin: "added" })));
+  check("a refused outline says refused and says not a finding", one(line({ fdi: 22, outlineRefused: true })) === "22: the app's own outline; refused by the width check, so not a finding.", one(line({ fdi: 22, outlineRefused: true })));
+  check("an accepted suggestion says it is not a measurement", one(line({ fdi: 13, acceptedUntouched: 13 })) === "13: the app's own outline; a suggestion he accepted as it stood, so not a measurement.", one(line({ fdi: 13, acceptedUntouched: 13 })));
+  check("a split half says which tooth it came from", one(line({ fdi: 11, origin: "hand", derivedBy: "split", splitFromFdi: 11 })) === "11: his correction of the app's outline; split from 11.", one(line({ fdi: 11, origin: "hand", derivedBy: "split", splitFromFdi: 11 })));
+  check("a measured band note is carried as the note it is", one(line({ fdi: 12, band: "lip-coloured enamel" })) === "12: the app's own outline; lip-coloured enamel.", one(line({ fdi: 12, band: "lip-coloured enamel" })));
+  const many = provenanceReportLines(buildRecord("c", [line({ fdi: null, origin: "added" }), line({ fdi: 21 }), line({ fdi: 11 })]));
+  check("lines are in tooth order, with the unnamed one last", many.lines.map((l) => l.slice(0, 2)).join(",") === "11,21,No", JSON.stringify(many.lines));
+  check("every line is one sentence and names its tooth", many.lines.every((l) => (l.match(/\./g) ?? []).length === 1), JSON.stringify(many.lines));
 }
 
 console.log("\nthe words the report will use");

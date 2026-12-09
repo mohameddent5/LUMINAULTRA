@@ -71,11 +71,41 @@ export function buildRecord(caseKey: string, lines: LineProvenance[]): Provenanc
 }
 
 let record: ProvenanceRecord | null = null;
-export function setProvenance(r: ProvenanceRecord | null): void { record = r; }
+/** Fired when the record changes, so the report reads the record rather than a snapshot taken before the editor drew. */
+export const PROVENANCE_EVENT = "lumina-provenance";
+export function setProvenance(r: ProvenanceRecord | null): void {
+  record = r;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(PROVENANCE_EVENT));
+}
 /** The record for this case, or null when there is none or it belongs to another case. */
 export function getProvenance(caseKey: string): ProvenanceRecord | null {
   if (!record) return null;
   return record.caseKey === caseKey ? record : null;
+}
+
+/**
+ * The report's lines: one per outline, the tooth named, one fact each, in tooth order. Short on purpose - a dentist reads this
+ * before he starts cutting, not as a reviewer.
+ *
+ * Nothing here says more than the record holds. A refused outline says it was refused and says it is not a finding; a suggestion
+ * he accepted as it stood says so and says it is not a measurement; a line split from another says which tooth it came from. A
+ * record that is missing or belongs to another photo produces one line saying the report cannot tell, and never a guess that the
+ * outlines were the app's own.
+ */
+export function provenanceReportLines(rec: ProvenanceRecord | null): { title: string; lines: string[] } {
+  const title = "Where each outline came from";
+  if (!rec) return { title, lines: ["Not recorded for this photo, so this report cannot say."] };
+  const order = (l: LineProvenance) => (l.fdi === null ? 999 : l.fdi);
+  const lines = [...rec.lines].sort((a, b) => order(a) - order(b)).map((l) => {
+    const name = l.fdi === null ? "No tooth name" : String(l.fdi);
+    const parts = [ORIGIN_WORDS[l.origin]];
+    if (l.derivedBy === "split") parts.push(l.splitFromFdi === null ? "split from a line with no tooth name" : `split from ${l.splitFromFdi}`);
+    if (l.outlineRefused) parts.push("refused by the width check, so not a finding");
+    if (l.acceptedUntouched !== null) parts.push("a suggestion he accepted as it stood, so not a measurement");
+    if (l.band !== null) parts.push(l.band);
+    return `${name}: ${parts.join("; ")}.`;
+  });
+  return { title, lines };
 }
 
 /** The words the report uses for an origin. Kept here so the record and the report cannot drift apart. */
