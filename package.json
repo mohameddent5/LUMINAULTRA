@@ -105,7 +105,8 @@
       "test:countpartition",
       "test:clause5",
       "test:gradeline",
-      "test:capturerefusal"
+      "test:capturerefusal",
+      "test:proposedoutline"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
     "test:scallop": "tsx script/test-scallop.ts",
@@ -204,6 +205,7 @@
     "test:singleresult": "node script/test-single-result.mjs",
     "test:footernames": "tsx script/test-footer-one-name.ts",
     "test:countpartition": "tsx script/test-count-partition-inversions.ts",
+    "test:proposedoutline": "tsx script/test-proposed-outline.ts",
     "test:clause5": "tsx script/test-clause5-nomeasure.ts",
     "test:gradeline": "tsx script/test-grade-line.ts",
     "test:capturerefusal": "tsx script/test-capture-refusal.ts"

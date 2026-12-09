@@ -18,7 +18,18 @@
 import type { Tooth } from "./smileEngine";
 
 export type Pt = { x: number; y: number };
-export interface ProposedTooth { label: string; pts: Pt[]; closed: boolean; src: "traced" | "ratio" }
+/**
+ * Where a tooth's outline is ANCHORED, and nothing more. No value here means the polygon was traced from the image:
+ * every point of every outline in this module is generated (ratio widths, rounded corners, a fitted cervical curve),
+ * so the word "traced" is not in this vocabulary at all.
+ *   "box":   the detected tooth box's width agreed with the ratio width to within TRACE_WIDTH_TOL and was not
+ *            flagged CHECK, so that box's top and incisal edge set this outline's anchors.
+ *   "ratio": the box was missing, off-size or flagged, so the verified ratios stood in for its width and the
+ *            incisal edge is borrowed from the teeth that did agree.
+ */
+export type AnchorSource = "box" | "ratio";
+export const ANCHOR_SOURCES: readonly AnchorSource[] = ["box", "ratio"];
+export interface ProposedTooth { label: string; pts: Pt[]; closed: boolean; src: AnchorSource }
 export type Proposal =
   | { ok: true; teeth: ProposedTooth[]; midX: number; notes: string[] }
   | { ok: false; reason: string };
@@ -43,7 +54,9 @@ const CERVICAL_BIAS_POS = [0.05, 0.095, 0.14];
 // Chu 2009 (PMID 19368601): central 1 mm of a typical 8.6 mm central = 0.116; lateral 0.4 mm of 6.45 mm = 0.062; canine 97.5% centralized = 0.
 // His own labels put the zenith at the centre (about 0.00 to 0.03, n=14, ex26/ex27); recorded as a disagreement in docs/priors-and-methods.md.
 const ZENITH_DISTAL = [0.116, 0.062, 0];
-// A detected tooth counts as traced when its width is within 25% of the ratio width (NEITHER-sourced) and it is not flagged CHECK.
+// A detected tooth's box counts as AGREEING when its width is within 25% of the ratio width (NEITHER-sourced) and it is
+// not flagged CHECK. Agreement decides which anchors the outline is built on. It is not evidence of tracing: the outline
+// is generated from those anchors either way, so no distance here can earn the word.
 const TRACE_WIDTH_TOL = 0.25;
 
 // The capture tier is NOT an input here. It used to be a `tierOk` flag, hard-coded true at the only call site
@@ -101,10 +114,10 @@ export function proposeOutline(upper: Tooth[], region: { x0: number; y0: number 
   const ox = region.x0, oy = region.y0;
   const notes: string[] = [];
   const bad = new Set(checkIds);
-  const isTraced = (i: number) => [left[i], right[i]].every((d) => Math.abs(d.bw - widths[i]) / widths[i] <= TRACE_WIDTH_TOL && !bad.has(d.id));
+  const boxAgrees = (i: number) => [left[i], right[i]].every((d) => Math.abs(d.bw - widths[i]) / widths[i] <= TRACE_WIDTH_TOL && !bad.has(d.id));
   const ybOwn = (i: number) => (lipGap !== null ? (lipEdge[i] as number) - lipGap : pairY(i));
-  const tracedYb = [0, 1, 2].filter(isTraced).map(ybOwn);
-  const ybRatio = tracedYb.length ? tracedYb.reduce((a, v) => a + v, 0) / tracedYb.length : null;
+  const agreeYb = [0, 1, 2].filter(boxAgrees).map(ybOwn);
+  const ybRatio = agreeYb.length ? agreeYb.reduce((a, v) => a + v, 0) / agreeYb.length : null;
   let nRatio = 0;
   for (const side of [-1, 1] as const) {
     let x = midX;
@@ -112,10 +125,10 @@ export function proposeOutline(upper: Tooth[], region: { x0: number; y0: number 
       const w = widths[i];
       const xa = x, xb = x + side * w; // xa is mesial
       const xl = Math.min(xa, xb), xr = Math.max(xa, xb);
-      const traced = isTraced(i);
-      if (!traced) nRatio++;
-      // incisal edge: lip curve or symmetrised pair for traced teeth; ratio-filled teeth borrow the mean edge of the traced ones
-      const yb = traced || ybRatio === null ? ybOwn(i) : ybRatio;
+      const box = boxAgrees(i);
+      if (!box) nRatio++;
+      // incisal edge: lip curve or symmetrised pair for a tooth whose box agreed; a ratio-filled tooth borrows the mean edge of the ones that agreed
+      const yb = box || ybRatio === null ? ybOwn(i) : ybRatio;
       // detected mask tops sit above his hand-drawn cervical line by 5% / 9.5% / 14% of tooth height for central / lateral / canine (see CERVICAL_BIAS_POS); move the detected top down by that share
       const rawTop = (left[i].by + right[i].by) / 2;
       const topDetected = gumSeen ? rawTop + CERVICAL_BIAS_POS[i] * (yb - rawTop) : rawTop;
@@ -151,11 +164,12 @@ export function proposeOutline(upper: Tooth[], region: { x0: number; y0: number 
         for (let k = 1; k <= 5; k++) pts.push(q(D, { x: D.x, y: yt }, apex, k / 5));
         for (let k = 1; k <= 5; k++) pts.push(q(apex, { x: M.x, y: yt }, M, k / 5));
       }
-      out.push({ label: LABELS[i], pts: pts.map((p) => ({ x: p.x + ox, y: p.y + oy })), closed: gumSeen, src: traced ? "traced" : "ratio" });
+      out.push({ label: LABELS[i], pts: pts.map((p) => ({ x: p.x + ox, y: p.y + oy })), closed: gumSeen, src: box ? "box" : "ratio" });
       x = xb;
     }
   }
-  if (nRatio > 0) notes.push(`CHECK: ${nRatio} of 6 teeth are tagged "ratio": generated from the verified ratios (RED 75%, W/L 77.5%) because the detected outline was missing, off-size or flagged. A generic ratio-based proposal, not traced from the actual tooth.`);
+  if (nRatio > 0) notes.push(`CHECK: ${nRatio} of 6 teeth are tagged "ratio": generated from the verified ratios (RED 75%, W/L 77.5%) because the detected box was missing, off-size or flagged. A generic ratio-based proposal, not built on the detected tooth.`);
+  notes.push(`Tags: "box" means the detected tooth box set that outline's anchors, "ratio" means the verified ratios stood in for it. Every outline here is generated from those anchors and fitted curves; none is read off the image.`);
   notes.push(gumSeen ? "Gum shows: tooth tops are drawn at the detected level, made symmetric." : "Gum is not visible in this smile, so tooth tops (cervical line, zenith) are not drawn.");
   notes.push(lipGap !== null ? "Incisal edge follows the lower lip curve." : "Lower lip not available, so the incisal edge is the symmetrised detected edge.");
   notes.push("Rules: RED 75% width steps, width/length 77.5%, symmetry about the dental midline, zenith distal 0.116 (central) and 0.062 (lateral) of width per Chu 2009, canine centred.");

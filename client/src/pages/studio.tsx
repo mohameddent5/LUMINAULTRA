@@ -1120,14 +1120,15 @@ function drawGuides(
         g.stroke();
       }
     }
-    // tag each tooth: ratio-filled teeth carry "ratio", traced ones "traced" (small, above the tooth)
+    // tag each tooth with where its outline is anchored: "box" = the detected tooth box set its anchors, "ratio" = the ratios stood in.
+    // No outline here is traced from the image, so no tag says so.
     g.font = `bold ${Math.max(10, Math.round(o.width / 90))}px sans-serif`;
     g.textAlign = "center";
     for (const tt of design.teeth) {
       const ys = tt.pts.map((q) => q.y), xs = tt.pts.map((q) => q.x);
       g.fillStyle = tt.src === "ratio" ? "#fde047" : "#e9d5ff";
       const tw = Math.max(...xs) - Math.min(...xs);
-      const word = g.measureText(tt.src).width <= tw * 0.95 ? tt.src : tt.src === "ratio" ? "R" : "T"; // narrow tooth: one letter (T traced, R ratio) so tags never overlap
+      const word = g.measureText(tt.src).width <= tw * 0.95 ? tt.src : tt.src === "ratio" ? "R" : "B"; // narrow tooth: one letter (B box, R ratio) so tags never overlap
       g.fillText(word, (Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys) - 3);
     }
   }
