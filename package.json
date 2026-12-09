@@ -119,7 +119,8 @@
       "test:geombands",
       "test:evidencegaps",
       "test:proposals",
-      "test:manual-attach"
+      "test:manual-attach",
+      "test:unplaced"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
     "test:scallop": "tsx script/test-scallop.ts",
@@ -232,7 +233,8 @@
     "test:assessment": "tsx script/test-assessment.ts",
     "test:geombands": "tsx script/test-geometry-bands.ts",
     "test:evidencegaps": "tsx script/test-evidence-gaps.ts",
-    "test:proposals": "tsx script/test-proposal-import.ts"
+    "test:proposals": "tsx script/test-proposal-import.ts",
+    "test:unplaced": "node script/mount-unplaced-note.mjs --out-prefix /tmp/unplaced"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

@@ -299,10 +299,6 @@ let manualAdds: Pt0[][] = [];
 /** Outlines the dentist added by hand for a tooth the finder missed. Drawn dashed (an estimate), never counted in any measurement. */
 export function setManualFdis(f: (number | null)[] | null): void { manualFdis = f; }
 export function getManualFdis(): (number | null)[] | null { return manualFdis; }
-/** What the last draw did with his lines: the page gets one sentence from this, and only when something is unplaced. */
-let manualPlacement: { attached: number; unplaced: { fdi: number | null; reason: string }[] } = { attached: 0, unplaced: [] };
-export function getManualPlacement(): { attached: number; unplaced: { fdi: number | null; reason: string }[] } { return manualPlacement; }
-export function resetManualPlacement(): void { manualPlacement = { attached: 0, unplaced: [] }; }
 export function setManualAdds(c: Pt0[][]): void { manualAdds = c; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
 let cleanIdeal = false;
 /** Crown-model outlines (OFF until it is verified visually against the references and the PDF export): the clean outline is drawn from a fitted crown instead of a spline through the raw
@@ -369,14 +365,14 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   const uncertain = c1 && c2 && Math.max(c1.wPx, c2.wPx) / Math.max(1, Math.min(c1.wPx, c2.wPx)) > 1.15 ? (c1.wPx > c2.wPx ? c1 : c2) : null;
   // Identity only. There is no geometric fallback: a fallback that exists is a fallback that gets used, and the centroid rule
   // is how a line reached the wrong tooth. A line that cannot be placed is recorded here so the page can say so once.
-  resetManualPlacement();
+  // Identity only, and the record of what it did is kept by the editor that handed the row over (manualPlacementText):
+  // the same two lists, so the sentence and the drawing cannot disagree about which line reached which tooth.
+  const namesOf = () => (manualFdis && manualContours && manualFdis.length === manualContours.length ? manualFdis : null);
   const swapManual = (pts: Pt[], fdi: number): Pt[] => {
     if (!manualContours) return pts;
-    const names = manualFdis && manualFdis.length === manualContours.length ? manualFdis : null;
-    if (!names) { manualPlacement.unplaced.push({ fdi, reason: "no names" }); return pts; }
+    const names = namesOf();
+    if (!names) return pts;
     const r = attachByIdentity(manualContours.map((m, i) => ({ pts: m, fdi: names[i] })), fdi);
-    if (r.reason !== "attached") manualPlacement.unplaced.push({ fdi, reason: r.reason });
-    else manualPlacement.attached++;
     return r.pts ?? pts;
   };
   // Extra contours are teeth the finder detected outside the front six. Only the ones that sit next to the row are drawn:

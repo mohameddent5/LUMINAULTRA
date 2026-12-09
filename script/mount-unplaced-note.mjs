@@ -1,0 +1,135 @@
+/**
+ * Mounts the real ContourEditor headless and screenshots the unplaced sentence where a dentist reads it: in the editor's
+ * card, under the canvas, at the page's own font and colour.
+ *
+ * Why: the sentence was tested as a function and, in 638cab0, described as rendered when nothing rendered it. This drives the
+ * component the page mounts, on the repository's own sample frame, and reads the sentence out of the rendered DOM.
+ *
+ * The row it starts from is the sample fixture's outlines with the fixture's FDIs, plus ONE line with no tooth name (the
+ * shape a line that reached no tooth has). That extra line is CONSTRUCTED: no control in the editor produces an unnamed row
+ * line today, because the editor names every row line from the design. Everything after that is the component's own: the
+ * drag is a real pointer gesture on the canvas, and the sentence is the editor's own render of its own record.
+ *
+ *   ?stage=1  one named line dragged  -> the page must say NOTHING (a line that lands is not news)
+ *   ?stage=2  the unnamed line dragged -> the page must name the fact
+ *
+ * Usage: node script/mount-unplaced-note.mjs [--out-prefix /downloads/unplaced]
+ * Prints one line of JSON: the sentence in each stage, and the editor's own row size.
+ */
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+
+const root = process.cwd();
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+const prefix = arg("--out-prefix", "/downloads/unplaced");
+
+const photo = readFileSync(resolve(root, "client/public/samples/clinical-sample.png")).toString("base64");
+const fixture = JSON.parse(readFileSync(resolve(root, "script/fixtures/panel-clinical-sample.json"), "utf8"));
+const contours = fixture.teeth.map((t) => t.points.map(([x, y]) => ({ x, y })));
+const fdis = fixture.teeth.map((t) => t.fdi);
+const w0 = Math.max(...contours[0].map((p) => p.x)) - Math.min(...contours[0].map((p) => p.x));
+// far enough left that it touches no tooth in the row, so the only note on the card is the sentence
+const extra = contours[0].map((p) => ({ x: p.x - w0 * 2.4, y: p.y }));
+
+const entry = resolve("/tmp", "mount-unplaced-note.tsx");
+writeFileSync(entry, `
+import { createRoot } from "react-dom/client";
+import { ContourEditor } from ${JSON.stringify(resolve(root, "client/src/components/ContourEditor"))};
+const CONTOURS = ${JSON.stringify(contours)};
+const FDIS: (number | null)[] = ${JSON.stringify(fdis)};
+const EXTRA = ${JSON.stringify(extra)};
+const ROW = [...CONTOURS, EXTRA];
+const ROWFDIS = [...FDIS, null];
+const PHOTO = "data:image/png;base64,${photo}";
+const stage = Number(new URLSearchParams(location.search).get("stage") ?? "1");
+const probe = (k, v) => { document.body.dataset[k] = typeof v === "string" ? v : JSON.stringify(v); };
+const sentence = () => document.querySelector('[data-testid="manual-unplaced"]')?.textContent ?? null;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// The editor's crop, computed the way the component computes it, so a synthetic gesture lands on the shape it aims at.
+const cropOf = (all: { x: number; y: number }[][], w: number, h: number) => {
+  const xs = all.flat().map((q) => q.x), ys = all.flat().map((q) => q.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), m = 0.18 * (x1 - x0);
+  const x = Math.max(0, Math.floor(x0 - m)), y = Math.max(0, Math.floor(y0 - 1.2 * m));
+  const cw = Math.min(w, Math.ceil(x1 + m)) - x, ch = Math.min(h, Math.ceil(y0 + 1.6 * m)) - y;
+  return cw > 50 && ch > 30 ? { x, y, w: cw, h: ch } : { x: 0, y: 0, w, h };
+};
+const img = new Image();
+img.onload = async () => {
+  try {
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext("2d")!.drawImage(img, 0, 0);
+    createRoot(document.getElementById("root")!).render(<ContourEditor src={c} contours={ROW} contourFdis={ROWFDIS} caseKey="mount" muted="text-slate-400" card="bg-slate-900" />);
+    await wait(400);
+    const cv = document.querySelector('[data-testid="contour-canvas"]') as HTMLCanvasElement;
+    const rect = cv.getBoundingClientRect();
+    const crop = cropOf(ROW, c.width, c.height);
+    const toClient = (p: { x: number; y: number }) => ({ clientX: rect.left + ((p.x - crop.x) / crop.w) * rect.width, clientY: rect.top + ((p.y - crop.y) / crop.h) * rect.height });
+    const drag = async (shape: { x: number; y: number }[], dx: number, dy: number, side: "l" | "r" = "r") => {
+      // grab the outermost point on the side away from the rest of the row, so the gesture cannot land on a neighbour
+      const grab = shape.reduce((m, q) => ((side === "r" ? q.x > m.x : q.x < m.x) ? q : m), shape[0]);
+      const a = toClient(grab), b = toClient({ x: grab.x + dx, y: grab.y + dy });
+      cv.dispatchEvent(new PointerEvent("pointerdown", { ...a, bubbles: true, pointerId: 1 }));
+      await wait(30);
+      cv.dispatchEvent(new PointerEvent("pointermove", { ...b, bubbles: true, pointerId: 1 }));
+      await wait(30);
+      cv.dispatchEvent(new PointerEvent("pointerup", { ...b, bubbles: true, pointerId: 1 }));
+      await wait(300);
+    };
+    probe("before", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null });
+    if (stage >= 1) await drag(CONTOURS[0], 5, 3);
+    probe("afterNamed", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null });
+    if (stage >= 2) await drag(EXTRA, -5, 3, "l");
+    probe("afterUnnamed", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null, notes: document.querySelectorAll('[data-testid="manual-unplaced"]').length });
+    probe("done", "1");
+  } catch (e) { probe("err", String(e)); }
+};
+img.src = PHOTO;
+`);
+
+const ESBUILD = ["/usr/lib/node_modules/tsx/node_modules/esbuild/lib/main.js", "/usr/lib/node_modules/esbuild/lib/main.js"].find((p) => existsSync(p));
+const { build } = await import("file://" + ESBUILD);
+await build({ entryPoints: [entry], bundle: true, platform: "browser", format: "iife", outfile: "/tmp/mount-unplaced-note.js",
+  loader: { ".ts": "ts", ".tsx": "tsx" }, jsx: "automatic",
+  define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test" }), "process.env.NODE_ENV": '"production"' },
+  nodePaths: [resolve(root, "node_modules")], logLevel: "error" });
+// The app's own compiled stylesheet, so the sentence is shot in the page's real font and colour and not in a harness style.
+const css = existsSync("/tmp/viteout/assets") ? readdirSync("/tmp/viteout/assets").filter((f) => f.endsWith(".css"))[0] : null;
+writeFileSync("/tmp/mount-unplaced-note.html", `<!doctype html><html><head>${css ? `<link rel="stylesheet" href="file:///tmp/viteout/assets/${css}">` : ""}</head><body class="lu-dark" style="margin:0;background:#0f172a"><div id="root"></div><script src="mount-unplaced-note.js"></script></body></html>`);
+console.log(JSON.stringify({ css: css ?? "none: the app stylesheet was not built, so the shot is unstyled" }));
+
+const chrome = ["google-chrome", "chromium", "chromium-browser"].find((b) => { try { execFileSync("which", [b], { stdio: "ignore" }); return true; } catch { return false; } });
+const run = (stage, shot) => {
+  const url = `file:///tmp/mount-unplaced-note.html?stage=${stage}`;
+  if (shot) execFileSync(chrome, ["--headless", "--disable-gpu", "--no-sandbox", "--virtual-time-budget=12000", "--window-size=1100,1000", `--screenshot=${shot}`, url], { stdio: "ignore" });
+  const dom = execFileSync(chrome, ["--headless", "--disable-gpu", "--no-sandbox", "--virtual-time-budget=12000", "--window-size=1100,1000", "--dump-dom", url], { encoding: "utf8" });
+  // the DOM lowercases attribute names, so data-afterNamed is written data-afternamed
+  const pick = (k) => { const m = dom.match(new RegExp('data-' + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) + '="([^"]*)"')); return m ? m[1].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&") : null; };
+  const g = (k) => (pick(k) ? JSON.parse(pick(k)) : null);
+  return { before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), err: pick("err"), done: pick("done") };
+};
+const named = run(1, `${prefix}-named-edit.png`);
+const unnamed = run(2, `${prefix}-sentence.png`);
+console.log(JSON.stringify({
+  shots: { namedEdit: `${prefix}-named-edit.png`, sentence: `${prefix}-sentence.png` },
+  // stage 1: a named line dragged. The page must say nothing.
+  namedEdit: named,
+  // stage 2: the constructed unnamed line dragged. The page must name the fact.
+  unnamedLine: unnamed,
+}, null, 1));
+
+// The gate is the rendered page, not the function: what the component prints when a line lands, and when one does not.
+const want = "One line is not on a tooth: it has no tooth named.";
+let bad = 0;
+const check = (name, ok, got) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` (got ${JSON.stringify(got)})`}`); if (!ok) bad++; };
+console.log("\nwhat the editor prints on a page");
+check("nothing said before any edit", named.before?.sentence === null, named.before);
+check("a line dragged on its own tooth says nothing", named.afterNamed?.sentence === null, named.afterNamed);
+check("...and still nothing when a second line is untouched", named.afterUnnamed?.sentence === null, named.afterUnnamed);
+check("a line with no tooth name says so", unnamed.afterUnnamed?.sentence === want, unnamed.afterUnnamed);
+check("...once, not once per line on the row", unnamed.afterUnnamed?.notes === 1, unnamed.afterUnnamed);
+check("...and nothing before that line was edited", unnamed.afterNamed?.sentence === null, unnamed.afterNamed);
+check("both drags were the component's own edits", (unnamed.afterUnnamed?.adjusted ?? "").includes("2 edits"), unnamed.afterUnnamed?.adjusted);
+console.log(bad === 0 ? "\nunplaced note: all checks passed" : `\nunplaced note: ${bad} FAILED`);
+process.exit(bad === 0 ? 0 : 1);

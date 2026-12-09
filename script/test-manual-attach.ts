@@ -7,7 +7,7 @@
  */
 import * as designDraw from "../client/src/lib/designDraw";
 import { attachByIdentity } from "../client/src/lib/designDraw";
-import { unplacedSentence } from "../client/src/lib/manualPlacementText";
+import { placeManualLines, unplacedSentence } from "../client/src/lib/manualPlacementText";
 
 let f = 0;
 const check = (n: string, ok: boolean, extra = "") => {
@@ -42,14 +42,33 @@ console.log("\nidentity, which is what replaces the rule above");
   check("...and the same line is attached while the row still has that tooth", attachByIdentity(manuals, 11, [11, 21]).reason === "attached");
 }
 
+console.log("\nwhat the drawing did with each line he drew");
+{
+  const one = placeManualLines([11], [11, 21, 22]);
+  check("one edited line against a three-tooth row attaches, and the teeth he left alone are not reported", one.attached === 1 && one.unplaced.length === 0, JSON.stringify(one));
+  const two = placeManualLines([11, 21], [11, 21, 22]);
+  check("two edited lines attach, still nothing to say about the tooth he left alone", two.attached === 2 && two.unplaced.length === 0, JSON.stringify(two));
+  const gone = placeManualLines([14], [11, 21]);
+  check("a line drawn on a tooth the drawing does not have is named as that tooth", gone.attached === 0 && gone.unplaced.length === 1 && gone.unplaced[0].fdi === 14 && gone.unplaced[0].reason === "not-in-row", JSON.stringify(gone));
+  const dup = placeManualLines([21, 21], [11, 21]);
+  check("two lines on one tooth attach neither and are recorded once, with both lines", dup.attached === 0 && dup.unplaced.length === 1 && dup.unplaced[0].reason === "shared" && dup.unplaced[0].lines === 2, JSON.stringify(dup));
+  const nameless = placeManualLines([11, null], [11, 21]);
+  check("a line with no tooth name is recorded as unnamed rather than attached to a neighbour", nameless.attached === 1 && nameless.unplaced.length === 1 && nameless.unplaced[0].reason === "unnamed" && nameless.unplaced[0].fdi === null, JSON.stringify(nameless));
+  const bare = placeManualLines([null, null], [11, 21]);
+  check("a row handed over with no names is two unnamed lines, not two wrong teeth", bare.attached === 0 && bare.unplaced.length === 1 && bare.unplaced[0].lines === 2, JSON.stringify(bare));
+}
+
 console.log("\none sentence, and only when a line is unplaced");
 {
   check("every line placed says nothing at all", unplacedSentence([]) === null);
-  check("one line, named with its reason", unplacedSentence([{ fdi: 14, reason: "none" }]) === "One line is not placed on a tooth: no line carries tooth 14.", String(unplacedSentence([{ fdi: 14, reason: "none" }])));
-  check("an unnamed line says it has no tooth rather than inventing one", unplacedSentence([{ fdi: null, reason: "none" }]) === "One line is not placed on a tooth: no line carries a line with no tooth name.", String(unplacedSentence([{ fdi: null, reason: "none" }])));
-  check("two lines claiming one tooth say so", unplacedSentence([{ fdi: 21, reason: "ambiguous" }]) === "One line is not placed on a tooth: two lines claim tooth 21.", String(unplacedSentence([{ fdi: 21, reason: "ambiguous" }])));
-  const many = unplacedSentence([{ fdi: 11, reason: "none" }, { fdi: 12, reason: "stale" }, { fdi: 13, reason: "none" }, { fdi: 14, reason: "none" }, { fdi: 15, reason: "none" }]);
-  check("more than three are counted, not listed", many === "5 lines are not placed on a tooth: no line carries tooth 11; tooth 12 is not in this row; no line carries tooth 13, and 2 more.", String(many));
+  const named = placeManualLines([14], [11, 21]);
+  check("a line on a tooth the drawing does not have names the tooth, not the mechanism", unplacedSentence(named.unplaced) === "One line is not on a tooth: tooth 14 is not on this drawing.", String(unplacedSentence(named.unplaced)));
+  const unnamed = placeManualLines([null], [11]);
+  check("an unnamed line says it has no tooth named rather than inventing one", unplacedSentence(unnamed.unplaced) === "One line is not on a tooth: it has no tooth named.", String(unplacedSentence(unnamed.unplaced)));
+  const shared = placeManualLines([21, 21], [21]);
+  check("two lines on one tooth say so, and the head counts lines", unplacedSentence(shared.unplaced) === "2 lines are not on a tooth: two lines were drawn on tooth 21.", String(unplacedSentence(shared.unplaced)));
+  const many = unplacedSentence([{ fdi: 11, reason: "not-in-row" }, { fdi: 12, reason: "shared", lines: 2 }, { fdi: 13, reason: "not-in-row" }, { fdi: null, reason: "unnamed", lines: 2 }]);
+  check("more than three entries are counted, not listed", many === "6 lines are not on a tooth: tooth 11 is not on this drawing; two lines were drawn on tooth 12; tooth 13 is not on this drawing, and 2 more.", String(many));
 }
 
 console.log(f === 0 ? "\nmanual attach: all checks passed" : `\nmanual attach: ${f} FAILED`);

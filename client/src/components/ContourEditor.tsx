@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setManualContours, setManualAdds, setManualFdis } from "@/lib/designDraw";
+import { placeManualLines, unplacedSentence } from "@/lib/manualPlacementText";
 import { bandNote, lipShare } from "@/lib/proposalImport";
 import { refusalText } from "@/lib/withholdText";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, polyArea, type Pt, type EditLogEntry } from "@/lib/contourEdit";
@@ -86,14 +87,19 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   const cps = useMemo(() => cur.map((c) => cpOf(c)), [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   const polys = useMemo(() => cps.map((c) => toPolygon(c)), [cps]);
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
-  useEffect(() => {
-    const ed = polys.filter((_, t) => t >= nL && t < cur.length - nR && cur[t] !== auto[t] && !insSet.current.has(auto[t]));
-    setManualContours(log.length && ed.length ? ed : null);
-    setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR || insSet.current.has(auto[t])));
-  }, [polys, log.length, nL, nR]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The lines handed to the design: the ones he changed, each with the name it was drawn as. One computation, used both to
+   *  hand the row over and to say what the drawing did with it, so the sentence and the drawing read the same two lists.
+   *  rowFdis is indexed by the whole row, so a line's name is rowFdis[t - nL]: handing the row's names over beside a subset
+   *  of the lines left the lists different lengths and every name unusable. */
+  const handover = useMemo(() => {
+    const idx = polys.map((_, t) => t).filter((t) => t >= nL && t < cur.length - nR && cur[t] !== auto[t] && !insSet.current.has(auto[t]));
+    return log.length && idx.length ? { pts: idx.map((t) => polys[t]), fdis: idx.map((t) => rowFdis[t - nL] ?? null) } : null;
+  }, [polys, log.length, nL, nR, cur, auto, rowFdis]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setManualContours(handover?.pts ?? null); setManualFdis(handover?.fdis ?? null); }, [handover]);
+  useEffect(() => { setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR || insSet.current.has(auto[t]))); }, [polys, nL, nR, cur, auto]);
   useEffect(() => () => { setManualContours(null); setManualAdds([]); setManualFdis(null); }, [caseKey]);
-  // The names travel beside the polygons, never inside them.
-  useEffect(() => { setManualFdis(rowFdis); }, [rowFdis]);
+  /** What the drawing will do with his lines: a line reaches its own tooth, or it does not and the page names the tooth. */
+  const unplacedNote = unplacedSentence(handover ? placeManualLines(handover.fdis, autoFdis.filter((f): f is number => f !== null)).unplaced : []);
   const crop = useMemo(() => {
     const xs = auto.flat().map((q) => q.x), ys = auto.flat().map((q) => q.y);
     if (!xs.length) return { x: 0, y: 0, w: src.width, h: src.height };
@@ -478,6 +484,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
         {busy !== null && <p data-testid="contour-refining">Refining this tooth to the visible edge…</p>}
         {busy === null && fitted > 0 && <p data-testid="contour-fitted">Fitted {fitted} tooth{fitted > 1 ? "s" : ""} to the visible edge. Still your edit.</p>}
         {log.length > 0 && <p data-testid="contour-adjusted">Adjusted by hand: {log.length} edit{log.length > 1 ? "s" : ""}, largest shift {worst} px</p>}
+        {/* A fact about the drawing, in the page's own colour: not a warning, and it names the tooth. Silent when every line landed. */}
+        {unplacedNote && <p data-testid="manual-unplaced">{unplacedNote}</p>}
         {flags.some((f) => f.fraction > 0.15) && <p data-testid="contour-overlap">Overlap between {flags.filter((f) => f.fraction > 0.15).map((f) => `teeth ${f.a + 1} and ${f.b + 1} (${Math.round(f.fraction * 100)}%)`).join(", ")}</p>}
       </div>
     </div>

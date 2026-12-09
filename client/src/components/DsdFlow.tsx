@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { resolveFromDesign } from "@/lib/resolvedValues";
 import { ContourEditor } from "@/components/ContourEditor";
-import { getManualPlacement, tracedContours } from "@/lib/designDraw";
-import { unplacedSentence } from "@/lib/manualPlacementText";
+import { tracedContours } from "@/lib/designDraw";
 import { suggestCaptureType, lipEdgeClearanceCrowns, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
 import { autoLines, measureLines, scaleOf, type ScreenFinding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
@@ -227,14 +226,6 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
 function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree, shared }: { capOverride?: CaptureTypeId; calMm?: number; agree?: { c: Consensus | null; running: boolean } | null; src: HTMLCanvasElement; fs?: FrameStats | null; input: ScreenInput; flags: string[]; muted: string; card: string; shared?: { design: ReturnType<typeof autoDesign> | null; rv: ReturnType<typeof resolveFromDesign> | null } }) {
   const rows = useMemo(() => reportRows(input, src, calMm, agree, fs, capOverride, shared), [input.teeth, input.face, input.region.x0, input.region.y0, calMm, capOverride, shared]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showAll, setShowAll] = useState(false);
-  /** Lines the design could not place on a tooth. The page says nothing at all when every line is placed. */
-  const [unplaced, setUnplaced] = useState<{ fdi: number | null; reason: string }[]>([]);
-  useEffect(() => {
-    const read = () => setUnplaced(getManualPlacement().unplaced);
-    window.addEventListener("lumina-manual", read);
-    const t = setTimeout(read, 0); // the design has drawn by the next tick; this reads what it recorded
-    return () => { window.removeEventListener("lumina-manual", read); clearTimeout(t); };
-  }, []);
   const needLook = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
   const shown = showAll ? rows : needLook;
   const gum = rows.find((r) => r.id === "gum-show");
