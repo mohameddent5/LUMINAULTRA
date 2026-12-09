@@ -210,7 +210,10 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
         label: "Core metric coverage",
         value: `${cov.measuredCount} of ${cov.total} core metrics measured (${cov.observedWeightPct}% of the weighted set)${cov.compositeWithheld ? "; too much missing for any overall summary" : ""}`,
         level: cov.measuredCount < cov.total ? "note" : "ok",
-        note: (cov.withheld.length ? `Not measurable on this photo: ${cov.withheld.map((w2) => `${w2.label} (${w2.reasons[0]})`).join("; ")}. ` : "") + "Each core metric is either measured or explicitly not measurable with its reason; nothing is filled in by assumption. No single score is given on purpose. Capture type is assumed to be a posed smile (no retracted-view classifier yet).",
+        // The capture type does not move this count: a metric the app measured stays measured whatever the type, and the type
+        // only adds the caveat below. Before this, a frame whose lip was lost read as MORE coverage than the same frame with
+        // the lip visible, because the lost lip flipped the type and released metrics the retracted type had withheld.
+        note: (cov.withheld.length ? `Not measurable on this photo: ${cov.withheld.map((w2) => `${w2.label} (${w2.reasons[0]})`).join("; ")}. ` : "") + (cov.typeCaveats.length ? `Measured, but this is a ${capT} capture and it does not show ${cov.typeCaveats.map((c) => c.label.toLowerCase()).join(", ")} in the natural smile: read those as readings of this photo, not of the smile, and do not count them as better evidence than a posed-smile frame gives. ` : "") + "Each core metric is either measured or explicitly not measurable with its reason; nothing is filled in by assumption. No single score is given on purpose. Capture type is assumed to be a posed smile (no retracted-view classifier yet).",
       });
     }
     // Item 4: a row a gap took off the page leaves a name instead of a hole. `f` is what this function actually built, so a

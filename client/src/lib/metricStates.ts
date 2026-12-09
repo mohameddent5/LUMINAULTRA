@@ -31,6 +31,13 @@ export interface MetricState {
   /** the measured value text when measured (the existing report row's wording) */
   value?: string;
   reasons: string[];
+  /**
+   * Set when the metric WAS measured but its own registry spec says this capture type does not show it in its natural
+   * state (a retracted view does not show the smile arc, the gingival display or the lower third). It stays measured: the
+   * number exists on this photo. The caveat is printed beside it and the coverage counter ignores the capture type, because
+   * a counter that abstains a metric the app can actually measure rises when a capture feature is lost.
+   */
+  caveatForType?: string;
 }
 
 export interface DesignLike {
@@ -52,11 +59,14 @@ export function metricStates(rows: FindingLike[], design: DesignLike | null, cap
     const spec = METRIC_REGISTRY.find((m) => m.key === key)!;
     if (!measuredOk) {
       out.push({ key, label: spec.label, weight: spec.weight, state: "abstained", reasons: abstainReasons.length ? abstainReasons : ["evidence not available"] });
-    } else if (spec.withholdInCaptureTypes?.includes(captureType)) {
-      out.push({ key, label: spec.label, weight: spec.weight, state: "abstained", reasons: [`withheld in capture type: ${captureType}`] });
-    } else {
-      out.push({ key, label: spec.label, weight: spec.weight, state: "measured", value, reasons: [] });
+      return;
     }
+    // The capture type does not decide whether a metric was measured. It decides only whether the number, once measured,
+    // describes the natural smile: that is a caveat on a measured row, never an abstention. Abstaining here made the
+    // coverage counter rise when the lower lip was lost, because losing the lip flipped the suggested type to posed and
+    // released metrics the retracted type had withheld.
+    const caveat = spec.withholdInCaptureTypes?.includes(captureType) ? `a ${captureType} capture does not show this in its natural state` : undefined;
+    out.push({ key, label: spec.label, weight: spec.weight, state: "measured", value, reasons: [], ...(caveat ? { caveatForType: caveat } : {}) });
   };
   push("smileArc", has("smile-arc") && (!inventory || anterior >= 5), row("smile-arc")?.value, [inventory && anterior < 5 ? `only ${anterior} of the 6 anterior FDI slots are occupied (inventory row); the arc needs at least 5` : "lower lip curve or incisal edges not visible (no smile-arc row)"]);
   push("zenith", !!design?.gumShown, design?.gumShown ? "from the traced gum line" : undefined, ["cervical margin not visible: the lip covers it or no gum line was found on 4+ teeth"]);
@@ -80,6 +90,8 @@ export interface Coverage {
   /** M13: composite withheld when abstained weight exceeds 25% */
   compositeWithheld: boolean;
   withheld: { label: string; reasons: string[] }[];
+  /** Measured, but this capture type does not show it in its natural state. Printed beside the count, never counted as absent. */
+  typeCaveats: { label: string; caveat: string }[];
 }
 
 export function metricCoverage(states: MetricState[]): Coverage {
@@ -92,5 +104,6 @@ export function metricCoverage(states: MetricState[]): Coverage {
     observedWeightPct,
     compositeWithheld: activeWeight / TOTAL_WEIGHT < 0.75,
     withheld: states.filter((s) => s.state === "abstained").map((s) => ({ label: s.label, reasons: s.reasons })),
+    typeCaveats: states.filter((s) => s.state === "measured" && s.caveatForType).map((s) => ({ label: s.label, caveat: s.caveatForType! })),
   };
 }

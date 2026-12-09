@@ -46,8 +46,12 @@ ok(inUnit([n, c]) && !inUnit([{ x: 1.2, y: 0 }]), "unit square");
 // retracted capture type must abstain arc/gum metrics, posed must not
 const rows: any[] = [{ id: "smile-arc", value: "x" }, { id: "gum-show", value: "x" }, { id: "lower-third", value: "x" }];
 const r = metricStates(rows, null, "retracted", null), q = metricStates(rows, null, "posed", null);
-ok(r.filter((m) => m.reasons.some((s) => s.includes("capture type"))).length >= 3, "retracted withholds >= 3 metrics");
-ok(q.every((m) => !m.reasons.some((s) => s.includes("capture type"))), "posed withholds none by capture type");
+// The capture type no longer abstains a metric: it marks a measured metric as not shown in its natural state. Abstaining it
+// made the coverage counter rise when the lower lip was lost, because the lost lip flipped the suggested type to posed.
+ok(r.filter((m) => m.caveatForType).length >= 3, "retracted caveats >= 3 measured metrics");
+ok(r.every((m) => !m.reasons.some((s) => s.includes("capture type"))), "retracted abstains nothing for the capture type");
+ok(q.every((m) => !m.caveatForType), "posed caveats none");
+ok(r.filter((m) => m.state === "measured").length === q.filter((m) => m.state === "measured").length, "the capture type does not change how many metrics are measured");
 const rc = metricStates(rows, null, rB.type, null);
-ok(rc.filter((m) => m.reasons.some((s) => s.includes("capture type"))).length >= 3, "retracted suggested from the clearance withholds >= 3 metrics");
+ok(rc.filter((m) => m.caveatForType).length >= 3, "retracted suggested from the clearance caveats >= 3 metrics");
 console.log(bad ? `${bad} failed` : "capture type + canonical coords: all checks passed"); process.exit(bad ? 1 : 0);
