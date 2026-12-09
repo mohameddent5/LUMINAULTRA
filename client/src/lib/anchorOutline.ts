@@ -1,3 +1,5 @@
+import { CENTRAL_W_OVER_H_TARGET } from "./proportionTargets";
+
 /**
  * The design layer: one closed outline per anterior tooth, generated from two anchors per tooth and a library of
  * canonical forms, with every millimetre figure declared rather than measured.
@@ -30,7 +32,9 @@ export type ToothKind = "central" | "lateral" | "canine";
 /** The declared anchor: the central incisor is 8.5 mm in the design's own units. Stated on the drawing, never implied. */
 export const DECLARED_CENTRAL_MM = 8.5;
 /** Design constant: a central's width is 0.78 of its height. Labelled as a constant wherever it is printed. */
-export const DECLARED_W_OVER_H = 0.78;
+// The central's width/height target, named and sourced in proportionTargets.ts. The sides are drawn from the central
+// height times HEIGHT_RATIO, not from this value: see that file's header for the open decision.
+export const DECLARED_W_OVER_H = CENTRAL_W_OVER_H_TARGET.value;
 /** Red proportion, 75% per step out from the central. */
 export const RED_RATIO = [0.5625, 0.75, 1, 1, 0.75, 0.5625] as const;
 /** Right canine to left canine as the page lists them. */

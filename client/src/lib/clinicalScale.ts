@@ -6,7 +6,11 @@
  * distance spans. This module derives that scale from the face mesh itself.
  *
  * Primary reference: horizontal visible iris diameter (HVID), which is the most
- * stable adult facial metric available in a landmark mesh (~11.7 mm, SD ~0.5 mm).
+ * stable adult facial metric available in a landmark mesh (~11.7 mm). We have no cited sd for iris size variation, and
+ * none for the depth offset between the iris plane and the incisal plane, so an iris-based scale is ESTIMATED with no
+ * error bar (see the status fields below). It is labelled approximate wherever millimetres from it are printed and it
+ * never gates a clinical decision. The sd is left as an explicit unknown rather than filled with a number nobody
+ * verified.
  * Iris landmarks are present when the 478-point refined mesh is used.
  *
  * Fallbacks, in decreasing order of reliability:
@@ -22,12 +26,25 @@ export const IRIS_DIAMETER_MM = 11.7;
 export const INTERPUPILLARY_MM = 63;
 export const BIZYGOMATIC_MM = 140;
 
+import { estimated, formatMeasurement, notObservable, type Measurement } from "./measurement";
+
 export type CalibrationMethod = "iris" | "interpupillary" | "face-width" | "manual";
 
 export interface Calibration {
   /** Millimetres represented by one pixel at the face plane. */
   mmPerPixel: number;
   method: CalibrationMethod;
+  /**
+   * How the scale was obtained, in the measurement vocabulary: "measured" only for a reference the clinician put in the
+   * frame (caliper or ruler), "estimated" for every facial-landmark reference.
+   */
+  status: "measured" | "estimated";
+  /** true for an estimate: every surface that prints millimetres from this scale says approximate. */
+  approximate: boolean;
+  /** Named reason there is no error bar. Present on every scale we cannot state an sd for, which today is all of them. */
+  sdUnknown?: string;
+  /** A facial estimate may inform a drawing. It may not gate a clinical decision. */
+  mayGateClinical: boolean;
   /** 0..1 - how much the measurement basis can be trusted. */
   confidence: number;
   /** Size of the reference distance in pixels. */
@@ -69,6 +86,10 @@ const at = (landmarks: Landmark[], index: number): Landmark | undefined => {
 const isPlausible = (mmPerPixel: number) =>
   Number.isFinite(mmPerPixel) && mmPerPixel > 0.02 && mmPerPixel < 2;
 
+const SD_UNKNOWN_FACIAL =
+  "no cited sd for iris, interpupillary or bizygomatic size in our sources, and no sd for the depth offset between that plane and the incisal plane";
+const SD_UNKNOWN_MANUAL = "no sd recorded for the clinician's own reference entry";
+
 const build = (
   referencePixels: number,
   referenceMm: number,
@@ -83,6 +104,10 @@ const build = (
   referencePixels,
   label,
   note,
+  status: method === "manual" ? "measured" : "estimated",
+  approximate: method !== "manual",
+  sdUnknown: method === "manual" ? SD_UNKNOWN_MANUAL : SD_UNKNOWN_FACIAL,
+  mayGateClinical: method === "manual",
 });
 
 /**
@@ -106,6 +131,10 @@ export function manualCalibration(
     referencePixels,
     label: `clinician reference (${referenceMm.toFixed(1)} mm)`,
     note: `Scale set by the clinician from a ${referenceMm.toFixed(1)} mm reference spanning ${referencePixels.toFixed(0)} px. This overrides the anatomical estimate and should be used when a known-size object is in the frame.`,
+    status: "measured",
+    approximate: false,
+    sdUnknown: SD_UNKNOWN_MANUAL,
+    mayGateClinical: true,
   };
 }
 
@@ -119,6 +148,10 @@ export function calibrationFromMmPerPixel(mmPerPixel: number): Calibration | nul
     referencePixels: 1 / mmPerPixel,
     label: "clinician scale (mm/px)",
     note: `Scale entered directly by the clinician (${mmPerPixel.toFixed(4)} mm per pixel). Overrides the anatomical estimate.`,
+    status: "measured",
+    approximate: false,
+    sdUnknown: SD_UNKNOWN_MANUAL,
+    mayGateClinical: true,
   };
 }
 
@@ -209,6 +242,10 @@ export function calibrateFromLandmarks(
     referencePixels: 0,
     label: "uncalibrated",
     note: "No reliable scale reference was detected in this frame, so millimetre values are unavailable. Use ratios and percentages instead.",
+    status: "estimated",
+    approximate: true,
+    sdUnknown: SD_UNKNOWN_FACIAL,
+    mayGateClinical: false,
   };
 }
 
@@ -216,8 +253,37 @@ export function calibrateFromLandmarks(
 export const toMillimetres = (pixels: number, calibration: Calibration) =>
   calibration.mmPerPixel > 0 ? pixels * calibration.mmPerPixel : 0;
 
-export const formatMillimetres = (value: number, calibration: Calibration, digits = 1) =>
-  calibration.mmPerPixel > 0 ? `${value.toFixed(digits)} mm` : "n/a (uncalibrated)";
+/**
+ * A pixel length in millimetres, as a Measurement. Every scale we can build today is estimated: the three facial
+ * references have no cited sd, and a clinician's own reference entry records none either, so the sd is named unknown
+ * rather than set to a number nobody measured.
+ */
+export const lengthMeasurement = (pixels: number, calibration: Calibration): Measurement => {
+  if (!(calibration.mmPerPixel > 0)) return notObservable("mm", calibration.note);
+  const basis =
+    calibration.method === "manual"
+      ? `scaled by the clinician's own reference (${calibration.label})`
+      : `scaled by ${calibration.label}`;
+  return estimated(pixels * calibration.mmPerPixel, "mm", basis, calibration.sdUnknown ?? SD_UNKNOWN_FACIAL);
+};
+
+/**
+ * Millimetres as a surface may print them. This is the display path, so it takes a Measurement and nothing else: a raw
+ * number does not compile here, which is the whole point of the type. script/test-measurement.ts holds that refusal as a
+ * test rather than a promise.
+ */
+export const formatMillimetres = (m: Measurement, digits = 1) => formatMeasurement(m, { decimals: digits });
+
+/**
+ * The scale as a Measurement, for a surface that accepts nothing else. Null for a clinician's own reference: we hold no
+ * sd for that entry either, and this pass does not invent one, so it keeps its existing representation rather than being
+ * downgraded to an estimate it is not.
+ */
+export const calibrationMeasurement = (calibration: Calibration): Measurement | null => {
+  if (calibration.method === "manual") return null;
+  if (!(calibration.mmPerPixel > 0)) return notObservable("mm/px", calibration.note);
+  return estimated(calibration.mmPerPixel, "mm/px", calibration.note, calibration.sdUnknown ?? SD_UNKNOWN_FACIAL);
+};
 
 export const CALIBRATION_DISCLAIMER =
   "Decision-support visualisation only. Not a diagnosis, not a validated medical device, and not a substitute for clinical examination.";

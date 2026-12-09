@@ -18,6 +18,7 @@
  *
  * Pure functions only: no DOM, no canvas.
  */
+import { CENTRAL_W_OVER_H_TARGET } from "./proportionTargets";
 import { WIDTH_HEIGHT } from "./detectionPriors";
 import { FRONTAL_SMALLEST_MM, SIX_MM, SMALLEST_MM, anySubset, bestSubset, enumerateSubsets, sixToothStructure } from "./shapeSelect";
 
@@ -26,7 +27,9 @@ import { FRONTAL_SMALLEST_MM, SIX_MM, SMALLEST_MM, anySubset, bestSubset, enumer
 export const DETECT_STEP_PX = 4;
 
 export const CENTRAL_W_MM = 9.0;
-export const W_OVER_H = 0.78;
+// The central's width/height target lives in proportionTargets.ts with its source and its scope; this is the drawing's
+// read of it, so there is one number and one place to edit. Applies to the central: CROWN_H_MM is the central's height.
+export const W_OVER_H = CENTRAL_W_OVER_H_TARGET.value;
 /** the papers' central: 9.0 mm wide, width/height 0.78 */
 export const CROWN_H_MM = CENTRAL_W_MM / W_OVER_H;
 /** six anteriors across, in crown heights */
