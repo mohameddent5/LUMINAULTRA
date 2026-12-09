@@ -12,6 +12,7 @@
     "panel:render": "node script/render-panel.mjs",
     "test:models": "node script/test-model-hashes.mjs",
     "test:hashcheck": "tsx script/test-model-hash-check.ts",
+    "test:manual-attach": "tsx script/test-manual-attach.ts",
     "visual:ref": "node script/render-regression.mjs",
     "test:visual": "node script/render-regression.mjs --compare",
     "test": "node script/run-gates.mjs",

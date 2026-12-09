@@ -324,20 +324,33 @@ function polyPath(g: G, poly: Pt[]): () => void {
   };
 }
 
+/**
+ * Which of his manual contours belongs to this traced outline, and whether anything belongs to it at all.
+ *
+ * The rule, unchanged since it was first written and now testable without a canvas: the manual contour with the nearest
+ * centroid wins, and only when it sits nearer than `guard` times the traced outline's width. Exported so
+ * script/test-manual-attach.ts can state what it does and what it cannot do, without a design being drawn.
+ *
+ * What it cannot do, and this is why it is being replaced: it has no identity. Two neighbouring anteriors are closer to each
+ * other than half a tooth width, so a line can attach to the wrong tooth, and a line with no outline near it is attached to
+ * nothing and disappears without a word. `attached: null` is that second case, named rather than silent.
+ */
+export function attachManual(pts: Pt[], manuals: Pt[][], guard = 0.5): { pts: Pt[]; attached: Pt[] | null; distance: number } {
+  const cen = (a: Pt[]) => ({ x: a.reduce((u, q) => u + q.x, 0) / a.length, y: a.reduce((u, q) => u + q.y, 0) / a.length });
+  const c0 = cen(pts), wd = Math.max(...pts.map((q) => q.x)) - Math.min(...pts.map((q) => q.x));
+  let best: Pt[] | null = null, bd = Infinity;
+  for (const m of manuals) { const c1 = cen(m), dd = Math.hypot(c1.x - c0.x, c1.y - c0.y); if (dd < bd) { bd = dd; best = m; } }
+  const wins = !!best && bd < guard * wd;
+  return { pts: wins ? best! : pts, attached: wins ? best : null, distance: bd };
+}
+
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
   const tr0 = tracedContours(d).filter((t) => !isWithheld(t.fdi));
   // two centrals that differ by more than 15% in width usually mean one mask is merged with a neighbour or clipped: the wider outline is drawn dashed (uncertain), nothing else changes
   const c1 = tr0.find((t) => t.fdi === 11), c2 = tr0.find((t) => t.fdi === 21);
   const uncertain = c1 && c2 && Math.max(c1.wPx, c2.wPx) / Math.max(1, Math.min(c1.wPx, c2.wPx)) > 1.15 ? (c1.wPx > c2.wPx ? c1 : c2) : null;
-  const swapManual = (pts: Pt[]): Pt[] => {
-    if (!manualContours) return pts;
-    const cen = (a: Pt[]) => ({ x: a.reduce((u, q) => u + q.x, 0) / a.length, y: a.reduce((u, q) => u + q.y, 0) / a.length });
-    const c0 = cen(pts), wd = Math.max(...pts.map((q) => q.x)) - Math.min(...pts.map((q) => q.x));
-    let best: Pt[] | null = null, bd = Infinity;
-    for (const m of manualContours) { const c1 = cen(m), dd = Math.hypot(c1.x - c0.x, c1.y - c0.y); if (dd < bd) { bd = dd; best = m; } }
-    return best && bd < 0.5 * wd ? best : pts;
-  };
+  const swapManual = (pts: Pt[]): Pt[] => (manualContours ? attachManual(pts, manualContours).pts : pts);
   // Extra contours are teeth the finder detected outside the front six. Only the ones that sit next to the row are drawn:
   // on his photo the finder also returns one contour out on the cheek, and drawn as an outline it reads as a stray box on
   // the face rather than as a tooth. An extra more than about one tooth-width beyond the row's edge is not drawn at all -
