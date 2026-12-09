@@ -1,6 +1,12 @@
 /**
  * Clause 2 of the six-tooth contract: the capture quality gate.
  *
+ * NOT WIRED INTO THE APP, as of 2026-12-09. Nothing imports this module except script/test-capture-gate.ts: the app's
+ * capture verdict still comes from captureQuality.evaluateCapture (studio.tsx:740). So the three-outcome band check, the
+ * shared EDGE_PLACEMENT_ERROR_PX and everything else below are STAGED, NOT LIVE, and the app's behaviour did not change
+ * when this module landed. Wiring it in is a product decision that has not been taken, and it would change which
+ * photographs the app accepts and refuses, so it must not be done as a side effect of other work.
+ *
  * The contract's own words (clause 2): before segmentation, evaluate whether all six teeth are visible, whether both
  * gingival and incisal boundaries are visible, whether any tooth is significantly obscured, whether the image
  * resolution is sufficient for boundary localization, whether the six crowns are sufficiently in focus, whether camera
