@@ -118,7 +118,8 @@
       "test:assessment",
       "test:geombands",
       "test:evidencegaps",
-      "test:proposals"
+      "test:proposals",
+      "test:manual-attach"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
     "test:scallop": "tsx script/test-scallop.ts",
