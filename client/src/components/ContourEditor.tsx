@@ -268,41 +268,51 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     const ed = propEdits[i];
     const pts = ed?.pts ?? pr.pts;
     if (pts.length < 3) return;
-    // ONE LINE PER TOOTH. A taken proposal replaces the line that tooth already has. It never adds a second one: a tooth with
-    // two outlines is counted twice by the design and by the report, so a second line is not a cosmetic problem.
-    // Which tooth: by name where both sides have one, otherwise the single existing outline that holds the proposal's centre.
+    // ONE LINE PER TOOTH. A taken proposal is put on a tooth, never beside one: a tooth with two outlines is counted twice by
+    // the design and by the report. Which tooth: by name where both sides have one, otherwise the single existing outline that
+    // holds the proposal's centre. No outline holding it means the tooth the app missed, which is the case a proposal is worth
+    // the most, so a shape he has moved may become a line there. More than one outline holding it is ambiguous: refuse, and say
+    // why, rather than guess which tooth he meant.
     const cx = pts.reduce((a, q) => a + q.x, 0) / pts.length, cy = pts.reduce((a, q) => a + q.y, 0) / pts.length;
     const holds = cur.map((c, k) => (c.length >= 3 && pointInPoly({ x: cx, y: cy }, c) ? k : -1)).filter((k) => k >= 0);
     const byName = pr.name !== null && contourNames ? contourNames.findIndex((nm) => nm === pr.name) : -1;
-    const target = byName >= 0 ? byName : holds.length === 1 ? holds[0] : -1;
-    if (target < 0) {
-      const why = holds.length === 0
-        ? "no outline of his holds this proposal's centre, so there is no tooth to put it on"
-        : `${holds.length} outlines of his hold this proposal's centre, so there is no single tooth to put it on`;
+    const target = byName >= 0 ? byName : holds.length === 1 ? holds[0] : holds.length > 1 ? -2 : -1;
+    if (target === -2) {
+      const why = `${holds.length} outlines of his hold this proposal's centre, so there is no single tooth to put it on`;
       setDragMsg(`Not taken: ${why}. It stays a proposal.`);
       setProposalRefused((r) => [...r, { name: pr.name, reason: why }]);
       onProposalAccepted?.({ index: i, name: pr.name, moved: false, tooth: -1 });
       return;
     }
+    if (target === -1 && !ed?.moved) {
+      // Taken as it stood, on a tooth the app never outlined: there is nothing to replace, so nothing is drawn for it.
+      setAcceptedUnchanged((a) => (a.some((q) => q.at === -1 && q.name === pr.name) ? a : [...a, { name: pr.name, pts, at: -1 }]));
+      setTaken((t) => [...t, i]);
+      onProposalAccepted?.({ index: i, name: pr.name, moved: false, tooth: -1 });
+      return;
+    }
     if (ed?.moved) {
-      // He changed the shape, so it is his: it replaces his line for that tooth, as an ordinary edit of his.
+      // He changed the shape, so it is his: it becomes, or replaces, his line for that tooth as an ordinary edit of his.
       const shift = pts.map((q, k) => Math.hypot(q.x - pr.pts[Math.min(k, pr.pts.length - 1)].x, q.y - pr.pts[Math.min(k, pr.pts.length - 1)].y));
-      const entry: EditLogEntry = { tooth: target, point: -1, maxShiftPx: Math.round(Math.max(...shift) * 10) / 10, meanShiftPx: Math.round((shift.reduce((a, v) => a + v, 0) / shift.length) * 10) / 10, overlaps: [] };
+      const at = target === -1 ? cur.length : target;
+      const entry: EditLogEntry = { tooth: at, point: -1, maxShiftPx: Math.round(Math.max(...shift) * 10) / 10, meanShiftPx: Math.round((shift.reduce((a, v) => a + v, 0) / shift.length) * 10) / 10, overlaps: [] };
       undo.current.push({ c: cur, r: row });
       insSet.current.add(pts);
-      const next = cur.map((c, k) => (k === target ? pts : c));
+      const next = target === -1 ? [...cur, pts] : cur.map((c, k) => (k === target ? pts : c));
       setCur(next);
       setRow(next);
       setLog((l) => [...l, entry]);
       saveEdits([entry], caseKey);
       setPropEdits((m) => { const n = { ...m }; delete n[i]; return n; });
-    } else {
-      // He took the shape as it stood: nothing about it is his. The tooth keeps the line it already has; this is a record,
-      // and the page says so beside that line rather than drawing a second one.
-      setAcceptedUnchanged((a) => (a.some((q) => q.at === target) ? a : [...a, { name: pr.name, pts, at: target }]));
+      setTaken((t) => [...t, i]);
+      onProposalAccepted?.({ index: i, name: pr.name, moved: true, tooth: at });
+      return;
     }
+    // Taken as it stood: nothing about it is his. The tooth keeps the line it already has, and this is a record drawn beside
+    // that line rather than a second outline on the tooth.
+    setAcceptedUnchanged((a) => (a.some((q) => q.at === target) ? a : [...a, { name: pr.name, pts, at: target }]));
     setTaken((t) => [...t, i]);
-    onProposalAccepted?.({ index: i, name: pr.name, moved: !!ed?.moved, tooth: target });
+    onProposalAccepted?.({ index: i, name: pr.name, moved: false, tooth: target });
   };
   /** A double click inside a proposal takes it. Inside is the polygon, so a click on his own outline never lands here. */
   const acceptAt = (e: React.MouseEvent) => {
@@ -399,12 +409,15 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
         <button type="button" className="underline min-h-[44px]" onClick={() => addEnd("R")} data-testid="contour-add-right">Add tooth on right</button>
         <button type="button" className="underline min-h-[44px]" onClick={reset} data-testid="contour-reset">Back to automatic</button>
         {log.length > 0 && <button type="button" className="underline min-h-[44px]" onClick={exportEdits} data-testid="contour-export">Save my corrections</button>}
-        {dragMsg && <span data-testid="contour-drag-reason" className="text-amber-500">{dragMsg}</span>}
-        {addMsg && <span data-testid="contour-add-reason" className="text-amber-500">{addMsg}</span>}
-        {busy !== null && <span data-testid="contour-refining">Refining this tooth to the visible edge…</span>}
-        {busy === null && fitted > 0 && <span data-testid="contour-fitted">Fitted {fitted} tooth{fitted > 1 ? "s" : ""} to the visible edge. Still your edit.</span>}
-        {log.length > 0 && <span data-testid="contour-adjusted">Adjusted by hand: {log.length} edit{log.length > 1 ? "s" : ""}, largest shift {worst} px</span>}
-        {flags.some((f) => f.fraction > 0.15) && <span data-testid="contour-overlap">Overlap between {flags.filter((f) => f.fraction > 0.15).map((f) => `teeth ${f.a + 1} and ${f.b + 1} (${Math.round(f.fraction * 100)}%)`).join(", ")}</span>}
+      </div>
+      {/* One sentence per row: a refusal is long, and drawn on the same row as the edit count the two ran over each other. */}
+      <div className="flex flex-col gap-1 text-sm">
+        {dragMsg && <p data-testid="contour-drag-reason" className="text-amber-500">{dragMsg}</p>}
+        {addMsg && <p data-testid="contour-add-reason" className="text-amber-500">{addMsg}</p>}
+        {busy !== null && <p data-testid="contour-refining">Refining this tooth to the visible edge…</p>}
+        {busy === null && fitted > 0 && <p data-testid="contour-fitted">Fitted {fitted} tooth{fitted > 1 ? "s" : ""} to the visible edge. Still your edit.</p>}
+        {log.length > 0 && <p data-testid="contour-adjusted">Adjusted by hand: {log.length} edit{log.length > 1 ? "s" : ""}, largest shift {worst} px</p>}
+        {flags.some((f) => f.fraction > 0.15) && <p data-testid="contour-overlap">Overlap between {flags.filter((f) => f.fraction > 0.15).map((f) => `teeth ${f.a + 1} and ${f.b + 1} (${Math.round(f.fraction * 100)}%)`).join(", ")}</p>}
       </div>
     </div>
   );

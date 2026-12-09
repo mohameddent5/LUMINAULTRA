@@ -18,6 +18,10 @@ const outs = cs.slice(1, 4).map((t) => { const xs = t.map((p) => p.x), ys = t.ma
 // A fourth proposal out in the open, where no outline of his holds its centre: taking it must refuse rather than add a line.
 { const t = cs[3].map((p) => ({ x: p.x + 320, y: p.y - 150 })); const xs = t.map((p) => p.x), ys = t.map((p) => p.y);
   outs.push({ points: t.map((p) => [p.x, p.y]), box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, source: "finder" }); }
+// A fifth, out on the other side, for the case the fourth does not cover: moved where no outline of his holds it, which must
+// become a line because that is the tooth the app missed.
+{ const t = cs[0].map((p) => ({ x: p.x - 150, y: p.y + 120 })); const xs = t.map((p) => p.x), ys = t.map((p) => p.y);
+  outs.push({ points: t.map((p) => [p.x, p.y]), box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, source: "finder" }); }
 writeFileSync("/tmp/verify-entry.tsx", `
 import { createRoot } from "react-dom/client";
 import { ContourEditor } from ${JSON.stringify(resolve(root, "client/src/components/ContourEditor"))};
@@ -69,6 +73,16 @@ img.onload = async () => {
     cv.dispatchEvent(new MouseEvent("dblclick", { ...c4, bubbles: true }));
     await frame();
     const st4 = JSON.parse(cv.dataset.state!);
+    // 5. drag the fifth one, then take it: no outline of his holds it, but he moved it, so it becomes a line on that tooth
+    const q4 = named[4].pts[0];
+    fire("pointerdown", q4);
+    fire("pointermove", { x: q4.x + 24, y: q4.y + 9 });
+    fire("pointerup", { x: q4.x + 24, y: q4.y + 9 });
+    await frame();
+    const c5 = toClient(centre(named[4].pts));
+    cv.dispatchEvent(new MouseEvent("dblclick", { ...c5, bubbles: true }));
+    await frame();
+    const st5 = JSON.parse(cv.dataset.state!);
     document.body.dataset.step = "done";
     document.body.dataset.probe = JSON.stringify({
       before: { n: st0.n, edits: st0.edits, proposals: st0.proposals, moved: st0.proposalMoved },
@@ -76,6 +90,7 @@ img.onload = async () => {
       afterAcceptMoved: { n: st2.n, edits: st2.edits, moved: st2.proposalMoved, accepted: st2.acceptedUnchanged },
       afterAcceptUnchanged: { n: st3.n, edits: st3.edits, accepted: st3.acceptedUnchanged },
       afterRefusal: { n: st4.n, edits: st4.edits, refused: st4.proposalRefused, taken: st4.taken },
+      afterMovedNoMatch: { n: st5.n, edits: st5.edits, refused: st5.proposalRefused, taken: st5.taken },
       callbacks: acc,
     });
   } catch (e) { document.body.dataset.err = String(e) + " " + ((e as Error).stack ?? ""); }
