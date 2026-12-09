@@ -11,7 +11,7 @@
  *   agreed   the old rule attached the line to the tooth its FDI names, and the new rule attaches the same
  *   fixed    the old rule attached it to a different tooth, the new rule attaches the one its FDI names
  *   recovered the old rule placed it nowhere (no outline inside half a tooth width) and the new rule places it on its own
- *            tooth: the other direction of the same fail-closed change, and it was not one of the three groups asked for
+ *            tooth: the other direction of the same fail-closed change, and it is not one of the three groups that were asked for
  *   dropped  the old rule placed it somewhere, the new rule leaves it unplaced
  *
  * Run: npx tsx script/compare-manual-attach.ts
@@ -72,5 +72,5 @@ for (const g of ["agreed", "fixed", "recovered", "dropped", "OTHER"]) {
   for (const r of list) console.log(`  ${r.case}: old attached to ${r.old ?? "nothing"}, now ${r.now ?? "unplaced"}`);
 }
 const bad = show("OTHER").length;
-console.log(bad ? `\n${bad} line(s) fit none of the three groups` : "\nevery line fits one of the three groups");
+console.log(bad ? `\n${bad} line(s) fit no named group` : "\nevery line fits a named group: agreed / fixed / recovered / dropped");
 process.exit(bad ? 1 : 0);
