@@ -1881,6 +1881,62 @@ Two notes that belong with the table:
   arrangement at all. So the flag cannot yet be attributed to the patient: the measurement moves by more than the flag
   itself depending on which reading sees the left side.
 
+## The k band on the fit: measured, and it cannot separate
+
+The proposal was to make the fit refuse when the only seven that satisfies the profile needs a scale outside a stated band,
+because a wrong candidate set currently leaves as a wrong scale rather than as a refusal. The band was to be set from frames
+where the detector is known good, not from the synthetic frame's arithmetic. Measured, and it cannot be set that way.
+
+First, what a band could be measured against on a real frame. The app prints millimetres only with a user-entered caliper
+(`scaleMode.ts`), and none of the nine reference frames has one. So the only on-frame reference available is the caliper's
+own assumption, an 8.5 mm central, which reads k off the same seven contacts the fit used. That is the comparison below:
+k from the width search, k from the 8.5 mm central, and their ratio. Every number is `detectBoundaries` then
+`bestSubset(subs, "plain")` on the frame at its own size, which is the page's own path (`shapeWorker.ts` takes
+`byCriterion.plain` as `best`).
+
+| frame | k, width search | k, 8.5 mm central | ratio |
+| --- | --- | --- | --- |
+| sample 1572x735 | 24.69 | 26.35 | 0.937 |
+| smile3 1659x2212 | 23.12 | 22.12 | 1.045 |
+| new1 2544x3392 | 35.78 | 32.94 | 1.086 |
+| hisbig 2544x3392 | 40.46 | 45.18 | 0.896 |
+| synthetic, the seven at 0fd77d2 | 19.14 | 20.71 | 0.924 |
+| synthetic, today's seven | 23.26 | 24.47 | 0.950 |
+
+The four real frames that render today span 0.896 to 1.086. A band wide enough to keep all four must be at least -10.4 to
++8.6 per cent. Today's synthetic seven is 16.3 per cent high against the drawn scale and sits at ratio 0.950, inside that
+band. So the guard admits the frame that is wrong and, worse, prefers it to the frame that is right (0.924). The band is
+not the fix, and no number was frozen into the code.
+
+Two other references were measured and neither is usable:
+
+- **The frame's crown height.** `heightPx` is the band's height, not a crown's: on sample it is 496 px on a 735 px frame,
+  which against the published central crown height of 9.67 mm reads 60.6 px/mm against the fit's 24.69 (ratio 0.41), and on
+  hisbig 187.19 against 40.46 (ratio 0.22). Per-interval heights do not rescue it either: in the band reading the run-based
+  height (`y0r`/`y1r`) is null and only the extent read is present, so most intervals of the chosen seven have no height at
+  all.
+- **The strokes path** (`docs/from-strokes.md`). It gives k on two of these frames: smile3 23.75 against the detector's
+  23.12 (ratio 0.97), hisbig 18.70 against 40.46 (ratio 2.16). One agrees and one is a factor of two out, and the strokes
+  path's own record says no frame produced six teeth inside the published ranges, so this says the evidence does not support
+  a tight band. It does not say which path is wrong.
+
+There is no within-frame spread to widen a band for: `plain`, `trim1` and `loo` return the same subset, and therefore the same
+k to the last digit, on all five frames measured.
+
+**The doubled flanks, recorded where the contact work lives.** On the synthetic frame the three-way union of 06680b0 offers
+314 and 354 px inside the first crown, which is drawn 250-406: two candidates 40 px apart on one tooth's face, the same
+family as a contact reported in the middle of a face. Their interval reads a crown height of 288 px against the frame's
+200 px crowns, and it is this pair, with the band's own extent edges at 140 and 1260, that lets the fit span 140-1260 and
+report k 16.3 per cent high. Nothing here is fixed; it is written down so it is not rediscovered.
+
+**The fixture's assertion, and why the old one was weak.** `script/test-synthetic-scale.ts` now asserts the seven contacts
+the width search places against the drawn ones, and reads the caliper and the fit off that same seven. It used to assert
+`boundaries.length === 7` and `teeth.length === 6`. `boundaries` has meant "every boundary it can place" since 51aa289, so
+that assertion counted candidates, not the app's answer: it passed at 0fd77d2 only because that reading happened to offer
+exactly seven, and it went red at a6fb0a2 without saying whether the app's own seven were right. It is red today for the
+true reason, the search placing the seven at 140, 354, 538, 746, 938, 1090, 1260 against drawn 250, 406, 542, 712, 882,
+1018, 1174.
+
 ## The band's extent: four tests measured, none works
 
 The phone frame's band spans x 420-1722 of 2544 - 51 per cent of the frame - with the chin and the shirt inside it, and

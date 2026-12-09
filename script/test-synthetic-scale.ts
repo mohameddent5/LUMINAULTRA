@@ -191,16 +191,34 @@ const PIN = {
 
 const fail: string[] = [];
 const det: any = detectBoundaries(px, W, H);
-const found: number[] = (det.boundaries ?? []).map((b: number) => Math.round(b));
 
-// 1. the detector finds the seven drawn contacts and the six crowns between them
-if (found.length !== 7) fail.push(`detector found ${found.length} contacts, expected 7 (${found.join(", ")})`);
-else {
-  for (let i = 0; i < 7; i++) {
-    if (Math.abs(found[i] - bounds[i]) > 4) fail.push(`contact ${i + 1} at ${found[i]} px, drawn at ${bounds[i]} px`);
+// 1. the pipeline places the seven drawn contacts and the six crowns between them
+//
+// This asserts the answer the app gives, which is the width search's seven, not the candidate list it chooses them from.
+// The assertion it replaces counted `boundaries`, and that field has meant "every boundary it can place" since 51aa289:
+// it passed at 0fd77d2 only because that frame's reading happened to offer exactly seven candidates, so it went red the
+// moment the candidate generator changed (a6fb0a2, then 06680b0) without ever saying whether the app's own seven were
+// right. A count of candidates is not a claim about the app. Do not weaken this back to a count: if it is red, the
+// contacts the app would draw are wrong, and the fix is in the detector or the search, never in this expectation.
+const subs = (det.boundaries ?? []).length >= 7 ? enumerateSubsets(det.boundaries, W) : [];
+const best: any = subs.length ? bestSubset(subs, "plain") : null;
+const found: number[] = best ? best.boundaries.map((b: number) => Math.round(b)) : [];
+if (!best) {
+  fail.push(`the width search found no seven among the ${(det.boundaries ?? []).length} candidate contacts (${(det.boundaries ?? []).join(", ")})`);
+} else if (found.length !== 7) {
+  fail.push(`the width search returned ${found.length} contacts, expected 7 (${found.join(", ")})`);
+}
+let placed = false;
+if (best && found.length === 7) {
+  const off = found.map((f, i) => f - bounds[i]);
+  placed = off.every((d) => Math.abs(d) <= 4);
+  if (!placed) {
+    fail.push(
+      `the width search placed the seven at ${found.join(", ")} px against drawn ${bounds.join(", ")} px, ` +
+        `offsets ${off.map((d) => (d > 0 ? "+" : "") + d).join(", ")} px, and this frame's grid places a contact to 4 px`,
+    );
   }
 }
-if ((det.teeth ?? []).length !== 6) fail.push(`detector found ${(det.teeth ?? []).length} crowns, expected 6`);
 
 // 2. the caliper scale recovers the drawn geometry, within what this frame's own grid can place
 //
@@ -208,7 +226,10 @@ if ((det.teeth ?? []).length !== 6) fail.push(`detector found ${(det.teeth ?? []
 // DETECT_STEP_PX/2 off its drawn centre and a width between two contacts up to DETECT_STEP_PX off. That is the caliper's
 // own relative error, and it is what a 10 mm crown on this frame can be recovered to. It is the same limit the page
 // prints for a width, and it is why a fixture at 20 px/mm cannot certify a scale to better than about half a millimetre.
-if (found.length === 7) {
+// The caliper and the fit are read off the same seven contacts, so when those seven are not on the drawn ones the widths
+// below are a reading of the wrong columns and not a second finding. They are skipped in that case, and the contact
+// failure above is the one to answer.
+if (placed) {
   const calPx = found[CAL_POSITION] - found[CAL_POSITION - 1];
   const mmPerPx = CAL_MM / calPx;
   // Two placements, both on the 4 px grid: the caliper width itself, and the interval being measured. The page prints the
@@ -218,9 +239,17 @@ if (found.length === 7) {
   const uCal = (2 * DETECT_STEP_PX) / calDrawnPx;
   const tolH = CROWN_MM * uCal + (2 * DETECT_STEP_PX) / PX_PER_MM + 0.05;
   const tolW = (mm: number) => (2 * DETECT_STEP_PX) / PX_PER_MM + mm * uCal + 0.05;
-  const heights = (det.teeth ?? []).map((t: any) =>
-    Number.isFinite(t.y1r) && Number.isFinite(t.y0r) ? (t.y1r - t.y0r) * mmPerPx : NaN,
-  );
+  // One crown per interval of the chosen seven. The run-based height (y0r/y1r) is preferred because it is the read the
+  // page prints; the band reading leaves it null, so the extent read (y0/y1) stands in there, and a crown with neither is
+  // reported as refused rather than as a number.
+  const crownPx = (x0: number, x1: number): number => {
+    const t = (det.teeth ?? []).find((t: any) => Math.abs(t.x0 - x0) < 0.5 && Math.abs(t.x1 - x1) < 0.5);
+    if (!t) return NaN;
+    if (Number.isFinite(t.y1r) && Number.isFinite(t.y0r)) return t.y1r - t.y0r;
+    if (Number.isFinite(t.y1) && Number.isFinite(t.y0)) return t.y1 - t.y0;
+    return NaN;
+  };
+  const heights = found.slice(1).map((b, i) => crownPx(found[i], b) * mmPerPx);
   const widths = found.slice(1).map((b, i) => (b - found[i]) * mmPerPx);
   heights.forEach((h: number, i: number) => {
     if (!(Math.abs(h - CROWN_MM) <= tolH)) {
@@ -258,8 +287,6 @@ if (found.length === 7) {
   // 3. the fit's own k, and the bias it carries on a frame whose geometry is known. This is the number that matters on
   // the no-caliper path, and it is robust in a way the caliper reading above is not: k comes from all six widths across
   // 922 px, so a couple of pixels of contact error barely moves it.
-  const subs = det.boundaries.length >= 7 ? enumerateSubsets(det.boundaries, W) : [];
-  const best: any = subs.length ? bestSubset(subs, "plain") : null;
   if (!best) fail.push("the six-tooth fit produced no arrangement on the synthetic frame");
   else {
     const errPct = ((best.k - PX_PER_MM) / PX_PER_MM) * 100;
