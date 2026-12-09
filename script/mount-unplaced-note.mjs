@@ -41,6 +41,8 @@ const CONTOURS = ${JSON.stringify(contours)};
 const FDIS: (number | null)[] = ${JSON.stringify(fdis)};
 const EXTRA = ${JSON.stringify(extra)};
 const ROW = [...CONTOURS, EXTRA];
+// The width check refused the second tooth in the fixture: the record must carry that state for its line.
+const refusedX = CONTOURS[1].reduce((a, q) => a + q.x, 0) / CONTOURS[1].length;
 const ROWFDIS = [...FDIS, null];
 const PHOTO = "data:image/png;base64,${photo}";
 const stage = Number(new URLSearchParams(location.search).get("stage") ?? "1");
@@ -52,7 +54,7 @@ const cropOf = (all: { x: number; y: number }[][], w: number, h: number) => {
   const xs = all.flat().map((q) => q.x), ys = all.flat().map((q) => q.y);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), m = 0.18 * (x1 - x0);
   const x = Math.max(0, Math.floor(x0 - m)), y = Math.max(0, Math.floor(y0 - 1.2 * m));
-  const cw = Math.min(w, Math.ceil(x1 + m)) - x, ch = Math.min(h, Math.ceil(y0 + 1.6 * m)) - y;
+  const cw = Math.min(w, Math.ceil(x1 + m)) - x, ch = Math.min(h, Math.ceil(y1 + 1.6 * m)) - y;
   return cw > 50 && ch > 30 ? { x, y, w: cw, h: ch } : { x: 0, y: 0, w, h };
 };
 const img = new Image();
@@ -61,7 +63,7 @@ img.onload = async () => {
     const c = document.createElement("canvas");
     c.width = img.naturalWidth; c.height = img.naturalHeight;
     c.getContext("2d")!.drawImage(img, 0, 0);
-    createRoot(document.getElementById("root")!).render(<ContourEditor src={c} contours={ROW} contourFdis={ROWFDIS} caseKey="mount" muted="text-slate-400" card="bg-slate-900" />);
+    createRoot(document.getElementById("root")!).render(<ContourEditor src={c} contours={ROW} contourFdis={ROWFDIS} refusedCx={[refusedX]} caseKey="mount" muted="text-slate-400" card="bg-slate-900" />);
     await wait(400);
     const cv = document.querySelector('[data-testid="contour-canvas"]') as HTMLCanvasElement;
     const rect = cv.getBoundingClientRect();
@@ -82,6 +84,18 @@ img.onload = async () => {
     if (stage >= 1) await drag(CONTOURS[0], 5, 3);
     probe("afterNamed", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null });
     if (stage >= 2) await drag(EXTRA, -5, 3, "l");
+    if (stage >= 3) {
+      // A real split: arm the insert control, then tap inside the first tooth, which is the gesture the editor documents.
+      (document.querySelector('[data-testid="contour-insert"]') as HTMLButtonElement | null)?.click();
+      await wait(60);
+      const target = CONTOURS[0];
+      const xs0 = target.map((q) => q.x), ys0 = target.map((q) => q.y);
+      const centre = { x: (Math.min(...xs0) + Math.max(...xs0)) / 2, y: (Math.min(...ys0) + Math.max(...ys0)) / 2 };
+      const at = toClient(centre);
+      cv.dispatchEvent(new PointerEvent("pointerdown", { ...at, bubbles: true, pointerId: 2 }));
+      await wait(400);
+      probe("afterSplit", { sentence: sentence(), splitMsg: document.querySelector('[data-testid="contour-add-reason"]')?.textContent ?? null });
+    }
     probe("afterUnnamed", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null, notes: document.querySelectorAll('[data-testid="manual-unplaced"]').length });
     const rec = getProvenance("mount");
     probe("record", rec ? {
@@ -90,6 +104,8 @@ img.onload = async () => {
       named: rec.lines.filter((l) => l.fdi !== null).length,
       unnamed: rec.lines.filter((l) => l.fdi === null).length,
       banded: rec.lines.filter((l) => l.band !== null).length,
+      refused: rec.lines.filter((l) => l.outlineRefused).length,
+      split: rec.lines.filter((l) => l.derivedBy === "split").map((l) => l.origin + ":" + l.splitFromFdi),
       fdis: rec.lines.map((l) => l.fdi),
     } : null);
     probe("done", "1");
@@ -117,16 +133,18 @@ const run = (stage, shot) => {
   // the DOM lowercases attribute names, so data-afterNamed is written data-afternamed
   const pick = (k) => { const m = dom.match(new RegExp('data-' + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) + '="([^"]*)"')); return m ? m[1].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&") : null; };
   const g = (k) => (pick(k) ? JSON.parse(pick(k)) : null);
-  return { before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), record: g("record"), err: pick("err"), done: pick("done") };
+  return { before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), afterSplit: g("afterSplit"), record: g("record"), err: pick("err"), done: pick("done") };
 };
 const named = run(1, `${prefix}-named-edit.png`);
 const unnamed = run(2, `${prefix}-sentence.png`);
+const split = run(3, `${prefix}-split.png`);
 console.log(JSON.stringify({
   shots: { namedEdit: `${prefix}-named-edit.png`, sentence: `${prefix}-sentence.png` },
   // stage 1: a named line dragged. The page must say nothing.
   namedEdit: named,
   // stage 2: the constructed unnamed line dragged. The page must name the fact.
   unnamedLine: unnamed,
+  split: split,
 }, null, 1));
 
 // The gate is the rendered page, not the function: what the component prints when a line lands, and when one does not.
@@ -149,5 +167,11 @@ check("...the two lines he dragged are his corrections", rec?.origins?.hand === 
 check("...the lines he never touched are the app's own", rec?.origins?.finder === 3, JSON.stringify(rec?.origins));
 check("...the line with no tooth name carries a null FDI and the named ones keep theirs", rec?.unnamed === 1 && rec?.named === 4, JSON.stringify(rec));
 check("...no line claims a band note that was never measured", rec?.banded === 0, String(rec?.banded));
+check("...the tooth the width check refused carries that state", rec?.refused === 1, String(rec?.refused));
+// A split, driven by the editor's own control: two halves, marked derived, inheriting the tooth they came from.
+const sp = split.record;
+check("a split keeps one entry per line, so the row grew by one", sp?.lines === 6, String(sp?.lines));
+check("...both halves are marked derived by a split", (sp?.split ?? []).length === 2, JSON.stringify(sp?.split));
+check("...and both inherit the origin and the tooth of the line they came from (his correction of 11)", (sp?.split ?? []).every((x) => x === "hand:11"), JSON.stringify(sp?.split));
 console.log(bad === 0 ? "\nunplaced note: all checks passed" : `\nunplaced note: ${bad} FAILED`);
 process.exit(bad === 0 ? 0 : 1);

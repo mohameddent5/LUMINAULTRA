@@ -26,6 +26,13 @@ export interface LineProvenance {
   acceptedUntouched: number | null;
   /** the enamel-band note measured on this line, when one was measured; a note on the line, never a finding about the patient */
   band: string | null;
+  /** "split" when this line is one half of a line he split; null otherwise. The halves are not the app's outline and not his
+   *  estimate: they are derived from the line they came from, and say so. */
+  derivedBy: "split" | null;
+  /** the tooth the line it was split from was drawn as, when that is known */
+  splitFromFdi: number | null;
+  /** the app's own outline for this tooth was refused by the width check: nothing derived from it may read as a finding */
+  outlineRefused: boolean;
 }
 
 export interface ProvenanceRecord {
@@ -36,6 +43,8 @@ export interface ProvenanceRecord {
 /** What the editor knows about one line when it decides its origin. Every field is a fact the editor recorded when the line
  *  was made; none is read off the shape. */
 export interface LineFacts {
+  /** the line this one was split from, when he split a line: the halves inherit its origin and are marked as derived */
+  splitFrom?: { fdi: number | null; origin: Origin } | null;
   /** the proposal's slot name, when he took a proposal and moved it: his edit, with its origin */
   fromMovedProposal?: number | null;
   /** he changed the shape by hand */
@@ -50,6 +59,7 @@ export interface LineFacts {
  * his edit of the finder's; anything else is the finder's own.
  */
 export function originOf(f: LineFacts): { origin: Origin; fromProposal: number | null } {
+  if (f.splitFrom) return { origin: f.splitFrom.origin, fromProposal: null };
   if (f.fromMovedProposal !== undefined && f.fromMovedProposal !== null) return { origin: "proposal-moved", fromProposal: f.fromMovedProposal };
   if (f.added) return { origin: "added", fromProposal: null };
   if (f.editedByHand) return { origin: "hand", fromProposal: null };

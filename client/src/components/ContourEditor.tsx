@@ -3,7 +3,7 @@ import { setManualContours, setManualAdds, setManualFdis } from "@/lib/designDra
 import { placeManualLines, unplacedSentence } from "@/lib/manualPlacementText";
 import { bandNote, lipShare } from "@/lib/proposalImport";
 import { refusalText } from "@/lib/withholdText";
-import { buildRecord, originOf, setProvenance, type LineProvenance } from "@/lib/contourProvenance";
+import { buildRecord, originOf, setProvenance, type LineProvenance, type Origin } from "@/lib/contourProvenance";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, polyArea, type Pt, type EditLogEntry } from "@/lib/contourEdit";
 import { samFit } from "@/lib/samClient";
 
@@ -83,6 +83,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   /** The proposal slot a line came from, by line index, set when he moves a proposal and takes it. Read by the provenance
    *  record so a line that is his edit of a suggestion says so; never derived from the shape. */
   const [propOrigin, setPropOrigin] = useState<Record<number, number | null>>({});
+  /** The line each split half came from, keyed by the shape itself so a later insert or undo cannot shift it onto another
+   *  line. A split half inherits its parent's origin and is marked derived; it is not a fresh app outline. */
+  const splitParent = useRef(new WeakMap<Pt[], { fdi: number | null; origin: Origin }>());
   const undo = useRef<{ c: Pt[][]; r: Pt[][]; f?: (number | null)[] }[]>([]);
   useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setRowFdis(autoFdis); setLog([]); setArmed(false); setPropOrigin({}); undo.current = []; }, [auto0, caseKey]);
   // The user's control points are state: a tooth that was edited keeps them exactly (re-sampling the outline would move the dragged point).
@@ -91,6 +94,13 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   const cps = useMemo(() => cur.map((c) => cpOf(c)), [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   const polys = useMemo(() => cps.map((c) => toPolygon(c)), [cps]);
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
+  /** A tooth whose outline the width check refused: the app's own outline for it is not confirmed, so nothing derived from it
+   *  may read as a finding. One formula, used by the drawing and by the provenance record. */
+  const refusedOf = (p: Pt[]) => {
+    const list = refusedCx ?? [];
+    const xs = p.map((q) => q.x), c = (Math.min(...xs) + Math.max(...xs)) / 2, w = Math.max(...xs) - Math.min(...xs);
+    return list.some((x) => Math.abs(c - x) < w * 0.6);
+  };
   /** The lines handed to the design: the ones he changed, each with the name it was drawn as. One computation, used both to
    *  hand the row over and to say what the drawing did with it, so the sentence and the drawing read the same two lists.
    *  rowFdis is indexed by the whole row, so a line's name is rowFdis[t - nL]: handing the row's names over beside a subset
@@ -106,13 +116,17 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
    *  Every field is a fact recorded when the line was made; nothing here is read off the geometry. */
   const provenance = useMemo<LineProvenance[]>(() => cur.map((_, t) => {
     const added = t < nL || t >= cur.length - nR || insSet.current.has(auto[t]);
-    const o = originOf({ fromMovedProposal: propOrigin[t], editedByHand: !added && cur[t] !== auto[t], added });
+    const split = splitParent.current.get(cur[t]);
+    const o = originOf({ splitFrom: split, fromMovedProposal: propOrigin[t], editedByHand: !added && cur[t] !== auto[t], added });
     return {
       fdi: added ? null : rowFdis[t - nL] ?? null,
       origin: o.origin,
       fromProposal: o.fromProposal,
       acceptedUntouched: acceptedUnchanged.find((a) => a.at === t)?.name ?? null,
       band: takenNote[t] ?? null,
+      derivedBy: split ? "split" : null,
+      splitFromFdi: split ? split.fdi : null,
+      outlineRefused: !added && refusedOf(cur[t]),
     };
   }), [cur, auto, nL, nR, rowFdis, propOrigin, acceptedUnchanged, takenNote]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setProvenance(buildRecord(caseKey, provenance)); }, [caseKey, provenance]);
@@ -132,9 +146,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     const lw = Math.max(1.5, crop.w / 600), hr = Math.max(4, crop.w / 190);
     // A tooth whose outline the width check refused is not drawn as a finding here: no handles, no automatic shape in the
     // normal style, a muted outline and the refusal written next to it. To use that tooth the dentist places it with Add tooth.
-    const refused = refusedCx ?? [];
-    const centreX = (p: Pt[]) => { const xs = p.map((q) => q.x); return (Math.min(...xs) + Math.max(...xs)) / 2; };
-    const isRefused = (p: Pt[]) => refused.some((x) => Math.abs(centreX(p) - x) < (Math.max(...p.map((q) => q.x)) - Math.min(...p.map((q) => q.x))) * 0.6);
+    const isRefused = refusedOf;
     auto.forEach((a) => { if (isRefused(a)) return; g.setLineDash([lw * 3, lw * 3]); g.strokeStyle = "rgba(148,163,184,0.7)"; g.lineWidth = lw; g.beginPath(); toPolygon(controlPoints(a, K)).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); });
     g.setLineDash([]);
     polys.forEach((poly, t) => {
@@ -429,6 +441,11 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       if (lw < minW || rw < minW) { refuse(`No split: it would leave a tooth ${Math.round((Math.min(lw, rw) / tw) * 100)} percent of the tooth being split (${Math.round((Math.min(lw, rw) * 1280) / src.width)} px), the minimum is 30 percent and 15 px.`); return; }
       const a = ovalIn(b.x0, p.x, b.y0, b.y1), c2 = ovalIn(p.x, b.x1, b.y0, b.y1), ri = t - off;
       if (ri < 0 || ri >= row.length) { refuse("Split is only for the teeth in the main row."); return; }
+      // The two halves are derived from this line: they inherit its origin and record which tooth it was drawn as, keyed by the
+      // shapes themselves so a later insert or undo cannot shift the parent onto another line.
+      const parent = { fdi: rowFdis[ri] ?? null, origin: originOf({ fromMovedProposal: propOrigin[t], editedByHand: cur[t] !== auto[t] }).origin };
+      splitParent.current.set(a, parent);
+      splitParent.current.set(c2, parent);
       put([...cur.slice(0, t), a, c2, ...cur.slice(t + 1)], [...row.slice(0, ri), a, c2, ...row.slice(ri + 1)], [a, c2]);
       return;
     }
