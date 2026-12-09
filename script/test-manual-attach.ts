@@ -5,7 +5,7 @@
  * outline's width. These checks do not bless the rule. Two of them state the faults it has, so that the identity change that
  * replaces it has a baseline to be compared against: the misattachment between neighbouring teeth, and the silent drop.
  */
-import { attachManual } from "../client/src/lib/designDraw";
+import { attachByIdentity, attachManual } from "../client/src/lib/designDraw";
 
 let f = 0;
 const check = (n: string, ok: boolean, extra = "") => {
@@ -43,6 +43,20 @@ console.log("\nthe two faults it has, stated so the identity change can be measu
   const onMissedTooth = rect(600, 300, 50, 70);
   const dropped = attachManual(rect(100, 100, 60, 80), [onMissedTooth]);
   check("a line with no outline near it is dropped, and only attached: null says so", dropped.attached === null && dropped.pts !== onMissedTooth);
+}
+
+console.log("\nidentity, which is what replaces the rule above");
+{
+  const line11 = rect(100, 100, 60, 80), line21 = rect(134, 100, 60, 80);
+  const manuals = [{ pts: line11, fdi: 11 }, { pts: line21, fdi: 21 }];
+  const a = attachByIdentity(manuals, 11);
+  check("the line carrying the tooth's own FDI is the one attached", a.pts === line11 && a.reason === "attached", a.reason);
+  check("...and the neighbour's line is not offered, however near it sits", attachByIdentity(manuals, 21).pts === line21);
+  const none = attachByIdentity(manuals, 22);
+  check("a tooth with no line carrying its FDI attaches nothing, with no geometric fallback", none.pts === null && none.reason === "none");
+  const dup = attachByIdentity([{ pts: line11, fdi: 11 }, { pts: rect(102, 101, 60, 80), fdi: 11 }], 11);
+  check("two lines claiming one tooth attach nothing and are called ambiguous", dup.pts === null && dup.reason === "ambiguous" && dup.count === 2);
+  check("a line with no FDI at all cannot claim a tooth", attachByIdentity([{ pts: line11, fdi: null }], 11).reason === "none");
 }
 
 console.log(f === 0 ? "\nmanual attach: all checks passed" : `\nmanual attach: ${f} FAILED`);

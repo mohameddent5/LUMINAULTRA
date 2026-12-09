@@ -344,6 +344,25 @@ export function attachManual(pts: Pt[], manuals: Pt[][], guard = 0.5): { pts: Pt
   return { pts: wins ? best! : pts, attached: wins ? best : null, distance: bd };
 }
 
+/**
+ * Identity first: which of his lines belongs to the traced outline with this FDI.
+ *
+ * This is the replacement for the nearest-centroid rule, and it answers a question geometry cannot: two neighbouring anteriors
+ * are closer than half a tooth width, so `attachManual` can put a line on either of them, and a line drawn on a tooth the
+ * finder missed belongs to none. Here the line carries the FDI of the tooth it was drawn on, so:
+ *
+ *   attached   exactly one line carries that FDI: it is his line for this tooth
+ *   none       no line carries it: nothing is attached, and the caller must say so rather than fall back to geometry
+ *   ambiguous  more than one line carries it: nothing is attached, and the caller must say which lines are competing
+ *
+ * There is deliberately no geometric fallback. A fallback is how a guess reaches the report as a tooth.
+ */
+export function attachByIdentity(manuals: { pts: Pt[]; fdi: number | null }[], fdi: number): { pts: Pt[] | null; reason: "attached" | "none" | "ambiguous"; count: number } {
+  const hits = manuals.filter((m) => m.fdi === fdi);
+  if (hits.length === 1) return { pts: hits[0].pts, reason: "attached", count: 1 };
+  return { pts: null, reason: hits.length === 0 ? "none" : "ambiguous", count: hits.length };
+}
+
 /** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
   const tr0 = tracedContours(d).filter((t) => !isWithheld(t.fdi));
