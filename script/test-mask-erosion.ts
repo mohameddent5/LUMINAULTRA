@@ -9,7 +9,7 @@
  *
  * Run with: npm run test:mask-erosion
  */
-import { MASK_ERODE_PX, erodeMaskPx, maskContour, traceMask } from "../client/src/lib/autoDesign";
+import { EROSION_PX_AT_1280, erodeMaskPx, maskContour, maskErodePx, traceMask } from "../client/src/lib/autoDesign";
 import { buildRecord, provenanceReportLines, type LineProvenance } from "../client/src/lib/contourProvenance";
 
 let f = 0;
@@ -75,11 +75,17 @@ console.log("\na mask too small to survive the full erosion keeps an outline and
   check("a mask the tracer refuses at every radius records no erosion rather than a radius it did not use", t.poly === null && t.erosionPx === 0, JSON.stringify({ poly: t.poly, px: t.erosionPx }));
 }
 
-console.log("\nwhat the app ships, and where it is recorded");
+console.log("\nthe radius follows the photograph, and what the app ships");
 {
-  check("the erosion is one named constant, a whole number of pixels", Number.isInteger(MASK_ERODE_PX) && MASK_ERODE_PX >= 0, String(MASK_ERODE_PX));
+  check("4 px is the fitted radius at a 1280 long side, one named constant", EROSION_PX_AT_1280 === 4, String(EROSION_PX_AT_1280));
+  check("...and a 1280 long side asks for it", maskErodePx(1280) === 4, String(maskErodePx(1280)));
+  check("...while a 640 long side asks for the 3 px it was re-fitted to there, not the 4 a fixed bias would give", maskErodePx(640) === 3, String(maskErodePx(640)));
+  const sizes = [480, 640, 800, 960, 1280, 1600, 2048];
+  const radii = sizes.map(maskErodePx);
+  check("the radius never falls as the photograph grows", radii.every((r, i) => i === 0 || r >= radii[i - 1]), JSON.stringify(radii));
+  check("an unknown frame size asks for no erosion rather than a guessed one", maskErodePx(0) === 0 && maskErodePx(-3) === 0);
   const disk = maskOf(90, 90, (x, y) => Math.hypot(x - 45, y - 45) <= 30);
-  check("the seam applies that constant and reports it per tooth", traceMask(disk, 0, 0).erosionPx === MASK_ERODE_PX, String(traceMask(disk, 0, 0).erosionPx));
+  check("the seam applies the radius for the photograph and reports what it used", traceMask(disk, 0, 0, maskErodePx(1280)).erosionPx === 4);
   const line = (o: Partial<LineProvenance>): LineProvenance => ({ fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, ...o });
   const one = (l: LineProvenance) => provenanceReportLines(buildRecord("c", [l], [])).lines.join(" ");
   check("the record carries the radius per line", buildRecord("c", [line({ erosionPx: 4 })], []).lines[0].erosionPx === 4);

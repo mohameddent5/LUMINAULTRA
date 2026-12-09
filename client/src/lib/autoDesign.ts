@@ -181,18 +181,27 @@ export function clipIncisalLip<T extends { data: Uint8ClampedArray; width: numbe
 /**
  * Erosion of each kept mask, in PHOTO pixels, applied to the mask before it is traced into an outline.
  *
- * The rule is segmentation's (86633c3 on dsd/prelabel-loop): a fixed 4 px erosion of each kept mask before tracing. On his ten
- * annotated frames it moved the share of his boundary we land within 3 px of from 0.269 to 0.893, median IoU 0.800 to 0.900,
+ * The rule is segmentation's (86633c3 on dsd/prelabel-loop): a fixed erosion of each kept mask before tracing, which on his ten
+ * annotated frames moved the share of his boundary we land within 3 px of from 0.269 to 0.893, median IoU 0.800 to 0.900,
  * median signed distance +3.94 px to +0.17 px, and usable references from 24 to 26 of which two are marginal; the known cost is
- * that four teeth end 1 to 2.6 px inside his ink, worst case 0621ea73 fdi 17. Those are the tool's numbers on the tool's frames
- * and this app has not reproduced them, so nothing here inherits them.
+ * that four teeth end 1 to 2.6 px inside his ink, worst case 0621ea73 fdi 17.
  *
- * The value is 0, and that is deliberate. The tool states its 4 in its own frame, and whether that is photo pixels or the mask's
- * own pixels is not settled yet. The unit is the whole number: 4 mask pixels at half the photo's resolution is 8 photo pixels of
- * tooth. Applying it before the unit is answered would be a guess dressed as a constant, so the seam below applies whatever this
- * number is and the answer changes this line and nothing else.
+ * THE NUMBER IS 4 AT A 1280 LONG SIDE AND NOT A CONSTANT AT OTHER SIZES. The tool measured it, it did not reason it: re-running
+ * the same ten frames at a 640 long side re-fits the radius at 3.0 px, which is neither the 4.0 a fixed photo-pixel bias gives
+ * nor the 2.0 a fixed mask-head bias gives. Over the range tested the bias follows (long side / 1280) ^ 0.4, which reproduces
+ * both points. Two points and a fitted exponent are not a law: outside 640 to 1280 this is extrapolation, so a photograph at
+ * another size should be re-fitted against ink rather than trusted. maskErodePx applies that rule; the seam below uses it.
  */
-export const MASK_ERODE_PX = 0;
+export const EROSION_PX_AT_1280 = 4;
+
+/**
+ * The erosion radius for a photograph, from its long side. Whole pixels, because the radius was re-fitted to a whole pixel at 640.
+ * Zero when the frame size is unknown: without it the rule cannot be scaled, and a guess at the size is a guess at the number.
+ */
+export function maskErodePx(photoLongSide: number): number {
+  if (!(photoLongSide > 0)) return 0;
+  return Math.max(0, Math.round(EROSION_PX_AT_1280 * Math.pow(photoLongSide / 1280, 0.4)));
+}
 
 /** Exact squared Euclidean distance from each pixel to the nearest zero in a row, by the lower envelope of parabolas
  *  (Felzenszwalb-Huttenlocher). Exact rather than a chamfer approximation, so a 4 px erosion really is 4 px. */
@@ -238,7 +247,7 @@ export function erodeMaskPx<T extends { data: Uint8ClampedArray | number[]; widt
  * does not, the largest smaller radius that still traces is used, down to none, so a small tooth keeps an outline and its record
  * says the radius its outline really came from instead of the one that was asked for.
  */
-export function traceMask(img: { data: Uint8ClampedArray | number[]; width: number; height: number } | undefined | null, ox: number, oy: number, erodePx: number = MASK_ERODE_PX): { poly: P2[] | null; erosionPx: number } {
+export function traceMask(img: { data: Uint8ClampedArray | number[]; width: number; height: number } | undefined | null, ox: number, oy: number, erodePx: number): { poly: P2[] | null; erosionPx: number } {
   if (!img || !img.width || !img.height) return { poly: null, erosionPx: 0 };
   const want = Math.max(0, Math.round(erodePx));
   for (let px = want; px >= 1; px--) {
@@ -351,6 +360,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const photoPx = (() => {
     try { return photo ? photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height) : null; } catch { return null; }
   })();
+  // The erosion radius for this photograph, from its own long side: one value for the whole frame, used at every mask seam below.
+  const erodePx = maskErodePx(photo ? Math.max(photo.width, photo.height) : 0);
   const GOLD = RATIO_SETS[ratioSet].r;
   // What happened to each box the frame handed over, keyed by the box object and written at the branch that decides it,
   // nowhere else. `also` carries a second recorded fate when a path drew a box the ladder never slotted, so the print names
@@ -541,7 +552,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       // THE EROSION HAPPENS HERE, on the mask and before it is traced, so the outline that reaches the editor is the eroded one.
       // traceMask reports the radius it actually used, which is what the tooth carries.
-      const realTrace = det ? traceMask(tightMask(det as never, inp.teeth as never, photoPx, x0, y0), x0 + det.bx, y0 + det.by) : null;
+      const realTrace = det ? traceMask(tightMask(det as never, inp.teeth as never, photoPx, x0, y0), x0 + det.bx, y0 + det.by, erodePx) : null;
       const realPoly = realTrace?.poly ?? null;
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
       // Reported as the measured tilt of the traced tooth. It is only stated when the mask can carry it: a tooth a
@@ -747,7 +758,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   })();
   const yawDeg = Number(inp.face?.matrixPose?.yawDeg ?? 0);
   const extraMasks = up.filter((t) => !sel.includes(t));
-  const extraAll = extraMasks.map((t) => traceMask((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by).poly).filter((c): c is P2[] => !!c && c.length > 6);
+  const extraAll = extraMasks.map((t) => traceMask((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by, erodePx).poly).filter((c): c is P2[] => !!c && c.length > 6);
   // A contour the finder returns well outside the detected row is not a tooth in the picture: on his photo it returns one
   // out on the cheek and one on the corner of the mouth. Drawn, they read as stray boxes on the face; counted, they make the
   // report say "further teeth" that are not there. Dropped here, so the drawing, the count and the report all agree. No
@@ -786,7 +797,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const rl = sel.map((t) => maskLuma(t as unknown as { full?: ImageData })).filter((v): v is number => v !== null).sort((a, b) => a - b);
     const rowLuma = rl.length ? rl[Math.floor(rl.length / 2)] : null;
     for (const t of extraMasks) {
-      const c = traceMask((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by).poly;
+      const c = traceMask((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by, erodePx).poly;
       if (!c) continue;
       const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
       console.log(`EXTRA x0=${Math.min(...xs).toFixed(0)} x1=${Math.max(...xs).toFixed(0)} w=${(Math.max(...xs) - Math.min(...xs)).toFixed(0)} h=${(Math.max(...ys) - Math.min(...ys)).toFixed(0)} luma=${(maskLuma(t as unknown as { full?: ImageData }) ?? -1).toFixed(1)} rowLuma=${rowLuma === null ? "na" : rowLuma.toFixed(1)}`);
@@ -816,7 +827,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const med = (v: (number | null)[]) => { const a = v.filter((x): x is number => x !== null).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] : null; };
     const rowLuma = med(sel.map(lum)), rowSat = med(sel.map(sat));
     const rowCy = sel.length ? sel.reduce((s2, t) => s2 + (y0 + t.by + t.bh), 0) / sel.length : 0;
-    const pairs = extraMasks.map((t) => { const r = traceMask(mk(t), x0 + t.bx, y0 + t.by); return { t, c: r.poly, erosionPx: r.erosionPx }; })
+    const pairs = extraMasks.map((t) => { const r = traceMask(mk(t), x0 + t.bx, y0 + t.by, erodePx); return { t, c: r.poly, erosionPx: r.erosionPx }; })
       .filter((p): p is { t: (typeof extraMasks)[number]; c: P2[]; erosionPx: number } => !!p.c && p.c.length > 6);
     const why = ({ t, c }: { t: (typeof extraMasks)[number]; c: P2[] }): string | null => {
       const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
