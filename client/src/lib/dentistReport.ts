@@ -286,6 +286,19 @@ export function toothRowCells(
   };
 }
 
+/**
+ * A WITHHELD WIDTH'S REASON IS A SENTENCE, AND THE COLUMN IS NOT WIDE ENOUGH FOR ONE.
+ *
+ * "width withheld: distal open embrasure" is 37 characters at 22 px in a column 280 px from the next one, so on the one-page
+ * card it printed across the W/H column and over the word "withheld" that column was already printing. A reason a reader
+ * cannot read is not a disclosure: the cell takes the state's own word, which is the word the neighbouring cell uses for the
+ * same kind of hole, and the reason prints as a sentence under the table where it has the width to be read.
+ */
+export function widthCellForColumn(cell: string | null): { cell: string | null; reason: string | null } {
+  if (cell && cell.startsWith("width withheld")) return { cell: "withheld", reason: cell };
+  return { cell, reason: null };
+}
+
 /** The width column reads the resolved object and nothing else: its title, its cells and its reference all come from there. */
 // The second width column is the share of the central reference on BOTH paths. On the calibrated path it used to print the
 // millimetre figure, so the same string stood under two headings and the page showed one number twice. The millimetres live
@@ -710,15 +723,24 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     // table names the teeth. The refusal is read from the resolved object this report already carries.
     const refusedCard = new Set<number>([...(i.resolved?.unverified ?? []), ...(i.resolved?.notDetected ?? [])]);
     const withheldCard = widthWithheldOf(i.resolved, d);
+    const widthReasons: string[] = [];
     for (const t of d.traced) {
       y += 32; x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
       const cells = toothRowCells(i.resolved, t, i.calibrated, refusedCard, withheldCard, !d.gumShown);
       // A bare "-" reads as "no value"; every blank now says why, so the card never withholds a number silently. A refused
       // tooth prints nothing at all in the three cells, which is what the note under the table says.
-      if (cells.width !== null) x.fillText(cells.width, M + 300, y);
+      // A withheld width prints the state's word here and its reason under the table: the sentence does not fit the column,
+      // and set in the column it ran across the W/H cell.
+      const wc = widthCellForColumn(cells.width);
+      if (wc.reason) widthReasons.push(`Tooth ${t.fdi}, ${wc.reason}.`);
+      if (wc.cell !== null) x.fillText(wc.cell, M + 300, y);
       if (cells.wh !== null) x.fillText(cells.wh, M + 640, y);
       if (cells.axis !== null) x.fillText(cells.axis, M + 820, y);
+    }
+    for (const line of widthReasons) {
+      y += 30; x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
+      y = wrap(x, line, M, y, W - 2 * M, 26);
     }
     y += 30;
     for (const line of noMeasurementLines(d, i.resolved)) {

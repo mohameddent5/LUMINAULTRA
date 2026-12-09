@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dashedOutlineNote, footerSizeClause, isMeasuredValue, noMeasurementLines, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthTitle } from "../client/src/lib/dentistReport";
+import { dashedOutlineNote, footerSizeClause, isMeasuredValue, noMeasurementLines, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthCellForColumn, widthTitle } from "../client/src/lib/dentistReport";
 import { resolveFromDesign } from "../client/src/lib/resolvedValues";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
@@ -206,6 +206,25 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   assert.ok(!/verified/i.test(text), `the retired word must not appear in the disclosure: "${text}"`);
   for (const measured of ["11", "12", "21"]) assert.ok(!new RegExp(`\\b${measured}\\b`).test(text), `a measured tooth (${measured}) is not named in the no-measurement sentences`);
   assert.equal(lines.length, 2, "one sentence per state, not one run-on sentence");
+}
+
+// 3h. A WITHHELD WIDTH'S REASON PRINTS UNDER THE TABLE, NOT ACROSS THE NEXT COLUMN
+// "width withheld: distal open embrasure" is 37 characters at 22 px in a column 340 px wide on the one-page card, so it ran
+// across the W/H column and over the word "withheld" that column was printing. A reason a reader cannot read is not a
+// disclosure: the cell takes the state's own word and the reason prints as a sentence under the table.
+{
+  const long = "width withheld: distal open embrasure";
+  const c = widthCellForColumn(long);
+  console.log(`\n  a withheld width in the column: cell "${c.cell}", reason "${c.reason}"`);
+  assert.equal(c.cell, "withheld", "the cell carries the state's word, the same word the neighbouring cells use for a hole");
+  assert.equal(c.reason, long, "and the reason is kept, to print under the table");
+  assert.ok(c.cell!.length <= 12, `the state word must fit the column, got ${c.cell!.length} characters`);
+  assert.deepEqual(widthCellForColumn("101 %"), { cell: "101 %", reason: null }, "a number cell is untouched");
+  assert.deepEqual(widthCellForColumn(null), { cell: null, reason: null }, "an empty cell stays empty");
+  const src = readFileSync(new URL("../client/src/lib/dentistReport.ts", import.meta.url), "utf8");
+  assert.ok(/const wc = widthCellForColumn\(cells\.width\)/.test(src), "the card must shorten the cell through this function");
+  assert.ok(/if \(wc\.reason\) widthReasons\.push/.test(src), "and collect the reason for the lines under the table");
+  assert.ok(!/if \(cells\.width !== null\) x\.fillText\(cells\.width, M \+ 300, y\)/.test(src), "the raw reason must not go straight into the column");
 }
 
 // 3c. NO VALUE ENDS IN AN ELLIPSIS
