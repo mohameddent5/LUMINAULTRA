@@ -1,4 +1,7 @@
 import type { ScreenFinding } from "./screening";
+import { axisReading, ratioReading } from "./assessmentFamilies";
+import { formatCell } from "./measurement";
+import { projectFinding } from "./findingView";
 import { refusalText } from "./withholdText";
 import { compareHomologousPairs } from "./refusedPairs";
 import { denominatorWithheldNote, type ResolvedValues, type ReferenceState } from "./resolvedValues";
@@ -186,7 +189,16 @@ const DOT: Record<string, string> = { ok: "#16a34a", note: "#d97706", check: "#d
  * them. It used to skip only the width, so the page said in one line that no width, W/H or axis tilt is given for that tooth
  * and printed two of the three in the table above it, which is the refusal contradicted by its own report.
  */
-export type ToothCells = { width: string | null; wh: string | null; axis: string | null };
+export type ToothCells = {
+  width: string | null;
+  /** the W/H cell: the ratio when a crown height was measured, otherwise the state's own word ("no margin" for a neck where
+   * nothing was placed, "withheld" for a height that was measured and not used). The reason prints once under the table. */
+  wh: string | null;
+  /** the axis cell: a number when the tilt was read, the word when it could not be */
+  axis: string | null;
+  /** why the axis could not be read, with the spread kept: printed under the table, never in the number slot */
+  axisNote?: string | null;
+};
 
 /**
  * THE TABLE'S OWN WIDTH STATE, for this page's two tables.
@@ -262,7 +274,10 @@ export function noMeasurementLines(d: AutoDesign | null, r: ResolvedValues): str
 
 export function toothRowCells(
   r: ResolvedValues,
-  t: { fdi: number; wMm: number; wh: number | null; axisDeg?: number | null; axisSpreadDeg?: number },
+  t: {
+    fdi: number; wMm: number; wh: number | null; axisDeg?: number | null; axisSpreadDeg?: number;
+    heightWithheld?: string | null; heightNotPlaced?: boolean; heightNoGumLine?: boolean;
+  },
   calibrated: boolean,
   refused: Set<number> | number[],
   widthWithheld?: Map<number, string>,
@@ -273,23 +288,26 @@ export function toothRowCells(
    * it saying no crown height is measured on this photo. A ratio is a width divided by a height: where the case withholds the
    * height there is no denominator, so there is no ratio to print, whatever the row computed for itself.
    */
-  heightWithheld?: boolean,
+  caseHeightWithheld?: boolean,
 ): ToothCells {
   const bad = refused instanceof Set ? refused : new Set(refused);
-  if (bad.has(t.fdi)) return { width: null, wh: null, axis: null };
+  const ax = axisReading(t);
+  const ra = ratioReading(t, caseHeightWithheld);
+  if (bad.has(t.fdi)) return { width: null, wh: null, axis: null, axisNote: null };
   return {
     // A withheld width prints the table's own reason in the cell the table fills, so the two surfaces say one thing.
     width: widthWithheld?.get(t.fdi) ?? widthCell(r, t),
-    // The row vocabulary, not a cause: "no gum margin" asserted a cause that is false for a tooth whose margin was found and
-    // whose height is withheld for its proportion. The table and the row module must not keep two words for one state.
-    // the table's own ratio word when the case withholds the height: "withheld", never a number and never a second word for it
-    wh: heightWithheld || !t.wh ? "withheld" : t.wh.toFixed(2),
-    axis:
-      t.axisDeg !== null && t.axisDeg !== undefined
-        ? `${t.axisDeg.toFixed(1)}°`
-        : t.axisSpreadDeg !== undefined
-          ? `readings ${Math.round(t.axisSpreadDeg)}° apart`
-          : "outline too soft",
+    // The row vocabulary, not a cause. One word for three states said "withheld" over a neck where nothing was placed, and the
+    // earlier "no gum margin" said a cause that is false for a tooth whose margin was found and whose height is out of
+    // proportion. The cell now carries which state it is; the sentences under the table carry why.
+    wh: ra.cell,
+    // The axis row through the assessment shape: a number when the tilt was read, the word when it could not be, and the
+    // spread in the note rather than in the column. It used to print "readings 34 degrees apart" into a column of degrees.
+    // "unclear" is the word the page's own footer already promises for this state ("otherwise the cell reads unclear rather
+    // than a number"), and it is the only one that fits: the axis column is 108 px wide and "not reliable, check by eye" is
+    // 26 characters, which ran off the page edge and was clipped. The reason and the degrees print under the table.
+    axis: ax.tilt ? formatCell(ax.tilt) : "unclear",
+    axisNote: ax.refusal ?? ax.errorNote,
   };
 }
 
@@ -442,6 +460,9 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     // The refusal comes from the one resolved object this report already reads, never recomputed here.
     const refusedSet = new Set<number>([...(i.resolved?.unverified ?? []), ...(i.resolved?.notDetected ?? [])]);
     const withheldSet = widthWithheldOf(i.resolved, d);
+    // A tooth whose axis could not be read says why underneath the table, with the spread kept. The number slot holds
+    // the word; the reason and the degrees live here.
+    const axisNotes: string[] = [];
     for (const t of d.traced) {
       y += 30;
       x.font = "22px sans-serif"; x.fillStyle = INK;
@@ -455,9 +476,14 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
         // construction, so the pixel figure is the traced width it was built from.
         x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm (caliper calibrated)` : `${Math.round(t.wMm / d.mmPerPx)} px`, M + 330, y);
         x.fillText(cells.width, M + 560, y);
-        x.fillText(cells.wh === null ? "not measured" : cells.wh, M + 840, y);
+        x.fillText(cells.wh ?? "not measured", M + 840, y);
         x.fillText(cells.axis === null ? "unclear" : cells.axis, M + 1020, y);
       }
+      if (cells.axisNote) axisNotes.push(`${t.fdi}: ${cells.axisNote}`);
+    }
+    for (const note of axisNotes) {
+      y += 26; x.font = "18px sans-serif"; x.fillStyle = SUB;
+      y = wrap(x, note, M, y, W - 2 * M, 22);
     }
     for (const line of noMeasurementLines(d, i.resolved)) {
       y += 32; x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";

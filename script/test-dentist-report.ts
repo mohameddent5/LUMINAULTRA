@@ -138,6 +138,27 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   assert.equal(kept.axis, "-26.7°");
 }
 
+// 3f. THE W/H CELL NAMES WHICH STATE IT IS, AND THE AXIS CELL CARRIES ITS ERROR IN THE NOTE
+// The table printed one word, "withheld", over a neck where nothing was placed, and "no gum margin" over a tooth whose margin
+// was found. Both are now the state's own word, and the reason stays in the sentences under the table, printed once.
+{
+  const rv = resolveFromDesign({ design: design() });
+  const base = { wMm: 8.5, wh: 0.85, axisDeg: 4.2, axisSpreadDeg: 2 };
+  const notPlaced = toothRowCells(rv, { fdi: 11, ...base, wh: null, heightNotPlaced: true }, false, rv.unverified);
+  const noGumLine = toothRowCells(rv, { fdi: 12, ...base, heightNoGumLine: true }, false, rv.unverified);
+  const outOfProp = toothRowCells(rv, { fdi: 13, ...base, wh: null, heightWithheld: "width over height 0.42, outside 0.5 to 1.15" }, false, rv.unverified);
+  console.log(`\n  W/H cells: not placed "${notPlaced.wh}", gum line too weak "${noGumLine.wh}", out of proportion "${outOfProp.wh}"`);
+  assert.equal(notPlaced.wh, "no margin", "a neck where nothing was placed says so");
+  assert.equal(noGumLine.wh, "withheld", "a margin that was placed and not used says withheld");
+  assert.equal(outOfProp.wh, "withheld", "a height withheld for its proportion says the same word as the other unusable one");
+  assert.notEqual(notPlaced.wh, noGumLine.wh, "never found and found-but-unusable are not the same word");
+  // the axis cell keeps the number alone and the note carries the error bar, because the column is 108 px wide
+  const settled = toothRowCells(rv, { fdi: 21, ...base }, false, rv.unverified);
+  console.log(`  axis cell "${settled.axis}" / note "${settled.axisNote}"`);
+  assert.match(settled.axis!, /^-?\d+\.\d\u00b0$/, "the axis cell is the number and the degree symbol");
+  assert.match(settled.axisNote!, /\u00b1\d+\.\d deg \(95%\)/, "the error bar prints in the note under the table");
+}
+
 // 3d. A WIDTH THE PER-TOOTH TABLE WITHHOLDS IS NOT PRINTED AS A SHARE HERE EITHER
 // The report read only the identity refusal, so a tooth the table withholds for want of a boundary still printed "101 %" of the
 // central reference, and its estimated width in the column beside it. A number one surface refuses may not survive on another.

@@ -13,8 +13,9 @@ import {
   windowOf,
   type WindowSource,
 } from "../client/src/lib/assessment";
-import { censoredLower, estimated, estimatedNoSd, measured, notObservable } from "../client/src/lib/measurement";
+import { censoredLower, estimated, estimatedNoSd, format, measured, notObservable } from "../client/src/lib/measurement";
 import { levelOf, projectFinding, rangeText } from "../client/src/lib/findingView";
+import { AXIS_AGREE_DEG, axisReading } from "../client/src/lib/assessmentFamilies";
 import { CASES as PIN_CASES } from "./pin-projection";
 import { readFileSync } from "node:fs";
 import {
@@ -253,6 +254,31 @@ const w = (low: number | null, high: number | null, src: WindowSource = UNCAL) =
   );
   check("...and every indeterminate pin carries its reason", indet.every((p) => typeof p.projected.unreliable === "string"));
   check("a settled pin still prints its value", pins.filter((p) => p.status !== "indeterminate").every((p) => String(p.projected.value).includes("mm")));
+}
+
+// --- the axis family on a live surface: the 34-degree row that used to print a sentence into a column of degrees ------
+{
+  const unsettled = axisReading({ fdi: 11, axisDeg: null, axisSpreadDeg: 34 });
+  check("readings 34 degrees apart -> no tilt printed", unsettled.tilt === null);
+  check("...the spread is judged against the rule and fails it", unsettled.spread.status === "deviation");
+  check("...and the refusal keeps the degrees", (unsettled.refusal ?? "").includes("34 degrees"));
+
+  const soft = axisReading({ fdi: 12, axisDeg: null });
+  check("a soft outline is a different reason, not the same word", (soft.refusal ?? "").includes("too soft"));
+  check("...and an unreported spread is not observable", soft.spread.status === "indeterminate");
+
+  const settled = axisReading({ fdi: 13, axisDeg: -13, axisSpreadDeg: 2 });
+  check("three readings inside the rule -> a tilt is printed", settled.tilt !== null);
+  check("...with the spread as its error, not a zero", settled.tilt?.status === "measured" && (settled.tilt?.sd ?? 0) > 1);
+  check("...and no refusal", settled.refusal === null);
+  check("...and the cell carries the number", settled.tilt ? format(settled.tilt).includes("13") : false);
+
+  const noSpread = axisReading({ fdi: 22, axisDeg: 4 });
+  check("no spread reported -> the rule's bound stands in and says PLACEHOLDER", (noSpread.tilt?.source ?? "").includes("PLACEHOLDER"));
+
+  const wide = axisReading({ fdi: 21, axisDeg: 4, axisSpreadDeg: 11 });
+  check("a spread inside the rule still prints a tilt", wide.tilt !== null);
+  check("the readability band is the documented 12 degrees", AXIS_AGREE_DEG === 12 && (settled.spread.window.high as number) === 12);
 }
 
 console.log(f === 0 ? "\nassessment: all checks passed" : `\nassessment: ${f} FAILED`);

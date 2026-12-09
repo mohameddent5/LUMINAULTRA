@@ -96,6 +96,31 @@ export function canGate(m: Measurement): m is Measured {
 }
 
 /** The ONLY function that turns a measurement into display text. */
+/** The unit as a column header already names it. A table cell is 108 px wide, so the cell form carries the symbol and no
+ * word: "−26.7°", not "−26.7 deg", and the error bar belongs in the note under the table where it has room to be read. */
+const UNIT_SYMBOL: Record<Unit, string> = { mm: 'mm', px: 'px', deg: '\u00b0', ratio: '', mm_per_px: 'mm/px' };
+
+/**
+ * WHERE WE DIFFER: the compact display for a table cell. Same rules as format() and the same type check, so a cell cannot
+ * print a number that skipped the type; the difference is only that it drops the error bar and writes the unit as a symbol.
+ * A surface that uses it owes the error bar in the row's note, which is why it is not the default.
+ */
+export function formatCell(m: Measurement, digits = 1): string {
+  switch (m.status) {
+    case 'measured':
+      return `${m.value.toFixed(digits)}${UNIT_SYMBOL[m.unit]}`;
+    case 'estimated':
+    case 'estimated_no_sd':
+      return `\u2248${m.value.toFixed(digits)}${UNIT_SYMBOL[m.unit]}`;
+    case 'censored_lower':
+      return `\u2265${m.value.toFixed(digits)}${UNIT_SYMBOL[m.unit]}`;
+    case 'not_observable':
+    case 'rejected':
+      // The word the surfaces print when no number may be printed at all; the reason goes in the note, never in the cell.
+      return '\u2014';
+  }
+}
+
 export function format(m: Measurement, digits = 1): string {
   switch (m.status) {
     case 'measured':
