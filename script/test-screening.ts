@@ -125,6 +125,17 @@ void row;
   check("a calibrated export draws a 10 mm bar, names the caliper, and prints millimetres that match the pixels", Math.abs(barEnd(svgCalib) - 10 / d.mmPerPx) < 0.1 && /Bar: 10 mm \(caliper calibrated\)/.test(svgCalib) && (() => { const m = svgCalib.match(/#(\d+): ([\d.]+) x ([\d.]+) mm \(caliper calibrated\)/); const c = crowns.find((k) => k.fdi === Number(m?.[1])); return !!m && !!c && Math.abs(Number(m[2]) - c.width * d.mmPerPx) < 0.15 && Math.abs(Number(m[3]) - c.height * d.mmPerPx) < 0.15; })());
   const svgPx = designSvg(crowns, null, d.scaleTag, band as never);
   check("with no millimetre scale at all the bar is 100 px and the words say 100 px", Math.abs(barEnd(svgPx) - 100) < 0.6 && /Bar: 100 px, no millimetre scale/.test(svgPx));
+  // A WITHHELD ROW STATE KEEPS THE FORM AND TAKES THE NUMBER OUT OF THE TITLE. The export asked only "is a form drawn", so a
+  // crown the table beside it withheld still printed a size; the edge tier decides whether a form is drawn and never gets a vote
+  // on a number, which is what the caller's numberStates carries in.
+  const titleOf = (x: string, fdi: number) => (x.match(new RegExp(`<title>#${fdi}: ([^<]*)</title>`)) ?? [])[1] ?? "";
+  const withheldFdi = crowns[1].fdi;
+  const nsMap = new Map(crowns.map((c) => [c.fdi, c.fdi === withheldFdi ? { ok: false, reason: "not verified" } : { ok: true, reason: null }]));
+  const svgNs = designSvg(crowns, d.mmPerPx, "calibrated", band as never, { numberStates: nsMap });
+  const withheldTitle = titleOf(svgNs, withheldFdi);
+  console.log(`  withheld title: "${withheldTitle}"`);
+  check("a withheld row state keeps every crown and takes the number out of that crown's title", (svgNs.match(/<path/g) || []).length === crowns.length && /a form is proposed and its width is withheld: not verified/.test(withheldTitle) && !/\d+(\.\d+)? (mm|px)/.test(withheldTitle));
+  check("the teeth beside a withheld one still print their size", /\d+(\.\d+)? x \d+(\.\d+)? mm \(caliper calibrated\)/.test(titleOf(svgNs, crowns[0].fdi)));
 }
 {
   const f: any = { ...face(), irisPx: 40, marks: { glabella: { x: 300, y: 60 }, subnasale: { x: 300, y: 150 }, stomion: { x: 300, y: 190 }, menton: { x: 300, y: 330 }, upperLip: { x: 300, y: 180 } } };

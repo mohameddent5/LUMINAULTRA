@@ -107,6 +107,7 @@
       "test:gradeline",
       "test:capturerefusal",
       "test:proposedoutline",
+      "test:cardnames",
       "test:capturegate"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
@@ -207,6 +208,7 @@
     "test:footernames": "tsx script/test-footer-one-name.ts",
     "test:countpartition": "tsx script/test-count-partition-inversions.ts",
     "test:proposedoutline": "tsx script/test-proposed-outline.ts",
+    "test:cardnames": "tsx script/test-card-names.ts",
     "test:capturegate": "tsx script/test-capture-gate.ts",
     "test:clause5": "tsx script/test-clause5-nomeasure.ts",
     "test:gradeline": "tsx script/test-grade-line.ts",

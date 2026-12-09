@@ -15,6 +15,7 @@ import { designSvg } from "@/lib/designExport";
 import { renderPanel, panelLayout, DEFAULT_STYLE, crownIsDrawn, type ToothContour, type Crown } from "@/lib/panelRender";
 import { enamelTopOf } from "@/lib/enamelTop";
 import { toPhotoSpace, type PanelSpace } from "@/lib/panelSpace";
+import { numberStatesForCase, type NumberState } from "@/lib/toothRowStatus";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
 export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, withheld = [], shared }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; withheld?: number[]; shared?: { design: ReturnType<typeof autoDesign>; rv: ReturnType<typeof resolveFromDesign> | null } }) {
@@ -76,6 +77,37 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // hook a harness reads. One construction, so the app and the harness cannot be handed two different derivations of the same
   // crown. enamelTopY is measured from the photograph; when it cannot be found for a crown the value is null and the panel does
   // not draw that crown, which is the honest answer and never a fallback to the trace's box top.
+  // WHETHER A NUMBER MAY BE PRINTED IS DECIDED ONCE, by the row state, and every surface that prints one asks the same
+  // function: the table's rows and this export. The export used to size a crown the resolver withheld because it asked only
+  // whether a crown was drawn, which is a question about a form and never a vote on a number. FAIL CLOSED: a resolver that
+  // failed refuses every tooth the design carries, so a broken resolve cannot print a number anywhere.
+  const numberStates = useMemo(() => {
+    const refuseAll = () =>
+      new Map<number, NumberState>(
+        d ? d.teeth.map((t) => [t.fdi, { ok: false, reason: "not verified" }] as [number, NumberState]) : [],
+      );
+    try {
+      if (!d) return new Map<number, NumberState>();
+      if (!rv) return refuseAll();
+      return numberStatesForCase({
+        teeth: d.teeth.map((t) => ({ fdi: t.fdi, real: (t.real as Pt[] | undefined) ?? null, boxed: t.boxed === true })),
+        identities: rv.teeth.map((x) => ({ fdi: x.fdi, identity: x.identity })),
+        tracedFdis: (d.traced ?? []).map((t) => t.fdi),
+      });
+    } catch {
+      return refuseAll();
+    }
+  }, [d, rv]);
+
+  // WHY NO FORM IS DRAWN, in the row state's own words where the row state refuses the tooth, and in the edge tier's words
+  // where the row state allows a number but the contour is not evidence of the enamel edge. The edge tier decides only whether a
+  // form is drawn and never gets a vote on a number, so this string is printed only for a crown the panel does not draw.
+  const notDrawnReasonOf = (fdi: number) => {
+    const ns = numberStates.get(fdi);
+    if (ns && !ns.ok) return ns.reason ?? "not verified";
+    const tier = edge?.get(fdi)?.tier;
+    return tier && tier !== "verified" ? "its contour did not verify against the enamel edge" : "no form was drawn for it";
+  };
   const panelTeeth = useMemo<ToothContour[]>(() => {
     if (!d || !src) return [];
     try {
@@ -93,10 +125,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
             widthVerification: edge?.get(t.fdi)?.tier === "verified" ? "verified" : "unverified",
             enamelTopY: top ? top.y : null,
             enamelTopFromTrace: false,
+            // printed by the card, never decided there: the row state's own words, from the one function every surface asks
+            numberWithheldReason: numberStates.get(t.fdi)?.ok === false ? numberStates.get(t.fdi)!.reason ?? "not verified" : null,
+            notDrawnReason: notDrawnReasonOf(t.fdi),
           };
         });
     } catch { return []; }
-  }, [d, src, refusedList, edge]);
+  }, [d, src, refusedList, edge, numberStates]);
   // The placement's own check decides whether a design is drawn at all. A refused tooth, or a width reference that could not
   // be established, means the placement was not accepted: this panel then says so and names the tooth instead of drawing.
   // His ruling: a design drawn from a placement the system refused is not a design, and showing one is the thing he called
@@ -678,7 +713,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           } catch { band = undefined; }
           // The export draws the crowns the panel drew, and nothing at all when the design is withheld: designSvg returns the
           // empty string for an empty crown list, and an empty string is never written as a file.
-          const svg = designSvg(drawnCrowns.current, d.mmPerPx, d.scaleTag, band, { plane: d.plane, midline: d.midline });
+          const svg = designSvg(drawnCrowns.current, d.mmPerPx, d.scaleTag, band, { plane: d.plane, midline: d.midline, numberStates });
           if (!svg) return;
           const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })); l.click();
         }}>Save outline (SVG)</button>

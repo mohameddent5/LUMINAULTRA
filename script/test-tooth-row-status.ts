@@ -10,7 +10,7 @@
  * side a contact. If the refusals do not disappear under it, they were never doing any work.
  */
 import { readFileSync } from "node:fs";
-import { rowStateOf, toothRowCells, widthCellNote, widthFromOutline, widthSentence, widestSpanOf } from "../client/src/lib/toothRowStatus";
+import { rowStateOf, numberStateOf, numberStatesForCase, toothRowCells, widthCellNote, widthFromOutline, widthSentence, widestSpanOf } from "../client/src/lib/toothRowStatus";
 import type { Pt } from "../client/src/lib/contacts";
 
 const TRACE = "/downloads/gum-margin-trace-9541337b.json";
@@ -196,6 +196,41 @@ for (const [name, identity, hasRow, want] of stateCases) {
     if (!/ px$/.test(uncal)) fail(`an uncalibrated width cell prints "${uncal}", which is not pixels`);
     if (!/ mm \(caliper calibrated\)$/.test(cal)) fail(`a calibrated width cell prints "${cal}", which does not name the caliper`);
   }
+}
+
+// ONE AUTHORITY FOR WHETHER A NUMBER MAY BE PRINTED. The row state decides first and outranks everything; a measured row whose
+// width was withheld says so in the table's own width note; and the export asks this, not "was a form drawn".
+{
+  const measured11 = widthFromOutline(poly("11"), neighbour("11", "left"), neighbour("11", "right"), 11, false);
+  const open21 = widthFromOutline(poly("21"), neighbour("21", "left"), neighbour("21", "right"), 21, false);
+  console.log(`  number state: 11 measured -> ${JSON.stringify(numberStateOf(undefined, true, measured11))}`);
+  console.log(`  number state: 21 withheld identity -> ${JSON.stringify(numberStateOf({ withheld: "not_detected" }, true, measured11))}`);
+  console.log(`  number state: 12 no contour -> ${JSON.stringify(numberStateOf({ notMeasured: "no_contour" }, false, null))}`);
+  console.log(`  number state: 21 open embrasure -> ${JSON.stringify(numberStateOf(undefined, true, open21))}`);
+  if (measured11.widthPx != null && !numberStateOf(undefined, true, measured11).ok) fail("a measured width with two contacts does not print a number");
+  // a withheld identity is not rescued by having a traced row: the row state wins on the surface that prints the number
+  if (numberStateOf({ withheld: "not_detected" }, true, measured11).ok) fail("a traced row put a number back on a withheld tooth");
+  if (numberStateOf({ withheld: "not_detected" }, true, measured11).reason !== "not found") fail("a not-detected tooth does not say so in the table's own word");
+  if (numberStateOf({ notMeasured: "no_contour" }, false, null).reason !== "not verified") fail("a tooth with no contour does not say 'not verified'");
+  if (open21.widthPx == null) {
+    const ns = numberStateOf(undefined, true, open21);
+    if (ns.ok) fail("an open embrasure printed a width");
+    // the same words the table prints: not a second sentence for the same fact
+    if (ns.reason !== widthCellNote(open21)) fail(`the withheld reason is "${ns.reason}", not the table's "${widthCellNote(open21)}"`);
+  }
+  // the whole case in one pass, from the same three inputs the table's rows use
+  const fdis = Object.keys(trace).map(Number);
+  const states = numberStatesForCase({
+    teeth: fdis.map((fdi) => ({ fdi, real: poly(String(fdi)), boxed: true })),
+    identities: fdis.map((fdi) => ({ fdi, identity: undefined })),
+    tracedFdis: fdis,
+  });
+  const okFdis = [...states.entries()].filter(([, v]) => v.ok).map(([f]) => f).sort((a, b) => a - b);
+  const withheldFdis = [...states.entries()].filter(([, v]) => !v.ok).map(([f]) => f).sort((a, b) => a - b);
+  console.log(`  case states: measured ${okFdis.join(",")} / withheld ${withheldFdis.join(",")}`);
+  if (states.size !== fdis.length) fail(`the case pass covers ${states.size} teeth, not the ${fdis.length} the trace carries`);
+  if (!withheldFdis.length) fail("every tooth in the sample printed a width, which the width gate says is false");
+  if (withheldFdis.some((f) => !/^width withheld/.test(states.get(f)!.reason ?? ""))) fail("a withheld width does not name its side");
 }
 
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nrow status gate passes");

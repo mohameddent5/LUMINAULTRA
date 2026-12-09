@@ -58,6 +58,14 @@ export type ToothContour = {
    * trace is not evidence of that edge. The panel does not decide this and never guesses it: absent means unverified.
    */
   widthVerification?: WidthVerification;
+  /**
+   * The row state's own words when this crown's number may not be printed, and null when it may. Decided by the caller that
+   * resolved the case (numberStateOf), never here: the panel prints a number the row state allows and says why where it does
+   * not, so the card and the table cannot disagree about one tooth.
+   */
+  numberWithheldReason?: string | null;
+  /** Why no form is drawn for this crown, in the words the row state uses where it refuses the tooth. Printed, not decided. */
+  notDrawnReason?: string | null;
 };
 
 /**
@@ -354,6 +362,10 @@ export type Crown = {
   /** false when this crown is drawn as its own trace because there is no proposal for it */
   proposed: boolean;
   refused: boolean;
+  /** the row state's own words when this crown's number may not be printed; null when it may */
+  numberWithheldReason?: string | null;
+  /** why no form is drawn for this crown, in the row state's own words where the row state refuses it */
+  notDrawnReason?: string | null;
   /** the detection's verdict on the contour this crown came from, carried through to the width mark and the expansion */
   widthVerification: WidthVerification;
   /** unit vector along the tooth's own long axis, pointing to the incisal edge */
@@ -1512,8 +1524,24 @@ export function canvasSentence(crowns: Crown[]): string {
   const base = proposed.length ? (crowns.filter(crownIsDrawn).length >= 2 ? CANVAS_SENTENCE : CANVAS_SENTENCE_NO_ANGLE) : CANVAS_SENTENCE_NONE;
   const clauses: string[] = [];
   if (everyCrownLeanMarked(proposed)) clauses.push("the lean is not repeatable on any crown here");
-  if (!clauses.length) return base;
-  return base.replace(/\.\s*$/, "") + ", and " + clauses.join(", and ") + ".";
+  // EVERY TOOTH ON THE CARD IS NAMED ONCE, in one of three states: drawn with its width printed, drawn with its width withheld,
+  // or not drawn with the reason. A tooth the panel did not draw used to go unmentioned, which reads as a tooth this case does
+  // not have rather than one the frame could not confirm. The words are the row state's own, passed in by the caller that
+  // resolved the case, so the card and the table cannot describe one tooth in two ways. "Width printed" and not "measured":
+  // the width is traced from this frame, and the card's own sentence says so.
+  const named = crowns
+    .slice()
+    .sort((a, b) => a.fdi - b.fdi)
+    .map((c) =>
+      !crownIsDrawn(c)
+        ? `#${c.fdi} not drawn${c.notDrawnReason ? `, ${c.notDrawnReason}` : ""}`
+        : c.numberWithheldReason
+          ? `#${c.fdi} a form is proposed and its width is withheld, ${c.numberWithheldReason}`
+          : `#${c.fdi} drawn, width printed`,
+    );
+  const perTooth = named.length ? ` Per tooth: ${named.join("; ")}.` : "";
+  if (!clauses.length) return base + perTooth;
+  return base.replace(/\.\s*$/, "") + ", and " + clauses.join(", and ") + "." + perTooth;
 }
 
 /**
@@ -2148,6 +2176,15 @@ export function renderPanel(
       ) ?? c
     );
   });
+  // WHETHER A NUMBER MAY BE PRINTED, AND WHY NO FORM IS DRAWN, TRAVEL WITH THE CONTOUR. The caller resolved both from the row
+  // state; the panel prints them and never decides them, so the card names a tooth in the same words the table uses and no tooth
+  // the case carries is silently absent from the card.
+  const reasons = new Map(opts.teeth.map((t) => [t.fdi, t]));
+  for (const c of crowns) {
+    const t = reasons.get(c.fdi);
+    c.numberWithheldReason = t?.numberWithheldReason ?? null;
+    c.notDrawnReason = t?.notDrawnReason ?? null;
+  }
   if (crowns.length === 0) {
     // nothing to draw, but the band still says so: an empty drawing with no sentence is a panel that looks broken rather
     // than one that states what stopped it

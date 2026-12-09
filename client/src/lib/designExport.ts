@@ -69,7 +69,17 @@ export function designSvg(
   mmPerPx?: number | null,
   scaleTag?: string,
   band?: ExportBand,
-  axes?: { plane?: [P2, P2] | null; midline?: [P2, P2] | null },
+  axes?: {
+    plane?: [P2, P2] | null;
+    midline?: [P2, P2] | null;
+    /**
+     * Whether a number may be printed for each crown, decided by the row state the caller resolved (numberStateOf). A crown
+     * whose row state refuses keeps its form in this file and loses its number: the title says a form is proposed and the
+     * width is withheld, with the row state's own reason. The edge tier decides whether a form is drawn and never gets a vote
+     * on a number, so this map is the only thing that can take a number out of a title that was otherwise going to print one.
+     */
+    numberStates?: Map<number, { ok: boolean; reason: string | null }>;
+  },
 ): string {
   // The panel's own condition, not a copy of it: crownIsDrawn is what the renderer asks before it strokes anything, so the
   // file carries exactly the crowns the screen carries. The first version of this fix filtered on !refused alone and drew
@@ -98,7 +108,19 @@ export function designSvg(
   // The numbers in a title are read by a dentist, so each one is the crown the panel drew, in the unit the frame supports.
   const sz = (v: number) => (hasMm ? (v * (mmPerPx as number)).toFixed(1) : `${Math.round(v)}`);
   const unit = hasMm ? "mm (caliper calibrated)" : "px (no millimetre scale)";
-  const teeth = drawn.map((c) => `<path d="${smoothPathD(c.ring.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>#${c.fdi}: ${sz(c.width)} x ${sz(c.height)} ${unit}, ${c.proposed ? "proposed form fitted to the traced outline" : "drawn from this frame's own traced outline"}</title></path>`).join("");
+  const teeth = drawn
+    .map((c) => {
+      const form = c.proposed ? "proposed form fitted to the traced outline" : "drawn from this frame's own traced outline";
+      const ns = axes?.numberStates?.get(c.fdi);
+      // A WITHHELD NUMBER IS NOT A SMALLER NUMBER. Where the row state refuses this tooth, the form stays in the file and the
+      // size goes: the title says what is proposed and what is withheld, in the row state's own words, rather than printing a
+      // width the table beside it refuses.
+      const title = ns && !ns.ok
+        ? `#${c.fdi}: a form is proposed and its width is withheld: ${ns.reason ?? "not verified"}. ${form}`
+        : `#${c.fdi}: ${sz(c.width)} x ${sz(c.height)} ${unit}, ${form}`;
+      return `<path d="${smoothPathD(c.ring.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${title}</title></path>`;
+    })
+    .join("");
   // The bar and its sentence are computed together, so the words cannot describe a length the drawing does not have. A 10 mm
   // bar is drawn only when the caliper supplies the anchor; on an assumed scale the bar is 100 px, because a bar in a unit the
   // frame does not have is the same claim as a millimetre title.

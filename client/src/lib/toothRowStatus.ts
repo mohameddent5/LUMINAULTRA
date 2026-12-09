@@ -17,6 +17,7 @@
  */
 import { contactRowsBetween, type Pt } from "./contacts";
 import { noOutlineReasonBare } from "./noOutlineReason";
+import { refusalOfIdentity, refusalText } from "./withholdText";
 
 export type SideCause = "open_embrasure" | "untraced" | null;
 
@@ -163,6 +164,67 @@ export function rowStateOf(identity: unknown, hasTracedRow: boolean): RowState {
   if (hasTracedRow) return "measured";
   if (!id) return "not_read";
   return "refused";
+}
+
+/* ---- one decision, asked by every surface that prints a number ---- */
+
+/** Whether a number may be printed for one tooth, and when it may not, the words the table prints for the reason. */
+export interface NumberState {
+  ok: boolean;
+  reason: string | null;
+}
+
+/**
+ * THE ONE AUTHORITY FOR WHETHER A NUMBER MAY BE PRINTED, on any surface that prints one.
+ *
+ * The row state decides first and it outranks everything else: where the identity check refuses a tooth, no number appears
+ * anywhere - not the table's cells, not the SVG title, not the PNG, not the report column - and every surface that would have
+ * printed one names the row state's own reason instead. The edge tier keeps its authority over whether a FORM is drawn and
+ * never gets a vote here. Where the row is measured but the width was withheld (an open embrasure, an untraced neighbour),
+ * the reason is the table's own width note, verbatim, so the two surfaces cannot describe one tooth in two ways.
+ */
+export function numberStateOf(identity: unknown, hasTracedRow: boolean, w: OutlineWidth | null): NumberState {
+  const state = rowStateOf(identity, hasTracedRow);
+  if (state !== "measured") {
+    const st = refusalOfIdentity(identity);
+    return { ok: false, reason: refusalText(st ?? "not_read", "en") };
+  }
+  if (!w || w.widthPx == null) return { ok: false, reason: (w ? widthCellNote(w) : "") || "width withheld" };
+  return { ok: true, reason: null };
+}
+
+/**
+ * The state for every tooth the case carries, from the same three inputs the table's rows use: the resolver's identity for
+ * the tooth, whether the design has a traced row for it, and the width read off the traced outlines with each tooth's
+ * neighbours in the order they sit across the photo. One pass, so the export cannot decide a tooth differently from the
+ * table that names it.
+ */
+export function numberStatesForCase(input: {
+  teeth: { fdi: number; real?: Pt[] | null; boxed?: boolean }[];
+  identities: { fdi: number; identity: unknown }[];
+  tracedFdis: number[];
+}): Map<number, NumberState> {
+  const cx = (poly: Pt[]) => poly.reduce((a, p) => a + p.x, 0) / poly.length;
+  const outlines = input.teeth.filter((t) => t.real && t.real.length).map((t) => ({ fdi: t.fdi, poly: t.real as Pt[] }));
+  const order = [...outlines].sort((a, b) => cx(a.poly) - cx(b.poly));
+  const neighbourOf = (fdi: number, side: "left" | "right") => {
+    const i = order.findIndex((o) => o.fdi === fdi);
+    if (i < 0) return undefined;
+    const j = side === "left" ? i - 1 : i + 1;
+    return j >= 0 && j < order.length ? order[j].poly : undefined;
+  };
+  const out = new Map<number, NumberState>();
+  const fdis = Array.from(new Set([...input.identities.map((i) => i.fdi), ...input.teeth.map((t) => t.fdi)])).sort((a, b) => a - b);
+  for (const fdi of fdis) {
+    const identity = input.identities.find((i) => i.fdi === fdi)?.identity;
+    const own = outlines.find((o) => o.fdi === fdi)?.poly ?? [];
+    const boxed = input.teeth.find((t) => t.fdi === fdi)?.boxed === true;
+    const w = own.length
+      ? widthFromOutline(own, neighbourOf(fdi, "left"), neighbourOf(fdi, "right"), fdi, boxed)
+      : null;
+    out.set(fdi, numberStateOf(identity, input.tracedFdis.includes(fdi), w));
+  }
+  return out;
 }
 
 /* ---- the row a dentist reads: two scopes, and a cell is never empty ---- */
