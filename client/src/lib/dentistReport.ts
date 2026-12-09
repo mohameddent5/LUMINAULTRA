@@ -238,9 +238,16 @@ function widthWithheldOf(r: ResolvedValues, d: AutoDesign): Map<number, string> 
 export function noMeasurementLines(d: AutoDesign | null, r: ResolvedValues): string[] {
   if (!d) return [];
   const groups: Record<string, number[]> = { refused: [], no_detection: [], no_contour: [], not_read: [] };
+  // ONE SILENCE, ONE REASON. A slot the name gate refused has its whole cause written down by the sentence that owns it: the two
+  // contours overlap each other, so neither can be identified (unresolvedSentences, built from d.unresolved). Naming that tooth
+  // here as well gave the same tooth two reasons two lines apart - "did not pass the identity check" and "their outlines
+  // overlap each other" - and a reader cannot tell which is the real cause, or that the first is the mechanism of the second.
+  // The overlap is the cause; the identity check is how the app found it. The longer sentence owns the tooth.
+  const namedByUnresolved = new Set((d.unresolved ?? []).map((u) => u.fdi));
   for (const [fdi, st] of numberStatesOfCase(r, d)) {
     if (st.ok) continue;
     if ((st.reason ?? "").startsWith("width withheld")) continue;
+    if (namedByUnresolved.has(fdi)) continue;
     const state = rowStateOf(r.teeth.find((x) => x.fdi === fdi)?.identity, d.traced.some((t) => t.fdi === fdi));
     (groups[state] ??= []).push(fdi);
   }

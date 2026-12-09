@@ -187,7 +187,8 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
 // "verified" is the word this product retired: the identity word is "outline not confirmed", which the table already prints.
 {
   const boxes = [11, 12, 13, 21, 22, 23].map((fdi, i) => ({ fdi, real: box(i * 70, 100), boxed: true }));
-  const d = { teeth: boxes, traced: [11, 12, 21].map((fdi) => ({ fdi, name: "x" })) } as never;
+  // 22 and 23 are slots the name gate refused for overlap, so the sentence that owns them is the one built from d.unresolved
+  const d = { teeth: boxes, traced: [11, 12, 21].map((fdi) => ({ fdi, name: "x" })), unresolved: [{ fdi: 22 }, { fdi: 23 }] } as never;
   const r = {
     teeth: [
       { fdi: 11, identity: { value: { iou: 0.9 } } },
@@ -201,11 +202,11 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   const lines = noMeasurementLines(d, r);
   const text = lines.join(" ");
   console.log(`\n  the page's no-measurement sentences:\n     ${lines.join("\n     ")}`);
-  assert.match(text, /Outline not confirmed, so no width, W\/H or axis tilt is printed for 13 and 23/, "the refused outlines are named in the identity word the table uses");
-  assert.match(text, /Nothing was detected in the slot at 22/, "a slot the finder never detected is named, with its own state");
+  assert.match(text, /Outline not confirmed, so no width, W\/H or axis tilt is printed for 13:/, "the refused outline is named in the identity word the table uses");
+  assert.ok(!/\b22\b|\b23\b/.test(text), "a slot the name gate refused is owned by the overlap sentence, not named here a second time with a second reason");
   assert.ok(!/verified/i.test(text), `the retired word must not appear in the disclosure: "${text}"`);
   for (const measured of ["11", "12", "21"]) assert.ok(!new RegExp(`\\b${measured}\\b`).test(text), `a measured tooth (${measured}) is not named in the no-measurement sentences`);
-  assert.equal(lines.length, 2, "one sentence per state, not one run-on sentence");
+  assert.equal(lines.length, 1, "one sentence per state, not one run-on sentence");
 }
 
 // 3h. A WITHHELD WIDTH'S REASON PRINTS UNDER THE TABLE, NOT ACROSS THE NEXT COLUMN
