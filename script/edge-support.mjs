@@ -22,6 +22,21 @@
  * dsd/depth-filter (62abbf8). --depth-floor off sets it to 0 before the segmentation runs. On a branch where that switch does
  * not exist the global is inert, which is why this prints which branch the harness itself is running from.
  *
+ * What it reproduces, and what it does not. On clinical-sample.png at the panel's 1280x598 working canvas, scoring the app's own
+ * contour (app-contour-source.json, floats scaled from its 1572 source space) against the app's own recorded edgeSupport for that
+ * same contour, harness first: 13 0.33 / 10.9 px (recorded 0.325 / 10.899, exact), 21 0.71 / 1.0 (0.708 / 1.000), 22 0.18 / 9.2
+ * (0.167 / 9.243), 23 0.07 / 25.0 (0.067 / 24.97), 11 0.62 / 2.0 (0.617 / 1.414), 12 0.42 / 6.2 (0.425 / 5.414).
+ *
+ * KNOWN GAP: tooth 12 reads 0.42 / 6.2 px against the app's recorded 0.43 / 5.4 px - one sample of 120 on the wrong side of the
+ * 3 px line, and one distance bucket in the median. Cause unknown. The first suspect is that the app recorded its support on a
+ * smoothed contour while the stored dumps hold the pre-smoothing one; that is a suspicion, not a finding. The gap is recorded
+ * rather than smoothed over, and it does not touch comparisons made with this harness - depth floor on vs off, or one frame
+ * against another - because both sides ride this same path.
+ *
+ * Without --masks or --polygon the classical close-up path finds all six teeth on the 192x128 samples and on
+ * synthetic-20px-per-mm.png, three on img0.png and one on clinical-sample.png, so a real frame needs masks from the segmentation
+ * stage (or the face engine's inner-lip polygon).
+ *
  * Three ways in, one measurement out:
  *   --photo P                    build the region, segment, design, and score the contours the app would draw
  *   --masks FILE                 the same, but the per-tooth masks come from the caller's segmentation instead of the classical
