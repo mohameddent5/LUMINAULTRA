@@ -13,6 +13,7 @@
  */
 import assert from "node:assert/strict";
 import { gradeLine } from "../client/src/lib/gradeLine";
+import { partialPlacedLine } from "../client/src/lib/withholdText";
 import type { ResolvedValues } from "../client/src/lib/resolvedValues";
 
 let pass = 0;
@@ -110,5 +111,30 @@ console.log("\nF. the width column's own refusal still travels");
   ok("F: a withheld width column says so", () => assert.deepEqual(gl.lines, ["no width reference"]));
 }
 
+// ---------------------------------------------------------------- G
+console.log("\nG. a partial placement is named beside the grade line, and it does not cap it");
+{
+  const rv = rvOf([tooth(11, "measured"), tooth(12, "measured"), tooth(13, "unverified"), tooth(21, "measured"), tooth(22, "unverified"), tooth(23, "unverified")]);
+  const gl = gradeLine({ count: countOf({ total: 6, detectedNotMeasured: [] }), rv });
+  const cap = gl.lines.join("; ");
+  const partial = partialPlacedLine([12]);
+  console.log(`  G cap line: "${cap}"`);
+  console.log(`  G partial:  "${partial}"`);
+  ok("G: the cap line counts the identity refusals and does not name the partial tooth", () => {
+    assert.deepEqual(gl.refused, [13, 22, 23]);
+    assert.ok(!/\b12\b/.test(cap), `the cap line names 12: "${cap}"`);
+  });
+  ok("G: the partial sentence names 12, says no crown is drawn and says the grade is not capped", () => {
+    assert.match(partial, /^Tooth 12 was placed and rated partial/);
+    assert.match(partial, /no crown is drawn for it/);
+    assert.match(partial, /does not cap the grade/);
+  });
+  ok("G: read together the two lines name four teeth and leave none of the six unaccounted", () => {
+    const fdis = (x: string) => (x.match(/\b(1[1-3]|2[1-3])\b/g) ?? []).map(Number);
+    assert.deepEqual([...new Set([...fdis(cap), ...fdis(partial)])].sort((a, b) => a - b), [12, 13, 22, 23]);
+  });
+}
+
 console.log(fail.length ? `\n${fail.length} FAILURE(S), ${pass} passed\n  ${fail.join("\n  ")}` : `\ngrade line: ${pass} assertions passed`);
 process.exit(fail.length ? 1 : 0);
+

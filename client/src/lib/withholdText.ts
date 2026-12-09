@@ -329,6 +329,23 @@ export function placedRejectedLine(fdis: number[], total: number, lang: UiLang =
  * sitting bare on the canvas. The caller now passes every tooth that did not pass with the word the expansion prints for it, so
  * a reader who reads only the bold line gets the same set as a reader who opens the details.
  */
+/**
+ * A PARTIAL PLACEMENT, NAMED WHERE THE GRADE LINE IS READ.
+ *
+ * The grade is capped by the identity refusals, not by the edge tier: a partial crown prints no form but its width is traced and
+ * printed, so it does not cap. That means "3 of 6 teeth not verified: 13, 22, 23" is true, and a reader who stops there can
+ * conclude the fourth tooth passed. This sentence names the partial teeth and says plainly that they do not cap the grade, so the
+ * count and the reader's conclusion agree.
+ */
+export function partialPlacedLine(fdis: number[], lang: UiLang = uiLang()): string {
+  const list = fdis.join(lang === "ar" ? "، " : ", ");
+  const one = fdis.length === 1;
+  if (lang === "ar") {
+    return `${one ? "السن" : "الأسنان"} ${list} وُضعت وصُنّفت جزئية: محيطها يتبع حد المينا في بعض المواضع فقط، فلا يُرسم لها شكل، ويُتتبَّع عرضها ولا يُتحقق منه. هذا لا يخفض التقدير.`;
+  }
+  return `${one ? "Tooth" : "Teeth"} ${list} ${one ? "was" : "were"} placed and rated partial: ${one ? "its" : "their"} contour follows the enamel edge in places only, so no crown is drawn for ${one ? "it" : "them"} and ${one ? "its" : "their"} width is traced rather than verified. This does not cap the grade.`;
+}
+
 export function placedRejectedDetailLine(items: { fdi: number; word: string }[], total: number, lang: UiLang = uiLang()): string {
   if (lang === "ar") {
     return `${items.length} من ${total} تيجان وُضعت ولم يجتز الفحص: ${items.map((i) => `${i.fdi} (${i.word})`).join("، ")}. لا يُرسم لها شيء، ولا يُطبع لها رقم. صحّح المحيط في لوحة حدود الأسنان ليُعاد الفحص.`;

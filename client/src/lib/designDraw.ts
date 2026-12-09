@@ -19,10 +19,12 @@ export const designExport: {
   drawn: number[];
   /** The design teeth the panel withheld, by FDI, for the same sentence. */
   withheld: number[];
+  /** Teeth the edge check placed and rated PARTIAL, by FDI: no crown is drawn for them and the grade is not capped by them. */
+  partial: number[];
   /** The layer the card's image was drawn from. The footer describes what is visible on the card, so it needs this: a card
    *  showing the traced outlines or the add/reduce map does not show the design layer at all. */
   layer: string;
-} = { canvas: null, crop: null, refused: null, drawn: [], withheld: [], layer: "proposal" };
+} = { canvas: null, crop: null, refused: null, drawn: [], withheld: [], partial: [], layer: "proposal" };
 
 /**
  * Teeth whose outline the width check refused. NO OUTLINE OF AN UNVERIFIED TOOTH IS DRAWN AS A FINDING ON ANY SURFACE:

@@ -13,7 +13,7 @@ import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign, whSurface } from "@/lib/resolvedValues";
 import { gradeLine as assembleGradeLine } from "@/lib/gradeLine";
 import { withheldWidthFdis } from "@/lib/toothRowStatus";
-import { countLine, gradeCapLine, gradeCapReason, noOutlinesLine, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
+import { countLine, gradeCapLine, gradeCapReason, noOutlinesLine, partialPlacedLine, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
 import { RESOLUTION_RECORD_VERSION, resolutionFrom, resolutionLine, resolutionVerdict, type AnalysisResolution } from "@/lib/analysisResolution";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
@@ -1845,7 +1845,10 @@ export default function Studio() {
       return { reason: "the grade check could not run on this photo", refusedCx: [] as number[], measured: {} as Record<string, number>, refused: [] as number[], detectedNotMeasured: [] as number[], tracedNone: false };
     }
   }, [engine, region, analysis, photoVersion, lang]);
-  const gradeCap = gradeInfo.reason;
+  // PARTIAL DOES NOT CAP THE GRADE (gradeLine.ts reads the identity refusals only), so the line keeps its three and names the
+  // partial teeth beside them: a reader who stops at "3 of 6 not verified" must not conclude the fourth tooth was fine.
+  const partialPlaced = designExport.partial.slice();
+  const gradeCap = gradeInfo.reason ? gradeInfo.reason + (partialPlaced.length ? " " + partialPlacedLine(partialPlaced, lang) : "") : null;
   // THE HEADLINE IS THE BINDING CLAIM. When the reading itself was refused, the grade reason above still counts teeth off the
   // design object that autoDesign built from whatever boxes survived, which on frame 135125 printed "2 not found: 13, 23"
   // beside a banner saying nothing could be read: the reader takes the weaker of the two as permission. The refused reading

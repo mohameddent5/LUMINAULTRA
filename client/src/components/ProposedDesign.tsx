@@ -603,6 +603,10 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), calibrated: d?.scaleTag === "calibrated", onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => crownIsDrawn(c) && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); designExport.drawn = drawnCrowns.current.map((c) => c.fdi); } });
     else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
     designExport.withheld = refusedList.slice();
+    // A PARTIAL TOOTH IS NEITHER DRAWN NOR WITHHELD, and the page's grade line could not see it: it counted the identity refusals
+    // alone, so "3 of 6 teeth not verified" read as though the fourth tooth were fine. Published here, from the same edge verdict
+    // the placement line uses, so the page cannot describe a different set.
+    designExport.partial = placedRejectedDetail.filter((x) => x.word === "partial edge support").map((x) => x.fdi);
     designExport.layer = layer;
     try { window.dispatchEvent(new Event("lumina:design-drawn")); } catch { /* no window (server render) */ }
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
