@@ -34,7 +34,7 @@ function exportEdits(): void {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch { /* nothing to export */ }
 }
-export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[] }) {
+export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds, so no proposal can reach the design, the resolved values or the report. */ proposals?: { pts: Pt[]; name: number | null }[] }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
@@ -109,8 +109,31 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       g.strokeStyle = hot ? "#fb923c" : "#ffffff"; g.lineWidth = lw * 1.4; g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke();
       cps[t].forEach((p) => { g.fillStyle = "#38bdf8"; g.strokeStyle = "#0f172a"; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x, p.y, hr, 0, Math.PI * 2); g.fill(); g.stroke(); });
     });
-    c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
-  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx]);
+    // Imported proposals, in their own colour and with their own word, drawn after everything else so they can be seen over
+    // the finder's outlines. They are NOT part of polys: they never enter the design, the resolved values or the report, and
+    // the dentist corrects them by accepting them into his own row, which is a separate action.
+    (proposals ?? []).forEach((pr) => {
+      if (pr.pts.length < 3) return;
+      g.save();
+      g.setLineDash([lw * 1.6, lw * 2.4]);
+      g.strokeStyle = "rgba(192,132,252,0.95)"; // violet: the editor's own handles are cyan and orange means overlap, so a proposal never wears either
+      g.lineWidth = lw * 1.2;
+      g.beginPath();
+      pr.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
+      g.closePath(); g.stroke();
+      g.setLineDash([]);
+      const top = pr.pts.reduce((m, q) => (q.y < m.y ? q : m), pr.pts[0]);
+      const fs2 = Math.max(10, Math.round(crop.w / 62));
+      g.font = `600 ${fs2}px sans-serif`; g.textAlign = "center";
+      const txt = pr.name === null ? "proposal" : `proposal ${pr.name}`;
+      const tw2 = g.measureText(txt).width + 8, th2 = fs2 + 6;
+      const cx2 = Math.min(Math.max(top.x, crop.x + tw2 / 2 + 2), crop.x + crop.w - tw2 / 2 - 2);
+      g.fillStyle = "rgba(59,7,100,0.88)"; g.fillRect(cx2 - tw2 / 2, top.y - th2 - 4, tw2, th2);
+      g.fillStyle = "#e9d5ff"; g.fillText(txt, cx2, top.y - 6);
+      g.restore();
+    });
+    c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, proposals: (proposals ?? []).length, proposalNames: (proposals ?? []).map((q) => q.name), crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
+  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx, proposals]);
   const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y }; };
   const down = (e: React.PointerEvent) => {
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
