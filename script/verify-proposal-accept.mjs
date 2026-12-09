@@ -93,7 +93,10 @@ img.onload = async () => {
     await frame();
     const st5 = JSON.parse(cv.dataset.state!);
     // 6. drag the shape on the lip and take it: flagged, and the note follows it onto his line
-    const c6 = toClient(centre(named[5].pts));
+    // The flagged shape is whichever one the component flagged, not a fixed index: a fixed index drifted onto a shape that
+    // was already taken and the click then landed on the taken one.
+    const flagged = JSON.parse(cv.dataset.state!).bandNotes.findIndex((n: string | null) => n);
+    const c6 = toClient(centre(named[flagged].pts));
     cv.dispatchEvent(new MouseEvent("dblclick", { ...c6, bubbles: true }));
     await frame();
     const st6 = JSON.parse(cv.dataset.state!);
