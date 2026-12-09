@@ -1477,12 +1477,30 @@ const ANGLE_CLAUSE = "The incisal angle is in degrees from this frame's horizont
  */
 const HEIGHT_CONSTANT = "Crown height here is a design constant, the traced width divided by 0.78, not a measurement.";
 
-const NO_ANGLE = "A proposal at the traced width, not a measurement. Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn. " + HEIGHT_CONSTANT;
+/**
+ * WHAT THE READER IS HOLDING, IN ONE STRING, CHOSEN BY THE SAME BOOLEAN THE BAR AND THE TITLES READ.
+ *
+ * This clause has been wrong in both directions. It said millimetres were absent on a frame with no scale while the file
+ * printed 9.5 mm, and it said the same on a calibrated frame whose file also printed mm. The frame never changed: the clause
+ * was describing the frame's anchor when the reader needs to know what the file did with it. So it is derived from the one
+ * boolean that decides the bar and every title, and it names what is in the document the reader is holding.
+ */
+export const scaleSentence = (calibrated: boolean): string =>
+  calibrated
+    ? "Sizes are in millimetres, calibrated against the 10 mm bar."
+    : "No millimetre scale was declared for this frame, so every size is in pixels.";
 
-export const CANVAS_SENTENCE =
-  "A proposal at the traced width, not a measurement. " + ANGLE_CLAUSE + " Millimetres are absent because the frame has none. Crowns it did not resolve are not drawn. " + HEIGHT_CONSTANT;
+/** the sentence where no incisal line is drawn: there is no angle to report, and the sentence must not imply one */
+const noAngleSentence = (calibrated: boolean) =>
+  "A proposal at the traced width, not a measurement. " + scaleSentence(calibrated) + " Crowns it did not resolve are not drawn. " + HEIGHT_CONSTANT;
+/** the sentence where a line is drawn: the angle's reference is stated, and the scale clause follows it */
+const angleSentence = (calibrated: boolean) =>
+  "A proposal at the traced width, not a measurement. " + ANGLE_CLAUSE + " " + scaleSentence(calibrated) + " Crowns it did not resolve are not drawn. " + HEIGHT_CONSTANT;
 
-/** the same sentence where no incisal line is drawn: there is no angle to report, and the sentence must not imply one */
+const NO_ANGLE = noAngleSentence(false);
+
+export const CANVAS_SENTENCE = angleSentence(false);
+
 export const CANVAS_SENTENCE_NO_ANGLE = NO_ANGLE;
 
 /**
@@ -1515,13 +1533,13 @@ export function everyCrownLeanMarked(proposed: Crown[]): boolean {
  * The sentence for this panel: the standing one, plus the fact the marks cannot state when every crown would carry them.
  * Never a paragraph - at most the sentence and two short clauses - and it says the same thing the suppressed marks said.
  */
-export function canvasSentence(crowns: Crown[]): string {
+export function canvasSentence(crowns: Crown[], calibrated = false): string {
   const proposed = crowns.filter((c) => c.proposed);
   // three kinds of thing, and the sentence says which is which: the form is a proposal, the drawn line's angle is a
   // measurement that needs no scale and names its reference, and the millimetres are absent for want of one. A blanket "not a
   // measurement" would tell a reader to distrust the one number on the panel that is sound. The angle clause only appears
   // where the line is drawn.
-  const base = proposed.length ? (crowns.filter(crownIsDrawn).length >= 2 ? CANVAS_SENTENCE : CANVAS_SENTENCE_NO_ANGLE) : CANVAS_SENTENCE_NONE;
+  const base = proposed.length ? (crowns.filter(crownIsDrawn).length >= 2 ? angleSentence(calibrated) : noAngleSentence(calibrated)) : CANVAS_SENTENCE_NONE;
   const clauses: string[] = [];
   if (everyCrownLeanMarked(proposed)) clauses.push("the lean is not repeatable on any crown here");
   // EVERY TOOTH ON THE CARD IS NAMED ONCE, in one of three states: drawn with its width printed, drawn with its width withheld,
@@ -2127,6 +2145,11 @@ export function renderPanel(
     contacts?: ContactLine[];
     /** the drawn crowns' sides where the detection found no contact, so the expansion can say so in words */
     contactGaps?: ContactGap[];
+    /**
+     * The frame carries a declared millimetre anchor (the caliper). The band's scale clause is chosen by this and by nothing
+     * else, so the sentence on the card and the numbers in the export beside it cannot describe two different documents.
+     */
+    calibrated?: boolean;
   },
 ): PanelLayout & { caveats: PanelCaveat[] } {
   const style: PanelStyle = { ...DEFAULT_STYLE, ...(opts.style ?? {}) };
@@ -2188,7 +2211,7 @@ export function renderPanel(
   if (crowns.length === 0) {
     // nothing to draw, but the band still says so: an empty drawing with no sentence is a panel that looks broken rather
     // than one that states what stopped it
-    const empty = drawCanvasSentence(ctx, style, canvasSentence(crowns), null);
+    const empty = drawCanvasSentence(ctx, style, canvasSentence(crowns, opts.calibrated === true), null);
     opts.onCrowns?.(crowns);
     return { ...empty, caveats: panelCaveats(crowns, opts.contacts ?? [], opts.contactGaps ?? []) };
   }
@@ -2239,7 +2262,7 @@ export function renderPanel(
   // make it a measurement - and nothing else. Every per-crown caveat is a mark on that crown, and every reason behind a
   // mark is in the expansion, so a reader is not handed a paragraph to decode at the foot of the drawing.
   // the tag labels the dashed incisal line, so it appears exactly when that line does, and it appears in the band
-  const layout = drawCanvasSentence(ctx, style, canvasSentence(crowns), drawn.length >= 2 && incisalPlaneFit(drawn) ? INCISAL_TAG : null);
+  const layout = drawCanvasSentence(ctx, style, canvasSentence(crowns, opts.calibrated === true), drawn.length >= 2 && incisalPlaneFit(drawn) ? INCISAL_TAG : null);
   opts.onCrowns?.(crowns);
   return { ...layout, caveats: panelCaveats(crowns, opts.contacts ?? [], opts.contactGaps ?? []) };
 }

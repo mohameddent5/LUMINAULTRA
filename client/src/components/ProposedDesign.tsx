@@ -10,9 +10,9 @@ import { crownGate, findWalls, gateSummary, sharedVerdicts, verticalGradient } f
 import { shapeOf, drawCrown, drawIncisalArc, drawContacts, drawMidline } from "@/lib/silhouette";
 import { withheldBrowserNote } from "@/lib/dentistReport";
 import { marginVerdict } from "@/lib/captureMargin";
-import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, checkNotRunLine } from "@/lib/withholdText";
+import { correctionRefusedText, designRefusedLine, cervicalNotVisibleLine, placementRefusedListLine, notPlacedLine, placedRejectedLine, placedRejectedDetailLine, checkNotRunLine } from "@/lib/withholdText";
 import { designSvg } from "@/lib/designExport";
-import { renderPanel, panelLayout, DEFAULT_STYLE, crownIsDrawn, type ToothContour, type Crown } from "@/lib/panelRender";
+import { renderPanel, panelLayout, canvasSentence, DEFAULT_STYLE, crownIsDrawn, type ToothContour, type Crown } from "@/lib/panelRender";
 import { enamelTopOf } from "@/lib/enamelTop";
 import { toPhotoSpace, type PanelSpace } from "@/lib/panelSpace";
 import { numberStatesForCase, type NumberState } from "@/lib/toothRowStatus";
@@ -462,10 +462,21 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // gets a form.
   const checkNotRun = useMemo(() => (d ? d.teeth.filter((t) => isDesignTooth(t.fdi) && t.real && t.real.length >= 3 && !(edge && edge.has(t.fdi))).map((t) => t.fdi).sort((a, b) => a - b) : []), [d, edge]);
   const placedRejected = useMemo(() => refusedList.filter((fdi) => !notPlaced.includes(fdi) && !checkNotRun.includes(fdi)), [refusedList, notPlaced, checkNotRun]);
+  // A PARTIAL PLACEMENT DID NOT PASS THE CHECK EITHER, and it is named with the word the expansion prints for it. The count and
+  // the list used to be the refusals alone, so a partial tooth was in neither: the card said three while four had failed, and the
+  // one it dropped was the tooth sitting bare on the canvas. This changes no drawing: the verified requirement for a form is
+  // untouched.
+  const placedRejectedDetail = useMemo(() => {
+    const partial = d
+      ? d.teeth.filter((t) => isDesignTooth(t.fdi) && t.real && t.real.length >= 3 && edge?.get(t.fdi)?.tier === "partial").map((t) => t.fdi)
+      : [];
+    const fdis = Array.from(new Set([...placedRejected, ...partial])).sort((a, b) => a - b);
+    return fdis.map((fdi) => ({ fdi, word: edge?.get(fdi)?.tier === "partial" ? "partial edge support" : edge?.get(fdi)?.tier === "none" ? "no edge support" : "not verified" }));
+  }, [d, placedRejected, edge]);
   const placementLine = [
     notPlaced.length ? notPlacedLine(notPlaced, Math.max(anteriorCount, 6)) : "",
     checkNotRun.length ? checkNotRunLine(checkNotRun, Math.max(anteriorCount, 6)) : "",
-    placedRejected.length ? placedRejectedLine(placedRejected, Math.max(anteriorCount, 6)) : "",
+    placedRejectedDetail.length ? placedRejectedDetailLine(placedRejectedDetail, Math.max(anteriorCount, 6)) : "",
   ].filter(Boolean).join(" ");
   const refusedFdi = useMemo(() => new Set(refusedList), [refusedList]);
   // A correction tells a dentist what to do to enamel, so a refused tooth gets no row at all: no number, no direction, no
@@ -558,13 +569,13 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         const probe = document.createElement("canvas").getContext("2d")!;
         probe.canvas.width = frameW;
         probe.canvas.height = frameH + Math.round(frameH * 0.6);
-        const lay = renderPanel(probe, { image: crop, teeth: cropTeeth, style: panelStyle(frameW, frameH) });
+        const lay = renderPanel(probe, { image: crop, teeth: cropTeeth, style: panelStyle(frameW, frameH), calibrated: d?.scaleTag === "calibrated" });
         if (lay && lay.height > frameH) {
           c.width = lay.width;
           c.height = lay.height;
           g.setTransform(1, 0, 0, 1, 0, 0);
         }
-        renderPanel(g, { image: crop, teeth: cropTeeth, style: panelStyle(frameW, frameH) });
+        renderPanel(g, { image: crop, teeth: cropTeeth, style: panelStyle(frameW, frameH), calibrated: d?.scaleTag === "calibrated" });
       } else {
         g.scale(scale, scale); g.translate(-sx, -sy);
         drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
@@ -581,7 +592,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     fullProbe.canvas.height = src.height + Math.round(src.height * 0.6);
     const fullLay =
       layer === "proposal" || layer === "clean"
-        ? renderPanel(fullProbe, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height) })
+        ? renderPanel(fullProbe, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), calibrated: d?.scaleTag === "calibrated" })
         : null;
     full.width = fullLay ? fullLay.width : src.width;
     full.height = fullLay ? fullLay.height : src.height;
@@ -589,7 +600,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     // The drawn list is published here, in the same callback that paints the crowns, so the footer and the picture come from
     // one fact. A layer that draws no panel publishes an empty list rather than leaving the last one standing.
     designExport.drawn = [];
-    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => crownIsDrawn(c) && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); designExport.drawn = drawnCrowns.current.map((c) => c.fdi); } });
+    if (layer === "proposal" || layer === "clean") renderPanel(fg, { image: src, teeth: panelTeeth, style: panelStyle(src.width, src.height), calibrated: d?.scaleTag === "calibrated", onCrowns: (cs) => { drawnCrowns.current = cs.filter((c) => crownIsDrawn(c) && c.ring.length >= 3); setCrownsDrawn(drawnCrowns.current.length); designExport.drawn = drawnCrowns.current.map((c) => c.fdi); } });
     else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
     designExport.withheld = refusedList.slice();
     designExport.layer = layer;
@@ -676,7 +687,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         <ul className="list-disc pl-5 space-y-1">
           {edge && <li data-testid="design-edge-support">Edge support, measured on this frame: {Array.from(edge.entries()).sort((a, b) => a[0] - b[0]).map(([fdi, v]) => `${fdi} ${(v.frac3 * 100).toFixed(0)}% within 3 px, median ${v.median.toFixed(1)} px (${v.tier})`).join("; ")}. A contour that does not sit on the visible enamel boundary prints no width. Evidence, not proof: this cannot tell the crown from another strong edge.</li>}
           <li data-testid="design-source">{d.basis.fitted} of 6 teeth were detected; {d.basis.ratio} drawn from the ideal. {d.basis.width}. Incisal curve: {d.incBasis}. Midline: {d.basis.midline}. Plane: {d.basis.plane}.</li>
-          <li>Lines: white = proposed outlines, pink dots = the measured gum margin where this frame resolved one (no gum line is drawn), green = fitted incisal curve, yellow dashed = lip-parallel ideal (Sarver 2001), blue = incisal plane, gold = midline. Numbers above the gum are tooth widths in mm.</li>
+          <li>Lines: white = proposed outlines, pink dots = the measured gum margin where this frame resolved one (no gum line is drawn), green = fitted incisal curve, yellow dashed = lip-parallel ideal (Sarver 2001), blue = incisal plane, gold = midline. Numbers above the gum are tooth widths in {d.scaleTag === "calibrated" ? "mm" : "pixels"}.</li>
           <li>Norms (teaching choices, not measured on this patient): width ratio {RATIO_SETS[ratioSet].label}; central W/H 78% (75 to 80%, PMC3010027); zenith offsets from Chu 2009; our own curve points.</li>
           {d.scaleTag === "calibrated" ? <li>mm use the central width you entered ({calMm} mm).</li> : <li>No millimetre scale: size labels are pixels. Enter a measured central width for mm - no assumed iris or tooth width is used.</li>}
           <li>Repeatability, measured on test photos: with light, exposure, blur, noise or size changed, each tooth width relative to the central stays within about 0.05 (centrals) to 0.10 (laterals, canines). With a different angle or crop it can be larger, and from a mouth-only crop the mm have no real scale. Treat each width as an estimate, not an exact value.</li>
@@ -708,7 +719,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
               height: src.height,
               ...(dispW > 0 && bodyPx2 > 0 ? { body: { cssPx: bodyPx2, displayWidth: dispW } } : {}),
               ...(surf ? { colours: { ...DEFAULT_STYLE.colours, band: surf } } : {}),
-            });
+            }, canvasSentence(drawnCrowns.current, d.scaleTag === "calibrated"));
             band = { width: lay.width, rows: lay.rows, size: lay.captionSize, lineHeight: lay.lineHeight, pad: lay.pad, tag: lay.tag ?? "provisional", tagSize: lay.tagSize, fill: surf ?? "#ffffff", ink: "#1f2937", tagFill: "#b45309", height: lay.bandHeight, wrap: (text, maxPx) => { cv.font = `${lay.captionSize}px sans-serif`; const out: string[] = []; let cur = ""; for (const w of text.split(/\s+/)) { const nx = cur ? `${cur} ${w}` : w; if (cur && cv.measureText(nx).width > maxPx) { out.push(cur); cur = w; } else cur = nx; } if (cur) out.push(cur); return out; } };
           } catch { band = undefined; }
           // The export draws the crowns the panel drew, and nothing at all when the design is withheld: designSvg returns the

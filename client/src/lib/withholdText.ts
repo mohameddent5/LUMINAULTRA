@@ -321,6 +321,21 @@ export function placedRejectedLine(fdis: number[], total: number, lang: UiLang =
     : `${fdis.length} of ${total} crowns were placed and did not pass the check: tooth ${list}. Nothing is drawn for those crowns: no outline and no number. Correct the outline in the Tooth outlines panel and the check runs again.`;
 }
 
+/**
+ * THE SAME SENTENCE, WITH EACH TOOTH'S OWN VERDICT BESIDE IT.
+ *
+ * The count and the list used to come from the refusals alone, so a tooth the edge check had placed and rated PARTIAL was in
+ * neither the list nor the count: the card said "3 of 6" while four had failed to pass, and the tooth it dropped was the one
+ * sitting bare on the canvas. The caller now passes every tooth that did not pass with the word the expansion prints for it, so
+ * a reader who reads only the bold line gets the same set as a reader who opens the details.
+ */
+export function placedRejectedDetailLine(items: { fdi: number; word: string }[], total: number, lang: UiLang = uiLang()): string {
+  if (lang === "ar") {
+    return `${items.length} من ${total} تيجان وُضعت ولم يجتز الفحص: ${items.map((i) => `${i.fdi} (${i.word})`).join("، ")}. لا يُرسم لها شيء، ولا يُطبع لها رقم. صحّح المحيط في لوحة حدود الأسنان ليُعاد الفحص.`;
+  }
+  return `${items.length} of ${total} crowns were placed and did not pass the check: ${items.map((i) => `tooth ${i.fdi} (${i.word})`).join(", ")}. Nothing is drawn for those crowns: no outline and no number. Correct the outline in the Tooth outlines panel and the check runs again.`;
+}
+
 /** The third state: a contour exists but no check has run for that tooth. True, and not a failure - nobody has judged it yet. */
 export function checkNotRunLine(fdis: number[], total: number, lang: UiLang = uiLang()): string {
   const list = fdis.join(lang === "ar" ? "، " : ", ");

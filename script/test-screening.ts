@@ -4,7 +4,7 @@ import { screen, measureLines, restDisplay } from "../client/src/lib/screening";
 import { autoDesign } from "../client/src/lib/autoDesign";
 import { consensus } from "../client/src/lib/consensus";
 import { designSvg } from "../client/src/lib/designExport";
-import { crownOf } from "../client/src/lib/panelRender";
+import { crownOf, canvasSentence } from "../client/src/lib/panelRender";
 let failed = 0;
 const check = (n: string, ok: boolean) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}`); if (!ok) failed++; };
 const tooth = (cx: number, bottom: number, w = 40, h = 52): any => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
@@ -136,6 +136,23 @@ void row;
   console.log(`  withheld title: "${withheldTitle}"`);
   check("a withheld row state keeps every crown and takes the number out of that crown's title", (svgNs.match(/<path/g) || []).length === crowns.length && /a form is proposed and its width is withheld: not verified/.test(withheldTitle) && !/\d+(\.\d+)? (mm|px)/.test(withheldTitle));
   check("the teeth beside a withheld one still print their size", /\d+(\.\d+)? x \d+(\.\d+)? mm \(caliper calibrated\)/.test(titleOf(svgNs, crowns[0].fdi)));
+  // NO STRING THAT NAMES A UNIT MAY BE A CONSTANT. The scale clause is chosen by the same boolean the bar and the titles read, and
+  // it says what the reader is holding. The assertion below is the one that must fail if a millimetre figure and the absence
+  // sentence ever share a document again, which is how this defect reached the file twice.
+  const sentCal = canvasSentence(crowns, true);
+  const sentPx = canvasSentence(crowns, false);
+  console.log(`  calibrated clause: "${sentCal.slice(sentCal.indexOf("Sizes are"), sentCal.indexOf("Sizes are") + 70)}"`);
+  check("calibrated: the sentence says what the file holds and does not call millimetres absent", /Sizes are in millimetres, calibrated against the 10 mm bar\./.test(sentCal) && !/Millimetres are absent|no millimetre scale was declared/i.test(sentCal));
+  check("uncalibrated: the sentence says every size is in pixels", /No millimetre scale was declared for this frame, so every size is in pixels\./.test(sentPx) && !/\d+(\.\d+)? mm/.test(sentPx));
+  // a file may not carry a millimetre figure and the absence sentence at once
+  const absence = /Millimetres are absent|no millimetre scale was declared/i;
+  const mmFigure = /\d+(\.\d+)? mm/;
+  const conflict = (x: string) => mmFigure.test(x) && absence.test(x);
+  const calFile = designSvg(crowns, d.mmPerPx, "calibrated", { ...(band as never as object), rows: [sentCal] } as never);
+  const pxFile = designSvg(crowns, d.mmPerPx, d.scaleTag, { ...(band as never as object), rows: [sentPx] } as never);
+  check("no exported file carries a millimetre figure and the absence sentence at once", !conflict(calFile) && !conflict(pxFile));
+  // the check itself must be able to fail: the old constant beside a millimetre title is exactly the document this forbids
+  check("the conflict check bites on the sentence that shipped twice", conflict(`#11: 9.5 x 12.0 mm (caliper calibrated) Millimetres are absent because the frame has none.`));
 }
 {
   const f: any = { ...face(), irisPx: 40, marks: { glabella: { x: 300, y: 60 }, subnasale: { x: 300, y: 150 }, stomion: { x: 300, y: 190 }, menton: { x: 300, y: 330 }, upperLip: { x: 300, y: 180 } } };
