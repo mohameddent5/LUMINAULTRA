@@ -9,7 +9,7 @@
  *
  * Run with: npm run test:mask-erosion
  */
-import { EROSION_PX_AT_1280, erodeMaskPx, maskContour, maskErodePx, traceMask } from "../client/src/lib/autoDesign";
+import { EROSION_PULL_CORRECTION_PX, EROSION_PX_AT_1280, TRACER_PULL_PX, erodeMaskPx, maskContour, maskErodePx, traceMask } from "../client/src/lib/autoDesign";
 import { buildRecord, provenanceReportLines, type LineProvenance } from "../client/src/lib/contourProvenance";
 
 let f = 0;
@@ -69,7 +69,8 @@ console.log("\na mask too small to survive the full erosion keeps an outline and
   const bar = maskOf(20, 60, (x, y) => x >= 8 && x <= 10 && y >= 5 && y <= 54);
   const r = traceMask(bar, 0, 0, 4);
   check("a 3 px wide bar still returns an outline", !!r.poly && r.poly.length >= 8, String(r.poly ? r.poly.length : null));
-  check("...with the largest radius that survived, never the one asked for", r.erosionPx <= 1 && r.erosionPx >= 0, String(r.erosionPx));
+  // the ladder is half-pixel steps now, because the radius carries the pull correction: a 3 px bar survives 1.5 and not 4
+  check("...with the largest radius that survived, never the one asked for", r.erosionPx > 0 && r.erosionPx < 4 && Math.abs(r.erosionPx % 0.5) < 1e-9, String(r.erosionPx));
   const tiny = maskOf(12, 12, (x, y) => x >= 3 && x <= 8 && y >= 3 && y <= 8); // 36 px, under the tracer's 40 px floor
   const t = traceMask(tiny, 0, 0, 4);
   check("a mask the tracer refuses at every radius records no erosion rather than a radius it did not use", t.poly === null && t.erosionPx === 0, JSON.stringify({ poly: t.poly, px: t.erosionPx }));
@@ -78,14 +79,15 @@ console.log("\na mask too small to survive the full erosion keeps an outline and
 console.log("\nthe radius follows the photograph, and what the app ships");
 {
   check("4 px is the fitted radius at a 1280 long side, one named constant", EROSION_PX_AT_1280 === 4, String(EROSION_PX_AT_1280));
-  check("...and a 1280 long side asks for it", maskErodePx(1280) === 4, String(maskErodePx(1280)));
-  check("...while a 640 long side asks for the 3 px it was re-fitted to there, not the 4 a fixed bias would give", maskErodePx(640) === 3, String(maskErodePx(640)));
+  check("...a 1280 long side asks for it less the pull correction", maskErodePx(1280) === Math.round((EROSION_PX_AT_1280 - EROSION_PULL_CORRECTION_PX) * 20) / 20, String(maskErodePx(1280)));
+  check("...and a 640 long side asks for the re-fitted 3 px less the same correction, not the 4 a fixed bias would give", Math.abs(maskErodePx(640) - (4 * Math.pow(0.5, 0.4) - EROSION_PULL_CORRECTION_PX)) < 0.03, String(maskErodePx(640)));
   const sizes = [480, 640, 800, 960, 1280, 1600, 2048];
   const radii = sizes.map(maskErodePx);
   check("the radius never falls as the photograph grows", radii.every((r, i) => i === 0 || r >= radii[i - 1]), JSON.stringify(radii));
   check("an unknown frame size asks for no erosion rather than a guessed one", maskErodePx(0) === 0 && maskErodePx(-3) === 0);
   const disk = maskOf(90, 90, (x, y) => Math.hypot(x - 45, y - 45) <= 30);
-  check("the seam applies the radius for the photograph and reports what it used", traceMask(disk, 0, 0, maskErodePx(1280)).erosionPx === 4);
+  check("the seam applies the radius for the photograph, fraction included, and reports what it used", traceMask(disk, 0, 0, maskErodePx(1280)).erosionPx === maskErodePx(1280), String(traceMask(disk, 0, 0, maskErodePx(1280)).erosionPx));
+  check("the correction is smaller than the measured pull, because the drawn line moves in steps", EROSION_PULL_CORRECTION_PX > 0 && EROSION_PULL_CORRECTION_PX < TRACER_PULL_PX && maskErodePx(1280) < EROSION_PX_AT_1280, `${EROSION_PULL_CORRECTION_PX} of ${TRACER_PULL_PX} -> ${maskErodePx(1280)}`);
   const line = (o: Partial<LineProvenance>): LineProvenance => ({ fdi: 11, origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null, ...o });
   const one = (l: LineProvenance) => provenanceReportLines(buildRecord("c", [l], [])).lines.join(" ");
   check("the record carries the radius per line", buildRecord("c", [line({ erosionPx: 4 })], []).lines[0].erosionPx === 4);

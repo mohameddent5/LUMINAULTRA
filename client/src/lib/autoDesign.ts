@@ -195,12 +195,42 @@ export function clipIncisalLip<T extends { data: Uint8ClampedArray; width: numbe
 export const EROSION_PX_AT_1280 = 4;
 
 /**
- * The erosion radius for a photograph, from its long side. Whole pixels, because the radius was re-fitted to a whole pixel at 640.
- * Zero when the frame size is unknown: without it the rule cannot be scaled, and a guess at the size is a guess at the number.
+ * How far INSIDE the mask boundary this tracer draws the outline, in photo pixels, measured rather than assumed.
+ *
+ * The tracer smooths twice with Chaikin after RDP, and Chaikin moves every vertex a quarter of the way to its neighbour, which
+ * pulls a closed curve inward. Measured against an exact boundary (the unit segments between mask and background pixels, sampled
+ * at 0.1 px) on the pack's 102 traceable masks, the outline sits 0.53 px inside the mask boundary before any erosion and 0.57 px
+ * inside it after a 4 px erosion; on synthetic disks of radius 20, 30 and 45 px it sits 0.45, 0.69 and 0.89 px inside, and a
+ * square keeps its flats and loses 0.25 to 0.38 px at its corners. So the pull is about half a pixel and it is the tracer's own,
+ * not the photograph's.
+ *
+ * It is subtracted from the erosion, because the two add up: eroding the mask by r and then tracing moves the drawn line r + pull
+ * inside the mask edge, while the tool's tracer draws on the mask edge it was given. Correcting the mask alone leaves the tracer
+ * to move the result again, which is what put the app's outlines about half a pixel inside the tool's.
  */
+export const TRACER_PULL_PX = 0.55;
+
+/**
+ * How much LESS erosion to apply so the DRAWN line lands where the mask bias puts it. Measured, and it is not the pull itself.
+ *
+ * The drawn outline does not move pixel for pixel with the radius: eroding a mask by a radius and tracing it gives, on the pack's
+ * masks, an outline that sits 3.24, 3.47, 3.81 and 4.18 px inside the raw mask boundary at radii 3.0, 3.25 to 3.6, 3.7 to 3.8, and
+ * 4.0. The steps are plateaus because a mask on a pixel grid only changes at certain radii, so the drawn line jumps rather than
+ * slides, and no radius puts it exactly 4 px in. The nearest plateau to the 4 px the bias asks for is 3.81 px, from a radius of
+ * 3.7 to 3.8, which is 0.19 px short against 0.18 px over for a radius of 4.
+ *
+ * The ink settles it, and agrees with the plateau: at a radius of 3.7 to 3.8 the app's outlines land at median signed distance
+ * +0.18 px, median share within 3 px 0.919 and median IoU 0.905 against the tool's +0.17, 0.893 and 0.900, where a radius of 4
+ * gives -0.30, 0.851 and 0.906. So the correction is 0.25 px: 4.0 minus 0.25 is inside the plateau, and subtracting the whole
+ * measured pull instead (0.55, giving 3.45) overshoots to +0.72 px outside his ink, because the pull enters the drawn line
+ * through that step response rather than one for one.
+ */
+export const EROSION_PULL_CORRECTION_PX = 0.25;
+
 export function maskErodePx(photoLongSide: number): number {
   if (!(photoLongSide > 0)) return 0;
-  return Math.max(0, Math.round(EROSION_PX_AT_1280 * Math.pow(photoLongSide / 1280, 0.4)));
+  const bias = EROSION_PX_AT_1280 * Math.pow(photoLongSide / 1280, 0.4);
+  return Math.max(0, Math.round((bias - EROSION_PULL_CORRECTION_PX) * 20) / 20);
 }
 
 /** Exact squared Euclidean distance from each pixel to the nearest zero in a row, by the lower envelope of parabolas
@@ -249,8 +279,12 @@ export function erodeMaskPx<T extends { data: Uint8ClampedArray | number[]; widt
  */
 export function traceMask(img: { data: Uint8ClampedArray | number[]; width: number; height: number } | undefined | null, ox: number, oy: number, erodePx: number): { poly: P2[] | null; erosionPx: number } {
   if (!img || !img.width || !img.height) return { poly: null, erosionPx: 0 };
-  const want = Math.max(0, Math.round(erodePx));
-  for (let px = want; px >= 1; px--) {
+  // Half-pixel steps: the radius carries the tracer's pull correction, so it is not a whole number, and a mask too small for the
+  // full radius still traces at the largest radius it survives.
+  const want = Math.max(0, erodePx);
+  const steps = Math.floor(want / 0.5);
+  for (let i = 0; i <= steps; i++) {
+    const px = Math.round((want - i * 0.5) * 100) / 100;
     const poly = maskContour(erodeMaskPx(img, px), ox, oy);
     if (poly) return { poly, erosionPx: px };
   }
