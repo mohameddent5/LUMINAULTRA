@@ -132,6 +132,17 @@ export function detectGaps(inp: ScreenInput, opts: { pxPerMm?: number } = {}): E
 }
 
 /**
+ * The contact gap, worded for the surface that owns the contacts (the report's flags, built in studio.tsx). It carries the
+ * count, because "no contact was read" without the number of outlines it was read from is a claim a reader cannot check.
+ */
+export function noContactSentence(traced: number, total: number, pairs = 0): string {
+  // One pair is a real contact, so the "no two neighbours were verified" sentence would be false there: the count decides
+  // which sentence is true, and neither of them claims a contact passed.
+  if (pairs === 1) return `Only one neighbouring pair was read on this photo (${traced} of ${total} teeth had a traced outline), so no contact summary is printed: one pair is not a row, and this is a contact that was not read rather than a contact that passed.`;
+  return `${gapText("no_dental_contact")} ${traced} of ${total} teeth had a traced outline on this photo.`;
+}
+
+/**
  * The rows for the gaps that took a row off the page. `present` is the set of row ids the screen built, so this cannot
  * announce a gap for a row that is right there above it.
  */

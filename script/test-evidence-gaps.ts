@@ -5,7 +5,7 @@
  * row off the page leaves a named row behind, and a gap that costs nothing does not print anything at all. Both are tested
  * through `screen()`, so the assertion is about the page and not about a helper.
  */
-import { EVIDENCE_GAPS, detectGaps, gapRows, gapText, type EvidenceGapId } from "../client/src/lib/evidenceGaps";
+import { EVIDENCE_GAPS, detectGaps, gapRows, gapText, noContactSentence, type EvidenceGapId } from "../client/src/lib/evidenceGaps";
 import { screen } from "../client/src/lib/screening";
 
 let f = 0;
@@ -102,6 +102,19 @@ console.log("\nthe page: a row a gap took away leaves a name behind");
   const inp: any = { face: face({ lowerLip: undefined }), teeth: teeth(), region };
   const rows = gapRows(inp, new Set(["eye-line", "smile-arc", "gum-show"]));
   check("no gap row when the rows it names are present", rows.length === 0, rows.map((r) => r.id).join());
+}
+
+console.log("\nthe contact gap, as the report prints it");
+{
+  const one = noContactSentence(1, 6), none = noContactSentence(0, 6);
+  console.log(`  ${one}`);
+  check("it names the count it was read from", /1 of 6 teeth had a traced outline/.test(one) && /0 of 6 teeth/.test(none));
+  check("it says a contact was not read, not that none exists", /not a contact that is missing, it is a contact that was not read/.test(one));
+  check("it never says a contact passed", !/no contacts|passed|normal/i.test(one.replace("a contact that passed", "")));
+  // one pair IS a contact, so the "no two neighbours" sentence would be false there
+  const pair = noContactSentence(4, 6, 1);
+  check("one pair read: a different sentence, and it does not claim nothing was verified", /Only one neighbouring pair was read/.test(pair) && !/No two neighbouring teeth/.test(pair), pair);
+  check("...and it still refuses to call it a pass", /rather than a contact that passed/.test(pair));
 }
 
 console.log(f === 0 ? "\nevidence gaps: all checks passed" : `\nevidence gaps: ${f} FAILED`);

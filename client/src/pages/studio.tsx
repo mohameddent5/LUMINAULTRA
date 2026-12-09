@@ -10,6 +10,7 @@ import { studioContactExport, type ContactExport } from "@/lib/contactExport";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
+import { noContactSentence } from "@/lib/evidenceGaps";
 import { resolveFromDesign, whSurface } from "@/lib/resolvedValues";
 import { gradeLine as assembleGradeLine } from "@/lib/gradeLine";
 import { withheldWidthFdis } from "@/lib/toothRowStatus";
@@ -2007,7 +2008,12 @@ export default function Studio() {
       // taken in the order the outlines sit across the photo, so nothing is invented for a tooth that was not traced.
       const outs = d3.teeth.filter((t) => t.real && t.real.length >= 3).map((t) => ({ fdi: t.fdi, poly: t.real as { x: number; y: number }[] }));
       const cs = rowContacts(outs);
-      if (cs.length >= 2) {
+      if (cs.length < 2) {
+        // ABSENCE READ AS A PASS. With fewer than two traced neighbouring pairs this block pushed nothing, so the report said
+        // nothing about contacts at all, and a reader cannot tell "no contact was found" from "no contact was read". The gap
+        // is named in the vocabulary the screening rows use, with the count it was read from.
+        flags.push(`Contacts between neighbours: ${noContactSentence(outs.length, d3.teeth.length, cs.length)}`);
+      } else {
         const meet = cs.filter((r) => r.contact.gapPx <= 2);
         const apart = cs.filter((r) => r.contact.gapPx > 2);
         const hs = meet.map((r) => r.contact.heightShare).sort((x, y) => x - y);
