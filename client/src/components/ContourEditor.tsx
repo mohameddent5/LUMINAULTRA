@@ -34,7 +34,7 @@ function exportEdits(): void {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch { /* nothing to export */ }
 }
-export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals, onProposalAccepted }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds on their own account, so a proposal cannot reach the design, the resolved values or the report by existing. */ proposals?: { pts: Pt[]; name: number | null }[]; onProposalAccepted?: (r: { index: number; name: number | null; moved: boolean }) => void }) {
+export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals, contourNames, onProposalAccepted }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds on their own account, so a proposal cannot reach the design, the resolved values or the report by existing. */ proposals?: { pts: Pt[]; name: number | null }[]; /** the slot name of each outline in `contours`, where the page knows one: a taken proposal then replaces its own tooth by name */ contourNames?: (number | null)[]; onProposalAccepted?: (r: { index: number; name: number | null; moved: boolean; tooth: number }) => void }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
@@ -56,7 +56,8 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
    *  still a proposal, and accepting it records that rather than laundering it into a measured outline. */
   const dragP = useRef<{ i: number; k: number } | null>(null);
   const [propEdits, setPropEdits] = useState<Record<number, { pts: Pt[]; moved: boolean }>>({});
-  const [acceptedUnchanged, setAcceptedUnchanged] = useState<{ name: number | null; pts: Pt[] }[]>([]);
+  const [acceptedUnchanged, setAcceptedUnchanged] = useState<{ name: number | null; pts: Pt[]; at: number }[]>([]);
+  const [proposalRefused, setProposalRefused] = useState<{ name: number | null; reason: string }[]>([]);
   /** Proposals he has taken. A taken proposal stops being offered: otherwise the page shows the same shape twice, once as a
    *  proposal and once as his, and a reader cannot tell which line is which. */
   const [taken, setTaken] = useState<number[]>([]);
@@ -145,24 +146,25 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       pr.pts.forEach((q) => { g.fillStyle = "rgba(233,213,255,0.95)"; g.beginPath(); g.arc(q.x, q.y, Math.max(2, hr * 0.5), 0, Math.PI * 2); g.fill(); });
       g.restore();
     });
-    // Accepted with nothing moved: it is still a proposal, and it says so on the page.
+    // Accepted with nothing moved: it is still a proposal, and it says so beside the tooth's own line. No outline of its own,
+    // because a second outline on one tooth is exactly what a reader cannot tell apart from the tooth.
     acceptedUnchanged.forEach((a) => {
-      if (a.pts.length < 3) return;
-      g.save();
-      g.strokeStyle = "rgba(192,132,252,0.75)"; g.lineWidth = lw * 1.1;
-      g.beginPath(); a.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.closePath(); g.stroke();
-      const top = a.pts.reduce((m, q) => (q.y < m.y ? q : m), a.pts[0]);
+      const anchor = cur[a.at] && cur[a.at].length >= 3 ? cur[a.at] : a.pts;
+      if (anchor.length < 3) return;
+      const top = anchor.reduce((m, q) => (q.y < m.y ? q : m), anchor[0]);
       const fs3 = Math.max(10, Math.round(crop.w / 62));
+      g.save();
       g.font = `600 ${fs3}px sans-serif`; g.textAlign = "center";
       const txt = a.name === null ? "accepted, unchanged" : `accepted, unchanged: proposal ${a.name}`;
       const tw3 = g.measureText(txt).width + 8, th3 = fs3 + 6;
       const cx3 = Math.min(Math.max(top.x, crop.x + tw3 / 2 + 2), crop.x + crop.w - tw3 / 2 - 2);
-      g.fillStyle = "rgba(59,7,100,0.9)"; g.fillRect(cx3 - tw3 / 2, top.y - th3 - 4, tw3, th3);
-      g.fillStyle = "#f5e9ff"; g.fillText(txt, cx3, top.y - 6);
+      const ly = Math.max(crop.y + 2, top.y - th3 - 4);
+      g.fillStyle = "rgba(59,7,100,0.9)"; g.fillRect(cx3 - tw3 / 2, ly, tw3, th3);
+      g.fillStyle = "#f5e9ff"; g.fillText(txt, cx3, ly + th3 - 7);
       g.restore();
     });
-    c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, proposals: (proposals ?? []).length, proposalNames: (proposals ?? []).map((q) => q.name), taken, proposalMoved: Object.keys(propEdits).filter((k) => propEdits[+k]?.moved).map((k) => (proposals ?? [])[+k]?.name ?? null), acceptedUnchanged: acceptedUnchanged.map((a) => a.name), crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
-  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx, proposals, propEdits, acceptedUnchanged, taken]);
+    c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, proposals: (proposals ?? []).length, proposalNames: (proposals ?? []).map((q) => q.name), taken, proposalRefused: proposalRefused.map((r) => r.reason), proposalMoved: Object.keys(propEdits).filter((k) => propEdits[+k]?.moved).map((k) => (proposals ?? [])[+k]?.name ?? null), acceptedUnchanged: acceptedUnchanged.map((a) => a.name), crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
+  }, [src, auto, polys, cps, flags, cur.length, log.length, crop, refusedCx, proposals, propEdits, acceptedUnchanged, taken, proposalRefused]);
   const pos = (e: React.PointerEvent) => { const c = cv.current!, r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width + crop.x, y: ((e.clientY - r.top) / r.height) * c.height + crop.y }; };
   const down = (e: React.PointerEvent) => {
     const p = pos(e), rc = cv.current!.getBoundingClientRect(), tol = Math.max(10, crop.w / 60, 24 * (cv.current!.width / Math.max(1, rc.width))); let best: { t: number; i: number; d: number } | null = null;
@@ -265,21 +267,42 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     const pr = (proposals ?? [])[i]; if (!pr) return;
     const ed = propEdits[i];
     const pts = ed?.pts ?? pr.pts;
-    if (ed?.moved && pts.length >= 3) {
+    if (pts.length < 3) return;
+    // ONE LINE PER TOOTH. A taken proposal replaces the line that tooth already has. It never adds a second one: a tooth with
+    // two outlines is counted twice by the design and by the report, so a second line is not a cosmetic problem.
+    // Which tooth: by name where both sides have one, otherwise the single existing outline that holds the proposal's centre.
+    const cx = pts.reduce((a, q) => a + q.x, 0) / pts.length, cy = pts.reduce((a, q) => a + q.y, 0) / pts.length;
+    const holds = cur.map((c, k) => (c.length >= 3 && pointInPoly({ x: cx, y: cy }, c) ? k : -1)).filter((k) => k >= 0);
+    const byName = pr.name !== null && contourNames ? contourNames.findIndex((nm) => nm === pr.name) : -1;
+    const target = byName >= 0 ? byName : holds.length === 1 ? holds[0] : -1;
+    if (target < 0) {
+      const why = holds.length === 0
+        ? "no outline of his holds this proposal's centre, so there is no tooth to put it on"
+        : `${holds.length} outlines of his hold this proposal's centre, so there is no single tooth to put it on`;
+      setDragMsg(`Not taken: ${why}. It stays a proposal.`);
+      setProposalRefused((r) => [...r, { name: pr.name, reason: why }]);
+      onProposalAccepted?.({ index: i, name: pr.name, moved: false, tooth: -1 });
+      return;
+    }
+    if (ed?.moved) {
+      // He changed the shape, so it is his: it replaces his line for that tooth, as an ordinary edit of his.
       const shift = pts.map((q, k) => Math.hypot(q.x - pr.pts[Math.min(k, pr.pts.length - 1)].x, q.y - pr.pts[Math.min(k, pr.pts.length - 1)].y));
-      const entry: EditLogEntry = { tooth: cur.length, point: -1, maxShiftPx: Math.round(Math.max(...shift) * 10) / 10, meanShiftPx: Math.round((shift.reduce((a, v) => a + v, 0) / shift.length) * 10) / 10, overlaps: [] };
+      const entry: EditLogEntry = { tooth: target, point: -1, maxShiftPx: Math.round(Math.max(...shift) * 10) / 10, meanShiftPx: Math.round((shift.reduce((a, v) => a + v, 0) / shift.length) * 10) / 10, overlaps: [] };
       undo.current.push({ c: cur, r: row });
       insSet.current.add(pts);
-      setRow((r) => [...r, pts]);
-      setCur((c) => [...c, pts]);
+      const next = cur.map((c, k) => (k === target ? pts : c));
+      setCur(next);
+      setRow(next);
       setLog((l) => [...l, entry]);
       saveEdits([entry], caseKey);
       setPropEdits((m) => { const n = { ...m }; delete n[i]; return n; });
     } else {
-      setAcceptedUnchanged((a) => (a.some((q) => q.pts === pr.pts) ? a : [...a, { name: pr.name, pts }]));
+      // He took the shape as it stood: nothing about it is his. The tooth keeps the line it already has; this is a record,
+      // and the page says so beside that line rather than drawing a second one.
+      setAcceptedUnchanged((a) => (a.some((q) => q.at === target) ? a : [...a, { name: pr.name, pts, at: target }]));
     }
     setTaken((t) => [...t, i]);
-    onProposalAccepted?.({ index: i, name: pr.name, moved: !!ed?.moved });
+    onProposalAccepted?.({ index: i, name: pr.name, moved: !!ed?.moved, tooth: target });
   };
   /** A double click inside a proposal takes it. Inside is the polygon, so a click on his own outline never lands here. */
   const acceptAt = (e: React.MouseEvent) => {

@@ -15,6 +15,9 @@ const photo = readFileSync("client/public/samples/clinical-sample.png").toString
 const fx = JSON.parse(readFileSync("script/fixtures/panel-clinical-sample.json", "utf8"));
 const cs = fx.teeth.map((t) => t.points.map(([x, y]) => ({ x, y })));
 const outs = cs.slice(1, 4).map((t) => { const xs = t.map((p) => p.x), ys = t.map((p) => p.y); return { points: t.map((p) => [p.x + 7, p.y - 5]), box: { x0: Math.min(...xs) + 7, y0: Math.min(...ys) - 5, x1: Math.max(...xs) + 7, y1: Math.max(...ys) - 5 }, source: "finder" }; });
+// A fourth proposal out in the open, where no outline of his holds its centre: taking it must refuse rather than add a line.
+{ const t = cs[3].map((p) => ({ x: p.x + 320, y: p.y - 150 })); const xs = t.map((p) => p.x), ys = t.map((p) => p.y);
+  outs.push({ points: t.map((p) => [p.x, p.y]), box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, source: "finder" }); }
 writeFileSync("/tmp/verify-entry.tsx", `
 import { createRoot } from "react-dom/client";
 import { ContourEditor } from ${JSON.stringify(resolve(root, "client/src/components/ContourEditor"))};
@@ -61,12 +64,18 @@ img.onload = async () => {
     cv.dispatchEvent(new MouseEvent("dblclick", { ...c3, bubbles: true }));
     await frame();
     const st3 = JSON.parse(cv.dataset.state!);
+    // 4. take the one out in the open: no outline of his holds it, so it is refused and stays a proposal
+    const c4 = toClient(centre(named[3].pts));
+    cv.dispatchEvent(new MouseEvent("dblclick", { ...c4, bubbles: true }));
+    await frame();
+    const st4 = JSON.parse(cv.dataset.state!);
     document.body.dataset.step = "done";
     document.body.dataset.probe = JSON.stringify({
       before: { n: st0.n, edits: st0.edits, proposals: st0.proposals, moved: st0.proposalMoved },
       afterDrag: { n: st1.n, edits: st1.edits, moved: st1.proposalMoved, accepted: st1.acceptedUnchanged },
       afterAcceptMoved: { n: st2.n, edits: st2.edits, moved: st2.proposalMoved, accepted: st2.acceptedUnchanged },
       afterAcceptUnchanged: { n: st3.n, edits: st3.edits, accepted: st3.acceptedUnchanged },
+      afterRefusal: { n: st4.n, edits: st4.edits, refused: st4.proposalRefused, taken: st4.taken },
       callbacks: acc,
     });
   } catch (e) { document.body.dataset.err = String(e) + " " + ((e as Error).stack ?? ""); }
