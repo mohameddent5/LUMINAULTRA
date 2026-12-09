@@ -59,7 +59,7 @@ img.onload = async () => {
         { fdi: FDIS[3], origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: true },
         { fdi: FDIS[0], origin: "hand", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: "split", splitFromFdi: FDIS[0], outlineRefused: false },
         { fdi: null, origin: "added", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false },
-      ]));
+      ], [null]));
     }
     createRoot(document.getElementById("root")!).render(<DsdFlow src={c} input={INPUT as any} flags={[]} caseKey="mount" muted="text-slate-400" card="bg-slate-900" guided={false} />);
     await wait(500);
@@ -100,7 +100,8 @@ const check = (name, ok, got) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${name
 console.log("\nthe report's provenance block on a page");
 check("the block is on the report", noRecord.lines?.block === true, noRecord.lines);
 check("with no record it says it cannot tell, in one line", noRecord.lines?.count === 1 && noRecord.lines?.lines?.[0] === "Not recorded for this photo, so this report cannot say.", noRecord.lines);
-check("with a record it prints one line per outline", withRecord.lines?.count === 6, withRecord.lines?.count);
+check("with a record it prints one line per outline", withRecord.lines?.count === 7, withRecord.lines?.count);
+check("a suggestion the app could not place says it was not used", (withRecord.lines?.lines ?? []).some((l) => l === "A suggested outline could not be placed on a tooth, so it was not used."), withRecord.lines?.lines);
 check("the refused outline says refused and not a finding", (withRecord.lines?.lines ?? []).some((l) => /refused by the width check, so not a finding/.test(l)), withRecord.lines?.lines);
 check("the accepted suggestion says it is not a measurement", (withRecord.lines?.lines ?? []).some((l) => /accepted as it stood, so not a measurement/.test(l)), withRecord.lines?.lines);
 check("a split half names the tooth it came from", (withRecord.lines?.lines ?? []).some((l) => /split from /.test(l)), withRecord.lines?.lines);

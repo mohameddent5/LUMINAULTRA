@@ -3,7 +3,7 @@ import { setManualContours, setManualAdds, setManualFdis } from "@/lib/designDra
 import { placeManualLines, unplacedSentence } from "@/lib/manualPlacementText";
 import { bandNote, lipShare } from "@/lib/proposalImport";
 import { refusalText } from "@/lib/withholdText";
-import { buildRecord, originOf, setProvenance, type LineProvenance, type Origin } from "@/lib/contourProvenance";
+import { TAKE_REFUSED_WHY, buildRecord, originOf, setProvenance, takeRefusedText, type LineProvenance, type Origin } from "@/lib/contourProvenance";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, polyArea, type Pt, type EditLogEntry } from "@/lib/contourEdit";
 import { samFit } from "@/lib/samClient";
 
@@ -129,7 +129,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       outlineRefused: !added && refusedOf(cur[t]),
     };
   }), [cur, auto, nL, nR, rowFdis, propOrigin, acceptedUnchanged, takenNote]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setProvenance(buildRecord(caseKey, provenance)); }, [caseKey, provenance]);
+  useEffect(() => { setProvenance(buildRecord(caseKey, provenance, proposalRefused.map((r) => r.name))); }, [caseKey, provenance, proposalRefused]);
   /** What the drawing will do with his lines: a line reaches its own tooth, or it does not and the page names the tooth. */
   const unplacedNote = unplacedSentence(handover ? placeManualLines(handover.fdis, autoFdis.filter((f): f is number => f !== null)).unplaced : []);
   const crop = useMemo(() => {
@@ -375,25 +375,29 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       onProposalAccepted?.({ index: i, name: pr.name, moved: false, tooth: -1 });
       return;
     }
-    if (target === -1 && !ed?.moved) {
-      // Taken as it stood, on a tooth the app never outlined: there is nothing to replace, so nothing is drawn for it.
-      setAcceptedUnchanged((a) => (a.some((q) => q.at === -1 && q.name === pr.name) ? a : [...a, { name: pr.name, pts, at: -1 }]));
-      setTaken((t) => [...t, i]);
+    if (target === -1) {
+      // REFUSED, NOT CAPTIONED. The app drew no tooth where this outline sits and gave it no name, so there is no tooth to put
+      // it on. Taking it anyway would hand him our failure as his own work: a line in the drawing with no tooth behind it. It
+      // stays a suggestion, and the page says what is missing in his terms rather than in the record's.
+      const why = TAKE_REFUSED_WHY;
+      setDragMsg(takeRefusedText(why));
+      setProposalRefused((r) => (r.some((q) => q.name === pr.name && q.reason === why) ? r : [...r, { name: pr.name, reason: why }]));
       onProposalAccepted?.({ index: i, name: pr.name, moved: false, tooth: -1 });
       return;
     }
     if (ed?.moved) {
       // He changed the shape, so it is his: it becomes, or replaces, his line for that tooth as an ordinary edit of his.
       const shift = pts.map((q, k) => Math.hypot(q.x - pr.pts[Math.min(k, pr.pts.length - 1)].x, q.y - pr.pts[Math.min(k, pr.pts.length - 1)].y));
-      const at = target === -1 ? cur.length : target;
+      const at = target;
       const entry: EditLogEntry = { tooth: at, point: -1, maxShiftPx: Math.round(Math.max(...shift) * 10) / 10, meanShiftPx: Math.round((shift.reduce((a, v) => a + v, 0) / shift.length) * 10) / 10, overlaps: [] };
       insSet.current.add(pts);
-      const next = target === -1 ? [...cur, pts] : cur.map((c, k) => (k === target ? pts : c));
+      const next = cur.map((c, k) => (k === target ? pts : c));
       undo.current.push({ c: cur, r: row, f: rowFdis });
       setCur(next);
       setRow(next);
-      // A take that replaces a tooth keeps that tooth's name; a take with no tooth to land on has none, and says so.
-      setRowFdis(target === -1 ? [...rowFdis, null] : rowFdis);
+      // A take that replaces a tooth keeps that tooth's name. A take with no tooth to land on is refused above, so no line
+      // ever enters the row without a tooth behind it.
+      setRowFdis(rowFdis);
       setLog((l) => [...l, entry]);
       saveEdits([entry], caseKey);
       setPropEdits((m) => { const n = { ...m }; delete n[i]; return n; });

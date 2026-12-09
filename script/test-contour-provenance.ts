@@ -7,7 +7,7 @@
  *
  * Run with: npm run test:line-provenance
  */
-import { ORIGIN_WORDS, buildRecord, getProvenance, originOf, provenanceReportLines, setProvenance, type LineProvenance } from "../client/src/lib/contourProvenance";
+import { ORIGIN_WORDS, TAKE_REFUSED_WHY, buildRecord, getProvenance, originOf, provenanceReportLines, setProvenance, takeRefusedText, type LineProvenance } from "../client/src/lib/contourProvenance";
 
 let f = 0;
 const check = (name: string, ok: boolean, detail?: string) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${name}${!ok && detail ? ` (${detail})` : ""}`); if (!ok) f++; };
@@ -94,6 +94,23 @@ console.log("\nthe report's lines say no more than the record holds");
   const many = provenanceReportLines(buildRecord("c", [line({ fdi: null, origin: "added" }), line({ fdi: 21 }), line({ fdi: 11 })]));
   check("lines are in tooth order, with the unnamed one last", many.lines.map((l) => l.slice(0, 2)).join(",") === "11,21,No", JSON.stringify(many.lines));
   check("every line is one sentence and names its tooth", many.lines.every((l) => (l.match(/\./g) ?? []).length === 1), JSON.stringify(many.lines));
+}
+
+console.log("\na suggestion the app could not place is refused, not captioned");
+{
+  const t = takeRefusedText();
+  check("the refusal talks about the outline, not about the record's missing name", /could not be placed on a tooth/.test(t) && !/no tooth named|FDI|record/i.test(t), t);
+  check("...and says what is missing in his terms", /the app drew no tooth where it sits/.test(t), t);
+  check("...and says it stays a suggestion", /stays a suggestion/.test(t), t);
+  check("...and gives him the way to use it", /insert a tooth/.test(t), t);
+  check("...with no hedging and no stacked qualifiers", (t.match(/\./g) ?? []).length <= 3 && !/perhaps|possibly|may |might /i.test(t), t);
+  const rec = buildRecord("c", [], [null, 12]);
+  const lines = provenanceReportLines(rec).lines;
+  check("the report says how many suggestions could not be placed", lines.length === 1 && lines[0] === "2 suggested outlines could not be placed on a tooth, so they were not used.", JSON.stringify(lines));
+  const one = provenanceReportLines(buildRecord("c", [], [null])).lines;
+  check("...and says it in the singular for one", one[0] === "A suggested outline could not be placed on a tooth, so it was not used.", JSON.stringify(one));
+  const none = provenanceReportLines(buildRecord("c", [], [])).lines;
+  check("...and says nothing at all when none was refused", none.length === 0, JSON.stringify(none));
 }
 
 console.log("\nthe words the report will use");

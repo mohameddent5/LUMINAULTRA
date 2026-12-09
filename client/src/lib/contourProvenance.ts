@@ -38,6 +38,9 @@ export interface LineProvenance {
 export interface ProvenanceRecord {
   caseKey: string;
   lines: LineProvenance[];
+  /** suggested outlines the app offered and could not put on a tooth, so they were refused rather than added: the one case
+   *  where our failure would otherwise reach the drawing as his own work */
+  refusedSuggestions: (number | null)[];
 }
 
 /** What the editor knows about one line when it decides its origin. Every field is a fact the editor recorded when the line
@@ -66,8 +69,8 @@ export function originOf(f: LineFacts): { origin: Origin; fromProposal: number |
   return { origin: "finder", fromProposal: null };
 }
 
-export function buildRecord(caseKey: string, lines: LineProvenance[]): ProvenanceRecord {
-  return { caseKey, lines };
+export function buildRecord(caseKey: string, lines: LineProvenance[], refusedSuggestions: (number | null)[] = []): ProvenanceRecord {
+  return { caseKey, lines, refusedSuggestions };
 }
 
 let record: ProvenanceRecord | null = null;
@@ -105,8 +108,22 @@ export function provenanceReportLines(rec: ProvenanceRecord | null): { title: st
     if (l.band !== null) parts.push(l.band);
     return `${name}: ${parts.join("; ")}.`;
   });
+  if (rec.refusedSuggestions.length) {
+    const n = rec.refusedSuggestions.length;
+    lines.push(n === 1
+      ? "A suggested outline could not be placed on a tooth, so it was not used."
+      : `${n} suggested outlines could not be placed on a tooth, so they were not used.`);
+  }
   return { title, lines };
 }
+
+/**
+ * The take that must be refused rather than captioned. A suggestion the app could not put on a tooth is our failure, and adding
+ * it to the drawing would hand it to the dentist as his own work: so it is refused, in his terms, and it stays a suggestion.
+ */
+export const TAKE_REFUSED_WHY = "the app drew no tooth where it sits";
+export const takeRefusedText = (why: string = TAKE_REFUSED_WHY): string =>
+  `Not taken: this outline could not be placed on a tooth, because ${why}. It stays a suggestion. To use it, insert a tooth there and drag it to fit.`;
 
 /** The words the report uses for an origin. Kept here so the record and the report cannot drift apart. */
 export const ORIGIN_WORDS: Record<Origin, string> = {

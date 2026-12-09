@@ -37,9 +37,12 @@ writeFileSync(entry, `
 import { createRoot } from "react-dom/client";
 import { ContourEditor } from ${JSON.stringify(resolve(root, "client/src/components/ContourEditor"))};
 import { getProvenance } from ${JSON.stringify(resolve(root, "client/src/lib/contourProvenance"))};
+import { pointInPoly } from ${JSON.stringify(resolve(root, "client/src/lib/contourEdit"))};
 const CONTOURS = ${JSON.stringify(contours)};
 const FDIS: (number | null)[] = ${JSON.stringify(fdis)};
 const EXTRA = ${JSON.stringify(extra)};
+// A suggested outline the app offered with no tooth under it and no name: the case the take must refuse.
+const PROP = ${JSON.stringify(extra.map((q) => ({ x: q.x - 60, y: q.y })))};
 const ROW = [...CONTOURS, EXTRA];
 // The width check refused the second tooth in the fixture: the record must carry that state for its line.
 const refusedX = CONTOURS[1].reduce((a, q) => a + q.x, 0) / CONTOURS[1].length;
@@ -63,7 +66,7 @@ img.onload = async () => {
     const c = document.createElement("canvas");
     c.width = img.naturalWidth; c.height = img.naturalHeight;
     c.getContext("2d")!.drawImage(img, 0, 0);
-    createRoot(document.getElementById("root")!).render(<ContourEditor src={c} contours={ROW} contourFdis={ROWFDIS} refusedCx={[refusedX]} caseKey="mount" muted="text-slate-400" card="bg-slate-900" />);
+    createRoot(document.getElementById("root")!).render(<ContourEditor src={c} contours={ROW} contourFdis={ROWFDIS} refusedCx={[refusedX]} proposals={stage >= 4 ? [{ pts: PROP, name: null }] : undefined} caseKey="mount" muted="text-slate-400" card="bg-slate-900" />);
     await wait(400);
     const cv = document.querySelector('[data-testid="contour-canvas"]') as HTMLCanvasElement;
     const rect = cv.getBoundingClientRect();
@@ -81,10 +84,10 @@ img.onload = async () => {
       await wait(300);
     };
     probe("before", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null });
-    if (stage >= 1) await drag(CONTOURS[0], 5, 3);
+    if (stage >= 1 && stage <= 3) await drag(CONTOURS[0], 5, 3);
     probe("afterNamed", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null });
-    if (stage >= 2) await drag(EXTRA, -5, 3, "l");
-    if (stage >= 3) {
+    if (stage >= 2 && stage <= 3) await drag(EXTRA, -5, 3, "l");
+    if (stage === 3) {
       // A real split: arm the insert control, then tap inside the first tooth, which is the gesture the editor documents.
       (document.querySelector('[data-testid="contour-insert"]') as HTMLButtonElement | null)?.click();
       await wait(60);
@@ -104,6 +107,7 @@ img.onload = async () => {
       named: rec.lines.filter((l) => l.fdi !== null).length,
       unnamed: rec.lines.filter((l) => l.fdi === null).length,
       banded: rec.lines.filter((l) => l.band !== null).length,
+      refusedSuggestions: rec.refusedSuggestions.length,
       refused: rec.lines.filter((l) => l.outlineRefused).length,
       split: rec.lines.filter((l) => l.derivedBy === "split").map((l) => l.origin + ":" + l.splitFromFdi),
       fdis: rec.lines.map((l) => l.fdi),
@@ -133,7 +137,7 @@ const run = (stage, shot) => {
   // the DOM lowercases attribute names, so data-afterNamed is written data-afternamed
   const pick = (k) => { const m = dom.match(new RegExp('data-' + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) + '="([^"]*)"')); return m ? m[1].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&") : null; };
   const g = (k) => (pick(k) ? JSON.parse(pick(k)) : null);
-  return { before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), afterSplit: g("afterSplit"), record: g("record"), err: pick("err"), done: pick("done") };
+  return { dblSeen: pick("dblSeen"), dbl: g("dbl"), before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), afterSplit: g("afterSplit"), afterTake: g("afterTake"), record: g("record"), err: pick("err"), done: pick("done") };
 };
 const named = run(1, `${prefix}-named-edit.png`);
 const unnamed = run(2, `${prefix}-sentence.png`);
@@ -173,5 +177,6 @@ const sp = split.record;
 check("a split keeps one entry per line, so the row grew by one", sp?.lines === 6, String(sp?.lines));
 check("...both halves are marked derived by a split", (sp?.split ?? []).length === 2, JSON.stringify(sp?.split));
 check("...and both inherit the origin and the tooth of the line they came from (his correction of 11)", (sp?.split ?? []).every((x) => x === "hand:11"), JSON.stringify(sp?.split));
+check("...and nothing is recorded as a refused suggestion when nothing was refused", sp?.refusedSuggestions === 0, String(sp?.refusedSuggestions));
 console.log(bad === 0 ? "\nunplaced note: all checks passed" : `\nunplaced note: ${bad} FAILED`);
 process.exit(bad === 0 ? 0 : 1);
