@@ -354,10 +354,19 @@ export function attachManual(pts: Pt[], manuals: Pt[][], guard = 0.5): { pts: Pt
  *   attached   exactly one line carries that FDI: it is his line for this tooth
  *   none       no line carries it: nothing is attached, and the caller must say so rather than fall back to geometry
  *   ambiguous  more than one line carries it: nothing is attached, and the caller must say which lines are competing
+ *   stale      the row has no tooth with that FDI (after a delete, or before a renumber): attached to nothing
  *
  * There is deliberately no geometric fallback. A fallback is how a guess reaches the report as a tooth.
  */
-export function attachByIdentity(manuals: { pts: Pt[]; fdi: number | null }[], fdi: number): { pts: Pt[] | null; reason: "attached" | "none" | "ambiguous"; count: number } {
+export function attachByIdentity(
+  manuals: { pts: Pt[]; fdi: number | null }[],
+  fdi: number,
+  /** the FDUIs the row actually has; when given, a line carrying one that is not in the row is stale, not attached */
+  rowFdis: number[] | null = null,
+): { pts: Pt[] | null; reason: "attached" | "none" | "ambiguous" | "stale"; count: number } {
+  // A line can carry an FDI the row no longer has, after a delete or before a renumber: that must never come back as
+  // attached to a tooth that does not exist.
+  if (rowFdis && !rowFdis.includes(fdi)) return { pts: null, reason: "stale", count: 0 };
   const hits = manuals.filter((m) => m.fdi === fdi);
   if (hits.length === 1) return { pts: hits[0].pts, reason: "attached", count: 1 };
   return { pts: null, reason: hits.length === 0 ? "none" : "ambiguous", count: hits.length };
