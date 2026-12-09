@@ -274,7 +274,7 @@ const stop = (x: string) => x.replace(/[.\s]*$/, ".") + " ";
 /** The denominator, named in one place: the column's note and the footer both read it, so the page cannot call it two things. */
 const denominatorName = (from: ReferenceState) => (from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width");
 
-const widthNote = (r: ResolvedValues, calibrated: boolean) => {
+export const widthNote = (r: ResolvedValues, calibrated: boolean) => {
   if (r.widthColumnWithheld) return stop(`No widths: ${r.reference.reason.replace(/^no widths:\s*/i, "")}`);
   const d = r.widthDenominatorMm;
   if (!("value" in d)) return stop(`No widths: ${d.reason}`);
