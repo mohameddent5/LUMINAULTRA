@@ -19,6 +19,25 @@ declared. So the central is declared at 8.5 mm, every other width is a proportio
 sentence wherever it carries a number: `DECLARED_SCALE_LINE` in `client/src/lib/anchorOutline.ts`, printed on the live
 overlay as `DECLARED_SCALE_SHORT`.
 
+**The anchor and the width search do not agree, and the gap is up to ten per cent.** Level 1 declares the central at
+8.5 mm and takes every other width as a proportion of it. The width search fits its own scale instead, one k per frame
+against the papers' means. Measured on the frames that render today (`detectBoundaries` then `bestSubset(subs, "plain")`
+at each frame's own size, the page's own path):
+
+| frame | k, width search | k, 8.5 mm central | ratio |
+| --- | --- | --- | --- |
+| sample 1572x735 | 24.69 | 26.35 | 0.937 |
+| smile3 1659x2212 | 23.12 | 22.12 | 1.045 |
+| new1 2544x3392 | 35.78 | 32.94 | 1.086 |
+| hisbig 2544x3392 | 40.46 | 45.18 | 0.896 |
+
+So a width printed from the search and the same width printed from the declared anchor can differ by ten per cent in
+either direction, on frames that render. Neither is validated against anything inside the frame: there is no scale
+reference on a real photograph, the app's millimetres need a user-entered caliper, and none of the reference frames has
+one. That is why the millimetre figure is a declared proportion and not a measurement, and it is the reason not to treat
+the two k values as interchangeable anywhere a number is printed. The measurement and the band it rules out are in
+`docs/open-items.md`, under "The k band on the fit". Nothing here is fixed.
+
 **Test, level 1.** Two halves, and both are pass or fail:
 1. It holds up live: the outlines track the reference lines on a moving face at frame rate, with no jitter of its own and
    no millimetre figure that reads as a measurement of that patient.
