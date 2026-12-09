@@ -12,6 +12,12 @@ This is the instrument the pack's README describes, written out here because it 
 The tracing is done by the app itself (script/trace-pack-masks.ts imports the app's tracer and the radius the app ships), so a
 number from here is a number about the app, not about a re-implementation of it.
 
+What that does not say: the app's own segmenter is not in this loop. It cannot be run headlessly here, so nothing this script
+prints measures the app end to end. The app's side of every comparison is the app's tracer and the app's radius applied to the
+same masks, which means a number here says what the app does to a mask it is handed, not what it would pick from the
+photograph. The rendered comparisons on his frames carry the same limit. The fixture says this too, beside the numbers
+(script/fixtures/erosion-pack-numbers.json, "limits"), so a reader who takes a number from there cannot miss it.
+
 Controls, run before any number is believed: circles of known radius give IoU 0.9241 against the analytic 0.9246, and signed
 distance +2.0, +5.0, -3.0, -2.0 px exactly as drawn, with the within-3-px share 1.0, 0.0, 1.0. A point exactly 3.0 px away
 counts as within 3 px, which is why a circle 3 px inside his ink reports a share near 0.4 rather than 0.

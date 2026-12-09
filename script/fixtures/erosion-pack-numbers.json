@@ -1,4 +1,10 @@
 {
+ "limits": {
+  "what_these_numbers_are": "This repository's tracer, run on the pack's own masks and scored against his ink.",
+  "what_is_not_in_the_loop": "The app's own segmenter. It cannot be run headlessly here, so nothing in this file measures the app end to end.",
+  "what_the_app_side_is": "The app's tracer and the app's erosion radius applied to the same masks. A number here says what the app does to a mask it is handed, not what it would pick from the photograph.",
+  "the_pictures_carry_the_same_limit": "The rendered comparisons on his frames show this geometry on his photographs, not the app's choice of boundary."
+  },
  "pack_masks": 103,
  "references": 46,
  "radius_used": {
