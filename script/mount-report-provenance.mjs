@@ -53,12 +53,12 @@ img.onload = async () => {
       // One line per outline, the way the editor writes them: the app's own, his correction of one, his edit of a suggestion,
       // one the width check refused, one he placed with no tooth name, and one he accepted as it stood.
       setProvenance(buildRecord("mount", [
-        { fdi: FDIS[0], origin: "finder", fromProposal: null, acceptedUntouched: FDIS[0], band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false },
-        { fdi: FDIS[1], origin: "hand", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false },
-        { fdi: FDIS[2], origin: "proposal-moved", fromProposal: FDIS[2], acceptedUntouched: null, band: "lip-coloured enamel, so the band reads as lip", derivedBy: null, splitFromFdi: null, outlineRefused: false },
+        { fdi: FDIS[0], origin: "finder", fromProposal: null, acceptedUntouched: FDIS[0], band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null },
+        { fdi: FDIS[1], origin: "hand", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null },
+        { fdi: FDIS[2], origin: "proposal-moved", fromProposal: FDIS[2], acceptedUntouched: null, band: "lip-coloured enamel, so the band reads as lip", derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null },
         { fdi: FDIS[3], origin: "finder", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: true },
-        { fdi: FDIS[0], origin: "hand", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: "split", splitFromFdi: FDIS[0], outlineRefused: false },
-        { fdi: null, origin: "added", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false },
+        { fdi: FDIS[0], origin: "hand", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: "split", splitFromFdi: FDIS[0], outlineRefused: false, erosionPx: null },
+        { fdi: null, origin: "added", fromProposal: null, acceptedUntouched: null, band: null, derivedBy: null, splitFromFdi: null, outlineRefused: false, erosionPx: null },
       ], [null]));
     }
     createRoot(document.getElementById("root")!).render(<DsdFlow src={c} input={INPUT as any} flags={[]} caseKey="mount" muted="text-slate-400" card="bg-slate-900" guided={false} />);

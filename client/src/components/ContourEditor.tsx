@@ -37,7 +37,7 @@ function exportEdits(): void {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch { /* nothing to export */ }
 }
-export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals, contourNames, contourFdis, onProposalAccepted }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds on their own account, so a proposal cannot reach the design, the resolved values or the report by existing. */ proposals?: { pts: Pt[]; name: number | null }[]; /** the slot name of each outline in `contours`, where the page knows one: a taken proposal then replaces its own tooth by name */ contourNames?: (number | null)[]; /** the FDI of each outline in `contours`, where the page knows one: it travels with the line so the design attaches a line to its own tooth instead of the nearest one */ contourFdis?: (number | null)[]; onProposalAccepted?: (r: { index: number; name: number | null; moved: boolean; tooth: number }) => void }) {
+export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refusedCx, proposals, contourNames, contourFdis, contourErosion, onProposalAccepted }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; refusedCx?: number[]; /** Imported outlines shown as PROPOSALS: shapes the dentist may correct. Never fed to setManualContours or setManualAdds on their own account, so a proposal cannot reach the design, the resolved values or the report by existing. */ proposals?: { pts: Pt[]; name: number | null }[]; /** the slot name of each outline in `contours`, where the page knows one: a taken proposal then replaces its own tooth by name */ contourNames?: (number | null)[]; /** the FDI of each outline in `contours`, where the page knows one: it travels with the line so the design attaches a line to its own tooth instead of the nearest one */ contourFdis?: (number | null)[]; /** how many photo pixels each outline's mask was eroded by before it was traced, in the same order as `contours`: carried so the provenance record can say an outline was eroded and by how much */ contourErosion?: (number | null)[]; onProposalAccepted?: (r: { index: number; name: number | null; moved: boolean; tooth: number }) => void }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
@@ -52,6 +52,13 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     return pairs.map((p) => p.fdi);
   }, [contours, contourFdis]);
   const [rowFdis, setRowFdis] = useState<(number | null)[]>(autoFdis);
+  /** How much each outline's mask was eroded by, kept with the line for the same reason its FDI is: it is a fact about the outline
+   *  as it was traced, not something to re-derive from the shape afterwards. */
+  const autoErosion = useMemo(() => {
+    const pairs = contours.map((c, i) => ({ c, px: contourErosion?.[i] ?? null }));
+    pairs.sort((a, b) => Math.min(...a.c.map((p) => p.x)) - Math.min(...b.c.map((p) => p.x)));
+    return pairs.map((p) => p.px);
+  }, [contours, contourErosion]);
   const insSet = useRef(new WeakSet<Pt[]>());
   const [armed, setArmed] = useState(false);
   const auto = useMemo(() => [...addL, ...row, ...addR], [row, addL, addR]);
@@ -127,8 +134,9 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       derivedBy: split ? "split" : null,
       splitFromFdi: split ? split.fdi : null,
       outlineRefused: !added && refusedOf(cur[t]),
+      erosionPx: added ? null : autoErosion[t - nL] ?? null,
     };
-  }), [cur, auto, nL, nR, rowFdis, propOrigin, acceptedUnchanged, takenNote]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [cur, auto, nL, nR, rowFdis, propOrigin, acceptedUnchanged, takenNote, autoErosion]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setProvenance(buildRecord(caseKey, provenance, proposalRefused.map((r) => r.name))); }, [caseKey, provenance, proposalRefused]);
   /** What the drawing will do with his lines: a line reaches its own tooth, or it does not and the page names the tooth. */
   const unplacedNote = unplacedSentence(handover ? placeManualLines(handover.fdis, autoFdis.filter((f): f is number => f !== null)).unplaced : []);

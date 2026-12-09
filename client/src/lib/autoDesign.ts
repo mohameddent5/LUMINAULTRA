@@ -29,7 +29,7 @@ function countWithDbg<T extends { disagree?: boolean; reason?: string }>(c: T): 
   return c;
 }
 
-export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "visible part only" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number; /** whether a detection exists for this tooth, which is what a missing outline reports: true for a ladder slot with a box and for the extra premolar, which the segmenter found and drew a box for, and false only where no box was found at all. Carried so the sentence names the state, not a cause. */ boxed: boolean }
+export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** how many photo pixels the mask this outline was traced from was eroded by, before tracing; absent when the tooth has no traced outline. Carried so the provenance record can say an outline was eroded and by how much. */ erosionPx?: number; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "visible part only" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number; /** whether a detection exists for this tooth, which is what a missing outline reports: true for a ladder slot with a box and for the extra premolar, which the segmenter found and drew a box for, and false only where no box was found at all. Carried so the sentence names the state, not a cause. */ boxed: boolean }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
   teeth: DesignTooth[];
@@ -176,6 +176,76 @@ export function clipIncisalLip<T extends { data: Uint8ClampedArray; width: numbe
   // Built field by field, not spread: an ImageData keeps width and height on its prototype, so a spread would hand back an object
   // with no dimensions and maskContour would silently trace nothing. The unit test reproduces that shape with getters.
   return { data, width: w, height: h } as T;
+}
+
+/**
+ * Erosion of each kept mask, in PHOTO pixels, applied to the mask before it is traced into an outline.
+ *
+ * The rule is segmentation's (86633c3 on dsd/prelabel-loop): a fixed 4 px erosion of each kept mask before tracing. On his ten
+ * annotated frames it moved the share of his boundary we land within 3 px of from 0.269 to 0.893, median IoU 0.800 to 0.900,
+ * median signed distance +3.94 px to +0.17 px, and usable references from 24 to 26 of which two are marginal; the known cost is
+ * that four teeth end 1 to 2.6 px inside his ink, worst case 0621ea73 fdi 17. Those are the tool's numbers on the tool's frames
+ * and this app has not reproduced them, so nothing here inherits them.
+ *
+ * The value is 0, and that is deliberate. The tool states its 4 in its own frame, and whether that is photo pixels or the mask's
+ * own pixels is not settled yet. The unit is the whole number: 4 mask pixels at half the photo's resolution is 8 photo pixels of
+ * tooth. Applying it before the unit is answered would be a guess dressed as a constant, so the seam below applies whatever this
+ * number is and the answer changes this line and nothing else.
+ */
+export const MASK_ERODE_PX = 0;
+
+/** Exact squared Euclidean distance from each pixel to the nearest zero in a row, by the lower envelope of parabolas
+ *  (Felzenszwalb-Huttenlocher). Exact rather than a chamfer approximation, so a 4 px erosion really is 4 px. */
+function edt1d(f: Float64Array, n: number, v: Int32Array, z: Float64Array, out: Float64Array): void {
+  let k = 0;
+  v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (s <= z[k]) { k--; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+    k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; out[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+}
+
+/**
+ * One mask shrunk by `px` of its own pixels. The tracer reads alpha > 40, so the result carries alpha 0 or 255 and keeps RGB; a
+ * pixel survives only where its exact distance to the nearest background pixel is greater than `px`. The crop's edge counts as
+ * background, so a mask that runs off its own box is eroded there too (the same border a standalone erosion gets).
+ */
+export function erodeMaskPx<T extends { data: Uint8ClampedArray | number[]; width: number; height: number }>(img: T, px: number): T {
+  const w = img.width, h = img.height;
+  // Built field by field, like tightMask's result: an ImageData keeps width and height on its prototype, so a spread would hand
+  // back an object with no dimensions and the tracer would silently trace nothing.
+  if (!(px > 0) || !w || !h) return { data: new Uint8ClampedArray(img.data), width: w, height: h } as T;
+  const W = w + 2, H = h + 2, INF = 1e12;
+  const grid = new Float64Array(W * H);
+  for (let y = 1; y <= h; y++) for (let x = 1; x <= w; x++) grid[y * W + x] = img.data[((y - 1) * w + (x - 1)) * 4 + 3] > 40 ? INF : 0;
+  const L = Math.max(W, H), row = new Float64Array(L), out = new Float64Array(L), z = new Float64Array(L + 1);
+  const v = new Int32Array(L + 1);
+  for (let y = 0; y < H; y++) { for (let x = 0; x < W; x++) row[x] = grid[y * W + x]; edt1d(row, W, v, z, out); for (let x = 0; x < W; x++) grid[y * W + x] = out[x]; }
+  for (let x = 0; x < W; x++) { for (let y = 0; y < H; y++) row[y] = grid[y * W + x]; edt1d(row, H, v, z, out); for (let y = 0; y < H; y++) grid[y * W + x] = out[y]; }
+  const data = new Uint8ClampedArray(img.data);
+  for (let y = 1; y <= h; y++) for (let x = 1; x <= w; x++) data[((y - 1) * w + (x - 1)) * 4 + 3] = Math.sqrt(grid[y * W + x]) > px ? 255 : 0;
+  return { data, width: w, height: h } as T;
+}
+
+/**
+ * The outline of one kept mask, traced after the mask has been eroded by `erodePx` photo pixels.
+ *
+ * This is the seam the rule belongs at: erosion on the mask, before tracing, so the outline that reaches the editor is the eroded
+ * one and nothing downstream has to remember that a mask was shrunk. The full erosion is used when the mask survives it; when it
+ * does not, the largest smaller radius that still traces is used, down to none, so a small tooth keeps an outline and its record
+ * says the radius its outline really came from instead of the one that was asked for.
+ */
+export function traceMask(img: { data: Uint8ClampedArray | number[]; width: number; height: number } | undefined | null, ox: number, oy: number, erodePx: number = MASK_ERODE_PX): { poly: P2[] | null; erosionPx: number } {
+  if (!img || !img.width || !img.height) return { poly: null, erosionPx: 0 };
+  const want = Math.max(0, Math.round(erodePx));
+  for (let px = want; px >= 1; px--) {
+    const poly = maskContour(erodeMaskPx(img, px), ox, oy);
+    if (poly) return { poly, erosionPx: px };
+  }
+  return { poly: maskContour(img, ox, oy), erosionPx: 0 };
 }
 
 /** Mask used for the outline: the tooth's own pixels when they cover most of the filled shape (tighter to the crown), else the filled shape minus neighbours' pixels. */
@@ -469,7 +539,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       // and its corrections exist only where the contour earns the name.
       const slotFdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
-      const realPoly = det ? maskContour(tightMask(det as never, inp.teeth as never, photoPx, x0, y0), x0 + det.bx, y0 + det.by) : null;
+      // THE EROSION HAPPENS HERE, on the mask and before it is traced, so the outline that reaches the editor is the eroded one.
+      // traceMask reports the radius it actually used, which is what the tooth carries.
+      const realTrace = det ? traceMask(tightMask(det as never, inp.teeth as never, photoPx, x0, y0), x0 + det.bx, y0 + det.by) : null;
+      const realPoly = realTrace?.poly ?? null;
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
       // Reported as the measured tilt of the traced tooth. It is only stated when the mask can carry it: a tooth a
       // few pixels across has no usable long axis. On a guided capture with 20-30 px teeth the principal axis of the
@@ -590,7 +663,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         unresolved.push({ fdi: slotFdi, side, name: `${NAMES[i]} ${side}`, code: gate.code, widthPx: gateSpanPx, refPx: W[i], widthShare: gate.widthShare, overlapPx: gate.overlapPx, overlapWith: gate.overlapWith, overlapShare: gate.overlapShare });
         noteFate(det, `dropped: ${gate.code}`);
       }
-      teeth.push({ boxed: !!det, real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ boxed: !!det, real: realPoly ?? undefined, erosionPx: realTrace?.erosionPx, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi: slotFdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: heightCapped ? "visible part only" : "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       // The measured width, not the crop box: det.bw carries three pixels of crop margin on each side because the same box
@@ -674,7 +747,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   })();
   const yawDeg = Number(inp.face?.matrixPose?.yawDeg ?? 0);
   const extraMasks = up.filter((t) => !sel.includes(t));
-  const extraAll = extraMasks.map((t) => maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by)).filter((c): c is P2[] => !!c && c.length > 6);
+  const extraAll = extraMasks.map((t) => traceMask((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by).poly).filter((c): c is P2[] => !!c && c.length > 6);
   // A contour the finder returns well outside the detected row is not a tooth in the picture: on his photo it returns one
   // out on the cheek and one on the corner of the mouth. Drawn, they read as stray boxes on the face; counted, they make the
   // report say "further teeth" that are not there. Dropped here, so the drawing, the count and the report all agree. No
@@ -713,7 +786,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const rl = sel.map((t) => maskLuma(t as unknown as { full?: ImageData })).filter((v): v is number => v !== null).sort((a, b) => a - b);
     const rowLuma = rl.length ? rl[Math.floor(rl.length / 2)] : null;
     for (const t of extraMasks) {
-      const c = maskContour((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by);
+      const c = traceMask((t as unknown as { full?: ImageData }).full, x0 + t.bx, y0 + t.by).poly;
       if (!c) continue;
       const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
       console.log(`EXTRA x0=${Math.min(...xs).toFixed(0)} x1=${Math.max(...xs).toFixed(0)} w=${(Math.max(...xs) - Math.min(...xs)).toFixed(0)} h=${(Math.max(...ys) - Math.min(...ys)).toFixed(0)} luma=${(maskLuma(t as unknown as { full?: ImageData }) ?? -1).toFixed(1)} rowLuma=${rowLuma === null ? "na" : rowLuma.toFixed(1)}`);
@@ -743,8 +816,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const med = (v: (number | null)[]) => { const a = v.filter((x): x is number => x !== null).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] : null; };
     const rowLuma = med(sel.map(lum)), rowSat = med(sel.map(sat));
     const rowCy = sel.length ? sel.reduce((s2, t) => s2 + (y0 + t.by + t.bh), 0) / sel.length : 0;
-    const pairs = extraMasks.map((t) => ({ t, c: maskContour(mk(t), x0 + t.bx, y0 + t.by) }))
-      .filter((p): p is { t: (typeof extraMasks)[number]; c: P2[] } => !!p.c && p.c.length > 6);
+    const pairs = extraMasks.map((t) => { const r = traceMask(mk(t), x0 + t.bx, y0 + t.by); return { t, c: r.poly, erosionPx: r.erosionPx }; })
+      .filter((p): p is { t: (typeof extraMasks)[number]; c: P2[]; erosionPx: number } => !!p.c && p.c.length > 6);
     const why = ({ t, c }: { t: (typeof extraMasks)[number]; c: P2[] }): string | null => {
       const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
       const w2 = Math.max(...xs) - Math.min(...xs), h2 = Math.max(...ys) - Math.min(...ys);
@@ -774,7 +847,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         return { ...p, cx2: (Math.min(...xs) + Math.max(...xs)) / 2 };
       }).filter((p) => (side === "R" ? p.cx2 < midX : p.cx2 >= midX))
         .sort((a, b) => Math.abs(a.cx2 - midX) - Math.abs(b.cx2 - midX)).slice(0, 2);
-      near.forEach(({ c, t }, k) => {
+      near.forEach(({ c, t, erosionPx }, k) => {
         const xs = c.map((q) => q.x), ys = c.map((q) => q.y);
         const x1 = Math.min(...xs), x2 = Math.max(...xs), yt = Math.min(...ys), yb = Math.max(...ys);
         const w = x2 - x1, h = yb - yt, cxp = (x1 + x2) / 2;
@@ -782,7 +855,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const edge = col.length ? Math.max(...col.map((q) => q.y)) : yb;
         const top = col.length ? Math.min(...col.map((q) => q.y)) : yt;
         noteFate(t, `extra Premolar ${side} ${(side === "R" ? 14 : 24) + k}`);
-        teeth.push({ boxed: true, real: c, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
+        teeth.push({ boxed: true, real: c, erosionPx, name: `Premolar ${side}`, fdi: (side === "R" ? 14 : 24) + k, side, poly: c, zenith: { x: cxp, y: top }, edge: { x: cxp, y: edge }, widthRel: w / cW, wh: w / h, source: "fit", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "traced outline", extra: true });
       });
     }
   }

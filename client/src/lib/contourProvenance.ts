@@ -33,6 +33,9 @@ export interface LineProvenance {
   splitFromFdi: number | null;
   /** the app's own outline for this tooth was refused by the width check: nothing derived from it may read as a finding */
   outlineRefused: boolean;
+  /** how many photo pixels the mask this line was traced from was eroded by, before tracing; null when the line is not the app's
+   *  own traced outline or no erosion was applied. Carried so the record can say an outline was eroded and by how much. */
+  erosionPx: number | null;
 }
 
 export interface ProvenanceRecord {
@@ -105,6 +108,7 @@ export function provenanceReportLines(rec: ProvenanceRecord | null): { title: st
     if (l.derivedBy === "split") parts.push(l.splitFromFdi === null ? "split from a line with no tooth name" : `split from ${l.splitFromFdi}`);
     if (l.outlineRefused) parts.push("refused by the width check, so not a finding");
     if (l.acceptedUntouched !== null) parts.push("a suggestion he accepted as it stood, so not a measurement");
+    if (l.erosionPx) parts.push(`traced from a mask eroded by ${l.erosionPx} px`);
     if (l.band !== null) parts.push(l.band);
     return `${name}: ${parts.join("; ")}.`;
   });

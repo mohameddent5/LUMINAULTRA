@@ -122,7 +122,8 @@
       "test:manual-attach",
       "test:unplaced",
       "test:line-provenance",
-      "test:report-provenance"
+      "test:report-provenance",
+      "test:mask-erosion"
     ],
     "test:framestats": "tsx script/test-framestats.ts",
     "test:scallop": "tsx script/test-scallop.ts",
@@ -238,7 +239,8 @@
     "test:proposals": "tsx script/test-proposal-import.ts",
     "test:unplaced": "node script/mount-unplaced-note.mjs --out-prefix /tmp/unplaced",
     "test:line-provenance": "tsx script/test-contour-provenance.ts",
-    "test:report-provenance": "node script/mount-report-provenance.mjs --out-prefix /tmp/report-provenance"
+    "test:report-provenance": "node script/mount-report-provenance.mjs --out-prefix /tmp/report-provenance",
+    "test:mask-erosion": "tsx script/test-mask-erosion.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
