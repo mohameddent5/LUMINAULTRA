@@ -7,6 +7,7 @@
  */
 import * as designDraw from "../client/src/lib/designDraw";
 import { attachByIdentity } from "../client/src/lib/designDraw";
+import { unplacedSentence } from "../client/src/lib/manualPlacementText";
 
 let f = 0;
 const check = (n: string, ok: boolean, extra = "") => {
@@ -39,6 +40,16 @@ console.log("\nidentity, which is what replaces the rule above");
   const stale = attachByIdentity(manuals, 13, [11, 21, 22]);
   check("a line carrying an FDI the row no longer has is stale, not attached to a missing tooth", stale.pts === null && stale.reason === "stale");
   check("...and the same line is attached while the row still has that tooth", attachByIdentity(manuals, 11, [11, 21]).reason === "attached");
+}
+
+console.log("\none sentence, and only when a line is unplaced");
+{
+  check("every line placed says nothing at all", unplacedSentence([]) === null);
+  check("one line, named with its reason", unplacedSentence([{ fdi: 14, reason: "none" }]) === "One line is not placed on a tooth: no line carries tooth 14.", String(unplacedSentence([{ fdi: 14, reason: "none" }])));
+  check("an unnamed line says it has no tooth rather than inventing one", unplacedSentence([{ fdi: null, reason: "none" }]) === "One line is not placed on a tooth: no line carries a line with no tooth name.", String(unplacedSentence([{ fdi: null, reason: "none" }])));
+  check("two lines claiming one tooth say so", unplacedSentence([{ fdi: 21, reason: "ambiguous" }]) === "One line is not placed on a tooth: two lines claim tooth 21.", String(unplacedSentence([{ fdi: 21, reason: "ambiguous" }])));
+  const many = unplacedSentence([{ fdi: 11, reason: "none" }, { fdi: 12, reason: "stale" }, { fdi: 13, reason: "none" }, { fdi: 14, reason: "none" }, { fdi: 15, reason: "none" }]);
+  check("more than three are counted, not listed", many === "5 lines are not placed on a tooth: no line carries tooth 11; tooth 12 is not in this row; no line carries tooth 13, and 2 more.", String(many));
 }
 
 console.log(f === 0 ? "\nmanual attach: all checks passed" : `\nmanual attach: ${f} FAILED`);
