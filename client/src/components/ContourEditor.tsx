@@ -146,18 +146,19 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       g.font = `600 ${fs2}px sans-serif`; g.textAlign = "center";
       const txt = pr.name === null ? "proposal" : `proposal ${pr.name}`;
       const note = propBand[pi] ?? null;
-      const tw2 = g.measureText(txt).width + 8, th2 = fs2 + 6;
-      const cx2 = Math.min(Math.max(top.x, crop.x + tw2 / 2 + 2), crop.x + crop.w - tw2 / 2 - 2);
-      g.fillStyle = "rgba(59,7,100,0.88)"; g.fillRect(cx2 - tw2 / 2, top.y - th2 - 4, tw2, th2);
-      g.fillStyle = "#e9d5ff"; g.fillText(txt, cx2, top.y - 6);
-      if (note) {
-        // one short sentence, under the name, so the shape is flagged before he takes it
-        g.font = `600 ${fs2}px sans-serif`;
-        const nw = g.measureText(note).width + 8;
-        const nx = Math.min(Math.max(top.x, crop.x + nw / 2 + 2), crop.x + crop.w - nw / 2 - 2);
-        g.fillStyle = "rgba(120,53,15,0.92)"; g.fillRect(nx - nw / 2, top.y + 4, nw, th2);
-        g.fillStyle = "#fde68a"; g.fillText(note, nx, top.y + th2 + 2);
-      }
+      // One box above the shape, the name on its first line and the band note on a smaller second line inside the same box:
+      // the note then cannot land on a neighbouring label, and it reads as a note on this shape rather than as a banner.
+      const fsN = note ? Math.max(9, Math.round(fs2 * 0.8)) : fs2;
+      g.font = `600 ${fs2}px sans-serif`;
+      const wName = g.measureText(txt).width;
+      g.font = `600 ${fsN}px sans-serif`;
+      const wNote = note ? g.measureText(note).width : 0;
+      const bw = Math.max(wName, wNote) + 10, bh = fs2 + 6 + (note ? fsN + 5 : 0);
+      const bx = Math.min(Math.max(top.x, crop.x + bw / 2 + 2), Math.min(crop.x + crop.w, c.width) - bw / 2 - 2);
+      const by = Math.max(crop.y + 2, top.y - bh - 6);
+      g.fillStyle = "rgba(59,7,100,0.9)"; g.fillRect(bx - bw / 2, by, bw, bh);
+      g.font = `600 ${fs2}px sans-serif`; g.fillStyle = "#e9d5ff"; g.fillText(txt, bx, by + fs2 + 1);
+      if (note) { g.font = `600 ${fsN}px sans-serif`; g.fillStyle = "#c9a9f7"; g.fillText(note, bx, by + fs2 + 5 + fsN); }
       // the points he can take hold of: small, violet, the same shape as his own handles but a quarter of their size, so a
       // proposal reads as something to move rather than as a finished line
       pr.pts.forEach((q) => { g.fillStyle = "rgba(233,213,255,0.95)"; g.beginPath(); g.arc(q.x, q.y, Math.max(2, hr * 0.5), 0, Math.PI * 2); g.fill(); });
@@ -168,24 +169,28 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     acceptedUnchanged.forEach((a) => {
       const anchor = cur[a.at] && cur[a.at].length >= 3 ? cur[a.at] : a.pts;
       if (anchor.length < 3) return;
+      const ax = anchor.map((q) => q.x), ay = anchor.map((q) => q.y);
+      // Its shape is off the visible crop: a label drawn on the edge with no shape under it reads as a stray chip.
+      // Only when the shape itself is inside the visible crop: a label whose shape is off the edge reads as a stray chip.
+      if (Math.min(...ax) < crop.x || Math.max(...ax) > crop.x + crop.w || Math.min(...ay) < crop.y || Math.max(...ay) > crop.y + crop.h) return;
       const top = anchor.reduce((m, q) => (q.y < m.y ? q : m), anchor[0]);
       const fs3 = Math.max(10, Math.round(crop.w / 62));
-      g.save();
-      g.font = `600 ${fs3}px sans-serif`; g.textAlign = "center";
-      const txt = a.name === null ? "accepted, unchanged" : `accepted, unchanged: proposal ${a.name}`;
       const note = takenNote[a.at] ?? null;
-      const tw3 = g.measureText(txt).width + 8, th3 = fs3 + 6;
-      const cx3 = Math.min(Math.max(top.x, crop.x + tw3 / 2 + 2), crop.x + crop.w - tw3 / 2 - 2);
-      const ly = Math.max(crop.y + 2, top.y - th3 - 4);
-      g.fillStyle = "rgba(59,7,100,0.9)"; g.fillRect(cx3 - tw3 / 2, ly, tw3, th3);
-      g.fillStyle = "#f5e9ff"; g.fillText(txt, cx3, ly + th3 - 7);
-      if (note) {
-        g.font = `600 ${fs3}px sans-serif`;
-        const nw = g.measureText(note).width + 8;
-        const nx = Math.min(Math.max(top.x, crop.x + nw / 2 + 2), crop.x + crop.w - nw / 2 - 2);
-        g.fillStyle = "rgba(120,53,15,0.92)"; g.fillRect(nx - nw / 2, ly - th3 - 2, nw, th3);
-        g.fillStyle = "#fde68a"; g.fillText(note, nx, ly - 4);
-      }
+      const fsM = note ? Math.max(9, Math.round(fs3 * 0.8)) : fs3;
+      g.save();
+      g.font = `600 ${fs3}px sans-serif`;
+      // A long label on a tooth near the edge gets clipped by the canvas, so it drops the proposal number rather than being cut.
+      const full = a.name === null ? "accepted, unchanged" : `accepted, unchanged: proposal ${a.name}`;
+      const txt = g.measureText(full).width > crop.w * 0.5 ? "accepted, unchanged" : full;
+      const wT = g.measureText(txt).width;
+      g.font = `600 ${fsM}px sans-serif`;
+      const wM = note ? g.measureText(note).width : 0;
+      const bw = Math.max(wT, wM) + 10, bh = fs3 + 6 + (note ? fsM + 5 : 0);
+      const bx = Math.min(Math.max(top.x, crop.x + bw / 2 + 2), Math.min(crop.x + crop.w, c.width) - bw / 2 - 2);
+      const by = Math.max(crop.y + 2, top.y - bh - 6);
+      g.fillStyle = "rgba(59,7,100,0.9)"; g.fillRect(bx - bw / 2, by, bw, bh);
+      g.font = `600 ${fs3}px sans-serif`; g.fillStyle = "#f5e9ff"; g.fillText(txt, bx, by + fs3 + 1);
+      if (note) { g.font = `600 ${fsM}px sans-serif`; g.fillStyle = "#c9a9f7"; g.fillText(note, bx, by + fs3 + 5 + fsM); }
       g.restore();
     });
     Object.entries(takenNote).forEach(([k, note]) => {
@@ -196,10 +201,10 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       g.save();
       g.font = `600 ${fs4}px sans-serif`; g.textAlign = "center";
       const w4 = g.measureText(note).width + 8, h4 = fs4 + 6;
-      const x4 = Math.min(Math.max(top.x, crop.x + w4 / 2 + 2), crop.x + crop.w - w4 / 2 - 2);
+      const x4 = Math.min(Math.max(top.x, crop.x + w4 / 2 + 2), Math.min(crop.x + crop.w, c.width) - w4 / 2 - 2);
       const y4 = Math.max(crop.y + 2, top.y - h4 - 18);
-      g.fillStyle = "rgba(120,53,15,0.92)"; g.fillRect(x4 - w4 / 2, y4, w4, h4);
-      g.fillStyle = "#fde68a"; g.fillText(note, x4, y4 + h4 - 7);
+      g.fillStyle = "rgba(59,7,100,0.9)"; g.fillRect(x4 - w4 / 2, y4, w4, h4);
+      g.fillStyle = "#c9a9f7"; g.fillText(note, x4, y4 + h4 - 7);
       g.restore();
     });
     c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, proposals: (proposals ?? []).length, proposalNames: (proposals ?? []).map((q) => q.name), taken, bandNotes: propBand, takenNote, proposalRefused: proposalRefused.map((r) => r.reason), proposalMoved: Object.keys(propEdits).filter((k) => propEdits[+k]?.moved).map((k) => (proposals ?? [])[+k]?.name ?? null), acceptedUnchanged: acceptedUnchanged.map((a) => a.name), crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
@@ -351,6 +356,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
     // Taken as it stood: nothing about it is his. The tooth keeps the line it already has, and this is a record drawn beside
     // that line rather than a second outline on the tooth.
     setAcceptedUnchanged((a) => (a.some((q) => q.at === target) ? a : [...a, { name: pr.name, pts, at: target }]));
+    if (propBand[i]) setTakenNote((m) => ({ ...m, [target]: propBand[i]! }));
     setTaken((t) => [...t, i]);
     onProposalAccepted?.({ index: i, name: pr.name, moved: false, tooth: target });
   };

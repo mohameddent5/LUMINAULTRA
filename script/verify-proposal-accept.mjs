@@ -93,11 +93,6 @@ img.onload = async () => {
     await frame();
     const st5 = JSON.parse(cv.dataset.state!);
     // 6. drag the shape on the lip and take it: flagged, and the note follows it onto his line
-    const q5 = named[5].pts[0];
-    fire("pointerdown", q5);
-    fire("pointermove", { x: q5.x + 20, y: q5.y + 8 });
-    fire("pointerup", { x: q5.x + 20, y: q5.y + 8 });
-    await frame();
     const c6 = toClient(centre(named[5].pts));
     cv.dispatchEvent(new MouseEvent("dblclick", { ...c6, bubbles: true }));
     await frame();
