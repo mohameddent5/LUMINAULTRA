@@ -12,8 +12,9 @@
  * Run with: npm run test:gradeline
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { gradeLine } from "../client/src/lib/gradeLine";
-import { partialPlacedLine } from "../client/src/lib/withholdText";
+import { gradeCapLine, gradeCapReason, gradeCapWithPartials, partialPlacedLine } from "../client/src/lib/withholdText";
 import type { ResolvedValues } from "../client/src/lib/resolvedValues";
 
 let pass = 0;
@@ -124,14 +125,42 @@ console.log("\nG. a partial placement is named beside the grade line, and it doe
     assert.deepEqual(gl.refused, [13, 22, 23]);
     assert.ok(!/\b12\b/.test(cap), `the cap line names 12: "${cap}"`);
   });
-  ok("G: the partial sentence names 12, says no crown is drawn and says the grade is not capped", () => {
+  ok("G: the partial sentence names 12, says no crown is drawn and says these teeth do not cap the grade", () => {
     assert.match(partial, /^Tooth 12 was placed and rated partial/);
     assert.match(partial, /no crown is drawn for it/);
-    assert.match(partial, /does not cap the grade/);
+    assert.match(partial, /It is not one of the teeth that caps the grade\.$/);
   });
   ok("G: read together the two lines name four teeth and leave none of the six unaccounted", () => {
     const fdis = (x: string) => (x.match(/\b(1[1-3]|2[1-3])\b/g) ?? []).map(Number);
     assert.deepEqual([...new Set([...fdis(cap), ...fdis(partial)])].sort((a, b) => a - b), [12, 13, 22, 23]);
+  });
+}
+
+// ---------------------------------------------------------------- H
+console.log("\nH. THE LINE A READER ACTUALLY SEES, assembled the way the page assembles it");
+{
+  const reason = gradeCapReason([13, 22, 23], [], 6);
+  const assembled = gradeCapWithPartials(reason, [12]);
+  const shown = gradeCapLine(assembled);
+  console.log(`  H line: "${shown}"`);
+  ok("H: the tooth list ends in a full stop before the next sentence starts", () => {
+    assert.match(shown, /23\. Tooth 12 was placed/, `the list runs into the next sentence: "${shown}"`);
+    assert.ok(!/23 Tooth/.test(shown), "no sentence break after the list");
+  });
+  ok("H: one full stop between sentences, never two", () => {
+    assert.ok(!/\.\./.test(shown), `double full stop in: "${shown}"`);
+  });
+  ok("H: the retired word does not appear", () => {
+    assert.ok(!/verified/i.test(shown), `"verified" is the word this product retired: "${shown}"`);
+    assert.match(shown, /until these outlines are confirmed\.$/, "the cap sentence names the state in the current word");
+  });
+  ok("H: the partial sentence and the cap sentence do not contradict each other", () => {
+    assert.match(shown, /It is not one of the teeth that caps the grade\. The grade is capped below/, "the two claims must be joined deliberately and each be true of its own subject");
+  });
+  ok("H: the page assembles the line through this one function", () => {
+    const src = readFileSync(new URL("../client/src/pages/studio.tsx", import.meta.url), "utf8");
+    assert.ok(/gradeCapWithPartials\(gradeInfo\.reason, partialPlaced, lang\)/.test(src), "studio.tsx must build the cap line with gradeCapWithPartials");
+    assert.ok(!/gradeInfo\.reason \+ \(partialPlaced\.length/.test(src), "no bare-space concatenation of the reason and the partial sentence");
   });
 }
 

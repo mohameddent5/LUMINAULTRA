@@ -75,14 +75,34 @@ export function gradeCapReason(refused: number[], notFound: number[], total: num
 
 /** The sentence that sits next to the grade. The reason is always the first half of it, in both locales. */
 export function gradeCapLine(reason: string, lang: UiLang = uiLang()): string {
-  // "until these are verified" needs an antecedent. When the cap came from a check that could not run rather than from
+  // "until these are confirmed" needs an antecedent. When the cap came from a check that could not run rather than from
   // named teeth, the sentence names the check instead of dangling.
   const namesTeeth = /\d/.test(reason);
+  // ONE FULL STOP. The reason arrives as a fragment from gradeCapReason and as a full sentence when partial placements are
+  // named beside it (gradeCapWithPartials), and the old assembly appended a second stop to the second case, which printed
+  // "..". A trailing stop here is dropped and the one that follows is this sentence's own.
+  const body = reason.replace(/[.\s]+$/, "");
+  // "verified" is the word this product retired: the identity word is "outline not confirmed", and the teeth named in the
+  // reason are the ones whose outlines were not confirmed. A reader must not be told to verify something the app has
+  // already told them is unconfirmed.
   return lang === "ar"
-    ? `${reason}. التقييم محدود دون "صالحة مع الحذر"${namesTeeth ? " حتى يتم التحقق منها." : "."}`
+    ? `${body}. التقييم محدود دون "صالحة مع الحذر"${namesTeeth ? " حتى تُؤكَّد هذه المحيطات." : "."}`
     : namesTeeth
-      ? `${reason}. The grade is capped below "usable with care" until these are verified.`
-      : `${reason}. The grade is capped below "usable with care" because that check could not be completed.`;
+      ? `${body}. The grade is capped below "usable with care" until these outlines are confirmed.`
+      : `${body}. The grade is capped below "usable with care" because that check could not be completed.`;
+}
+
+/**
+ * THE CAP LINE, ASSEMBLED IN ONE PLACE.
+ *
+ * studio.tsx joined the reason and the partial-placement sentence with a bare space, so a reader got
+ * "3 of 6 outlines not confirmed: 13, 22, 23 Tooth 12 was placed and rated partial" - two sentences with nothing between
+ * them, and the tooth list ran into the next sentence. The join is a full stop, made here so it is one decision rather than
+ * a concatenation at a call site.
+ */
+export function gradeCapWithPartials(reason: string, partialFdis: number[], lang: UiLang = uiLang()): string {
+  const body = reason.replace(/[.\s]+$/, "");
+  return partialFdis.length ? `${body}. ${partialPlacedLine(partialFdis, lang)}` : body;
 }
 
 /**
@@ -341,9 +361,11 @@ export function partialPlacedLine(fdis: number[], lang: UiLang = uiLang()): stri
   const list = fdis.join(lang === "ar" ? "، " : ", ");
   const one = fdis.length === 1;
   if (lang === "ar") {
-    return `${one ? "السن" : "الأسنان"} ${list} وُضعت وصُنّفت جزئية: محيطها يتبع حد المينا في بعض المواضع فقط، فلا يُرسم لها شكل، ويُتتبَّع عرضها ولا يُتحقق منه. هذا لا يخفض التقدير.`;
+    return `${one ? "السن" : "الأسنان"} ${list} وُضعت وصُنّفت جزئية: محيطها يتبع حد المينا في بعض المواضع فقط، فلا يُرسم لها شكل، ويُتتبَّع عرضها ولا يُؤكَّد. ${one ? "وهو ليس من الأسنان التي تخفض التقدير" : "وهي ليست من الأسنان التي تخفض التقدير"}.`;
   }
-  return `${one ? "Tooth" : "Teeth"} ${list} ${one ? "was" : "were"} placed and rated partial: ${one ? "its" : "their"} contour follows the enamel edge in places only, so no crown is drawn for ${one ? "it" : "them"} and ${one ? "its" : "their"} width is traced rather than verified. This does not cap the grade.`;
+  // "This does not cap the grade" sat immediately before "The grade is capped below ..." and read as a contradiction. The
+  // claim is about these teeth, not about the grade, so the sentence names them: they are not the teeth that cap it.
+  return `${one ? "Tooth" : "Teeth"} ${list} ${one ? "was" : "were"} placed and rated partial: ${one ? "its" : "their"} contour follows the enamel edge in places only, so no crown is drawn for ${one ? "it" : "them"} and ${one ? "its" : "their"} width is traced rather than confirmed. ${one ? "It is not one of the teeth that caps the grade" : "They are not the teeth that cap the grade"}.`;
 }
 
 export function placedRejectedDetailLine(items: { fdi: number; word: string }[], total: number, lang: UiLang = uiLang()): string {
