@@ -89,20 +89,25 @@ export function designSvg(
   const tr = (p: P2): P2 => ({ x: p.x - ox, y: p.y - oy });
   const line = (a: P2, c: P2, col: string, dash = "") => { const p = tr(a), q = tr(c); return `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}" stroke="${col}" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`; };
   const calib = scaleTag === "calibrated";
-  const hasMm = !!(mmPerPx && mmPerPx > 0);
+  // A MILLIMETRE FIGURE NEEDS A DECLARED ANCHOR AND MUST NAME IT. The assumed scale is the 8.5 mm central prior divided by
+  // the traced central width, which is a design assumption about this frame and not a measurement of it. Dividing pixels by
+  // that number printed a 3891 mm crown in a file whose own band said millimetres were absent, and the band and the file
+  // contradicted each other on the surface a dentist reads. So mm is printed only where the caliper is the anchor, and the
+  // unit names it; everywhere else the number is pixels, which is what was actually measured.
+  const hasMm = calib && !!(mmPerPx && mmPerPx > 0);
   // The numbers in a title are read by a dentist, so each one is the crown the panel drew, in the unit the frame supports.
-  const sz = (v: number) => (hasMm ? (calib ? (v / (mmPerPx as number)).toFixed(1) : `${Math.round(v / (mmPerPx as number))}`) : `${Math.round(v)}`);
-  const unit = hasMm ? (calib ? "mm (caliper calibrated)" : "mm (assumed scale, not caliper calibrated)") : "px (no millimetre scale)";
+  const sz = (v: number) => (hasMm ? (v * (mmPerPx as number)).toFixed(1) : `${Math.round(v)}`);
+  const unit = hasMm ? "mm (caliper calibrated)" : "px (no millimetre scale)";
   const teeth = drawn.map((c) => `<path d="${smoothPathD(c.ring.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>#${c.fdi}: ${sz(c.width)} x ${sz(c.height)} ${unit}, ${c.proposed ? "proposed form fitted to the traced outline" : "drawn from this frame's own traced outline"}</title></path>`).join("");
-  // The bar and its sentence are computed together, so the words cannot describe a length the drawing does not have. A 10 mm bar
-  // is drawn whenever a millimetre scale exists, assumed or calibrated, because a bar in px is something a dentist cannot judge
-  // anything against; the sentence names the scale so the assumption travels with the number.
-  const barMm: number | null = mmPerPx && mmPerPx > 0 ? 10 : null;
+  // The bar and its sentence are computed together, so the words cannot describe a length the drawing does not have. A 10 mm
+  // bar is drawn only when the caliper supplies the anchor; on an assumed scale the bar is 100 px, because a bar in a unit the
+  // frame does not have is the same claim as a millimetre title.
+  const barMm: number | null = hasMm ? 10 : null;
   const barLen = barMm !== null ? barMm / (mmPerPx as number) : 100;
   const bar = `<line x1="${pad}" y1="${H - 8}" x2="${(pad + barLen).toFixed(1)}" y2="${H - 8}" stroke="#111" stroke-width="2"/>`;
   const barWords =
     barMm !== null
-      ? `Bar: ${barMm} mm (${calib ? scaleTag || "estimated" : "assumed"} scale).`
+      ? `Bar: ${barMm} mm (caliper calibrated).`
       : "Bar: 100 px, no millimetre scale (not caliper calibrated).";
   // Every label this drawing carries is a row in the band, at the band's own type size: the drawing area holds geometry only.
   const extra = band ? [

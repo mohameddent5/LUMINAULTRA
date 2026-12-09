@@ -10,7 +10,7 @@
  * side a contact. If the refusals do not disappear under it, they were never doing any work.
  */
 import { readFileSync } from "node:fs";
-import { toothRowCells, widthCellNote, widthFromOutline, widthSentence, widestSpanOf } from "../client/src/lib/toothRowStatus";
+import { rowStateOf, toothRowCells, widthCellNote, widthFromOutline, widthSentence, widestSpanOf } from "../client/src/lib/toothRowStatus";
 import type { Pt } from "../client/src/lib/contacts";
 
 const TRACE = "/downloads/gum-margin-trace-9541337b.json";
@@ -166,6 +166,36 @@ for (const state of ["withheld", "not_measured"] as const) {
   if (state === "withheld" && /wrong structure|neck/i.test(cells.note)) fail(`the withheld Note carries a cause the app disclaims: "${cells.note}"`);
   if (state === "withheld" && !/out of proportion/.test(cells.note)) fail(`the withheld Note does not say out of proportion: "${cells.note}"`);
   if (state === "not_measured" && !/not placed at the neck/.test(cells.note)) fail(`the not-measured Note does not say not placed at the neck: "${cells.note}"`);
+}
+
+// THE STATE WORD OUTRANKS THE ROW'S EXISTENCE. A tooth whose contour was found and then refused by the identity check has a
+// traced row and no verified number. The table used to read that as "measured" because the traced-row branch came first, and
+// printed a width for a tooth the report, the footer and the design card all withhold (tooth 13 on clinical-sample).
+const stateCases: [string, unknown, boolean, string][] = [
+  ["a withheld identity with a traced row", { withheld: "unverified", reason: "x" }, true, "refused"],
+  ["a withheld identity with no traced row", { withheld: "unverified", reason: "x" }, false, "refused"],
+  ["a verified identity with a traced row", { value: { iou: 0.9 } }, true, "measured"],
+  ["no contour, box present", { notMeasured: "no_contour", reason: "x" }, false, "no_contour"],
+  ["nothing in the slot", { notMeasured: "no_detection", reason: "x" }, false, "no_detection"],
+];
+for (const [name, identity, hasRow, want] of stateCases) {
+  const got = rowStateOf(identity, hasRow);
+  console.log(`  state: ${name} -> ${got}`);
+  if (got !== want) fail(`the row state for ${name} is ${got}, not ${want}`);
+}
+
+// A MILLIMETRE CELL NEEDS A CALIPER. On an assumed scale the width cell prints pixels, which is what the column header and
+// the caption say; "mm (assumed)" under a "Width px" heading put a millimetre in a pixel column.
+{
+  // 11 has a contact on both sides, so the cell carries a number and the unit rule is actually exercised.
+  const w = widthFromOutline(poly("11"), neighbour("11", "left"), neighbour("11", "right"), 11, false);
+  const cells = (calibrated: boolean, mmPerPx: number | null) => toothRowCells({ fdi: 11, label: "Central", width: w, height: { state: "not_measured", px: null, note: null, sentence: null }, presence: { state: "present", sentence: null }, mmPerPx, calibrated });
+  const uncal = cells(false, 8.5 / 170).width, cal = cells(true, 8.5 / 170).width;
+  console.log(`  width cell: uncalibrated "${uncal}", calibrated "${cal}"`);
+  if (w.widthPx != null) {
+    if (!/ px$/.test(uncal)) fail(`an uncalibrated width cell prints "${uncal}", which is not pixels`);
+    if (!/ mm \(caliper calibrated\)$/.test(cal)) fail(`a calibrated width cell prints "${cal}", which does not name the caliper`);
+  }
 }
 
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nrow status gate passes");

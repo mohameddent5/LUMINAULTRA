@@ -116,10 +116,13 @@ void row;
   const band = { width: 720, rows: ["Measured on this photo."], size: 12, lineHeight: 16, pad: 10, tag: "provisional", tagSize: 12, fill: "#ffffff", ink: "#1f2937", tagFill: "#b45309", height: 60, wrap: (t: string) => [t] };
   const barEnd = (x: string) => { const m = x.match(/<line x1="20" y1="[\d.]+" x2="([\d.]+)" y2="[\d.]+" stroke="#111" stroke-width="2"\/>/); return m ? Number(m[1]) - 20 : NaN; };
   // Length and label together: either alone would have missed a bar described as 100 px while drawn at 47.
+  // AN ASSUMED SCALE PRINTS PIXELS AND NEVER MILLIMETRES: the 8.5 mm central is a design prior, not a measurement of this
+  // frame, and the export used to divide pixels by it, which printed a 3782 mm crown beside a band saying millimetres were
+  // absent. The bar follows the same rule, so the drawing and its own sentence cannot disagree.
   const svgAssumed = designSvg(crowns, d.mmPerPx, d.scaleTag, band as never);
-  check("the scale bar is 10 mm long and its sentence names the assumed scale", Math.abs(barEnd(svgAssumed) - 10 / d.mmPerPx) < 0.1 && /Bar: 10 mm \(assumed scale\)/.test(svgAssumed));
+  check("an assumed scale draws a 100 px bar and says so, with no millimetre in the file", Math.abs(barEnd(svgAssumed) - 100) < 0.6 && /Bar: 100 px, no millimetre scale/.test(svgAssumed) && !/\bmm\b/.test(svgAssumed.replace(/no millimetre scale[^.]*\./g, "")));
   const svgCalib = designSvg(crowns, d.mmPerPx, "calibrated", band as never);
-  check("a calibrated export says calibrated, not assumed", /Bar: 10 mm \(calibrated scale\)/.test(svgCalib));
+  check("a calibrated export draws a 10 mm bar, names the caliper, and prints millimetres that match the pixels", Math.abs(barEnd(svgCalib) - 10 / d.mmPerPx) < 0.1 && /Bar: 10 mm \(caliper calibrated\)/.test(svgCalib) && (() => { const m = svgCalib.match(/#(\d+): ([\d.]+) x ([\d.]+) mm \(caliper calibrated\)/); const c = crowns.find((k) => k.fdi === Number(m?.[1])); return !!m && !!c && Math.abs(Number(m[2]) - c.width * d.mmPerPx) < 0.15 && Math.abs(Number(m[3]) - c.height * d.mmPerPx) < 0.15; })());
   const svgPx = designSvg(crowns, null, d.scaleTag, band as never);
   check("with no millimetre scale at all the bar is 100 px and the words say 100 px", Math.abs(barEnd(svgPx) - 100) < 0.6 && /Bar: 100 px, no millimetre scale/.test(svgPx));
 }

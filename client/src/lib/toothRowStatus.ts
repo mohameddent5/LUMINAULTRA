@@ -155,6 +155,11 @@ export type RowState = "measured" | "no_contour" | "no_detection" | "refused" | 
 export function rowStateOf(identity: unknown, hasTracedRow: boolean): RowState {
   const id = identity as { notMeasured?: string; withheld?: string } | undefined;
   if (id && typeof id === "object" && "notMeasured" in id) return id.notMeasured === "no_contour" ? "no_contour" : "no_detection";
+  // A WITHHELD IDENTITY OUTRANKS THE ROW'S EXISTENCE. This branch used to come after the traced-row test, so a tooth whose
+  // contour was found and then refused by the identity check still had a traced row and the row read "measured": the table
+  // printed a width for a tooth that the report, the footer and the design card all withhold. A traced row is the INPUT to
+  // the identity check, never a result of it, so it cannot outvote the check's answer.
+  if (id && typeof id === "object" && "withheld" in id) return "refused";
   if (hasTracedRow) return "measured";
   if (!id) return "not_read";
   return "refused";
@@ -213,9 +218,16 @@ export interface RowCells {
   note: string;
 }
 
+/**
+ * A millimetre figure may appear only from a declared anchor and must name it. The assumed scale is the 8.5 mm central prior
+ * over the traced central width: it is a design assumption, not a measurement of this frame, so it prints PIXELS, which is
+ * what the column header and the table's caption have always said ("pixels, no mm scale"). Printing "mm (assumed)" under a
+ * "Width px" heading put a millimetre in a pixel column and contradicted the caption in the same block. Only the caliper
+ * supplies an anchor, and on that path the unit says which one.
+ */
 const fmt = (px: number, mmPerPx: number | null, calibrated: boolean): string => {
-  if (mmPerPx == null) return `${Math.round(px)} px`;
-  return `${(px * mmPerPx).toFixed(1)} ${calibrated ? "mm" : "mm (assumed)"}`;
+  if (!calibrated || mmPerPx == null) return `${Math.round(px)} px`;
+  return `${(px * mmPerPx).toFixed(1)} mm (caliper calibrated)`;
 };
 
 /** What one row of the table says. Every branch returns text in every cell. */
