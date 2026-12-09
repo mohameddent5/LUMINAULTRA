@@ -33,7 +33,7 @@ import {
   ratioFromPx,
 } from "../client/src/lib/propagate";
 import { calibrateFromLandmarks, calibrationMeasurement, formatMillimetres, lengthMeasurement, manualCalibration } from "../client/src/lib/clinicalScale";
-import { PLACEHOLDER_COVERAGE_K, achievableToleranceMm, checkResolution, requiredPxPerMm } from "../client/src/lib/resolutionGate";
+import { PLACEHOLDER_COVERAGE_K, achievableToleranceMm, checkResolution, requiredPxPerMm, toleranceBreakdown } from "../client/src/lib/resolutionGate";
 import { CENTRAL_W_OVER_H_TARGET, SIDE_W_OVER_H_TARGET } from "../client/src/lib/proportionTargets";
 import { W_OVER_H } from "../client/src/lib/detectEdges";
 import { DECLARED_W_OVER_H } from "../client/src/lib/anchorOutline";
@@ -258,6 +258,35 @@ check("the gate only refuses, it never promotes: a frame that clears it gives th
   const bare = lengthMeasurement(100, iris);
   const cleared = lengthMeasurement(100, iris, { sdPx: 0.1, tolMm: 2 });
   return bare.status === "estimated_no_sd" && cleared.status === "estimated_no_sd" && cleared.value === bare.value && cleared.sdUnknown === bare.sdUnknown;
+})());
+
+check("a tolerance the pixels can back and the scale cannot is refused", (() => {
+  // the ruler frame: 21.3 +/- 1.1 px/mm, so the scale's own relative sd is 1.1/21.3
+  const v = checkResolution({ pxPerMm: 100, sdPx: 1, tolMm: 0.5, scaleRelSd: 1.1 / 21.3, lengthMm: 8 });
+  return !v.ok && v.dominant === "scale" && /scale/.test(v.reason!) && /per cent/.test(v.reason!);
+})());
+check("the scale term grows with the length, the pixel term does not", (() => {
+  const short = toleranceBreakdown({ pxPerMm: 100, sdPx: 1, tolMm: 0.5, scaleRelSd: 1.1 / 21.3, lengthMm: 4 });
+  const long = toleranceBreakdown({ pxPerMm: 100, sdPx: 1, tolMm: 0.5, scaleRelSd: 1.1 / 21.3, lengthMm: 8 });
+  return Math.abs(short.pixelMm - long.pixelMm) < 1e-12 && Math.abs(long.scaleMm - 2 * short.scaleMm) < 1e-12;
+})());
+check("the breakdown splits the two terms and combines them in quadrature", (() => {
+  const b = toleranceBreakdown({ pxPerMm: 21.3, sdPx: 2.7, tolMm: 0.5, scaleRelSd: 1.1 / 21.3, lengthMm: 8 });
+  return Math.abs(b.pixelMm - (1.96 * Math.SQRT2 * 2.7) / 21.3) < 1e-9
+    && Math.abs(b.scaleMm - 1.96 * 8 * (1.1 / 21.3)) < 1e-9
+    && Math.abs(b.totalMm - Math.hypot(b.pixelMm, b.scaleMm)) < 1e-12
+    && b.scaleMm > b.pixelMm;
+})());
+check("a tolerance the scale can back passes even with a poor pixel budget", checkResolution({ pxPerMm: 21.3, sdPx: 2.7, tolMm: 1.5, scaleRelSd: 1.1 / 21.3, lengthMm: 8 }).ok);
+check("a scale sd without the length it applies to throws", throws(() => toleranceBreakdown({ pxPerMm: 100, sdPx: 1, tolMm: 0.5, scaleRelSd: 0.05 })));
+check("a scale sd of zero leaves the pixel term alone", (() => {
+  const withZero = checkResolution({ pxPerMm: 10, sdPx: 1, tolMm: 0.5, scaleRelSd: 0, lengthMm: 8 });
+  const without = checkResolution({ pxPerMm: 10, sdPx: 1, tolMm: 0.5 });
+  return withZero.ok === without.ok && Math.abs(withZero.achievableTolMm - without.achievableTolMm) < 1e-12;
+})());
+check("lengthMeasurement passes the length it computed to the gate, so the scale term is evaluated", (() => {
+  const m = lengthMeasurement(100, iris, { sdPx: 1, tolMm: 0.5, scaleRelSd: 0.05 });
+  return m.status === "not_observable" && /scale/.test(m.reason) && /per cent/.test(m.reason);
 })());
 
 // ---- the revert proofs: what must NOT compile ------------------------------------------------------------------------

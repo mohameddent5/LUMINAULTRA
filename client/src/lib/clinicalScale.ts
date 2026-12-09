@@ -271,11 +271,17 @@ export const pxPerMmOf = (calibration: Calibration) =>
 export const lengthMeasurement = (
   pixels: number,
   calibration: Calibration,
-  budget?: { readonly sdPx: number; readonly tolMm: number },
+  budget?: { readonly sdPx: number; readonly tolMm: number; readonly scaleRelSd?: number },
 ): Measurement => {
   if (!(calibration.mmPerPixel > 0)) return notObservable("mm", calibration.note);
   if (budget) {
-    const verdict = checkResolution({ pxPerMm: pxPerMmOf(calibration), sdPx: budget.sdPx, tolMm: budget.tolMm });
+    const verdict = checkResolution({
+      pxPerMm: pxPerMmOf(calibration),
+      sdPx: budget.sdPx,
+      tolMm: budget.tolMm,
+      scaleRelSd: budget.scaleRelSd,
+      lengthMm: pixels * calibration.mmPerPixel,
+    });
     if (!verdict.ok) return notObservable("mm", verdict.reason!);
   }
   const basis =
