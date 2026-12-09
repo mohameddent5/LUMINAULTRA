@@ -14,6 +14,12 @@
  *            tooth: the other direction of the same fail-closed change, and it is not one of the three groups that were asked for
  *   dropped  the old rule placed it somewhere, the new rule leaves it unplaced
  *
+ * One group here is evidence about the RULE, not about a failure a dentist can reach. "dropped" needs a row line whose FDI the
+ * drawing does not have, and the editor names every row line from the design, so identity always attaches for row lines and no
+ * click produces that case today. The reachable version of the same drop is a taken proposal that had nowhere to land, which
+ * reaches the design as an added line with no tooth identity. So this compares the old rule against the new one on known
+ * geometry; it does not show a live failure.
+ *
  * Run: npx tsx script/compare-manual-attach.ts
  */
 import { readFileSync } from "node:fs";

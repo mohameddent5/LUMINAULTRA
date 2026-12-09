@@ -3,6 +3,7 @@ import { setManualContours, setManualAdds, setManualFdis } from "@/lib/designDra
 import { placeManualLines, unplacedSentence } from "@/lib/manualPlacementText";
 import { bandNote, lipShare } from "@/lib/proposalImport";
 import { refusalText } from "@/lib/withholdText";
+import { buildRecord, originOf, setProvenance, type LineProvenance } from "@/lib/contourProvenance";
 import { controlPoints, toPolygon, applyEdit, recheckOverlaps, overlapFraction, pointInPoly, distToPoly, polyArea, type Pt, type EditLogEntry } from "@/lib/contourEdit";
 import { samFit } from "@/lib/samClient";
 
@@ -79,8 +80,11 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   /** Proposals he has taken. A taken proposal stops being offered: otherwise the page shows the same shape twice, once as a
    *  proposal and once as his, and a reader cannot tell which line is which. */
   const [taken, setTaken] = useState<number[]>([]);
+  /** The proposal slot a line came from, by line index, set when he moves a proposal and takes it. Read by the provenance
+   *  record so a line that is his edit of a suggestion says so; never derived from the shape. */
+  const [propOrigin, setPropOrigin] = useState<Record<number, number | null>>({});
   const undo = useRef<{ c: Pt[][]; r: Pt[][]; f?: (number | null)[] }[]>([]);
-  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setRowFdis(autoFdis); setLog([]); setArmed(false); undo.current = []; }, [auto0, caseKey]);
+  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setRowFdis(autoFdis); setLog([]); setArmed(false); setPropOrigin({}); undo.current = []; }, [auto0, caseKey]);
   // The user's control points are state: a tooth that was edited keeps them exactly (re-sampling the outline would move the dragged point).
   const ctrl = useRef(new WeakMap<Pt[], Pt[]>());
   const cpOf = (c: Pt[]) => ctrl.current.get(c) ?? controlPoints(c, K);
@@ -97,7 +101,21 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   }, [polys, log.length, nL, nR, cur, auto, rowFdis]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setManualContours(handover?.pts ?? null); setManualFdis(handover?.fdis ?? null); }, [handover]);
   useEffect(() => { setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR || insSet.current.has(auto[t]))); }, [polys, nL, nR, cur, auto]);
-  useEffect(() => () => { setManualContours(null); setManualAdds([]); setManualFdis(null); }, [caseKey]);
+  useEffect(() => () => { setManualContours(null); setManualAdds([]); setManualFdis(null); setProvenance(null); }, [caseKey]);
+  /** One entry per line on the page: what it was drawn as, where its shape came from, and the band note if one was measured.
+   *  Every field is a fact recorded when the line was made; nothing here is read off the geometry. */
+  const provenance = useMemo<LineProvenance[]>(() => cur.map((_, t) => {
+    const added = t < nL || t >= cur.length - nR || insSet.current.has(auto[t]);
+    const o = originOf({ fromMovedProposal: propOrigin[t], editedByHand: !added && cur[t] !== auto[t], added });
+    return {
+      fdi: added ? null : rowFdis[t - nL] ?? null,
+      origin: o.origin,
+      fromProposal: o.fromProposal,
+      acceptedUntouched: acceptedUnchanged.find((a) => a.at === t)?.name ?? null,
+      band: takenNote[t] ?? null,
+    };
+  }), [cur, auto, nL, nR, rowFdis, propOrigin, acceptedUnchanged, takenNote]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setProvenance(buildRecord(caseKey, provenance)); }, [caseKey, provenance]);
   /** What the drawing will do with his lines: a line reaches its own tooth, or it does not and the page names the tooth. */
   const unplacedNote = unplacedSentence(handover ? placeManualLines(handover.fdis, autoFdis.filter((f): f is number => f !== null)).unplaced : []);
   const crop = useMemo(() => {
@@ -368,6 +386,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
       saveEdits([entry], caseKey);
       setPropEdits((m) => { const n = { ...m }; delete n[i]; return n; });
       if (propBand[i]) setTakenNote((m) => ({ ...m, [at]: propBand[i]! }));
+      setPropOrigin((m) => ({ ...m, [at]: pr.name }));
       setTaken((t) => [...t, i]);
       onProposalAccepted?.({ index: i, name: pr.name, moved: true, tooth: at });
       return;

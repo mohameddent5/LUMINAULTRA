@@ -36,6 +36,7 @@ const entry = resolve("/tmp", "mount-unplaced-note.tsx");
 writeFileSync(entry, `
 import { createRoot } from "react-dom/client";
 import { ContourEditor } from ${JSON.stringify(resolve(root, "client/src/components/ContourEditor"))};
+import { getProvenance } from ${JSON.stringify(resolve(root, "client/src/lib/contourProvenance"))};
 const CONTOURS = ${JSON.stringify(contours)};
 const FDIS: (number | null)[] = ${JSON.stringify(fdis)};
 const EXTRA = ${JSON.stringify(extra)};
@@ -82,6 +83,15 @@ img.onload = async () => {
     probe("afterNamed", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null });
     if (stage >= 2) await drag(EXTRA, -5, 3, "l");
     probe("afterUnnamed", { sentence: sentence(), adjusted: document.querySelector('[data-testid="contour-adjusted"]')?.textContent ?? null, notes: document.querySelectorAll('[data-testid="manual-unplaced"]').length });
+    const rec = getProvenance("mount");
+    probe("record", rec ? {
+      lines: rec.lines.length,
+      origins: rec.lines.reduce((m: Record<string, number>, l) => ({ ...m, [l.origin]: (m[l.origin] ?? 0) + 1 }), {}),
+      named: rec.lines.filter((l) => l.fdi !== null).length,
+      unnamed: rec.lines.filter((l) => l.fdi === null).length,
+      banded: rec.lines.filter((l) => l.band !== null).length,
+      fdis: rec.lines.map((l) => l.fdi),
+    } : null);
     probe("done", "1");
   } catch (e) { probe("err", String(e)); }
 };
@@ -107,7 +117,7 @@ const run = (stage, shot) => {
   // the DOM lowercases attribute names, so data-afterNamed is written data-afternamed
   const pick = (k) => { const m = dom.match(new RegExp('data-' + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) + '="([^"]*)"')); return m ? m[1].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&") : null; };
   const g = (k) => (pick(k) ? JSON.parse(pick(k)) : null);
-  return { before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), err: pick("err"), done: pick("done") };
+  return { before: g("before"), afterNamed: g("afterNamed"), afterUnnamed: g("afterUnnamed"), record: g("record"), err: pick("err"), done: pick("done") };
 };
 const named = run(1, `${prefix}-named-edit.png`);
 const unnamed = run(2, `${prefix}-sentence.png`);
@@ -131,5 +141,13 @@ check("a line with no tooth name says so", unnamed.afterUnnamed?.sentence === wa
 check("...once, not once per line on the row", unnamed.afterUnnamed?.notes === 1, unnamed.afterUnnamed);
 check("...and nothing before that line was edited", unnamed.afterNamed?.sentence === null, unnamed.afterNamed);
 check("both drags were the component's own edits", (unnamed.afterUnnamed?.adjusted ?? "").includes("2 edits"), unnamed.afterUnnamed?.adjusted);
+// The record beside the polygons: one entry per line on the page, and the origins the component recorded for them.
+const rec = unnamed.record;
+check("the editor writes a record for the case it is showing", !!rec, JSON.stringify(rec));
+check("...one entry per line on the page", rec?.lines === 5, String(rec?.lines));
+check("...the two lines he dragged are his corrections", rec?.origins?.hand === 2, JSON.stringify(rec?.origins));
+check("...the lines he never touched are the app's own", rec?.origins?.finder === 3, JSON.stringify(rec?.origins));
+check("...the line with no tooth name carries a null FDI and the named ones keep theirs", rec?.unnamed === 1 && rec?.named === 4, JSON.stringify(rec));
+check("...no line claims a band note that was never measured", rec?.banded === 0, String(rec?.banded));
 console.log(bad === 0 ? "\nunplaced note: all checks passed" : `\nunplaced note: ${bad} FAILED`);
 process.exit(bad === 0 ? 0 : 1);
