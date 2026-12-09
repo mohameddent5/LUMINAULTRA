@@ -1923,11 +1923,40 @@ Two other references were measured and neither is usable:
 There is no within-frame spread to widen a band for: `plain`, `trim1` and `loo` return the same subset, and therefore the same
 k to the last digit, on all five frames measured.
 
+**Two breaks, confirmed, on the synthetic frame.** Both were confirmed by switching the rule off and re-reading the same
+frame, not inferred from the diff:
+
+1. **a6fb0a2 removed a true contact.** With its two-sided rule on, the frame returns 6 candidates and no arrangement. With
+   `globalThis.__lumContactSides = 0` at that same commit, the same frame returns the correct seven at 252, 402, 538, 714,
+   878, 1014, 1172 with k 19.14. So the rule dropped a contact that was there.
+2. **06680b0's union is a second, independent trigger of the fallback.** At that commit with the two-sided rule off the
+   frame still goes to the band reading and still returns the stretched seven, so the union does not depend on the rule
+   that came before it.
+
+Read together with the reading measurements below, the sequence is: the frame's crown rows are reachable (the otsu, hue
+and region-hue readings all put the band at rows 300-496), but none of those readings supports a valid seven on this frame
+(9, 9 and 7 candidates, no arrangement), while the contrast reading puts the band at rows 36-500, the whole frame, and its
+only arrangement is the stretched one at k 23.26. So the frame's only design today comes from stretching, and the rule that
+would refuse it is the residual guard, not an extent rule.
+
 **The doubled flanks, recorded where the contact work lives.** On the synthetic frame the three-way union of 06680b0 offers
 314 and 354 px inside the first crown, which is drawn 250-406: two candidates 40 px apart on one tooth's face, the same
 family as a contact reported in the middle of a face. Their interval reads a crown height of 288 px against the frame's
 200 px crowns, and it is this pair, with the band's own extent edges at 140 and 1260, that lets the fit span 140-1260 and
 report k 16.3 per cent high. Nothing here is fixed; it is written down so it is not rediscovered.
+
+**Why an extent refusal cannot be written.** The band's height as a fraction of the frame's height, measured on all ten
+frames through the page's own path: sample 0.81, smile3 0.90, new1 0.88, hisbig 0.89, new2 0.84, retr1 0.89, g007p1 0.98,
+g008p1 0.97, his2 0.77, and the synthetic frame 0.66. The synthetic frame has the smallest band of the ten, so a rule that
+refuses a band covering most of the frame would refuse the four frames that render today and keep the one that is wrong. The
+extent is not the discriminator; what a reading's arrangement is worth is.
+
+**What changed in the extent, and whether it was deliberate.** Nothing in `readBandOf`'s extent derivation changed between
+0fd77d2 and now. What changed is which reading is returned: at 0fd77d2 `readBand` tried two masks and took the first that
+supported any subset, and on this frame that was the otsu reading at rows 300-496; since 06ef416 it tries four readings and
+scores them by the structural six they support and then by residual, and the contrast reading wins because its stretched
+seven is the only arrangement the frame offers. That change was deliberate and its message says so; the extent moving was a
+consequence, not a decision.
 
 **The fixture's assertion, and why the old one was weak.** `script/test-synthetic-scale.ts` now asserts the seven contacts
 the width search places against the drawn ones, and reads the caliper and the fit off that same seven. It used to assert
