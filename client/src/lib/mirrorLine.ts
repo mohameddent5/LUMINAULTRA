@@ -18,6 +18,12 @@
  *     dropped silently, because a midline built on a guessed landmark is exactly the kind of plausible number this app
  *     refuses to print.
  *
+ * What line this is, and what it is not. A line fitted to facial landmark pairs is the FACIAL midline. It is not the
+ * dental midline, and the two are not the same line: the dental midline is the contact between the two central incisors
+ * and the direction their incisal edges run, and the offset between the two lines is itself a finding a dentist reads off
+ * a DSD case rather than an error to average away. So this line is a cross-check on the face, never the axis the teeth are
+ * designed against, and a caller that needs the dental axis has to take it from the teeth.
+ *
  * What this module does not do: it does not pick which landmark pairs are symmetric. That is knowledge the caller has
  * (our mesh code already uses 33/263, 234/454, 61/291, 78/308 and 468/473 for other readings), and inventing indices
  * here would be a guess with a line drawn through it. `meshPairs` takes the list it is given.
