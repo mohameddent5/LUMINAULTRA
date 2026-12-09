@@ -60,11 +60,16 @@ def main():
         big = crop.resize((int(crop.width * a.zoom), int(crop.height * a.zoom)), Image.LANCZOS)
         d = ImageDraw.Draw(big)
 
-        def path(poly, colour, w=3):
+        # Every line the same thin width, so a line drawn a fraction of a pixel outside another does not read as inside it: a thick
+        # stroke centred on a path puts colour half its width on each side of the truth, which is what made the cyan look inside his
+        # white band while the measurement had it outside. The 1 px halo is only there so white reads on enamel.
+        W = 2
+
+        def path(poly, colour):
             q = [((p["x"] - box[0]) * a.zoom, (p["y"] - box[1]) * a.zoom) for p in poly]
             q.append(q[0])
-            d.line(q, fill=HALO, width=w + 4, joint="curve")
-            d.line(q, fill=colour, width=w, joint="curve")
+            d.line(q, fill=HALO, width=W + 2, joint="curve")
+            d.line(q, fill=colour, width=W, joint="curve")
 
         for th in ink:
             path(th["points"], COLOURS["ink"])
