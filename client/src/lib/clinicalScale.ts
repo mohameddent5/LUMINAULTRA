@@ -26,7 +26,7 @@ export const IRIS_DIAMETER_MM = 11.7;
 export const INTERPUPILLARY_MM = 63;
 export const BIZYGOMATIC_MM = 140;
 
-import { estimated, formatMeasurement, notObservable, type Measurement } from "./measurement";
+import { estimatedNoSd, format, notObservable, type Measurement } from "./measurement";
 
 export type CalibrationMethod = "iris" | "interpupillary" | "face-width" | "manual";
 
@@ -264,7 +264,7 @@ export const lengthMeasurement = (pixels: number, calibration: Calibration): Mea
     calibration.method === "manual"
       ? `scaled by the clinician's own reference (${calibration.label})`
       : `scaled by ${calibration.label}`;
-  return estimated(pixels * calibration.mmPerPixel, "mm", basis, calibration.sdUnknown ?? SD_UNKNOWN_FACIAL);
+  return estimatedNoSd(pixels * calibration.mmPerPixel, "mm", basis, calibration.note, calibration.sdUnknown ?? SD_UNKNOWN_FACIAL);
 };
 
 /**
@@ -272,7 +272,7 @@ export const lengthMeasurement = (pixels: number, calibration: Calibration): Mea
  * number does not compile here, which is the whole point of the type. script/test-measurement.ts holds that refusal as a
  * test rather than a promise.
  */
-export const formatMillimetres = (m: Measurement, digits = 1) => formatMeasurement(m, { decimals: digits });
+export const formatMillimetres = (m: Measurement, digits = 1) => format(m, digits);
 
 /**
  * The scale as a Measurement, for a surface that accepts nothing else. Null for a clinician's own reference: we hold no
@@ -281,8 +281,8 @@ export const formatMillimetres = (m: Measurement, digits = 1) => formatMeasureme
  */
 export const calibrationMeasurement = (calibration: Calibration): Measurement | null => {
   if (calibration.method === "manual") return null;
-  if (!(calibration.mmPerPixel > 0)) return notObservable("mm/px", calibration.note);
-  return estimated(calibration.mmPerPixel, "mm/px", calibration.note, calibration.sdUnknown ?? SD_UNKNOWN_FACIAL);
+  if (!(calibration.mmPerPixel > 0)) return notObservable("mm_per_px", calibration.note);
+  return estimatedNoSd(calibration.mmPerPixel, "mm_per_px", calibration.note, calibration.note, calibration.sdUnknown ?? SD_UNKNOWN_FACIAL);
 };
 
 export const CALIBRATION_DISCLAIMER =
