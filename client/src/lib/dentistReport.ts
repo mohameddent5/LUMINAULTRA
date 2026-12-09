@@ -4,7 +4,7 @@ import { compareHomologousPairs } from "./refusedPairs";
 import type { ResolvedValues, ReferenceState } from "./resolvedValues";
 import type { AutoDesign } from "./autoDesign";
 import { CONTACT_OVERLAP_SHARE, WIDTH_SHARE_CEILING, WIDTH_SHARE_FLOOR } from "./toothNameGate";
-import { numberStatesForCase } from "./toothRowStatus";
+import { numberStatesForCase, rowStateOf } from "./toothRowStatus";
 
 /**
  * THE SLOTS THE IDENTITY GATE REFUSED. A contour was found there and could not be confirmed as the tooth that position implies,
@@ -196,23 +196,61 @@ export type ToothCells = { width: string | null; wh: string | null; axis: string
  * one surface refuses may not survive on another, and the row state is the only authority for whether a number may be printed.
  * The state is the one the table uses, from the same function, never a second rule for this page.
  */
-function widthWithheldOf(r: ResolvedValues, d: AutoDesign): Map<number, string> {
-  const out = new Map<number, string>();
-  const refuseAll = () => {
-    for (const t of d.traced) out.set(t.fdi, refusalText("not_verified", "en"));
-    return out;
-  };
+/**
+ * ONE PASS OVER THE CASE'S TEETH, in the table's own vocabulary. The width map, the "no measurement" sentences and the cells
+ * all read this, so no surface can reach a different answer by asking a different question.
+ */
+export function numberStatesOfCase(r: ResolvedValues, d: AutoDesign): Map<number, { ok: boolean; reason: string | null }> {
   try {
-    const states = numberStatesForCase({
+    return numberStatesForCase({
       teeth: d.teeth.map((t) => ({ fdi: t.fdi, real: t.real ?? null, boxed: t.boxed === true })),
       identities: r.teeth.map((x) => ({ fdi: x.fdi, identity: x.identity })),
       tracedFdis: d.traced.map((t) => t.fdi),
     });
-    for (const [fdi, st] of states) if (!st.ok && st.reason) out.set(fdi, st.reason);
-    return out;
   } catch {
-    return refuseAll();
+    return new Map();
   }
+}
+
+function widthWithheldOf(r: ResolvedValues, d: AutoDesign): Map<number, string> {
+  const out = new Map<number, string>();
+  const states = numberStatesOfCase(r, d);
+  if (!states.size) {
+    for (const t of d.traced) out.set(t.fdi, refusalText("not_verified", "en"));
+    return out;
+  }
+  for (const [fdi, st] of states) if (!st.ok && st.reason) out.set(fdi, st.reason);
+  return out;
+}
+
+/**
+ * THE TEETH THE PAGE PRINTS NO MEASUREMENT FOR, in the table's own words, from the table's own pass.
+ *
+ * This sentence was built from the resolved object's two refusal lists, so on a case whose table named three teeth it read
+ * "Not verified, no measurement printed: 13, 23": 22 was a slot the finder never detected and it sat in neither list, so the
+ * page left a tooth out of its own disclosure. "Not verified" is also the word this product retired (the identity word is
+ * "outline not confirmed"), so the sentence kept the old vocabulary beside the table's new one.
+ *
+ * The set now comes from the pass the rows come from, and each group is named in the words its own row carries. A row that is
+ * measured and whose width alone is out is not named here: its width cell says why, and a sentence about a withheld outline
+ * would be a second, false reason for it.
+ */
+export function noMeasurementLines(d: AutoDesign | null, r: ResolvedValues): string[] {
+  if (!d) return [];
+  const groups: Record<string, number[]> = { refused: [], no_detection: [], no_contour: [], not_read: [] };
+  for (const [fdi, st] of numberStatesOfCase(r, d)) {
+    if (st.ok) continue;
+    if ((st.reason ?? "").startsWith("width withheld")) continue;
+    const state = rowStateOf(r.teeth.find((x) => x.fdi === fdi)?.identity, d.traced.some((t) => t.fdi === fdi));
+    (groups[state] ??= []).push(fdi);
+  }
+  const list = (f: number[]) => (f.length <= 1 ? f.join("") : `${f.slice(0, -1).join(", ")} and ${f[f.length - 1]}`);
+  const out: string[] = [];
+  if (groups.refused.length) out.push(`Outline not confirmed, so no width, W/H or axis tilt is printed for ${list(groups.refused)}: the outline the finder returned there did not pass the identity check.`);
+  if (groups.no_detection.length) out.push(`Nothing was detected in the slot at ${list(groups.no_detection)}, so no measurement is printed there.`);
+  if (groups.no_contour.length) out.push(`No outline was traced at ${list(groups.no_contour)}, so no measurement is printed there.`);
+  if (groups.not_read.length) out.push(`No record of a tooth at ${list(groups.not_read)}, so no measurement is printed there.`);
+  return out;
 }
 
 export function toothRowCells(
@@ -398,10 +436,9 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
         x.fillText(cells.axis === null ? "unclear" : cells.axis, M + 1020, y);
       }
     }
-    if (refusedSet.size) {
+    for (const line of noMeasurementLines(d, i.resolved)) {
       y += 32; x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
-      const names = Array.from(refusedSet).sort((a, b) => a - b).join(", ");
-      y = wrap(x, `Not verified, no measurement printed: ${names}. The ${refusedSet.size === 1 ? "outline was" : "outlines were"} not confirmed, so the width, W/H and axis tilt are withheld rather than estimated.`, M, y, W - 2 * M, 26);
+      y = wrap(x, line, M, y, W - 2 * M, 26);
     }
     y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
     y = wrap(x, `${widthNote(i.resolved, i.calibrated)}The design on the page may use idealized widths; this table lists the widths measured from the segmented regions of the photo. Widths are the widest horizontal extent of the segmented region for each tooth, scaled by the photo scale (${i.scaleLine}); they are not measured between two placed landmarks, so the table does not say at which row each width was taken. Widths of the side teeth read narrow in a frontal photograph because the arch curves away from the camera; they are not corrected for it. ${i.calibrated ? "The mm column is a measurement against the caliper width you entered, and it names that anchor." : "The width column is in PIXELS: no caliper was entered, so the frame has no millimetre anchor, and the 8.5 mm central is a design assumption rather than a measurement of this photo. Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where a crown height was measured; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
@@ -684,10 +721,9 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
       if (cells.axis !== null) x.fillText(cells.axis, M + 820, y);
     }
     y += 30;
-    if (refusedCard.size) {
+    for (const line of noMeasurementLines(d, i.resolved)) {
       x.font = "bold 20px sans-serif"; x.fillStyle = "#b91c1c";
-      const names = Array.from(refusedCard).sort((a, b) => a - b).join(", ");
-      y = wrap(x, `Not verified, no measurement printed: ${names}. The outline was not confirmed, so no width, W/H or axis tilt is given for ${refusedCard.size === 1 ? "that tooth" : "those teeth"}.`, M, y, W - 2 * M, 26);
+      y = wrap(x, line, M, y, W - 2 * M, 26);
       y += 16;
     }
     // A one-page card that lists four teeth where six were found reads as a finder that missed two. The clinical entry for

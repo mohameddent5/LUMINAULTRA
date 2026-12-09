@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dashedOutlineNote, footerSizeClause, isMeasuredValue, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthTitle } from "../client/src/lib/dentistReport";
+import { dashedOutlineNote, footerSizeClause, isMeasuredValue, noMeasurementLines, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthTitle } from "../client/src/lib/dentistReport";
 import { resolveFromDesign } from "../client/src/lib/resolvedValues";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
@@ -179,6 +179,33 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   const calls = src.match(/toothRowCells\(i\.resolved, t, i\.calibrated, [^)]*\)/g) ?? [];
   assert.equal(calls.length, 2, `expected the full table and the card, found ${calls.length} call sites`);
   for (const c of calls) assert.ok(/!d\.gumShown/.test(c), `this call site does not read the case's height decision: ${c}`);
+}
+
+// 3g. THE PAGE NAMES EVERY TOOTH IT PRINTS NO MEASUREMENT FOR, IN THE TABLE'S WORDS
+// It read "Not verified, no measurement printed: 13, 23" on a case whose table named three teeth: 22 was a slot the finder
+// never detected, in neither of the resolved object's two refusal lists, so the page dropped it from its own disclosure. And
+// "verified" is the word this product retired: the identity word is "outline not confirmed", which the table already prints.
+{
+  const boxes = [11, 12, 13, 21, 22, 23].map((fdi, i) => ({ fdi, real: box(i * 70, 100), boxed: true }));
+  const d = { teeth: boxes, traced: [11, 12, 21].map((fdi) => ({ fdi, name: "x" })) } as never;
+  const r = {
+    teeth: [
+      { fdi: 11, identity: { value: { iou: 0.9 } } },
+      { fdi: 12, identity: { value: { iou: 0.9 } } },
+      { fdi: 13, identity: { withheld: "unverified", reason: "outline overlapped its neighbour by 0.31" } },
+      { fdi: 21, identity: { value: { iou: 0.9 } } },
+      { fdi: 22, identity: { notMeasured: "no_detection", reason: "nothing was detected in this slot" } },
+      { fdi: 23, identity: { withheld: "unverified", reason: "outline overlapped its neighbour by 0.28" } },
+    ],
+  } as never;
+  const lines = noMeasurementLines(d, r);
+  const text = lines.join(" ");
+  console.log(`\n  the page's no-measurement sentences:\n     ${lines.join("\n     ")}`);
+  assert.match(text, /Outline not confirmed, so no width, W\/H or axis tilt is printed for 13 and 23/, "the refused outlines are named in the identity word the table uses");
+  assert.match(text, /Nothing was detected in the slot at 22/, "a slot the finder never detected is named, with its own state");
+  assert.ok(!/verified/i.test(text), `the retired word must not appear in the disclosure: "${text}"`);
+  for (const measured of ["11", "12", "21"]) assert.ok(!new RegExp(`\\b${measured}\\b`).test(text), `a measured tooth (${measured}) is not named in the no-measurement sentences`);
+  assert.equal(lines.length, 2, "one sentence per state, not one run-on sentence");
 }
 
 // 3c. NO VALUE ENDS IN AN ELLIPSIS
