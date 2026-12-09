@@ -137,6 +137,21 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   assert.equal(kept.axis, "-26.7°");
 }
 
+// 3d. A WIDTH THE PER-TOOTH TABLE WITHHOLDS IS NOT PRINTED AS A SHARE HERE EITHER
+// The report read only the identity refusal, so a tooth the table withholds for want of a boundary still printed "101 %" of the
+// central reference, and its estimated width in the column beside it. A number one surface refuses may not survive on another.
+{
+  const rv = resolveFromDesign({ design: design() });
+  const t21 = { fdi: 21, wMm: 8.4, wh: 0.82, axisDeg: -26.7 };
+  const plain = toothRowCells(rv, t21, false, rv.unverified);
+  const withheld = new Map<number, string>([[21, "width withheld: distal open embrasure"]]);
+  const gated = toothRowCells(rv, t21, false, rv.unverified, withheld);
+  console.log(`\n  21 with no width state: "${plain.width}" / with the table's state: "${gated.width}"`);
+  assert.match(plain.width!, /^\d+ %$/, "the share prints when nothing withholds the width");
+  assert.equal(gated.width, "width withheld: distal open embrasure", "a withheld width prints the table's own reason, never the share");
+  assert.equal(gated.wh, plain.wh, "the rest of the row stands: only the width is withheld");
+}
+
 // 3c. NO VALUE ENDS IN AN ELLIPSIS
 {
   for (const v of [

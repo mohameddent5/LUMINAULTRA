@@ -227,6 +227,21 @@ export function numberStatesForCase(input: {
   return out;
 }
 
+/**
+ * The teeth whose WIDTH the per-tooth table withholds, for a surface that has no outlines of its own but must not print a number
+ * the table refuses. It is the same pass as numberStatesForCase, reduced to the fdis whose reason is about the width, so a caller
+ * cannot reach a different answer by asking a different question.
+ */
+export function withheldWidthFdis(
+  design: { teeth: { fdi: number; real?: Pt[] | null; boxed?: boolean }[]; traced: { fdi: number }[] },
+  identities: { fdi: number; identity: unknown }[],
+): Set<number> {
+  const out = new Set<number>();
+  const states = numberStatesForCase({ teeth: design.teeth, identities, tracedFdis: design.traced.map((t) => t.fdi) });
+  for (const [fdi, st] of states) if (!st.ok && (st.reason ?? "").startsWith("width withheld")) out.add(fdi);
+  return out;
+}
+
 /* ---- the row a dentist reads: two scopes, and a cell is never empty ---- */
 
 /**

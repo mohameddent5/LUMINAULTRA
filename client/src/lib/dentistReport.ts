@@ -4,6 +4,7 @@ import { compareHomologousPairs } from "./refusedPairs";
 import type { ResolvedValues, ReferenceState } from "./resolvedValues";
 import type { AutoDesign } from "./autoDesign";
 import { CONTACT_OVERLAP_SHARE, WIDTH_SHARE_CEILING, WIDTH_SHARE_FLOOR } from "./toothNameGate";
+import { numberStatesForCase } from "./toothRowStatus";
 
 /**
  * THE SLOTS THE IDENTITY GATE REFUSED. A contour was found there and could not be confirmed as the tooth that position implies,
@@ -187,16 +188,45 @@ const DOT: Record<string, string> = { ok: "#16a34a", note: "#d97706", check: "#d
  */
 export type ToothCells = { width: string | null; wh: string | null; axis: string | null };
 
+/**
+ * THE TABLE'S OWN WIDTH STATE, for this page's two tables.
+ *
+ * The report used to read only the identity refusal, so a tooth the per-tooth table withholds for want of a boundary still
+ * printed a share of the central reference here ("21 central 101 %") and its estimated width in the column beside it. A number
+ * one surface refuses may not survive on another, and the row state is the only authority for whether a number may be printed.
+ * The state is the one the table uses, from the same function, never a second rule for this page.
+ */
+function widthWithheldOf(r: ResolvedValues, d: AutoDesign): Map<number, string> {
+  const out = new Map<number, string>();
+  const refuseAll = () => {
+    for (const t of d.traced) out.set(t.fdi, refusalText("not_verified", "en"));
+    return out;
+  };
+  try {
+    const states = numberStatesForCase({
+      teeth: d.teeth.map((t) => ({ fdi: t.fdi, real: t.real ?? null, boxed: t.boxed === true })),
+      identities: r.teeth.map((x) => ({ fdi: x.fdi, identity: x.identity })),
+      tracedFdis: d.traced.map((t) => t.fdi),
+    });
+    for (const [fdi, st] of states) if (!st.ok && st.reason) out.set(fdi, st.reason);
+    return out;
+  } catch {
+    return refuseAll();
+  }
+}
+
 export function toothRowCells(
   r: ResolvedValues,
   t: { fdi: number; wMm: number; wh: number | null; axisDeg?: number | null; axisSpreadDeg?: number },
   calibrated: boolean,
   refused: Set<number> | number[],
+  widthWithheld?: Map<number, string>,
 ): ToothCells {
   const bad = refused instanceof Set ? refused : new Set(refused);
   if (bad.has(t.fdi)) return { width: null, wh: null, axis: null };
   return {
-    width: widthCell(r, t),
+    // A withheld width prints the table's own reason in the cell the table fills, so the two surfaces say one thing.
+    width: widthWithheld?.get(t.fdi) ?? widthCell(r, t),
     // The row vocabulary, not a cause: "no gum margin" asserted a cause that is false for a tooth whose margin was found and
     // whose height is withheld for its proportion. The table and the row module must not keep two words for one state.
     wh: t.wh ? t.wh.toFixed(2) : "withheld",
@@ -341,14 +371,16 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     // A refused tooth is not drawn as a finding here either: its width, W/H and tilt cells are blank, not caveated.
     // The refusal comes from the one resolved object this report already reads, never recomputed here.
     const refusedSet = new Set<number>([...(i.resolved?.unverified ?? []), ...(i.resolved?.notDetected ?? [])]);
+    const withheldSet = widthWithheldOf(i.resolved, d);
     for (const t of d.traced) {
       y += 30;
       x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
       // Blank, not caveated: the tooth is named in the line below the table, and every numeric cell stays empty for a tooth
       // whose outline was refused, including the assumed mm column, which is a width and needs the same outline.
-      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedSet);
-      if (cells.width !== null) {
+      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedSet, withheldSet);
+      // The estimated-width column is a number too: a tooth whose width is withheld prints neither it nor the share.
+      if (cells.width !== null && !withheldSet.has(t.fdi)) {
         // The same rule as the page's table: mm only from the caliper anchor, pixels otherwise. wMm is millimetres by
         // construction, so the pixel figure is the traced width it was built from.
         x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm (caliper calibrated)` : `${Math.round(t.wMm / d.mmPerPx)} px`, M + 330, y);
@@ -631,10 +663,11 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     // The one-page card prints no number for a refused tooth either: the three cells stay empty and the line under the
     // table names the teeth. The refusal is read from the resolved object this report already carries.
     const refusedCard = new Set<number>([...(i.resolved?.unverified ?? []), ...(i.resolved?.notDetected ?? [])]);
+    const withheldCard = widthWithheldOf(i.resolved, d);
     for (const t of d.traced) {
       y += 32; x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
-      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedCard);
+      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedCard, withheldCard);
       // A bare "-" reads as "no value"; every blank now says why, so the card never withholds a number silently. A refused
       // tooth prints nothing at all in the three cells, which is what the note under the table says.
       if (cells.width !== null) x.fillText(cells.width, M + 300, y);

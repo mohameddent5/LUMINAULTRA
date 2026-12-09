@@ -12,6 +12,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { resolveFromDesign, whSurface } from "@/lib/resolvedValues";
 import { gradeLine as assembleGradeLine } from "@/lib/gradeLine";
+import { withheldWidthFdis } from "@/lib/toothRowStatus";
 import { countLine, gradeCapLine, gradeCapReason, noOutlinesLine, previewLabels, readRefusedLine, shareFooterText } from "@/lib/withholdText";
 import { RESOLUTION_RECORD_VERSION, resolutionFrom, resolutionLine, resolutionVerdict, type AnalysisResolution } from "@/lib/analysisResolution";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
@@ -1821,12 +1822,17 @@ export default function Studio() {
       // What the table actually printed, kept for the archive and its export. A refused tooth contributes nothing here:
       // the same bad set that withholds its row withholds its numbers, so a saved case cannot carry a figure the page refused.
       const measured: Record<string, number> = {};
+      // A WIDTH THE TABLE WITHHOLDS IS NOT SAVED AS A NUMBER. The archive read the identity refusal alone, so a tooth whose
+      // width the per-tooth table refuses for want of a boundary was still written as "21 width vs reference (percent) 101.4":
+      // a figure the page beside it withheld, surviving into the file a dentist keeps. The state comes from the table's own
+      // function, never from a second rule here.
+      const widthWithheld = withheldWidthFdis(dd, rv.teeth.map((x) => ({ fdi: x.fdi, identity: x.identity })));
       // rv.teeth carries Resolved fields ({value} or {withheld}), not plain numbers: read .value and nothing else, so a
       // withheld cell stores nothing rather than a zero. widthPctMeasured is the measured column (traced mm over the
       // reference's denominator), not the proposal's width ratio, which would store the outline's number as a measurement.
       const val = (r: unknown) => (r && typeof r === "object" && "value" in r ? (r as { value: unknown }).value : undefined);
       for (const t of count.disagree ? [] : rv.teeth) {
-        if (bad.has(t.fdi)) continue;
+        if (bad.has(t.fdi) || widthWithheld.has(t.fdi)) continue;
         const wp = val(t.widthPctMeasured);
         const wh = whSurface(t.wh).entry;
         if (typeof wp === "number" && Number.isFinite(wp)) measured[`${t.fdi} width vs reference (percent)`] = wp;
