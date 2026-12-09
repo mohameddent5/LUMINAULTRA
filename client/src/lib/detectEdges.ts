@@ -57,6 +57,18 @@ export type DetectTooth = {
   split?: boolean;
 };
 
+/** Why a frame got no seven: the readings did not agree on where the band is, and nothing at the agreed extent fitted. */
+export type ExtentRefusal = {
+  /** rows the readings that agree put the band at, top and bottom, in pixels */
+  agreedRows: [number, number];
+  /** how many readings agree on that extent */
+  agreedBy: number;
+  /** rows the reading that would have fitted took instead */
+  chosenRows: [number, number];
+  /** which reading that was */
+  chosenRead?: string;
+};
+
 export type Detect = {
   /** the row of crowns it found, left to right, in pixels */
   teeth: DetectTooth[];
@@ -75,7 +87,7 @@ export type Detect = {
   /** what it took for enamel, at quarter resolution, so the page can show its work */
   maskSmall: { w: number; h: number; step: number; data: Uint8Array };
   /** what the read was made of: thresholds and block counts, for checking the read rather than showing it */
-  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[]; endsOutside?: number[]; colOn?: number[] };
+  debug: { lCut: number; yCut: number; blobs: number; row: number; mouth: [number, number, number, number]; gapDrops: number[]; innerDrops: number[]; sides?: number[][]; allValleys?: number[][]; unbounded?: number[]; endsPink?: number[]; endsRefused?: number[]; endsH?: number[]; endsOutside?: number[]; colOn?: number[]; refusedExtent?: ExtentRefusal };
 };
 
 function emptyDetect(note: string): Detect {
@@ -922,6 +934,19 @@ function detectCore(
       debug: { lCut: crownH, yCut: minSep, blobs: valleys.length, row: bounds.length, mouth: [x0Px, y0Px, x1Px, y1Px], gapDrops: dropped.map((v) => x0Px + v * step), innerDrops: kept.map((v) => x0Px + v * step), sides, allValleys, unbounded, endsPink, endsRefused, endsH, endsOutside, colOn },
     };
   };
+  // A refusal names the reason it happened. readBand() refuses when no reading at the extent most of them agree on
+  // supports a valid front six, and on such a frame there IS a band: saying it found no row of crowns would be a false
+  // statement about the frame, and the numbers that decided the refusal would be lost with the discarded readings.
+  let refusedExtent: ExtentRefusal | null = null;
+  const extentNote = (): string | null =>
+    refusedExtent
+      ? "I could not place a front six on this frame: the readings disagree about where the crowns are. " +
+        `${refusedExtent.agreedBy} readings put the band at rows ${refusedExtent.agreedRows[0]} to ${refusedExtent.agreedRows[1]}` +
+        (refusedExtent.chosenRead
+          ? `, and the ${refusedExtent.chosenRead} reading took rows ${refusedExtent.chosenRows[0]} to ${refusedExtent.chosenRows[1]}`
+          : "") +
+        ". No reading at the extent they agree on supports six teeth, so nothing is drawn rather than a six stretched onto it."
+      : null;
   const readBand = (): Detect | null => {
     // Each of the three readings was also measured on its own, which is what says the shadowed side is not fixed by
     // swapping the property. Reading the band from red-minus-green alone gives, per frame: sample 11 candidates
@@ -1042,15 +1067,64 @@ function detectCore(
     // not re-opened by a reading that scores better on paper: the regression set is what says a change is safe, and a
     // lower residual from a different set of columns is not evidence of a better frame. Only when the contrast reading
     // cannot make a valid front six does another reading get to win.
-    if ((scored[0]?.valid ?? 0) > 0) return withSpread(twoPass(cands[0]));
-    const withValid = scored
-      .slice(1)
-      .filter((row) => row.valid > 0)
-      .sort((p, q) => p.rms - q.rms);
-    if (withValid.length) return withSpread(twoPass(withValid[0].d));
-    const fit = cands.find((d) => anySubset(d.boundaries, width));
-    if (fit) return fit;
-    return cands.reduce((a, b) => (b.boundaries.length > a.boundaries.length ? b : a));
+    let chosen: Detect;
+    if ((scored[0]?.valid ?? 0) > 0) chosen = cands[0];
+    else {
+      const withValid = scored
+        .slice(1)
+        .filter((row) => row.valid > 0)
+        .sort((p, q) => p.rms - q.rms);
+      const fit = cands.find((d) => anySubset(d.boundaries, width));
+      chosen = withValid.length
+        ? withValid[0].d
+        : fit ?? cands.reduce((a, b) => (b.boundaries.length > a.boundaries.length ? b : a));
+    }
+    // A FALLBACK MAY NOT MOVE THE EXTENT IN ORDER TO MAKE THE FIT SUCCEED.
+    //
+    // Each reading derives the band's rows itself, and on a frame whose enamel mask also covers the gingiva one reading
+    // can take the whole frame while the others take the crowns. The whole-frame band spreads every column's profile
+    // over rows that carry no crown, so a contact's dip is diluted to the size of the enamel's own noise; what survives
+    // is a candidate set whose only arrangement fits by stretching the scale. That arrangement is not a reading of the
+    // frame, it is the frame's absence being filled in.
+    //
+    // So the readings are asked where the teeth are before they are asked whether there are seven of them. Two readings
+    // agree on the extent when both their top and their bottom row are within half a crown height of each other - the
+    // frame's own unit, taken from that reading's own median crown height, so nothing is calibrated here. The extent the
+    // most readings support is the extent this frame's teeth are at. A reading that fits somewhere else is not believed,
+    // and when no reading at the agreed extent supports a valid six the frame gets no seven at all: the refusal is the
+    // answer, and it is the same rule the tracer applies when it will not draw a mask it cannot read.
+    //
+    // Measured on the ten reference frames: on the four that render today the winning reading agrees with the agreed
+    // extent (the widest disagreement is 24 px on a frame whose crown height is 2712), and on the synthetic frame the
+    // contrast reading's 36-500 disagrees with the 300-496 that three other readings agree on by 264 px against a 200 px
+    // crown height. Those two cases are a factor of eleven apart, which is why this needs no tolerance beyond the crown
+    // height itself.
+    const crownOf = (d: Detect): number => (Number.isFinite(d.heightPx) && d.heightPx > 0 ? d.heightPx : NaN);
+    const agrees = (a: Detect, b: Detect): boolean => {
+      const tol = Math.min(crownOf(a), crownOf(b)) / 2;
+      if (!Number.isFinite(tol) || tol <= 0) return true;
+      const am = a.debug.mouth;
+      const bm = b.debug.mouth;
+      return Math.abs(am[1] - bm[1]) <= tol && Math.abs(am[3] - bm[3]) <= tol;
+    };
+    const support = cands.map((a) => cands.filter((b) => agrees(a, b)).length);
+    const top = Math.max(...support);
+    const agreed = cands.filter((_, i) => support[i] === top);
+    const atAgreed = (d: Detect): boolean => agreed.some((a) => agrees(a, d));
+    if (!atAgreed(chosen)) {
+      const validAtAgreed = scored.filter((row) => row.valid > 0 && atAgreed(row.d));
+      if (!validAtAgreed.length) {
+        refusedExtent = {
+          agreedRows: [agreed[0].debug.mouth[1], agreed[0].debug.mouth[3]],
+          agreedBy: top,
+          chosenRows: [chosen.debug.mouth[1], chosen.debug.mouth[3]],
+          chosenRead: (chosen.debug as { read?: string }).read,
+        };
+        return null;
+      }
+      chosen = validAtAgreed.sort((p, q) => p.rms - q.rms)[0].d;
+    }
+    return withSpread(twoPass(chosen));
   };
 
   // 2. crowns: connected blocks of enamel of a plausible size and solidity. Skin highlights are wispy, so a block that
@@ -1086,9 +1160,9 @@ function detectCore(
       weak: [],
       unplaceable: [],
       heightPx: NaN,
-      note: "I could not find a row of crowns on this frame: nothing solid and bright sits where teeth would be.",
+      note: extentNote() ?? "I could not find a row of crowns on this frame: nothing solid and bright sits where teeth would be.",
       maskSmall: { w: sw, h: sh, step, data: mask },
-      debug: { lCut: cCut, yCut: maskCount, blobs: 0, row: 0, mouth: [0, 0, 0, 0], gapDrops: [], innerDrops: [] },
+      debug: { lCut: cCut, yCut: maskCount, blobs: 0, row: 0, mouth: [0, 0, 0, 0], gapDrops: [], innerDrops: [], ...(refusedExtent ? { refusedExtent } : {}) },
     };
   }
 
@@ -1146,7 +1220,9 @@ function detectCore(
     // of the frame that is not pink, and a contact is a dark column along that band.
     const band = readBand();
     if (band) return band;
-    return emptyDetect("I found enamel on this frame but not a row of crowns beside each other, so I cannot place a contact.");
+    return emptyDetect(
+      extentNote() ?? "I found enamel on this frame but not a row of crowns beside each other, so I cannot place a contact.",
+    );
   }
 
   // 4. One block of enamel can hide a contact: two crowns whose shadow never got dark enough to break the mask apart.
@@ -1316,6 +1392,22 @@ function detectCore(
   if (bounds.length < 7 || !anySubset(bounds, width)) {
     const band1 = readBand();
     if (band1) return band1;
+    // The fallback was needed and refused: no reading at the extent this frame's teeth are at supports a front six.
+    // The first reading is not returned as a substitute, because it is the reading that failed.
+    return {
+      teeth: [],
+      boundaries: [],
+      six: [],
+      weak: [],
+      unplaceable: [],
+      heightPx: NaN,
+      note:
+        extentNote() ??
+        "I could not place a front six on this frame: the contacts this reading found do not fit the papers' proportions, " +
+          "and the second reading found no band to look for them in.",
+      maskSmall,
+      debug: refusedExtent ? { ...debug, refusedExtent } : debug,
+    };
   }
   return {
     teeth: teethOf(bounds),

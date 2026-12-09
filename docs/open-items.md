@@ -3854,3 +3854,65 @@ The fixture is not refreshed. Refreshing it would bake the TypeScript answer in 
 `test:synthetic` fails at every commit since a6fb0a2 (12-07 06:17), and it now shows in every `npm test` summary rather than stopping the chain: "detector found 12 contacts, expected 7 (140, 314, 354, 538, 598, 746, 786, 938, 946, 1090, 1178, 1260)", "detector found 11 crowns, expected 6". At a6fb0a2 itself the counts were 6 contacts and 5 crowns, so the failure moved from under-detecting to over-detecting between that commit and now.
 
 It is not quarantined. The first question on it is not which number is right but what the synthetic fixture's ground truth is, because that fixture is an oracle from a commit in the same way shapeselect's is: the expected 7 contacts and 6 crowns were written when the suite was created (c0aaed0, 12-07 06:00, where it passed), and nothing in the repo re-derives them. Characterising it is its own task, after the five roots.
+
+## The band's extent is a refusal, not a search space (recorded 9 December 2026)
+
+A fallback may not change the extent in order to make the fit succeed. That is the rule now in `readBand`
+(`client/src/lib/detectEdges.ts`), and it is structural rather than a threshold: the readings are asked where the teeth
+are before they are asked whether there are seven of them.
+
+Two readings agree on the extent when both their top row and their bottom row are within half a crown height of each
+other, the crown height being each reading's own median (`heightPx`), so nothing here is calibrated against anything
+outside the frame. The extent the most readings support is this frame's extent. If the reading that was chosen is not at
+that extent, the frame is re-asked at it, and if no reading at it supports a structurally valid front six the frame gets
+no seven at all: `detectBoundaries` returns an empty read whose note names the rows. The stretch is never reached,
+because it is never offered.
+
+Why this rule and not a band on the extent fraction. Measured across the ten reference frames, the band's height over the
+frame's height runs 0.66 on the synthetic frame to 0.98 on `g007-p1`, and the synthetic frame has the smallest band of the
+ten. So the frame that is wrong is the frame a fraction guard would keep. The disagreement that actually separates the
+cases is between readings, not against the frame's size.
+
+Measured, every frame, all four readings forced per frame through `__lumForceRead`:
+
+- On the four frames that render today the winning reading agrees with the agreed extent. The widest disagreement is 24 px
+  on `sample`, whose crown height is 2712 px.
+- On the synthetic frame the contrast reading takes rows 36-500 where three readings take 300-496: a 264 px disagreement
+  against a crown height of 200 px. The two cases are a factor of eleven apart, which is why the rule needs no tolerance
+  beyond the crown height itself.
+
+The four frames that render keep their exact seven boundaries after the change: `sample` 156,350,526,750,974,1138,1340;
+`smile3` 378,578,750,938,1138,1294,1492; `new1` 336,614,870,1150,1478,1738,2060; `hisbig`
+276,590,890,1274,1602,1882,2222. The other five real frames and the synthetic frame produce no seven, as before the change.
+
+**What this costs, recorded and owed.** The synthetic frame is the one frame in the repo whose truth is known to the pixel,
+and it no longer renders, so it no longer checks the caliper scale or the fit's k bias. That is a real loss of the only
+oracle of its kind here. It is not repaired by relaxing the rule: at the agreed extent the frame still cannot be read, for
+reasons that are separate from the extent and are the next item down.
+
+At rows 300-496 the readings return 9 candidates (`otsu` 252, 538, 542, 714, 766, 878, 1014, 1018, 1172; `hue` 248, 542,
+546, 710, 766, 882, 1018, 1022, 1176) and 7 (`region-hue` 296, 710, 766, 882, 886, 1018, 1128) against the drawn contacts
+250, 406, 542, 712, 882, 1018, 1174. Two defects, both measured on the drawn frame:
+
+- The contact at 406 is missed. The ink is there: the column-mean luminance over rows 310-490 dips 57 per cent at every
+  drawn internal contact, 86.0 at x=406 against a local baseline of 199.5, the same depth as 542, 712, 882 and 1018.
+- 766 is a candidate where the profile has no dip at all (206.6 against a local baseline of 205.2, i.e. brighter than its
+  surroundings), and the contacts at 542 and 1018 are each read twice (538/542, 1014/1018).
+
+The doubled flanks are the union-collapse item: one boundary per interproximal column, not both flanks. The missing 406
+and the spurious 766 are not that item and are not fixed here.
+
+**Secondary evidence, recorded and not adopted.** The fit's own residual rms on the frames that render is `sample` 0.186,
+`smile3` 0.559, `hisbig` 0.489, `new1` 0.652. The synthetic stretch that this rule refuses had rms 0.766, and the same
+frame's correct seven at 0fd77d2 had rms 0.24. A threshold there is available - a refusal above roughly 0.70 would refuse
+the stretch and keep all four - but it is not adopted: one stretched case is not a distribution, and the number that
+separates them today is a drawn frame's arithmetic rather than enamel. What would change that: another stretched case, or
+a frame that renders with an rms above 0.65.
+
+Nothing was tuned to make this pass. No tolerance was chosen beyond the crown height, and no constant was fitted to any
+frame.
+
+`test:synthetic` remains red and is not rewritten to expect the refusal. Its expectation is the app's seven on the drawn
+contacts, and a refusal is the safe failure rather than the right answer; writing the refusal into the fixture would
+freeze the two defects above as the expected behaviour. Whether the fixture should assert the refusal until the frame
+renders again is a decision for Mohamed, not one taken here.
