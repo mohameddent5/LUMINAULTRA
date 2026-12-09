@@ -150,3 +150,15 @@ The general lesson goes with it. A layer that fails on a photograph looks correc
 `ProposedDesign.tsx:416` writes `edgeSupport: { within3px, medianPx }` for each tooth it contours, straight from the same `edgeSupport.support()` call, so the boundary bound has an input that already exists on the app's per-tooth output: `fracWithin` is `within3px` and `medianPx` is `medianPx`. `boundarySd.residualFromEdgeSupport` reads it, and no second measurement path is built for the same number.
 
 Observed while checking that, recorded as an observation and not as a verdict: one tooth in a contour dump came back refused with `medianPx 10.9` and `within3px 0.325`, which is 33 per cent coverage and would be refused by the coverage gate. That is one refused tooth on one frame, and it does not establish anything about the sample. Whether the sample the app ships to demonstrate itself can clear its own gate is worth knowing, and one tooth does not answer it.
+
+## The proposal is a per-point deformation of the measured contour, and an indeterminate tooth is drawn unchanged.
+
+Decided (Main, Dec 9). Every proposed point carries the measured point it came from, the rule that moved it and the amount, rather than the plan emitting a replacement set of coordinates or a shape primitive.
+
+The argument that settles it is not traceability. The outline is a box-generated superellipse because the plan emits a primitive and the renderer builds a shape from it, and a per-point deformation of the measured contour cannot be a box because there is no box to build from. So emitting transforms instead of a primitive removes the superellipse defect and the missing ancestry in one move, and neither can come back while the other is absent. That argument belongs in the commit message when this is built.
+
+It is an adapter and a data-model change rather than a rewrite. `autoDesign.DesignTooth` already carries `real`, the smoothed outline of the real tooth mask in photo pixels, beside `poly`, the proposed outline, with the displacement recorded as `modShiftPx`, `modDxPx`, `modDyPx` and `modWidthPct` and the height's origin named in `heightFrom`. What is missing is three things: the transform is summarised rather than stored per point, the rule that moved a tooth is not identified (the incisal plane, the smile arc, the W/L cap and the lateral step collapse into one number), and there is no origin for a clinician's move.
+
+A fourth origin joins the measured point, the rule and the photograph: the clinician's manual move, recorded as such and distinguishable from a rule, because that is the difference between "the system proposed this" and "the dentist changed it", and the report has to be able to show which.
+
+An indeterminate tooth is drawn, not omitted. The measured contour is drawn unchanged and the tooth is marked as unchanged for want of evidence. A hole in a proposal reads as a bug, and the measured contour is real and known even when the rule that would move it is not, so the refusal lives in the marking and not in the absence of the line.
