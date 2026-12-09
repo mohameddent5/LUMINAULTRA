@@ -164,3 +164,13 @@ It is an adapter and a data-model change rather than a rewrite. `autoDesign.Desi
 A fourth origin joins the measured point, the rule and the photograph: the clinician's manual move, recorded as such and distinguishable from a rule, because that is the difference between "the system proposed this" and "the dentist changed it", and the report has to be able to show which.
 
 An indeterminate tooth is drawn, not omitted. The measured contour is drawn unchanged and the tooth is marked as unchanged for want of evidence. A hole in a proposal reads as a bug, and the measured contour is real and known even when the rule that would move it is not, so the refusal lives in the marking and not in the absence of the line.
+
+## One slot, one kind of thing: three places the dentist report still puts words or another unit where a number goes.
+
+Swept `dentistReport.ts` (804 lines, six numeric formats) after the axis column turned up on a real report. Three hits, all in item 3 commit 2's scope.
+
+**The axis column (289/291).** `axisDeg.toFixed(1) + "°"`, or `readings N° apart` when the two per-tooth readings disagree. The row becomes an assessment finding: the word goes in the value slot and the spread stays in the note, because "the two axis readings disagree by 34 degrees, so the axis cannot be settled" is a finding about the frame and the number is information. An informative refusal is not degraded to a bare "unknown".
+
+**The W/H column (458).** `cells.wh === null ? "not measured" : cells.wh`. Same shape, and it is the column that came back absent on four of six teeth on a soft frame. It becomes a finding whose indeterminate reason is the margin, and the reason distinguishes a margin that was never found from a margin the finder could not use.
+
+**The width column (456).** `N mm (caliper calibrated)` or `N px`. Not a word in a number slot but a unit that changes row to row. The fix is not to move the unit to the header: a column that is millimetres on the calibrated rows and pixels on the others invites a dentist to compare a calibrated tooth with an uncalibrated one as if they were the same measurement. The column carries the relative form throughout, and millimetres get a view of their own where every row is calibrated. That also makes the footer honest, since it says sizes are relative with no millimetres while the column can carry both.
