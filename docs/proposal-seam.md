@@ -52,6 +52,18 @@ rather than pick one.
    `off = nL` and writes row positions, and `insSet` marks the lines he placed. Carry that identity with the contour, attach
    on identity first, use geometry only where identity is absent, and there attach nothing rather than the nearest.
 
+   **The token, and why a row index is not one.** A row index is a position, not an identity: `insertAt` changes `nL` and
+   shifts every row after it, so an index stored with a line stops meaning the tooth it was drawn on the moment he inserts or
+   splits. Attaching on a stale index is the same wrong-tooth bug wearing a different hat. The only identity that survives an
+   insert, a split and a delete is the one the design already holds: the FDI of the traced contour the line was drawn on. So
+   the editor takes the FDI of each row contour with its `contours` prop, keeps it with the line as the line moves, and hands
+   it across beside `setManualContours`. Nothing recomputes it from geometry, and a line that arrives with no FDI is not
+   attached and is said out loud.
+
+   Confirmed by reading ContourEditor.tsx:82-83: only the row goes to `setManualContours`. End teeth and anything placed
+   fresh go to `setManualAdds`, and `drawClean` draws those with fdi 0 without ever running them through `attachManual`, so
+   the wrong-tooth exposure is the row contours alone.
+
    Stage 1 is done when the page shows both outcomes out loud: attached to the right tooth, or not attached and said so.
    Regression test: run existing designs through the old and the new attachment and name every line whose tooth moved or
    which stopped being placed. That list is shown before stage 2 starts.
