@@ -75,6 +75,7 @@ import { SessionPanel } from "@/components/SessionPanel";
 import type { ShotReading } from "@/lib/sessionReport";
 import type { GuideShot } from "@/components/LiveCam";
 import { captureRefusalText } from "@/lib/captureQuality";
+import { canAdvance, shareActionsClosed, shareClosedLine } from "@/lib/stepGate";
 import { evaluateCapture, type CaptureQuality } from "@/lib/captureQuality";
 
 /* ------------------------------------------------------------------ text */
@@ -1877,8 +1878,8 @@ export default function Studio() {
     return () => window.removeEventListener("lumina:design-drawn", bump);
   }, []);
   const patientFooter = useMemo(
-    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), designRefused: designExport.refused?.sentence ?? null, designDrawn: designExport.drawn, designWithheld: designExport.withheld, cardLayer: designExport.layer, lang: lang === "ar" ? "ar" : "en" }),
-    [quality, tier, gradeCap, caseId, gradeInfo, nothingTraced, analysisRes, lang, designDrawnVersion],
+    () => shareFooterText({ acceptable: !!quality?.acceptable, tier, capReason: captureRefusal ?? gradeCap, caseId, refused: gradeInfo.refused, detectedNotMeasured: gradeInfo.detectedNotMeasured, nothingTraced, resolution: resolutionLine(analysisRes, lang === "ar" ? "ar" : "en"), designRefused: designExport.refused?.sentence ?? null, designDrawn: designExport.drawn, designWithheld: designExport.withheld, cardLayer: designExport.layer, lang: lang === "ar" ? "ar" : "en" }),
+    [quality, tier, gradeCap, captureRefusal, caseId, gradeInfo, nothingTraced, analysisRes, lang, designDrawnVersion],
   );
 
   /* compare slider */
@@ -2268,7 +2269,10 @@ export default function Studio() {
   const Next = lang === "ar" ? ArrowLeft : ArrowRight;
   const Prev = lang === "ar" ? ArrowRight : ArrowLeft;
   const needRetake = step === 2 && !!quality && !quality.acceptable;
-  const canNext = step === 0 ? consent : step === 2 ? !refining && samOk : false;
+  // A REFUSED CAPTURE DOES NOT ADVANCE. The design step already refuses this photo in its own sentence; the flow used to hand it
+  // to the share step anyway, which then printed outline counts and offered to save a report for the same refused frame, with a
+  // different reason. One decision, and it gates the next step.
+  const canNext = canAdvance({ step, consent, refining, samOk, captureRefusal });
 
   return (
     <div className={`min-h-screen ${bg} ${fs}`} data-testid="studio">
@@ -2750,6 +2754,11 @@ export default function Studio() {
 
             {step === 3 && (
               <div className="space-y-4">
+                {captureRefusal && (
+                  <p role="status" data-testid="share-refused" className="text-sm text-amber-300">
+                    {shareClosedLine(captureRefusal)}
+                  </p>
+                )}
                 <p className={`flex items-center gap-2 ${muted}`}>
                   <ShieldCheck className="w-5 h-5 text-emerald-300" aria-hidden />
                   {t.consentOn}
@@ -2757,22 +2766,22 @@ export default function Studio() {
                   {caseId ? ` · ${t.caseId} ${caseId}` : ""}
                 </p>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <button className={primary} onClick={save} disabled={saved}>
+                  <button className={primary} onClick={save} disabled={saved || shareActionsClosed(captureRefusal)}>
                     {saved ? <Check className="w-5 h-5" aria-hidden /> : <Save className="w-5 h-5" aria-hidden />}
                     {saved ? t.saved : t.save}
                   </button>
-                  <button className={ghost} onClick={() => void openReport(true)} data-testid="report-pdf" disabled={!!repBusy}>
+                  <button className={ghost} onClick={() => void openReport(true)} data-testid="report-pdf" disabled={!!repBusy || shareActionsClosed(captureRefusal)}>
                     <Download className="w-5 h-5" aria-hidden />
                     {repBusy || "Dentist report"}
                   </button>
                 </div>
                 <details className="rounded-xl" data-testid="more-actions"><summary className="cursor-pointer min-h-[44px] flex items-center underline">More</summary>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <button className={ghost} onClick={download}>
+                  <button className={ghost} onClick={download} disabled={shareActionsClosed(captureRefusal)}>
                     <Download className="w-5 h-5" aria-hidden />
                     {t.download}
                   </button>
-                  <button className={ghost} onClick={share}>
+                  <button className={ghost} onClick={share} disabled={shareActionsClosed(captureRefusal)}>
                     <Share2 className="w-5 h-5" aria-hidden />
                     {t.share}
                   </button>
@@ -2780,7 +2789,7 @@ export default function Studio() {
                     <Ruler className="w-5 h-5" aria-hidden />
                     {getRulerScale() ? "Ruler scale set (change)" : "Optional: mm from a ruler"}
                   </button>
-                  <button className={ghost} onClick={() => void saveReadingData()} data-testid="save-reading-data">
+                  <button className={ghost} onClick={() => void saveReadingData()} data-testid="save-reading-data" disabled={shareActionsClosed(captureRefusal)}>
                     <Download className="w-5 h-5" aria-hidden />
                     Save reading data (mouth only)
                   </button>
