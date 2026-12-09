@@ -6,6 +6,7 @@
  * between "ok", "note" and "check" are NEITHER-sourced and not clinically validated. A prompt to look, not a finding.
  */
 import { buildInventory, inventoryFinding, type FdiInventory } from "./fdiInventory";
+import { geometryLevel } from "./geometryFamilies";
 
 export type P2 = { x: number; y: number };
 export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; /** the component's own extent with no crop margin; when absent the width falls back to bw, which carries three pixels of crop margin on each side because that box is also the fill's crop */ mw?: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number; /** the tooth's own mask pixels, when the finder provides them (M8.2 hardware check reads them) */ own?: { data: Uint8ClampedArray; width: number; height: number } }
@@ -146,7 +147,8 @@ export function measureLines(L: RefLines): ScreenFinding[] {
       id: "head-pose",
       label: fromMatrix ? "Head pose (landmark model head transform)" : "Head pose (estimate from the face mesh)",
       value: `turned ${r1(Math.abs(pose.yawDeg))}° sideways, ${r1(Math.abs(pose.pitchDeg))}° up or down`,
-      level: over ? "check" : Math.abs(pose.yawDeg) > 5 || Math.abs(pose.pitchDeg) > 5 ? "note" : "ok",
+      // the band is in geometryFamilies.ts, with the rest of the rows': one place decides what a level means
+      level: geometryLevel("head-pose", Math.max(Math.abs(pose.yawDeg), Math.abs(pose.pitchDeg))),
       note: (over
         ? "Over 10° from square-on: widths and width ratios shrink on the turned side and are not reliable. Retake the photo facing the camera square-on."
         : "Small head turn. Widths foreshorten on the turned side roughly by the cosine of the angle, so under about 10° the effect is small.")
@@ -160,14 +162,14 @@ export function measureLines(L: RefLines): ScreenFinding[] {
   if (L.ipl && ipl !== null) {
     const a = Math.abs(ipl);
     out.push({
-      id: "eye-line", label: "Eye line vs image horizontal", value: `${r1(ipl)}°`, level: a > 5 ? "check" : a > 2 ? "note" : "ok",
+      id: "eye-line", label: "Eye line vs image horizontal", value: `${r1(ipl)}°`, level: geometryLevel("eye-line", a),
       note: "Head roll or camera roll: one photo cannot tell which. Above about 2° the other angles below are less reliable; retake level if it matters.",
     });
     if (L.com) {
       const c = wrap90(ang(L.com[0], L.com[1]) - ang(L.ipl[0], L.ipl[1]));
       const ac = Math.abs(c);
       out.push({
-        id: "commissure", label: "Mouth-corner line vs eye line", value: `${r1(c)}°`, level: ac > 4 ? "check" : ac > 2 ? "note" : "ok",
+        id: "commissure", label: "Mouth-corner line vs eye line", value: `${r1(c)}°`, level: geometryLevel("commissure", ac),
         note: "DSD expects the two roughly parallel. Mouth corners come from the face mesh and move with the expression (about 1 to 2° error).",
       });
     }
@@ -183,8 +185,8 @@ export function measureLines(L: RefLines): ScreenFinding[] {
     const mid = al(m.glabella, m.subnasale), low = al(m.subnasale, m.menton), up = al(m.subnasale, m.stomion);
     if (mid > 0 && low > 0) {
       const r = low / mid;
-      out.push({ id: "thirds", label: "Facial thirds: lower vs middle third", value: `${r1(r * 100)}% (subnasale to menton as a share of glabella to subnasale)`, level: Math.abs(r - 1) > 0.25 ? "check" : Math.abs(r - 1) > 0.12 ? "note" : "ok", note: "Glabella, subnasale and menton come from the face mesh and the hair line is not measured, so only middle vs lower is compared (ideal about 100%). Expression and head pitch move these points; about 5 to 10% error." });
-      if (up > 0) out.push({ id: "lower-third", label: "Lower third split: subnasale to lips vs lips to menton", value: `1 : ${r1((low - up) / up)}`, level: Math.abs((low - up) / up - 2) > 0.7 ? "note" : "ok", note: "Ideal is about 1 : 2. The lip point is the middle of the lip opening, so a wide smile shifts it." });
+      out.push({ id: "thirds", label: "Facial thirds: lower vs middle third", value: `${r1(r * 100)}% (subnasale to menton as a share of glabella to subnasale)`, level: geometryLevel("thirds", r), note: "Glabella, subnasale and menton come from the face mesh and the hair line is not measured, so only middle vs lower is compared (ideal about 100%). Expression and head pitch move these points; about 5 to 10% error." });
+      if (up > 0) out.push({ id: "lower-third", label: "Lower third split: subnasale to lips vs lips to menton", value: `1 : ${r1((low - up) / up)}`, level: geometryLevel("lower-third", (low - up) / up), note: "Ideal is about 1 : 2. The lip point is the middle of the lip opening, so a wide smile shifts it." });
     }
   }
   if (L.centralRefusedFdi?.length) {
@@ -206,20 +208,20 @@ export function measureLines(L: RefLines): ScreenFinding[] {
       num: (dx > 0 ? 1 : -1) * (calibrated ? mm : ratio * 100),
       id: "midline", label: "Dental midline vs facial midline",
       value: calibrated ? `${r1(mm)} mm (${r1(ratio * 100)}% of central width) toward ${side(dx)}` : `${r1(ratio * 100)}% of central width toward ${side(dx)}`,
-      level: ratio > 0.35 ? "check" : ratio > 0.2 ? "note" : "ok",
+      level: geometryLevel("midline", ratio),
       note: "Tolerance rule (teaching norm, PMC3010027 and PMC6112329): a shift of more than about 2 mm is tolerated when the dental midline is parallel to the facial midline and perpendicular to the eye line, so the shift alone is not a fault; the direction of the dental midline is not measured by this row (the line on the drawing is vertical); the two central outlines' own axes are reported in the traced table and their mean is the best estimate of that direction, so check the tilt by eye before acting on this row. Dental midline is the gap found between the two central teeth boxes; facial midline is the nose-bridge to chin line. Box edges are rough (about 5 to 10% of a central width). Measured in percent of a central width; millimetres only after caliper calibration, never from an assumed iris or tooth width.",
     });
     if (L.dmid) {
       const tilt = wrap90(ang(L.dmid[0], L.dmid[1]) - 90);
       const fm = L.mid ? wrap90(ang(L.mid[0], L.mid[1]) - 90) : 0;
       const d = tilt - fm;
-      out.push({ id: "midline-angle", label: "Dental midline angle vs facial midline", value: `${r1(d)}°`, level: Math.abs(d) > 4 ? "check" : Math.abs(d) > 2 ? "note" : "ok", note: "Cant is noticed by over 90% of raters at about 4° (evidence, PMC3668882), so 4° is the check threshold; 2° for a note is our own screening choice, not a published norm. Both midlines should be about parallel. The dental midline is vertical unless the dentist drags it, so this is not a measured tilt." });
+      out.push({ id: "midline-angle", label: "Dental midline angle vs facial midline", value: `${r1(d)}°`, level: geometryLevel("midline-angle", d), note: "Cant is noticed by over 90% of raters at about 4° (evidence, PMC3668882), so 4° is the check threshold; 2° for a note is our own screening choice, not a published norm. Both midlines should be about parallel. The dental midline is vertical unless the dentist drags it, so this is not a measured tilt." });
     }
   }
   if (L.incEdge) {
     const e = L.incEdge;
     const dir = e.worstPct > 0 ? "lower in the photo (a longer crown shows)" : "higher in the photo (a shorter crown shows)";
-    const level = Math.abs(e.worstPct) > 12 ? "note" : "ok";
+    const level = geometryLevel("incisal-edge-fit", Math.abs(e.worstPct) / 100);
     out.push({
       id: "incisal-edge-fit",
       label: "Incisal edge line (fitted through the front teeth)",
@@ -247,7 +249,7 @@ export function measureLines(L: RefLines): ScreenFinding[] {
     out.push({
       id: "incisal-plane", label: ipl === null ? "Incisal plane vs image horizontal" : "Incisal plane cant vs eye line", value: `${r1(rel)}° (${rel > 0 ? "patient's left side lower" : "patient's right side lower"})`,
       num: rel, // degrees; + = patient's left side lower
-      level: a > 4 ? "check" : a > 2 ? "note" : "ok",
+      level: geometryLevel("incisal-plane", rel),
       note: "Line through the incisal edge points of the front upper teeth. Edge points come from the tooth boxes and a curved arch tilts the fit a little, so about 2 to 3° error. The occlusal plane itself needs a profile or an intraoral view.",
     });
   }
@@ -266,7 +268,7 @@ export function measureLines(L: RefLines): ScreenFinding[] {
       out.push({
         num: gum,
         id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: gum <= 0 ? `none (lip covers about ${r1(-gum)} mm of crown)` : `${r1(gum)} mm`,
-        level: gum > 3 ? "check" : gum > 2 ? "note" : "ok",
+        level: geometryLevel("gum-show", gum),
         note: `${goal}; ${sc.text}.`,
       });
     } else {
