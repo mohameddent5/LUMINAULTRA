@@ -36,3 +36,27 @@ The report cannot tell the three provenances apart today, and this is the bounda
 So the report needs a provenance channel beside the polygons, not derived from them: per contour, which of the three it is,
 the proposal's slot name where there is one, and the band note. Until that exists the report must say it cannot tell
 rather than pick one.
+
+## The next block, in order
+
+1. **The attachment, first because it can be wrong on a patient today.** The attachment is `swapManual` in
+   `drawClean` (designDraw.ts:332-340): for each traced contour it takes the `manualContours` entry with the nearest
+   centroid and swaps it in when that distance is under 0.5 times the traced tooth's width. Two faults, one rule:
+
+   - **Misplacement.** Half a tooth width is wider than the gap between two neighbouring anteriors, so a line can land on
+     the wrong tooth.
+   - **Silent drop.** A line with no traced contour near it is never swapped and does not appear in the clean layer at all.
+     A line that vanishes is worse than one that lands wrong: he has no way to know it went.
+
+   The editor already holds the identity and loses it: `addEnd("L"/"R")` appends to `addL`/`addR`, `insertAt` computes
+   `off = nL` and writes row positions, and `insSet` marks the lines he placed. Carry that identity with the contour, attach
+   on identity first, use geometry only where identity is absent, and there attach nothing rather than the nearest.
+
+   Stage 1 is done when the page shows both outcomes out loud: attached to the right tooth, or not attached and said so.
+   Regression test: run existing designs through the old and the new attachment and name every line whose tooth moved or
+   which stopped being placed. That list is shown before stage 2 starts.
+2. **The provenance record beside the polygons**, one per contour, carrying the slot name and the band note.
+   `setManualContours` keeps its signature; nothing infers provenance from geometry.
+3. **The report reads the record**: his line is his; a proposal he moved and took is his edit with its origin; a proposal he
+   took untouched is a suggestion and never a measurement; the band note is a note on that line, never a finding about the
+   patient; a missing record makes the report say it cannot tell.
