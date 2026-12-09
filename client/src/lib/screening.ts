@@ -191,7 +191,7 @@ export function measureLines(L: RefLines): Finding[] {
     const nm = L.centralRefusedFdi.join(" and ");
     out.push({
       id: "midline", label: "Dental midline vs facial midline", value: "not measured", level: "note",
-      note: `No midline shift is printed: the dental midline is the gap found between the two central teeth boxes, and ${nm} ${L.centralRefusedFdi.length === 1 ? "is" : "are"} not verified. A shift in millimetres from an unverified box is not a measurement.`,
+      note: `No midline shift is printed: the dental midline is the gap found between the two central teeth boxes, and ${nm} ${L.centralRefusedFdi.length === 1 ? "has" : "have"} an outline that is not confirmed. A shift in millimetres from an unconfirmed box is not a measurement.`,
     });
   } else if (L.mid && L.dmid && L.cw) {
     const [p, q] = L.mid;
@@ -255,7 +255,7 @@ export function measureLines(L: RefLines): Finding[] {
     const nm = L.centralRefusedFdi.join(" and ");
     out.push({
       id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: "not measured", level: "note",
-      note: `No gum show is printed: the row is measured from the top of the two central tooth boxes, and ${nm} ${L.centralRefusedFdi.length === 1 ? "is" : "are"} not verified. A millimetre value built on an unverified box is not a measurement.`,
+      note: `No gum show is printed: the row is measured from the top of the two central tooth boxes, and ${nm} ${L.centralRefusedFdi.length === 1 ? "has" : "have"} an outline that is not confirmed. A millimetre value built on an unconfirmed box is not a measurement.`,
     });
   } else if (L.marks?.upperLip && L.ctop !== undefined && L.cw) {
     const sc = scaleOf(L);

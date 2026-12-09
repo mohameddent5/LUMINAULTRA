@@ -25,14 +25,14 @@ export const NOT_MEASURABLE = "Not measurable on this frame — anatomical bound
  * with its own sentence, so it keeps the word rather than borrowing a sentence about a boundary nothing was found at.
  */
 export function notMeasuredNote(code: "no_contour" | "no_detection" | null): string {
-  return code === "no_contour" ? NOT_MEASURABLE : "not verified: outline not confirmed";
+  return code === "no_contour" ? NOT_MEASURABLE : "outline not confirmed";
 }
 
 /** The withholding codes the resolved object uses, plus the two table-only words. */
 export type RefusalState = "not_verified" | "not_found" | "not_read" | "no_reference";
 
 const TEXT: Record<RefusalState, Record<UiLang, string>> = {
-  not_verified: { en: "not verified", ar: "غير مُتحقَّق منه" },
+  not_verified: { en: "outline not confirmed", ar: "لم يُؤكَّد المحيط" },
   not_found: { en: "not found", ar: "لم يُعثر عليه" },
   not_read: { en: "not read", ar: "لم يُقرأ" },
   no_reference: { en: "no reference", ar: "لا يوجد مرجع" },
@@ -68,7 +68,7 @@ export function gradeCapReason(refused: number[], notFound: number[], total: num
   const parts: string[] = [];
   // A tooth whose outline was refused and a tooth the finder never detected are two different states, and the table and the
   // chip already say so. The grade reason must not collapse them into one word.
-  if (refused.length) parts.push(lang === "ar" ? `${refused.length} من ${total} أسنان غير مُتحقَّق منها: ${refused.join(sep)}` : `${refused.length} of ${total} teeth not verified: ${refused.join(sep)}`);
+  if (refused.length) parts.push(lang === "ar" ? `${refused.length} من ${total} لم يُؤكَّد محيطها: ${refused.join(sep)}` : `${refused.length} of ${total} outlines not confirmed: ${refused.join(sep)}`);
   if (notFound.length) parts.push(lang === "ar" ? `${notFound.length} لم يُعثر ${notFound.length === 1 ? "عليه" : "عليها"}: ${notFound.join(sep)}` : `${notFound.length} not found: ${notFound.join(sep)}`);
   return parts.join("; ");
 }
@@ -102,7 +102,7 @@ export function correctionRefusedText(fdis: number[], lang: UiLang = uiLang()): 
   const list = fdis.join(lang === "ar" ? "، " : ", ");
   return lang === "ar"
     ? `لا يوجد تصحيح للأسنان ${list}: لم يتم التحقق من محيطها، فرُفض القياس. لا يُعرض أي عرض ولا اتجاه ولا مقدار لهذه الأسنان.`
-    : `No correction for ${list}: the outline was not verified, so the measurement was refused. No width, no direction and no amount is offered for those teeth.`;
+    : `No correction for ${list}: the outline was not confirmed, so the measurement was refused. No width, no direction and no amount is offered for those teeth.`;
 }
 
 /**
@@ -164,7 +164,7 @@ export function shareFooterText(o: { acceptable: boolean; tier: string; capReaso
   // The count line comes from countLine(), the same function the grade reason uses, so the patient card names the detected
   // tooth that no row can use instead of carrying its own copy of the sentence. His ruling: Share reads the count object.
   const count = countLine(detectedList, lang);
-  const refused = refusedList.length ? (lang === "ar" ? `لا قياس للأسنان ${refusedList.join(sep)}: لم يتم التحقق من المحيط` : `No measurement for ${refusedList.join(sep)}: outline not verified`) : "";
+  const refused = refusedList.length ? (lang === "ar" ? `لا قياس للأسنان ${refusedList.join(sep)}: لم يُؤكَّد المحيط` : `No measurement for ${refusedList.join(sep)}: outline not confirmed`) : "";
   // A card for a case with nothing traced must carry the reason, not a footer that only says low confidence.
   const none = o.nothingTraced ? noOutlinesLine(lang) : "";
   // The analysis resolution travels with the card under its own name, so it cannot be read as the confidence letter.
@@ -267,7 +267,7 @@ export function designRefusedLine(o: { fdi: number | null; width?: boolean }, la
   const fdi = o.fdi ?? 0;
   return lang === "ar"
     ? `لا يُرسم أي تصميم من هذا الوضع: محيط السن ${fdi} غير مُتحقَّق منه، والفحص لا يقبله. ضع السن ${fdi} في لوحة حدود الأسنان، ثم يُرسم التصميم من وضع قبله النظام.`
-    : `No design is drawn from this placement: the outline of tooth ${fdi} is not verified, so the check does not accept it. Place tooth ${fdi} in the Tooth outlines panel, and the design is drawn from a placement the system accepted.`;
+    : `No design is drawn from this placement: the outline of tooth ${fdi} is not confirmed, so the check does not accept it. Place tooth ${fdi} in the Tooth outlines panel, and the design is drawn from a placement the system accepted.`;
 }
 
 /**
@@ -333,7 +333,7 @@ export function placedRejectedLine(fdis: number[], total: number, lang: UiLang =
  * A PARTIAL PLACEMENT, NAMED WHERE THE GRADE LINE IS READ.
  *
  * The grade is capped by the identity refusals, not by the edge tier: a partial crown prints no form but its width is traced and
- * printed, so it does not cap. That means "3 of 6 teeth not verified: 13, 22, 23" is true, and a reader who stops there can
+ * printed, so it does not cap. That means "3 of 6 outlines not confirmed: 13, 22, 23" is true, and a reader who stops there can
  * conclude the fourth tooth passed. This sentence names the partial teeth and says plainly that they do not cap the grade, so the
  * count and the reader's conclusion agree.
  */

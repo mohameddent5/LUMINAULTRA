@@ -312,7 +312,7 @@ export function toothRowCells(input: RowInput): RowCells {
   const { width, height, presence, mmPerPx, calibrated, label } = input;
 
   if (presence.state !== "present") {
-    const word = presence.state === "not_verified" ? "not verified" : "undetermined";
+    const word = presence.state === "not_verified" ? "outline not confirmed" : "undetermined";
     return {
       scope: "not_verified",
       name: `${label}, ${word}`,
@@ -321,7 +321,7 @@ export function toothRowCells(input: RowInput): RowCells {
       ratio: word,
       note:
         presence.state === "not_verified"
-          ? "not verified: outline not confirmed"
+          ? "outline not confirmed"
           : "undetermined: this photograph cannot settle it",
     };
   }

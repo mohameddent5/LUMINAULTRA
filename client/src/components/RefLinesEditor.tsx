@@ -134,7 +134,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
       if (!l) return;
       // The incisal plane is drawn between the crowns it was fitted through and no further. It used to be extended 0.15 past each
       // end, which carried it through the width badge of the tooth beyond the row, and a dashed amber line crossing a badge that
-      // says "not verified" reads as a finding on that tooth. A plane describes the row it was fitted through.
+      // says "outline not confirmed" reads as a finding on that tooth. A plane describes the row it was fitted through.
       const [a, b] = k === "inc" ? ext(l[0], l[1], 0) : k === "dmid" ? ext(l[0], l[1], 0.15) : ext(l[0], l[1], k === "mid" ? 0.25 : 0.35);
       g.strokeStyle = COL[k]; g.lineWidth = lw;
       // A provisional cant is drawn as provisional: dashed, and the label says so. Drawing it solid is the page claiming a
@@ -149,7 +149,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
     if (showW && auto.enough) {
       const upT = input.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
       // The width chip on the photo is fed from the same resolved object as the table under it, so a tooth whose identity was
-      // withheld cannot print a number up here while the table says "not verified". Before this, the chip read the engine's raw
+      // withheld cannot print a number up here while the table says "outline not confirmed". Before this, the chip read the engine's raw
       // box width directly - a different source - and printed 50% and 59% on the two refused teeth.
       const dd0 = design;
       const rv0 = rv;
@@ -406,7 +406,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                 return id && "notMeasured" in id ? id.notMeasured : null;
               };
               // THE ROW LIST IS THE CASE'S TEETH, NOT ITS TRACED ROWS. Every detection used to carry a traced row, so a boxed
-              // tooth with no contour appeared here and read "not verified" in every cell - a word that claims a verification was
+              // tooth with no contour appeared here and read "outline not confirmed" in every cell - a word that claims a verification was
               // attempted. Now that such a tooth has no traced row, listing rows by `traced` would drop it from the table while the
               // count line still names it. A tooth the case carries gets a row, and the row says which of the two states it is in.
               return rv.teeth.map((rt) => {
@@ -421,7 +421,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
                   const word = nm ? "not measured" : blank;
                   // a whole-row refusal fills every cell: a bare name with empty cells reads as a layout fault
                   return (
-                    <tr key={fdi}><td>{fdi} {label}, {nm ? "not measured" : "not verified"}</td><td className="text-center">{nm ? notMeasuredNote(nm) : blank}</td><td className="text-center">{word}</td><td className="text-center">{word}</td><td>{notMeasuredNote(nm)}</td></tr>
+                    <tr key={fdi}><td>{fdi} {label}, {nm ? "not measured" : "outline not confirmed"}</td><td className="text-center">{nm ? notMeasuredNote(nm) : blank}</td><td className="text-center">{word}</td><td className="text-center">{word}</td><td>{notMeasuredNote(nm)}</td></tr>
                   );
                 }
                 const own = (outlines.find((o) => o.fdi === fdi)?.poly ?? []) as { x: number; y: number }[];

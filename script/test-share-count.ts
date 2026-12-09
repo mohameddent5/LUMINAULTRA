@@ -14,13 +14,13 @@
 import assert from "node:assert/strict";
 import { countLine, shareFooterText } from "../client/src/lib/withholdText";
 
-const refusing = { acceptable: false, tier: "C", capReason: "4 of 5 teeth not verified: 12, 21, 22, 23", caseId: "abc123", refused: [12, 21, 22, 23], detectedNotMeasured: [13] };
+const refusing = { acceptable: false, tier: "C", capReason: "4 of 5 outlines not confirmed: 12, 21, 22, 23", caseId: "abc123", refused: [12, 21, 22, 23], detectedNotMeasured: [13] };
 const printing = { acceptable: true, tier: "A", capReason: null as string | null, caseId: "def456", refused: [] as number[], detectedNotMeasured: [] as number[] };
 
 /* 1. A refusing case names the detected tooth and the refused teeth, in English. */
 const en = shareFooterText({ ...refusing, lang: "en" });
 assert.match(en, /Detected, not measured: 13/, `the count line is on the card: ${en}`);
-assert.match(en, /No measurement for 12, 21, 22, 23: outline not verified/, `the per-tooth refusal is still there: ${en}`);
+assert.match(en, /No measurement for 12, 21, 22, 23: outline not confirmed/, `the per-tooth refusal is still there: ${en}`);
 
 /* 2. The same case in Arabic, from the same source: the teeth are named in Arabic, not in an English sentence. */
 const ar = shareFooterText({ ...refusing, lang: "ar" });

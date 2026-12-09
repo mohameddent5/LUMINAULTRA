@@ -148,11 +148,11 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
           // Withheld, not printed: the share is taken against the central incisor's width, so an unverified central makes it a
           // number against a ruler the trace did not find.
           if (refState !== "central_average") {
-            const reason = rvGum ? rvGum.reference.reason || "the central incisor's width is the ruler and it was not verified" : "no traced outline was available to verify the central incisor's width";
+            const reason = rvGum ? rvGum.reference.reason || "the central incisor's width is the ruler and it was not confirmed" : "no traced outline was available to verify the central incisor's width";
             for (const x of f) if (x.id === "gum-colour" || x.id === "gum-box") {
               x.value = "withheld";
               x.level = "note";
-              x.note = `Withheld: ${reason}. Gum show is a share of the central incisor's width, so it is not printed against a ruler that was not verified.`;
+              x.note = `Withheld: ${reason}. Gum show is a share of the central incisor's width, so it is not printed against a ruler that was not confirmed.`;
             }
           }
         }
@@ -171,7 +171,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       }
     }
     if (fs && typeof fs.tiltDeg === "number") {
-      f.push({ id: "phone-tilt", label: "Phone tilt during capture (sensor)", value: `${(Math.round(fs.tiltDeg * 10) / 10)}° sideways; eye line in the image ${(Math.round(fs.eye.med * 10) / 10)}°`, level: "note", note: "Head roll and camera roll cannot be told apart from the image alone. The phone's tilt sensor gives the camera roll, but its sign differs between the front and back camera and is not verified on a live device yet, so the two numbers are shown side by side and NOT subtracted. If the tilt is near 0, the eye line angle is mostly head roll. Untested on a live camera." });
+      f.push({ id: "phone-tilt", label: "Phone tilt during capture (sensor)", value: `${(Math.round(fs.tiltDeg * 10) / 10)}° sideways; eye line in the image ${(Math.round(fs.eye.med * 10) / 10)}°`, level: "note", note: "Head roll and camera roll cannot be told apart from the image alone. The phone's tilt sensor gives the camera roll, but its sign differs between the front and back camera and is not confirmed on a live device yet, so the two numbers are shown side by side and NOT subtracted. If the tilt is near 0, the eye line angle is mostly head roll. Untested on a live camera." });
     }
     if (fs) {
       const r1 = (v: number) => Math.round(v * 10) / 10;

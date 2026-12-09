@@ -6,7 +6,7 @@
  *      (the cant is against the eye line on one photo and against the image horizontal on another, so a fixed string per
  *      metric would print the wrong axis on half the cases);
  *   2. "Measured on this photo (n)" counts measurements, not rows the footer calls "(not measured)";
- *   3. a width withheld because the denominator was missing reads "no reference", never "not verified" on an outline that
+ *   3. a width withheld because the denominator was missing reads "no reference", never "outline not confirmed" on an outline that
  *      the same resolved object verified;
  *   4. the dashed-outline note computes no percentage for a pair with a refused central;
  *   5. the error band with no origin stays out of the file;
@@ -65,7 +65,7 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   assert.equal(isMeasuredValue("none (lip covers about 2.1 mm of crown)"), true, "no gum show is a measured result");
   assert.equal(isMeasuredValue("not measured"), false, "the footer calls this not measured, so the heading may not count it");
   assert.equal(isMeasuredValue("n/a"), false);
-  assert.equal(isMeasuredValue("not verified"), false);
+  assert.equal(isMeasuredValue("outline not confirmed"), false);
   assert.equal(isMeasuredValue("consonant (edges follow the lower lip)"), false, "a class is not a measurement");
 }
 
@@ -92,7 +92,7 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   assert.ok("withheld" in t12.widthPctMeasured, "and the width is withheld, because the denominator is what is missing");
   const cell = widthCell(noDenom, { fdi: 12, wMm: 8.5 });
   assert.equal(cell, "no reference", `a missing denominator reads as a missing reference, not as a bad outline: got "${cell}"`);
-  assert.notEqual(cell, "not verified", "the cell must not accuse an outline the resolved object verified");
+  assert.notEqual(cell, "outline not confirmed", "the cell must not accuse an outline the resolved object verified");
 
   // with the denominator present the same tooth prints its percentage, so the fix did not silence a working cell
   const withDenom = resolveFromDesign({ design: design() });
@@ -102,7 +102,7 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   const refused = resolveFromDesign({ design: design({ refuse: [11, 13] }) });
   assert.equal(widthCell(refused, { fdi: 12, wMm: 8.5 }), "no reference");
   // and a refused tooth is named for its own outline, because that is the cause there
-  assert.equal(widthCell(refused, { fdi: 11, wMm: 8.5 }), "not verified");
+  assert.equal(widthCell(refused, { fdi: 11, wMm: 8.5 }), "outline not confirmed");
 }
 
 // 4. ONE NUMBER, ONE HEADING: the two width columns never print the same string

@@ -13,7 +13,7 @@ import { shareFooterText } from "../client/src/lib/withholdText";
 let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean, extra = "") => { if (cond) { pass++; console.log("  ok   " + name); } else { fail++; console.log("  FAIL " + name + (extra ? " :: " + extra : "")); } };
 
-const REFUSED_SENTENCE = "No design is drawn from this placement: the outline of tooth 13 is not verified, so the check does not accept it. Place tooth 13 in the Tooth outlines panel, and the design is drawn from a placement the system accepted.";
+const REFUSED_SENTENCE = "No design is drawn from this placement: the outline of tooth 13 is not confirmed, so the check does not accept it. Place tooth 13 in the Tooth outlines panel, and the design is drawn from a placement the system accepted.";
 const base = { acceptable: false, tier: "C", caseId: "LU-0001", detectedNotMeasured: [] as number[], resolution: "Analysis at 1024 px", designRefused: REFUSED_SENTENCE };
 
 const segments = (footer: string) => footer.split("  |  ");

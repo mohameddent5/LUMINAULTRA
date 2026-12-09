@@ -1882,7 +1882,7 @@ export function panelCaveats(crowns: Crown[], contacts: ContactLine[] = [], gaps
       id: "contact-" + g.fdi + "-" + g.side + "-unresolved",
       tier: "unresolved",
       text:
-        "The " + g.side + " wall of " + g.fdi + " is not verified as a contact: " + found + ". No contact line is drawn on that side and no notch is placed on it.",
+        "The " + g.side + " wall of " + g.fdi + " is not confirmed as a contact: " + found + ". No contact line is drawn on that side and no notch is placed on it.",
       fdi: [g.fdi],
     });
   }

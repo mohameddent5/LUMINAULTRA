@@ -116,7 +116,7 @@ export function designSvg(
       // size goes: the title says what is proposed and what is withheld, in the row state's own words, rather than printing a
       // width the table beside it refuses.
       const title = ns && !ns.ok
-        ? `#${c.fdi}: a form is proposed and its width is withheld: ${ns.reason ?? "not verified"}. ${form}`
+        ? `#${c.fdi}: a form is proposed and its width is withheld: ${ns.reason ?? "outline not confirmed"}. ${form}`
         : `#${c.fdi}: ${sz(c.width)} x ${sz(c.height)} ${unit}, ${form}`;
       return `<path d="${smoothPathD(c.ring.map(tr))}" fill="none" stroke="#111" stroke-width="1.5"><title>${title}</title></path>`;
     })

@@ -130,11 +130,11 @@ void row;
   // on a number, which is what the caller's numberStates carries in.
   const titleOf = (x: string, fdi: number) => (x.match(new RegExp(`<title>#${fdi}: ([^<]*)</title>`)) ?? [])[1] ?? "";
   const withheldFdi = crowns[1].fdi;
-  const nsMap = new Map(crowns.map((c) => [c.fdi, c.fdi === withheldFdi ? { ok: false, reason: "not verified" } : { ok: true, reason: null }]));
+  const nsMap = new Map(crowns.map((c) => [c.fdi, c.fdi === withheldFdi ? { ok: false, reason: "outline not confirmed" } : { ok: true, reason: null }]));
   const svgNs = designSvg(crowns, d.mmPerPx, "calibrated", band as never, { numberStates: nsMap });
   const withheldTitle = titleOf(svgNs, withheldFdi);
   console.log(`  withheld title: "${withheldTitle}"`);
-  check("a withheld row state keeps every crown and takes the number out of that crown's title", (svgNs.match(/<path/g) || []).length === crowns.length && /a form is proposed and its width is withheld: not verified/.test(withheldTitle) && !/\d+(\.\d+)? (mm|px)/.test(withheldTitle));
+  check("a withheld row state keeps every crown and takes the number out of that crown's title", (svgNs.match(/<path/g) || []).length === crowns.length && /a form is proposed and its width is withheld: outline not confirmed/.test(withheldTitle) && !/\d+(\.\d+)? (mm|px)/.test(withheldTitle));
   check("the teeth beside a withheld one still print their size", /\d+(\.\d+)? x \d+(\.\d+)? mm \(caliper calibrated\)/.test(titleOf(svgNs, crowns[0].fdi)));
   // NO STRING THAT NAMES A UNIT MAY BE A CONSTANT. The scale clause is chosen by the same boolean the bar and the titles read, and
   // it says what the reader is holding. The assertion below is the one that must fail if a millimetre figure and the absence

@@ -139,7 +139,7 @@ const design = (refuse: number[]) => ({
   assert.ok(!("value" in t23!.widthPctMeasured), "and no measured width exists for it");
   // The line here was a copy of the one above it, so it asserted nothing twice. This is the property it stood where it should
   // have been: the tooth is unmeasured AND its identity is not a value - nothing about it was verified.
-  assert.ok(!("value" in t23!.identity), "and its identity is not a value: the tooth is not verified");
+  assert.ok(!("value" in t23!.identity), "and its identity is not a value: the tooth is outline not confirmed");
 }
 
 
@@ -169,8 +169,8 @@ const design = (refuse: number[]) => ({
   assert.ok(gum && mid, "both rows still appear when a central is refused, as refusals rather than as silence");
   assert.equal(gum!.value, "not measured", "the gum-show row prints no number");
   assert.equal(mid!.value, "not measured", "the dental midline row prints no number");
-  assert.match(String(gum!.note), /21 is not verified/, "the row names the tooth it is waiting on");
-  assert.match(String(mid!.note), /21 is not verified/, "and so does the midline row");
+  assert.match(String(gum!.note), /21 has an outline that is not confirmed/, "the row names the tooth it is waiting on");
+  assert.match(String(mid!.note), /21 has an outline that is not confirmed/, "and so does the midline row");
   assert.ok(!/\d\s?mm/.test(String(gum!.value) + String(gum!.note)), "no millimetre value survives anywhere on the row");
 }
 

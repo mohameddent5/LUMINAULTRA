@@ -108,7 +108,7 @@ for (const file of FILES) {
 }
 
 console.log("\nWHAT THE GATE EXPECTS");
-/** the frame and teeth where the label must come back not verified rather than present */
+/** the frame and teeth where the label must come back outline not confirmed rather than present */
 const ABSENT: Record<string, number[]> = { "clinical-sample.png": [22] };
 /** a frame where the arithmetic lands inside its own resolution, so the gate expects no verdict */
 const UNDETERMINED: Record<string, number[]> = { "img1.png": [22] };
@@ -122,7 +122,7 @@ for (const [frame, per] of results) {
     if (state !== expected) fail(`${frame}: ${fdi} should be ${expected}, got ${state}`);
   }
   console.log(
-    `  ${pad(frame.slice(0, 29), 30)} not verified: ${want.length ? want.join(", ") : "none"}   undetermined: ${unsure.length ? unsure.join(", ") : "none"}`
+    `  ${pad(frame.slice(0, 29), 30)} outline not confirmed: ${want.length ? want.join(", ") : "none"}   undetermined: ${unsure.length ? unsure.join(", ") : "none"}`
   );
 }
 console.log(failures ? `\n${failures} FAILURE(S)` : "\npresence gate passes");

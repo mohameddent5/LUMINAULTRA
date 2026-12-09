@@ -6,8 +6,8 @@
  * assembly now lives in lib/gradeLine.ts and this suite drives it with the states a real case produces.
  *
  * Each fixture is a resolved-values object built by hand, so the suite is about the rule and not about a detector run. The
- * states: a tooth with a box and no contour (named beside the count, once), a slot with no box (never "not verified"), a tooth
- * whose contour was found and refused (named as not verified), and a case whose own lists disagree (no teeth named at all).
+ * states: a tooth with a box and no contour (named beside the count, once), a slot with no box (never "outline not confirmed"), a tooth
+ * whose contour was found and refused (named as outline not confirmed), and a case whose own lists disagree (no teeth named at all).
  *
  * Run with: npm run test:gradeline
  */
@@ -42,9 +42,9 @@ console.log("\nA. a tooth with a box and no contour is named beside the count, o
   const gl = gradeLine({ count: countOf({ total: 6, detectedNotMeasured: [11, 12] }), rv });
   console.log(`  A line: "${gl.lines.join("; ")}"`);
   ok("A: the count line names both teeth", () => assert.match(gl.lines.join("; "), /Detected, not measured: 11, 12/));
-  ok("A: nothing is described as not verified", () => {
+  ok("A: nothing is described as outline not confirmed", () => {
     assert.deepEqual(gl.refused, [], "a tooth with no contour is in the refused list, which asserts a verification was attempted");
-    assert.ok(!/not verified/.test(gl.lines.join("; ")), `the line reads "${gl.lines.join("; ")}"`);
+    assert.ok(!/outline not confirmed/.test(gl.lines.join("; ")), `the line reads "${gl.lines.join("; ")}"`);
   });
   ok("A: neither tooth is named twice", () => {
     const line = gl.lines.join("; ");
@@ -56,25 +56,25 @@ console.log("\nA. a tooth with a box and no contour is named beside the count, o
 }
 
 // ---------------------------------------------------------------- B
-console.log("\nB. a slot with no box is never described as not verified");
+console.log("\nB. a slot with no box is never described as outline not confirmed");
 {
   const rv = rvOf([tooth(11, "measured"), tooth(12, "measured"), tooth(13, "no_detection"), tooth(21, "measured"), tooth(22, "measured"), tooth(23, "measured")]);
   const gl = gradeLine({ count: countOf({ total: 6, detectedNotMeasured: [] }), rv });
   console.log(`  B line: "${gl.lines.join("; ")}"`);
   ok("B: it reaches no refused list and no not-verified sentence", () => {
     assert.deepEqual(gl.refused, [], "the empty slot is in the refused list");
-    assert.ok(!/not verified/.test(gl.lines.join("; ")), `the line reads "${gl.lines.join("; ")}"`);
+    assert.ok(!/outline not confirmed/.test(gl.lines.join("; ")), `the line reads "${gl.lines.join("; ")}"`);
   });
   ok("B: and the line says nothing at all about it, because the per-tooth row carries its sentence", () => assert.deepEqual(gl.lines, []));
 }
 
 // ---------------------------------------------------------------- C
-console.log("\nC. a tooth whose contour was found and refused is named as not verified");
+console.log("\nC. a tooth whose contour was found and refused is named as outline not confirmed");
 {
   const rv = rvOf([tooth(11, "unverified"), tooth(12, "measured"), tooth(13, "measured"), tooth(21, "measured"), tooth(22, "measured"), tooth(23, "measured")]);
   const gl = gradeLine({ count: countOf({ total: 6, detectedNotMeasured: [] }), rv });
   console.log(`  C line: "${gl.lines.join("; ")}"`);
-  ok("C: the refusal is named, with its denominator", () => assert.match(gl.lines.join("; "), /1 of 6 teeth not verified: 11/));
+  ok("C: the refusal is named, with its denominator", () => assert.match(gl.lines.join("; "), /1 of 6 outlines not confirmed: 11/));
   ok("C: and it is carried for the archive", () => assert.deepEqual(gl.refusedOrNotFound, [11]));
 }
 
@@ -86,8 +86,8 @@ console.log("\nD. both states in one case: each tooth named once, in its own sen
   const line = gl.lines.join("; ");
   console.log(`  D line: "${line}"`);
   ok("D: the no-contour tooth is named beside the count only", () => assert.equal((line.match(/(^|[^0-9])11([^0-9]|$)/g) ?? []).length, 1, line));
-  ok("D: the refused tooth is named as not verified", () => assert.match(line, /teeth not verified: 12/));
-  ok("D: the empty slot is in neither", () => assert.ok(!/not verified: [^;]*\b13\b/.test(line), line));
+  ok("D: the refused tooth is named as outline not confirmed", () => assert.match(line, /outlines not confirmed: 12/));
+  ok("D: the empty slot is in neither", () => assert.ok(!/outline not confirmed: [^;]*\b13\b/.test(line), line));
 }
 
 // ---------------------------------------------------------------- E

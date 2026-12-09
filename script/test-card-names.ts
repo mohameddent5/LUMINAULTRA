@@ -38,7 +38,7 @@ const c11 = crown(11, 300);
 const c21 = crown(21, 260);
 const c12 = crown(12, 340, true);
 c21.numberWithheldReason = "width withheld: distal open embrasure";
-c12.notDrawnReason = "not verified";
+c12.notDrawnReason = "outline not confirmed";
 const sentence = canvasSentence([c11, c21, c12]);
 console.log(`  card: ${sentence}`);
 
@@ -50,7 +50,7 @@ if (!/#11 drawn, width printed/.test(per)) fail("a drawn tooth whose width print
 else ok("a drawn tooth with a printed width is named");
 if (!/#21 a form is proposed and its width is withheld, width withheld: distal open embrasure/.test(per)) fail("a drawn crown with a withheld number does not say so in the row state's words");
 else ok("a drawn crown with a withheld number says so in the row state's words");
-if (!/#12 not drawn, not verified/.test(per)) fail("a tooth with no form does not name its reason");
+if (!/#12 not drawn, outline not confirmed/.test(per)) fail("a tooth with no form does not name its reason");
 else ok("a tooth with no form names its reason");
 // a withheld line carries no size: a number with no row state behind it is the failure this exists to remove
 const withheldLine = (per.match(/#21 [^;]*/) || [""])[0];
@@ -61,7 +61,7 @@ else ok("the withheld line prints no size");
 const allOk = [c11, c21, c12].map((c) => ({ ...c, numberWithheldReason: null, notDrawnReason: null }) as Crown);
 const injected = canvasSentence(allOk);
 console.log(`  injected: ${injected.slice(injected.indexOf("Per tooth:"))}`);
-if (/withheld|not verified/.test(injected)) fail("the withheld clauses survived every tooth being allowed a number, so they were never doing any work");
+if (/withheld|outline not confirmed/.test(injected)) fail("the withheld clauses survived every tooth being allowed a number, so they were never doing any work");
 else ok("with every number allowed, no withheld clause remains");
 
 console.log(failures ? `\n${failures} FAILURE(S)` : "\ncard naming gate passes");

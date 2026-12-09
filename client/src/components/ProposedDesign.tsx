@@ -84,7 +84,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const numberStates = useMemo(() => {
     const refuseAll = () =>
       new Map<number, NumberState>(
-        d ? d.teeth.map((t) => [t.fdi, { ok: false, reason: "not verified" }] as [number, NumberState]) : [],
+        d ? d.teeth.map((t) => [t.fdi, { ok: false, reason: "outline not confirmed" }] as [number, NumberState]) : [],
       );
     try {
       if (!d) return new Map<number, NumberState>();
@@ -104,7 +104,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   // form is drawn and never gets a vote on a number, so this string is printed only for a crown the panel does not draw.
   const notDrawnReasonOf = (fdi: number) => {
     const ns = numberStates.get(fdi);
-    if (ns && !ns.ok) return ns.reason ?? "not verified";
+    if (ns && !ns.ok) return ns.reason ?? "outline not confirmed";
     const tier = edge?.get(fdi)?.tier;
     return tier && tier !== "verified" ? "its contour did not verify against the enamel edge" : "no form was drawn for it";
   };
@@ -126,7 +126,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
             enamelTopY: top ? top.y : null,
             enamelTopFromTrace: false,
             // printed by the card, never decided there: the row state's own words, from the one function every surface asks
-            numberWithheldReason: numberStates.get(t.fdi)?.ok === false ? numberStates.get(t.fdi)!.reason ?? "not verified" : null,
+            numberWithheldReason: numberStates.get(t.fdi)?.ok === false ? numberStates.get(t.fdi)!.reason ?? "outline not confirmed" : null,
             notDrawnReason: notDrawnReasonOf(t.fdi),
           };
         });
@@ -471,7 +471,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       ? d.teeth.filter((t) => isDesignTooth(t.fdi) && t.real && t.real.length >= 3 && edge?.get(t.fdi)?.tier === "partial").map((t) => t.fdi)
       : [];
     const fdis = Array.from(new Set([...placedRejected, ...partial])).sort((a, b) => a - b);
-    return fdis.map((fdi) => ({ fdi, word: edge?.get(fdi)?.tier === "partial" ? "partial edge support" : edge?.get(fdi)?.tier === "none" ? "no edge support" : "not verified" }));
+    return fdis.map((fdi) => ({ fdi, word: edge?.get(fdi)?.tier === "partial" ? "partial edge support" : edge?.get(fdi)?.tier === "none" ? "no edge support" : "outline not confirmed" }));
   }, [d, placedRejected, edge]);
   const placementLine = [
     notPlaced.length ? notPlacedLine(notPlaced, Math.max(anteriorCount, 6)) : "",
@@ -604,7 +604,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     else drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", false);
     designExport.withheld = refusedList.slice();
     // A PARTIAL TOOTH IS NEITHER DRAWN NOR WITHHELD, and the page's grade line could not see it: it counted the identity refusals
-    // alone, so "3 of 6 teeth not verified" read as though the fourth tooth were fine. Published here, from the same edge verdict
+    // alone, so "3 of 6 outlines not confirmed" read as though the fourth tooth were fine. Published here, from the same edge verdict
     // the placement line uses, so the page cannot describe a different set.
     designExport.partial = placedRejectedDetail.filter((x) => x.word === "partial edge support").map((x) => x.fdi);
     designExport.layer = layer;

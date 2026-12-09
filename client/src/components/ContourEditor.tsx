@@ -258,7 +258,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, refu
   return (
     <div className={`rounded-2xl p-5 space-y-3 ${card}`} data-testid="contour-editor">
       <h3 className="font-semibold">Tooth outlines</h3>
-      <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. A tooth you add is drawn dashed white: that one is your estimate, not a finding. The dashed grey line is the finder's own outline of the tooth, not your estimate. A tooth whose outline the width check refused is shown muted and labelled not verified, with no handles: to use that tooth, place it yourself with Add tooth. Drag a blue point to correct an outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
+      <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. A tooth you add is drawn dashed white: that one is your estimate, not a finding. The dashed grey line is the finder's own outline of the tooth, not your estimate. A tooth whose outline the width check refused is shown muted and labelled outline not confirmed, with no handles: to use that tooth, place it yourself with Add tooth. Drag a blue point to correct an outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
       <canvas ref={cv} className="w-full h-auto rounded-xl touch-none" data-testid="contour-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       <div className="flex flex-wrap gap-2 items-center text-sm">
         <button type="button" className="underline min-h-[44px]" onClick={undoOne} data-testid="contour-undo">Undo</button>

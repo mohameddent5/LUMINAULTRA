@@ -37,6 +37,12 @@ for (const base of process.argv.slice(2)) {
   console.log(`  note: ${det.note}`);
   if (det.six.length) console.log(`  six: ${det.six.map((b) => b.toFixed(0)).join(", ")}`);
   if (det.debug?.blobs) console.log(`  band: ${det.debug.blobs} valleys, floor ${det.debug.yCut.toFixed(0)} px, kept ${det.debug.innerDrops.map((v) => v.toFixed(0)).join("/")}, dropped ${det.debug.gapDrops.map((v) => v.toFixed(0)).join("/") || "none"}`);
+  const dbg = det.debug as any;
+  if (dbg.depthCut !== undefined) {
+    console.log(`  depth: floor ${dbg.depthCut.toFixed(2)} levels, flanks ${dbg.flankCells} cells, ${(dbg.shallow ?? []).length} valleys below the floor, ${(dbg.disagree ?? []).length} where the second opinion disagrees (contactFraction cut ${Number.isFinite(dbg.cfCut) ? dbg.cfCut.toFixed(2) : "not derived"})`);
+    if ((dbg.shallow ?? []).length) console.log(`  below the floor px: ${dbg.shallow.map((r: number[]) => `${r[0]}:${r[1]}`).join(" ")}`);
+    if ((dbg.disagree ?? []).length) console.log(`  disagree px: ${dbg.disagree.map((r: number[]) => `${r[0]} prom ${r[1]} cf ${r[2]} depth ${r[3]} cfSays ${r[4]}`).join(" | ")}`);
+  }
   console.log(`  boundaries px: ${det.boundaries.map((b) => b.toFixed(1)).join(", ")}`);
   const cands = det.boundaries.length >= 7 ? det.boundaries : res.candidates;
   console.log(`  page would use: ${det.boundaries.length >= 7 ? "detect" : "stroke candidates (detect found fewer than 7)"} -> ${cands.length} candidates`);

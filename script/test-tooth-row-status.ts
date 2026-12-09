@@ -211,7 +211,7 @@ for (const [name, identity, hasRow, want] of stateCases) {
   // a withheld identity is not rescued by having a traced row: the row state wins on the surface that prints the number
   if (numberStateOf({ withheld: "not_detected" }, true, measured11).ok) fail("a traced row put a number back on a withheld tooth");
   if (numberStateOf({ withheld: "not_detected" }, true, measured11).reason !== "not found") fail("a not-detected tooth does not say so in the table's own word");
-  if (numberStateOf({ notMeasured: "no_contour" }, false, null).reason !== "not verified") fail("a tooth with no contour does not say 'not verified'");
+  if (numberStateOf({ notMeasured: "no_contour" }, false, null).reason !== "outline not confirmed") fail("a tooth with no contour does not say 'outline not confirmed'");
   if (open21.widthPx == null) {
     const ns = numberStateOf(undefined, true, open21);
     if (ns.ok) fail("an open embrasure printed a width");

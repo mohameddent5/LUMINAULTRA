@@ -34,7 +34,7 @@
  * THE WORD IS NOT VERIFIED, NOT ABSENT. This geometry can reject a bright region as a given tooth; it cannot
  * tell whether the tooth is missing, hidden behind the lip, or simply not found. Those three lead a dentist to
  * different actions and none of them is a claim that the patient has no tooth there. So the verdict reads
- * "upper 22 not verified on this photograph": the app withholds that tooth's values, does not renumber its
+ * "upper 22 outline not confirmed on this photograph": the app withholds that tooth's values, does not renumber its
  * neighbours, and asks the dentist to verify the area or retake if the crown is not visible. "Absent" is
  * reserved for a finding a dentist confirms, and never comes from this test.
  *
@@ -139,7 +139,7 @@ export function toothPresence(input: PresenceInput): ToothPresence {
       ...base,
       state: "not_verified",
       reason:
-        `${toothName(input.fdi)} not verified on this photograph: the region carrying that label shares ` +
+        `${toothName(input.fdi)} outline not confirmed on this photograph: the region carrying that label shares ` +
         `${round(shared)} columns with ${sharedWith}, more than the ${round(limit)}-column limit, and stands ` +
         `${round(clear)} columns clear of ${clearOf} where it would have to touch it. A crown in the arch ` +
         `shares a boundary with its neighbours, not an area, and does not stand clear of the one it must ` +
