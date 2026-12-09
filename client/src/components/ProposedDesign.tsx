@@ -16,6 +16,7 @@ import { renderPanel, panelLayout, canvasSentence, DEFAULT_STYLE, crownIsDrawn, 
 import { enamelTopOf } from "@/lib/enamelTop";
 import { toPhotoSpace, type PanelSpace } from "@/lib/panelSpace";
 import { numberStatesForCase, type NumberState } from "@/lib/toothRowStatus";
+import { documentActionsClosed } from "@/lib/stepGate";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
 export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, withheld = [], shared }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; withheld?: number[]; shared?: { design: ReturnType<typeof autoDesign>; rv: ReturnType<typeof resolveFromDesign> | null } }) {
@@ -699,8 +700,8 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         </ul>
       </details>
       {crownsDrawn > 0 && <div className="flex gap-2">
-        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-png" onClick={() => { const c = b.current; if (!c) return; const l = document.createElement("a"); l.download = "dsd-proposed.png"; l.href = c.toDataURL("image/png"); l.click(); }}>Save image</button>
-        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => {
+        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-png" disabled={documentActionsClosed(input.captureRefusal)} onClick={() => { if (documentActionsClosed(input.captureRefusal)) return; const c = b.current; if (!c) return; const l = document.createElement("a"); l.download = "dsd-proposed.png"; l.href = c.toDataURL("image/png"); l.click(); }}>Save image</button>
+        <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" disabled={documentActionsClosed(input.captureRefusal)} onClick={() => { if (documentActionsClosed(input.captureRefusal)) return;
           // The saved outline carries the panel's own sentence, laid out by the panel itself at the size it will be read at.
           // Sizing this export from the design's bbox alone left the honesty sentence out of the file, which is the caption
           // defect one file later.

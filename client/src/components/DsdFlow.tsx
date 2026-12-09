@@ -13,6 +13,7 @@ import { autoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { metricCoverage, metricStates } from "@/lib/metricStates";
 import { RefLinesEditor } from "./RefLinesEditor";
 import { ProposedDesign } from "./ProposedDesign";
+import { documentActionsClosed, shareClosedLine } from "@/lib/stepGate";
 
 export const GOAL: Record<string, string> = {
   "eye-line": "0 to 2° (level)", commissure: "parallel to eye line, within 2°", thirds: "about 100% (middle = lower third)", "lower-third": "about 1 : 2",
@@ -225,6 +226,9 @@ function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree,
   const calibrated = !!(calMm && calMm > 3 && calMm < 15);
   return (
     <section className={`${card} w-full`} data-testid="dsd-report">
+      {input.captureRefusal && (
+        <p data-testid="report-refused" className="text-sm text-amber-300">{shareClosedLine(input.captureRefusal)}</p>
+      )}
       <h3 className="text-xl font-semibold">Report for the dentist</h3>
       <div className="rounded-xl border border-white/20 p-3 mt-2" data-testid="report-headline">
         <div className={muted}>Headline: gum show at this smile</div>
@@ -232,7 +236,7 @@ function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree,
         <div className={`${muted} text-sm`}>{basis}</div>
         <details className={`${muted} text-sm`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">How this was measured</summary>{gum ? gum.note : "Needs a face in frame (lip edge) and 4 or more upper teeth. Without a calibrated central width it assumes an 8.5 mm central incisor."}</details>
       </div>
-      <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" onClick={() => printReport(rows, flags, calibrated, scTag.tag === "calibrated" ? "Calibrated on the caliper width entered" : "No millimetre scale: percent of a central width and pixels (no assumed iris or tooth width)")}>Print or save the report (one page)</button>
+      <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" disabled={documentActionsClosed(input.captureRefusal)} onClick={() => { if (documentActionsClosed(input.captureRefusal)) return; printReport(rows, flags, calibrated, scTag.tag === "calibrated" ? "Calibrated on the caliper width entered" : "No millimetre scale: percent of a central width and pixels (no assumed iris or tooth width)"); }}>Print or save the report (one page)</button>
       <ul className="mt-3 divide-y divide-white/10">
         {shown.map((r) => (
           <li key={r.id} className="py-3" data-testid={`report-${r.id}`}>

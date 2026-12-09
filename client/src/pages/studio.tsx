@@ -75,7 +75,7 @@ import { SessionPanel } from "@/components/SessionPanel";
 import type { ShotReading } from "@/lib/sessionReport";
 import type { GuideShot } from "@/components/LiveCam";
 import { captureRefusalText } from "@/lib/captureQuality";
-import { canAdvance, shareActionsClosed, shareClosedLine } from "@/lib/stepGate";
+import { canAdvance, documentActionsClosed, shareClosedLine } from "@/lib/stepGate";
 import { evaluateCapture, type CaptureQuality } from "@/lib/captureQuality";
 
 /* ------------------------------------------------------------------ text */
@@ -2766,22 +2766,22 @@ export default function Studio() {
                   {caseId ? ` · ${t.caseId} ${caseId}` : ""}
                 </p>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <button className={primary} onClick={save} disabled={saved || shareActionsClosed(captureRefusal)}>
+                  <button className={primary} onClick={save} disabled={saved || documentActionsClosed(captureRefusal)}>
                     {saved ? <Check className="w-5 h-5" aria-hidden /> : <Save className="w-5 h-5" aria-hidden />}
                     {saved ? t.saved : t.save}
                   </button>
-                  <button className={ghost} onClick={() => void openReport(true)} data-testid="report-pdf" disabled={!!repBusy || shareActionsClosed(captureRefusal)}>
+                  <button className={ghost} onClick={() => void openReport(true)} data-testid="report-pdf" disabled={!!repBusy || documentActionsClosed(captureRefusal)}>
                     <Download className="w-5 h-5" aria-hidden />
                     {repBusy || "Dentist report"}
                   </button>
                 </div>
                 <details className="rounded-xl" data-testid="more-actions"><summary className="cursor-pointer min-h-[44px] flex items-center underline">More</summary>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <button className={ghost} onClick={download} disabled={shareActionsClosed(captureRefusal)}>
+                  <button className={ghost} onClick={download} disabled={documentActionsClosed(captureRefusal)}>
                     <Download className="w-5 h-5" aria-hidden />
                     {t.download}
                   </button>
-                  <button className={ghost} onClick={share} disabled={shareActionsClosed(captureRefusal)}>
+                  <button className={ghost} onClick={share} disabled={documentActionsClosed(captureRefusal)}>
                     <Share2 className="w-5 h-5" aria-hidden />
                     {t.share}
                   </button>
@@ -2789,7 +2789,7 @@ export default function Studio() {
                     <Ruler className="w-5 h-5" aria-hidden />
                     {getRulerScale() ? "Ruler scale set (change)" : "Optional: mm from a ruler"}
                   </button>
-                  <button className={ghost} onClick={() => void saveReadingData()} data-testid="save-reading-data" disabled={shareActionsClosed(captureRefusal)}>
+                  <button className={ghost} onClick={() => void saveReadingData()} data-testid="save-reading-data" disabled={documentActionsClosed(captureRefusal)}>
                     <Download className="w-5 h-5" aria-hidden />
                     Save reading data (mouth only)
                   </button>
@@ -2826,10 +2826,10 @@ export default function Studio() {
                   <div className="fixed inset-0 z-50 bg-black/90 overflow-auto p-3" data-testid="report-view">
                     <div className="max-w-3xl mx-auto space-y-3">
                       <div className="flex gap-2 sticky top-0 bg-black/80 py-2">
-                        <button className={primary} onClick={() => downloadReport()} data-testid="report-download"><Download className="w-5 h-5" aria-hidden />Download PDF</button>
-                        {rep.full && <button className={ghost} onClick={() => downloadReport(true)} data-testid="report-download-full">Download full</button>}
-                        <button className={ghost} onClick={shareReport}><Share2 className="w-5 h-5" aria-hidden />Share</button>
-                        <button className={ghost} onClick={() => void openReport(!!rep.full)} data-testid="report-toggle">{rep.full ? "Short view" : "Full details"}</button>
+                        <button className={primary} onClick={() => downloadReport()} data-testid="report-download" disabled={documentActionsClosed(captureRefusal)}><Download className="w-5 h-5" aria-hidden />Download PDF</button>
+                        {rep.full && <button className={ghost} onClick={() => downloadReport(true)} data-testid="report-download-full" disabled={documentActionsClosed(captureRefusal)}>Download full</button>}
+                        <button className={ghost} onClick={shareReport} disabled={documentActionsClosed(captureRefusal)}><Share2 className="w-5 h-5" aria-hidden />Share</button>
+                        <button className={ghost} onClick={() => void openReport(!!rep.full)} data-testid="report-toggle" disabled={documentActionsClosed(captureRefusal)}>{rep.full ? "Short view" : "Full details"}</button>
                         <button className={ghost} onClick={() => { URL.revokeObjectURL(rep.url); setRep(null); }}>Close</button>
                       </div>
                       <img src={rep.url} alt="Dentist report" className="w-full rounded bg-white" data-testid="report-img" />

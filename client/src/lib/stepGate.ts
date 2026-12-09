@@ -24,10 +24,15 @@ export function canAdvance(input: StepGateInput): boolean {
 }
 
 /**
- * true when every action on the share step is closed: saving to the patient file, the report, the download, the share and the
- * reading data. A refused capture must not produce a shareable report, so this is the same sentence that refused it.
+ * true when every action that leaves the app with a document is closed: saving to the patient file, the dentist report, the
+ * report's print window, the download, the share, the reading data, the design image and the design outline.
+ *
+ * This started as the share step's own predicate and stopped there, which is how the Report tab's "Print or save the report
+ * (one page)" stayed enabled on a refused photo and opened a window full of numbers with the title "Pre-clinical DSD
+ * screening summary". The report is the thing a dentist would actually hand over, so the set is named for what it produces,
+ * not for the step it sits on, and every control that produces one asks this.
  */
-export function shareActionsClosed(captureRefusal: string | null): boolean {
+export function documentActionsClosed(captureRefusal: string | null | undefined): boolean {
   return !!captureRefusal;
 }
 
