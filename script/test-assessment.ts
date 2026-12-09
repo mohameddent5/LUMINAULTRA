@@ -14,6 +14,9 @@ import {
   type WindowSource,
 } from "../client/src/lib/assessment";
 import { censoredLower, estimated, estimatedNoSd, measured, notObservable } from "../client/src/lib/measurement";
+import { levelOf, projectFinding, rangeText } from "../client/src/lib/findingView";
+import { CASES as PIN_CASES } from "./pin-projection";
+import { readFileSync } from "node:fs";
 import {
   PLACEHOLDER_BOUNDARY_SD_MM,
   boundaryBound,
@@ -205,6 +208,51 @@ const w = (low: number | null, high: number | null, src: WindowSource = UNCAL) =
   check("a coverage refusal becomes a number with no sd", none.status === "estimated_no_sd");
   const ai = assess("c", "c", none, win);
   check("...so the finding is indeterminate on the INPUT side", ai.status === "indeterminate" && ai.limiting === "input");
+}
+
+
+// --- the display projection: three states map one to one, and an indeterminate row stops printing a number -----
+{
+  const win = w(0.3, 1.2);
+  const within = projectFinding(assess("a", "zenith offset", measured(0.8, 0.05, "mm", "probe"), win));
+  const dev = projectFinding(assess("b", "zenith offset", measured(2.0, 0.1, "mm", "probe"), win));
+  const indet = projectFinding(assess("c", "zenith offset", measured(0.70, 2.12, "mm", "probe"), win));
+  check("within projects to level ok", within.level === "ok");
+  check("deviation projects to level check", dev.level === "check");
+  check("indeterminate projects to level note", indet.level === "note");
+  check("an indeterminate row carries its reason in unreliable", !!indet.unreliable && indet.unreliable.includes("wider than the window"));
+  check("a settled row carries no unreliable", !within.unreliable && !dev.unreliable);
+  check("the range string is the window", rangeText(assess("d", "d", measured(0.8, 0.05, "mm", "p"), win)) === "range 0.3 to 1.2 mm");
+  check("a one-sided window reads as a range too", rangeText(assess("e", "e", measured(0.2, 0.05, "mm", "p"), w(null, 0.5))) === "range <= 0.5 mm");
+  check("the numeric rides along for consensus", within.num === 0.8);
+  check("levelOf maps the three states", levelOf(assess("f", "f", measured(0.8, 0.05, "mm", "p"), win)) === "ok");
+}
+
+
+// --- the pinned projection: exact output across the three states, so a wording change shows up as a diff ----------
+{
+  const pins = JSON.parse(readFileSync("script/fixtures/screen-projection-pins.json", "utf8")) as {
+    id: string;
+    status: string;
+    limiting: string;
+    projected: Record<string, unknown>;
+  }[];
+  check("the pin fixture covers every state", new Set(pins.map((p) => p.status)).size === 3);
+  let same = 0;
+  for (const p of pins) {
+    const f = PIN_CASES.find((c) => c.id === p.id)!;
+    const got = projectFinding(f) as unknown as Record<string, unknown>;
+    if (JSON.stringify(got) === JSON.stringify(p.projected)) same++;
+    else console.log(`    pin ${p.id} differs: ${JSON.stringify(got)} vs ${JSON.stringify(p.projected)}`);
+  }
+  check(`all ${pins.length} pinned projections reproduce exactly`, same === pins.length);
+  const indet = pins.filter((p) => p.status === "indeterminate");
+  check(
+    "no indeterminate pin prints a number in value",
+    indet.every((p) => p.projected.value === "not reliable, check by eye"),
+  );
+  check("...and every indeterminate pin carries its reason", indet.every((p) => typeof p.projected.unreliable === "string"));
+  check("a settled pin still prints its value", pins.filter((p) => p.status !== "indeterminate").every((p) => String(p.projected.value).includes("mm")));
 }
 
 console.log(f === 0 ? "\nassessment: all checks passed" : `\nassessment: ${f} FAILED`);

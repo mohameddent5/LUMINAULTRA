@@ -110,7 +110,7 @@ const T = {
     flip: "Flip camera",
     cancel: "Cancel",
     cameraError: "The camera could not open. Allow camera access, or choose a photo instead.",
-    reading: "Finding the smile...",
+    reading: "ScreenFinding the smile...",
     p3Title: "Design the smile",
     before: "Before",
     after: "After",

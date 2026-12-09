@@ -2,7 +2,7 @@ import { autoDesign } from "@/lib/autoDesign";
 import { arabicDenominatorNote, denominatorWithheldNote, resolveFromDesign, whSurface } from "@/lib/resolvedValues";
 import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
+import { autoLines, measureLines, type ScreenFinding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
 import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang, type RefusalState } from "@/lib/withholdText";
 import { resolutionVerdict } from "@/lib/analysisResolution";
 import { notMeasuredNote, noOutlinesLine } from "@/lib/withholdText";
@@ -101,7 +101,7 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
   const mm = calMm ?? NaN;
   const pxPerMm = lines.cw && mm > 3 && mm < 15 ? lines.cw / mm : undefined;
   const L2: RefLines = { ...lines, pxPerMm, cantWithheld };
-  const findings: Finding[] = [...measureLines(L2)];
+  const findings: ScreenFinding[] = [...measureLines(L2)];
   if (!auto.enough) findings.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so no dental lines were drawn." });
   // When a central is refused the withheld midline row above already says why and names the tooth; the generic "not symmetric"
   // row would be a second, different reason for the same silence on the same screen.

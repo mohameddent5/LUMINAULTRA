@@ -144,3 +144,9 @@ The residual's reference is the image's own strong edges (Sobel magnitude over a
 Seen on a dark background, the lip renderer's grey dashed current outline nearly disappears, and on a photograph of enamel it will vanish entirely, because it is grey drawn on cream. The fix is not a colour: the real DSD does not draw the current teeth at all, because the photograph is the current teeth. The photo carries the current state and the drawing carries only the proposal. So the current-outline layer is dropped when the renderer is ported, not restyled.
 
 The general lesson goes with it. A layer that fails on a photograph looks correct on a blank background, which is the only background the renderer has been tested on, so the port is verified on a real frame before anything is said about how the drawing looks. Recorded, not acted on.
+
+## The app already emits the boundary residual, and one refused tooth is not a verdict on the sample.
+
+`ProposedDesign.tsx:416` writes `edgeSupport: { within3px, medianPx }` for each tooth it contours, straight from the same `edgeSupport.support()` call, so the boundary bound has an input that already exists on the app's per-tooth output: `fracWithin` is `within3px` and `medianPx` is `medianPx`. `boundarySd.residualFromEdgeSupport` reads it, and no second measurement path is built for the same number.
+
+Observed while checking that, recorded as an observation and not as a verdict: one tooth in a contour dump came back refused with `medianPx 10.9` and `within3px 0.325`, which is 33 per cent coverage and would be refused by the coverage gate. That is one refused tooth on one frame, and it does not establish anything about the sample. Whether the sample the app ships to demonstrate itself can clear its own gate is worth knowing, and one tooth does not answer it.

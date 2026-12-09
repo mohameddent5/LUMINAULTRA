@@ -3,7 +3,7 @@ import { resolveFromDesign } from "@/lib/resolvedValues";
 import { ContourEditor } from "@/components/ContourEditor";
 import { tracedContours } from "@/lib/designDraw";
 import { suggestCaptureType, lipEdgeClearanceCrowns, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
-import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from "@/lib/screening";
+import { autoLines, measureLines, scaleOf, type ScreenFinding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
 import type { Consensus } from "@/lib/consensus";
@@ -38,12 +38,12 @@ const VERIFY: Record<string, string> = {
   "incisal-asym": "Verify on the mouth with a mirror, not from the photo box.",
 };
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-function printReport(rows: Finding[], flags: string[], calibrated: boolean, scaleText: string) {
+function printReport(rows: ScreenFinding[], flags: string[], calibrated: boolean, scaleText: string) {
   const w = window.open("", "_blank");
   if (!w) return;
   const key = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
   const flagged = rows.filter((r) => r.level !== "ok").length;
-  const card = (r: Finding) => `<div class="card"><b>${esc(r.label)}: ${esc(r.unreliable ? "check by eye" : r.value + (r.range ? " (" + r.range + ")" : ""))}</b><div>${r.unreliable ? "Not reliable on this photo" : r.level === "check" ? "Outside the goal on this photo" : "Borderline or uncertain"} (goal: ${esc(GOAL[r.id] || "n/a")})</div><div class="v">Verify: ${esc(VERIFY[r.id] || "Check clinically.")}</div></div>`;
+  const card = (r: ScreenFinding) => `<div class="card"><b>${esc(r.label)}: ${esc(r.unreliable ? "check by eye" : r.value + (r.range ? " (" + r.range + ")" : ""))}</b><div>${r.unreliable ? "Not reliable on this photo" : r.level === "check" ? "Outside the goal on this photo" : "Borderline or uncertain"} (goal: ${esc(GOAL[r.id] || "n/a")})</div><div class="v">Verify: ${esc(VERIFY[r.id] || "Check clinically.")}</div></div>`;
   const snap = rows.filter((r) => !key.includes(r)).map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.unreliable ? "Not reliable, check by eye: " + r.unreliable : r.value + (r.range ? " (" + r.range + ")" : ""))}</td><td>${esc(GOAL[r.id] || "")}${SRC[r.id] ? `<br><small>${esc(SRC[r.id][0] + ": " + SRC[r.id][1])}</small>` : ""}</td><td>${r.unreliable ? "Check by eye" : r.level === "ok" ? "Right" : r.level === "note" ? "Uncertain" : "Wrong"}</td></tr>`).join("");
   const list = ["Review key findings before the patient is seated.", "Prepare full-smile and at-rest photographs for clinical comparison.", ...(rows.some((r) => r.id === "gum-show" && r.level !== "ok") ? ["Periodontal probing is recommended: gum show is outside the goal."] : []), "Frontal clinical photograph with a horizontal reference level may be useful.", ...(flagged >= 3 ? ["Several parameters flagged: consider mounted models before consultation."] : []), ...flags.map((f) => `Flag to check clinically: ${f}`)];
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pre-clinical DSD screening summary</title><style>@page{size:A4;margin:9mm}body{font:10.5px/1.3 system-ui,sans-serif;margin:0;color:#0f172a}h1{font-size:17px;margin:0}h2{background:#0e7490;color:#fff;padding:3px 8px;font-size:10.5px;margin:8px 0 4px}.card{border:1px solid #94a3b8;border-radius:6px;padding:4px 6px;margin:3px 0}.v{color:#475569;font-size:12px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #e2e8f0;padding:2px 4px;text-align:left;vertical-align:top}.meta{display:flex;gap:24px;background:#f1f5f9;padding:6px 8px;margin-top:8px}li{margin:1px 0;list-style:none}li:before{content:"\\2610  "}small{color:#475569}</style></head><body>
@@ -57,7 +57,7 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean, scal
 }
 const FLAG = { ok: ["Right", "bg-emerald-400"], note: ["Uncertain / borderline", "bg-amber-300"], check: ["Wrong (outside goal)", "bg-red-400"] } as const;
 
-export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined, capOverride?: CaptureTypeId, shared?: { design: ReturnType<typeof autoDesign> | null; rv: ReturnType<typeof resolveFromDesign> | null }): Finding[] {
+export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined, capOverride?: CaptureTypeId, shared?: { design: ReturnType<typeof autoDesign> | null; rv: ReturnType<typeof resolveFromDesign> | null }): ScreenFinding[] {
     // The cant may not print unless the resolved table allows it, and the edge line and plane are fitted through verified
     // teeth only. The design is built from the plain input: the refusal is downstream of the proposal, so feeding it back
     // into autoDesign would move the proposal and change which teeth are refused in the first place.
@@ -78,7 +78,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
     if (rv && "withheld" in rv.cant) a.lines.cantWithheld = rv.cant.reason;
     if (!rv) a.lines.cantWithheld = "the outline check did not run on this case, so no cant is printed";
-    const f: Finding[] = [...measureLines(a.lines)];
+    const f: ScreenFinding[] = [...measureLines(a.lines)];
     if (a.asym) f.push(a.asym);
     {
       // M7: per-FDI-slot inventory row (present / unclear outline / not visible, never "missing").

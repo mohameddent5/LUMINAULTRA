@@ -129,3 +129,17 @@ export function withBoundaryBound(value: number, unit: Unit, source: string, b: 
       return estimatedNoSd(value, unit, source, "boundary error could not be measured on this frame", b.why);
   }
 }
+
+/**
+ * The app's own per-tooth residual, as it already writes it (`ProposedDesign.tsx` sets
+ * `edgeSupport: { within3px, medianPx }` from the same `support()` call). One path, no second measurement:
+ * `fracWithin` is `within3px` and `medianPx` is `medianPx`.
+ */
+export function residualFromEdgeSupport(
+  tooth: string,
+  edgeSupport: { within3px: number; medianPx: number } | null | undefined,
+  n = Number.POSITIVE_INFINITY,
+): ContourResidual | null {
+  if (!edgeSupport) return null;
+  return { tooth, medianPx: edgeSupport.medianPx, fracWithin: edgeSupport.within3px, n };
+}

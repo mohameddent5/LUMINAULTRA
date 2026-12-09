@@ -34,7 +34,7 @@ export interface ScreenInput {
   captureRefusal?: string | null;
 }
 export type Level = "ok" | "note" | "check";
-export interface Finding {
+export interface ScreenFinding {
   id: string;
   label: string;
   /** measured value with unit, or "n/a" */
@@ -128,8 +128,8 @@ export const POSE_WITHHELD_IDS = new Set([
 const wrap90 = (a: number) => { while (a > 90) a -= 180; while (a < -90) a += 180; return a; };
 
 /** Findings from a set of reference lines. Used for the automatic lines and again after the dentist drags them. */
-export function measureLines(L: RefLines): Finding[] {
-  const out: Finding[] = [];
+export function measureLines(L: RefLines): ScreenFinding[] {
+  const out: ScreenFinding[] = [];
   const pose = L.pose;
   if (pose && pose.reliability >= 0.5) {
     const over = Math.abs(pose.yawDeg) > 10 || Math.abs(pose.pitchDeg) > 10;
@@ -306,7 +306,7 @@ export function measureLines(L: RefLines): Finding[] {
 }
 
 /** Automatic reference lines from the landmarks, plus whether the dental midline can be trusted. */
-export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean; asym: Finding | null; enough: boolean; centrals?: ScreenTooth[] } {
+export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean; asym: ScreenFinding | null; enough: boolean; centrals?: ScreenTooth[] } {
   const f = inp.face || null;
   const L: RefLines = {};
   if (f) { L.ipl = f.ipl; L.mid = f.mid; L.com = f.com; L.marks = f.marks; L.irisPx = f.irisPx; L.pose = f.pose; L.poseSource = "mesh"; L.poseMesh = f.pose ?? null;
@@ -396,7 +396,7 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
       };
     }
   }
-  let asym: Finding | null = null;
+  let asym: ScreenFinding | null = null;
   if (trusted) {
     const dh = ((B.by + B.bh) - (A.by + A.bh)) / Math.max(1, (A.bh + B.bh) / 2);
     asym = {
@@ -419,7 +419,7 @@ export function inventoryOf(inp: ScreenInput): FdiInventory {
   return buildInventory(inp.teeth, refX);
 }
 
-export function screen(inp: ScreenInput): Finding[] {
+export function screen(inp: ScreenInput): ScreenFinding[] {
   const { lines, trusted, asym, enough } = autoLines(inp);
   const out = measureLines(lines);
   const inv = inventoryOf(inp);
@@ -448,7 +448,7 @@ export function screen(inp: ScreenInput): Finding[] {
 }
 
 /** Outer-side visibility: a side where the row stops short of the mouth corner or ends in a sliver is labelled, never shown as a confident gap. */
-export function endSideFindings(inp: ScreenInput): Finding[] {
+export function endSideFindings(inp: ScreenInput): ScreenFinding[] {
   const up = inp.teeth.filter((t) => t.incisalDown);
   const es = endSides(up, inp.region, inp.face?.mouthInner ?? null);
   const text = endSideText(es);
@@ -462,7 +462,7 @@ export function endSideFindings(inp: ScreenInput): Finding[] {
 
 /** Smile arc class and buccal corridor from the face mesh lip points and the tooth boxes. Informational: no published cut-offs are used,
  * the classes below are our own screening choice and tooth box bottoms are rough, so every row says check by eye. */
-export function smileArcFindings(inp: ScreenInput): Finding[] {
+export function smileArcFindings(inp: ScreenInput): ScreenFinding[] {
   const f = inp.face;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (!f || !f.lowerLip || f.lowerLip.length < 5 || up.length < 5) return [];
@@ -484,7 +484,7 @@ export function smileArcFindings(inp: ScreenInput): Finding[] {
   const lm = lip[Math.floor(lip.length / 2)].y;
   const lo = (at(e[0].x) + at(e[n - 1].x)) / 2;
   const sl = lm - lo;
-  const out: Finding[] = [];
+  const out: ScreenFinding[] = [];
   // M4: quadratic fit through the incisal edge points (roll-corrected), RMS residual as a share of a central width.
   // Large residual = the edges do not form a smooth arc at all (broken/worn edges or a rough read), so the class means less.
   let residPct: number | null = null;

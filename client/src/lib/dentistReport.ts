@@ -1,4 +1,4 @@
-import type { Finding } from "./screening";
+import type { ScreenFinding } from "./screening";
 import { refusalText } from "./withholdText";
 import { compareHomologousPairs } from "./refusedPairs";
 import { denominatorWithheldNote, type ResolvedValues, type ReferenceState } from "./resolvedValues";
@@ -167,7 +167,7 @@ export function withheldSentences(d: AutoDesign | null): string[] {
 
 export interface DentistReportInput {
   before: HTMLCanvasElement; design: HTMLCanvasElement;
-  rows: Finding[]; goals: Record<string, string>; sources: Record<string, [string, string]>;
+  rows: ScreenFinding[]; goals: Record<string, string>; sources: Record<string, [string, string]>;
   design3: AutoDesign | null; flags: string[];
   clinic: string; patient: string; caseId: string; date: string;
   captureLine: string; scaleLine: string; /** the analysis resolution, in its own sentence so it cannot be read as the confidence letter */ resolutionLine?: string | null; consentRecorded: boolean; /** true only with caliper calibration: the mm column is then a measurement, otherwise it is the assumed 8.5 mm central */ calibrated: boolean;
@@ -535,11 +535,11 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
  * counted under a heading that says Measured and never named in the list of what was not. Everything that is not a
  * measurement is named there now, so a refusal cannot fall off the page by being uncounted.
  */
-export function reportRowSplit(i: DentistReportInput): { measured: Finding[]; refused: Finding[] } {
+export function reportRowSplit(i: DentistReportInput): { measured: ScreenFinding[]; refused: ScreenFinding[] } {
   // these ids are capture and consistency lines, not measurements of the smile, and they print in their own section
   const notMeasurements = /^(agree|frames|phone-tilt|teeth-found|fdi-inventory)$/;
-  const measured: Finding[] = [];
-  const refused: Finding[] = [];
+  const measured: ScreenFinding[] = [];
+  const refused: ScreenFinding[] = [];
   for (const r of i.rows) {
     if (notMeasurements.test(r.id)) continue;
     if (!r.unreliable && isMeasuredValue(r.value)) measured.push(r);
