@@ -221,6 +221,14 @@ export function toothRowCells(
   calibrated: boolean,
   refused: Set<number> | number[],
   widthWithheld?: Map<number, string>,
+  /**
+   * THE CASE-LEVEL HEIGHT DECISION, the one the per-tooth table reads. When the gum line is found on too few teeth the case does
+   * not stand behind any crown height (autoDesign's gumShown, nGumFound < 4), and the table prints "not measured" for the height
+   * and "withheld" for the ratio on every row. This page printed the row's own dw/hm anyway - 12 read 0.80 with the table above
+   * it saying no crown height is measured on this photo. A ratio is a width divided by a height: where the case withholds the
+   * height there is no denominator, so there is no ratio to print, whatever the row computed for itself.
+   */
+  heightWithheld?: boolean,
 ): ToothCells {
   const bad = refused instanceof Set ? refused : new Set(refused);
   if (bad.has(t.fdi)) return { width: null, wh: null, axis: null };
@@ -229,7 +237,8 @@ export function toothRowCells(
     width: widthWithheld?.get(t.fdi) ?? widthCell(r, t),
     // The row vocabulary, not a cause: "no gum margin" asserted a cause that is false for a tooth whose margin was found and
     // whose height is withheld for its proportion. The table and the row module must not keep two words for one state.
-    wh: t.wh ? t.wh.toFixed(2) : "withheld",
+    // the table's own ratio word when the case withholds the height: "withheld", never a number and never a second word for it
+    wh: heightWithheld || !t.wh ? "withheld" : t.wh.toFixed(2),
     axis:
       t.axisDeg !== null && t.axisDeg !== undefined
         ? `${t.axisDeg.toFixed(1)}°`
@@ -378,7 +387,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
       // Blank, not caveated: the tooth is named in the line below the table, and every numeric cell stays empty for a tooth
       // whose outline was refused, including the assumed mm column, which is a width and needs the same outline.
-      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedSet, withheldSet);
+      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedSet, withheldSet, !d.gumShown);
       // The estimated-width column is a number too: a tooth whose width is withheld prints neither it nor the share.
       if (cells.width !== null && !withheldSet.has(t.fdi)) {
         // The same rule as the page's table: mm only from the caliper anchor, pixels otherwise. wMm is millimetres by
@@ -667,7 +676,7 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     for (const t of d.traced) {
       y += 32; x.font = "22px sans-serif"; x.fillStyle = INK;
       x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
-      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedCard, withheldCard);
+      const cells = toothRowCells(i.resolved, t, i.calibrated, refusedCard, withheldCard, !d.gumShown);
       // A bare "-" reads as "no value"; every blank now says why, so the card never withholds a number silently. A refused
       // tooth prints nothing at all in the three cells, which is what the note under the table says.
       if (cells.width !== null) x.fillText(cells.width, M + 300, y);

@@ -152,6 +152,35 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   assert.equal(gated.wh, plain.wh, "the rest of the row stands: only the width is withheld");
 }
 
+// 3e. A RATIO FROM A HEIGHT THE CASE DOES NOT HAVE IS NOT PRINTED
+// The report printed 12 at W/H 0.80 while the per-tooth table on the same case said no crown height is measured on this photo:
+// the gum line was found on too few teeth, so the case withholds every height (autoDesign gumShown, nGumFound < 4). The table
+// prints "withheld" in that ratio cell; this page printed the row's own dw/hm. A ratio is a width over a height, so where the
+// height is withheld there is no ratio, whatever the row computed for itself.
+{
+  const rv = resolveFromDesign({ design: design() });
+  const t12 = { fdi: 12, wMm: 6.1, wh: 0.8, axisDeg: -1.6 };
+  const printed = toothRowCells(rv, t12, false, rv.unverified);
+  const withheld = toothRowCells(rv, t12, false, rv.unverified, undefined, true);
+  console.log(`\n  12 with a height the case stands behind: W/H "${printed.wh}"; with the case's height withheld: "${withheld.wh}"`);
+  assert.equal(printed.wh, "0.80", "a row whose height the case keeps still prints its ratio");
+  assert.equal(withheld.wh, "withheld", "a case that withholds crown height prints no ratio on any row");
+  assert.ok(!/\d/.test(withheld.wh!), `no digit survives in a withheld ratio, got "${withheld.wh}"`);
+  // the tilt is measured from the traced outline, not from the crown height: the height decision does not reach it
+  assert.equal(withheld.axis, printed.axis, "the axis tilt stands on its own measurement");
+  assert.equal(withheld.axis, "-1.6°");
+  // and the withheld height reaches the ratio only: the width is a measurement of the same crown and stands
+  assert.equal(withheld.width, printed.width, "the width column is not touched by the height decision");
+}
+
+// 3f. BOTH TABLES ON THE PAGE READ THAT ONE DECISION
+{
+  const src = readFileSync(new URL("../client/src/lib/dentistReport.ts", import.meta.url), "utf8");
+  const calls = src.match(/toothRowCells\(i\.resolved, t, i\.calibrated, [^)]*\)/g) ?? [];
+  assert.equal(calls.length, 2, `expected the full table and the card, found ${calls.length} call sites`);
+  for (const c of calls) assert.ok(/!d\.gumShown/.test(c), `this call site does not read the case's height decision: ${c}`);
+}
+
 // 3c. NO VALUE ENDS IN AN ELLIPSIS
 {
   for (const v of [
