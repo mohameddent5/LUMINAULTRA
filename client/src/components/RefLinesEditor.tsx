@@ -7,6 +7,7 @@ import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang,
 import { resolutionVerdict } from "@/lib/analysisResolution";
 import { notMeasuredNote, noOutlinesLine } from "@/lib/withholdText";
 import { numberStatesForCase, rowStateOf, toothRowCells, widthFromOutline } from "@/lib/toothRowStatus";
+import { chipEntries } from "@/lib/photoChips";
 
 /**
  * Reference lines on the photo for the dentist: eye line, facial midline, mouth-corner line, dental midline, incisal plane.
@@ -180,20 +181,18 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
         : new Set<number>();
       const base = Math.max(10, Math.round(src.width / 90));
       const chips: { fdi: number | null; x: number; text: string }[] = [];
+      // THE LABEL SET IS THE TABLE'S ROW SET, from lib/photoChips: a contour whose FDI the resolved object carries a state
+      // for gets a label with that state's word. It used to require a traced row, so a contour that was found and refused -
+      // and therefore has no traced row - carried nothing on the photo while the table named it.
+      const chipBy = new Map(
+        chipEntries({ contours: conts.map((c) => ({ fdi: c.fdi })), resolved: rv0, widthWithheld, tracedMm, calibrated: cal, lang }).map((e) => [e.fdi, e]),
+      );
       for (const c of conts) {
         const r = rvBy.get(c.fdi);
-        // The chip set is the table's row set, so a tooth the table lists has one chip and a contour it does not list
-        // prints nothing. This is the pairing the acceptance test checks: FDI on the photo against FDI in the table.
-        if (!r || !listed.has(c.fdi)) continue;
-        const st = refusalOfIdentity(r.identity);
-        const mmTraced = tracedMm.get(c.fdi);
-        let w1 = st ? refusalText(st, lang) : "";
-        if (!w1) {
-          if (widthWithheld.has(c.fdi)) w1 = String(c.fdi);
-          else if (cal && typeof mmTraced === "number") w1 = `${mmTraced.toFixed(1)} mm`;
-          else if ("value" in r.widthPctMeasured) w1 = `${Math.round(r.widthPctMeasured.value)} %`;
-          else w1 = refusalText("no_reference", lang);
-        }
+        const chip = chipBy.get(c.fdi);
+        if (!r || !chip) continue;
+        const st = chip.refused ? chip.text : "";
+        const w1 = chip.text;
         const cxp = c.pts.reduce((a, q) => a + q.x, 0) / c.pts.length;
         const yb = Math.max(...c.pts.map((q) => q.y));
         const f2 = Math.max(6, Math.min(base, c.wPx / 4.8));
