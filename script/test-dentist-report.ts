@@ -18,7 +18,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dashedOutlineNote, footerSizeClause, isMeasuredValue, noMeasurementLines, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthCellForColumn, widthTitle } from "../client/src/lib/dentistReport";
+import { dashedOutlineNote, footerSizeClause, isMeasuredValue, noMeasurementLines, reportRowSplit, shortRef, shortVal, toothRowCells, widthCell, widthCellForColumn, widthNote, widthTitle } from "../client/src/lib/dentistReport";
+import { denominatorWithheldNote } from "../client/src/lib/resolvedValues";
 import { resolveFromDesign } from "../client/src/lib/resolvedValues";
 
 const box = (x: number, y: number, w = 60, h = 80) => [
@@ -226,6 +227,29 @@ const design = (opts: { refuse?: number[]; traced?: number[] } = {}) => ({
   assert.ok(/const wc = widthCellForColumn\(cells\.width\)/.test(src), "the card must shorten the cell through this function");
   assert.ok(/if \(wc\.reason\) widthReasons\.push/.test(src), "and collect the reason for the lines under the table");
   assert.ok(!/if \(cells\.width !== null\) x\.fillText\(cells\.width, M \+ 300, y\)/.test(src), "the raw reason must not go straight into the column");
+}
+
+// 3i. THE DENOMINATOR NAMES THE WIDTHS IT USED, INCLUDING ONE IT WILL NOT PRINT
+// The caption read "Denominator: the mean of the two traced centrals, 2 teeth" while the 21 row beside it read "withheld", so
+// 11's percentage is divided by an average that includes a width the page refuses to show. The arithmetic is not wrong; the
+// caption has to say which widths it used, or a reader cannot check the number.
+{
+  const hidden = denominatorWithheldNote([11, 21], new Set([21]));
+  console.log(`\n  denominator with 21 withheld: "${hidden.trim()}"`);
+  assert.match(hidden, /\b21\b/, "the note names the tooth whose width is not printed");
+  assert.match(hidden, /cannot be checked by hand from the columns/, "and says what that costs the reader");
+  assert.equal(denominatorWithheldNote([11, 21], new Set()), "", "nothing to say when every width in the denominator is printed");
+  const r = resolveFromDesign({ design: design() });
+  const plain = widthNote(r, false);
+  const withNote = widthNote(r, false, new Map([[21, "width withheld: distal open embrasure"]]));
+  console.log(`  report note, plain:        "${plain.trim()}"`);
+  console.log(`  report note, 21 withheld:  "${withNote.trim()}"`);
+  assert.ok(!/is not printed on this page/.test(plain), "the plain note does not carry the disclosure");
+  assert.match(withNote, /is not printed on this page/, "the report's note carries it too, from the same function");
+  assert.ok(withNote.startsWith(plain.trim().replace(/\.$/, "")), "and the note is the same sentence with one clause added");
+  const src = readFileSync(new URL("../client/src/components/RefLinesEditor.tsx", import.meta.url), "utf8");
+  assert.ok(/denominatorWithheldNote\(/.test(src), "the page's caption must carry it as well");
+  assert.ok(/arabicDenominatorNote\(/.test(src), "and the Arabic caption must not drop it");
 }
 
 // 3c. NO VALUE ENDS IN AN ELLIPSIS

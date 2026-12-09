@@ -1,12 +1,12 @@
 import { autoDesign } from "@/lib/autoDesign";
-import { resolveFromDesign, whSurface } from "@/lib/resolvedValues";
+import { arabicDenominatorNote, denominatorWithheldNote, resolveFromDesign, whSurface } from "@/lib/resolvedValues";
 import { tracedContours } from "@/lib/designDraw";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoLines, measureLines, type Finding, type P2, type RefLines, type ScreenInput, type ScreenTooth } from "@/lib/screening";
 import { cantRefusedRowAr, refusalOfIdentity, refusalText, tableCaption, uiLang, type RefusalState } from "@/lib/withholdText";
 import { resolutionVerdict } from "@/lib/analysisResolution";
 import { notMeasuredNote, noOutlinesLine } from "@/lib/withholdText";
-import { numberStatesForCase, rowStateOf, toothRowCells, widthFromOutline } from "@/lib/toothRowStatus";
+import { numberStatesForCase, rowStateOf, toothRowCells, widthFromOutline, withheldWidthFdis } from "@/lib/toothRowStatus";
 import { chipEntries } from "@/lib/photoChips";
 
 /**
@@ -366,12 +366,13 @@ export function RefLinesEditor({ src, input, caseKey, muted, card, calMm, analys
           ? rv.widthColumnWithheld
             ? `لا توجد عروض: ${rv.reference.failed.length ? `فشل التحقق من ${rv.reference.failed.join("، ")}، لذا ` : ""}لا يتوفر متوسط القاطعين ولا عرض الابتسامة كمرجع.`
             : "value" in den
-              ? `${den.value.from === "central_average" ? "العروض نسبةً إلى متوسط 11 و21" : "العروض نسبةً إلى عرض الابتسامة الكلي (بديل)، غير قابلة للمقارنة بصور أخرى"}. المقام: ${den.value.from === "central_average" ? "متوسط القاطعين المتتبَّعين" : "عرض الابتسامة المتتبَّع"}، ${den.value.n} أسنان.`
+              ? `${den.value.from === "central_average" ? "العروض نسبةً إلى متوسط 11 و21" : "العروض نسبةً إلى عرض الابتسامة الكلي (بديل)، غير قابلة للمقارنة بصور أخرى"}. المقام: ${den.value.from === "central_average" ? "متوسط القاطعين المتتبَّعين" : "عرض الابتسامة المتتبَّع"}، ${den.value.n} أسنان.${arabicDenominatorNote(rv.reference.dependsOn, dd ? withheldWidthFdis(dd, rv.teeth) : [])}`
               : "لا توجد عروض: لم يُحدَّد المقام."
           : rv.widthColumnWithheld
             ? `No widths: ${rv.reference.reason.replace(/^no widths:\s*/i, "")}`
             : "value" in den
-              ? `${rv.reference.label}. Denominator: ${den.value.from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width"}, ${den.value.n} teeth.`
+              ? `${rv.reference.label}. Denominator: ${den.value.from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width"}, ${den.value.n} teeth.${denominatorWithheldNote(rv.reference.dependsOn, dd ? withheldWidthFdis(dd, rv.teeth) : []).trim() ? ` ${denominatorWithheldNote(rv.reference.dependsOn, dd ? withheldWidthFdis(dd, rv.teeth) : []).trim()}` : ""}`
+
               : `No widths: ${"withheld" in den ? den.reason : ""}`;
         return (
           <details className={`text-sm ${muted}`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">Per-tooth widths and heights</summary><table className="text-sm w-full" data-testid="traced-table">

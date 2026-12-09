@@ -1,7 +1,7 @@
 import type { Finding } from "./screening";
 import { refusalText } from "./withholdText";
 import { compareHomologousPairs } from "./refusedPairs";
-import type { ResolvedValues, ReferenceState } from "./resolvedValues";
+import { denominatorWithheldNote, type ResolvedValues, type ReferenceState } from "./resolvedValues";
 import type { AutoDesign } from "./autoDesign";
 import { CONTACT_OVERLAP_SHARE, WIDTH_SHARE_CEILING, WIDTH_SHARE_FLOOR } from "./toothNameGate";
 import { numberStatesForCase, rowStateOf } from "./toothRowStatus";
@@ -341,11 +341,14 @@ const stop = (x: string) => x.replace(/[.\s]*$/, ".") + " ";
 /** The denominator, named in one place: the column's note and the footer both read it, so the page cannot call it two things. */
 const denominatorName = (from: ReferenceState) => (from === "central_average" ? "the mean of the two traced centrals" : "the traced smile width");
 
-export const widthNote = (r: ResolvedValues, calibrated: boolean) => {
+export const widthNote = (r: ResolvedValues, calibrated: boolean, withheld?: Set<number> | number[] | Map<number, unknown>) => {
   if (r.widthColumnWithheld) return stop(`No widths: ${r.reference.reason.replace(/^no widths:\s*/i, "")}`);
   const d = r.widthDenominatorMm;
   if (!("value" in d)) return stop(`No widths: ${d.reason}`);
-  return stop(`${r.reference.label}. Denominator: ${denominatorName(d.value.from)}, ${d.value.n} teeth${calibrated ? `, ${d.value.mm.toFixed(1)} mm` : ""}.`);
+  // the denominator names the widths it used, and says so when one of them is not printed above (resolvedValues'
+  // denominatorWithheldNote): a ratio a reader cannot check from the page must say why
+  const tail = withheld ? denominatorWithheldNote(r.reference.dependsOn, withheld).trim() : "";
+  return stop(`${r.reference.label}. Denominator: ${denominatorName(d.value.from)}, ${d.value.n} teeth${calibrated ? `, ${d.value.mm.toFixed(1)} mm` : ""}.${tail ? ` ${tail}` : ""}`);
 };
 
 /**
@@ -434,7 +437,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     x.font = "bold 20px sans-serif"; x.fillStyle = SUB;
     x.fillText("Tooth", M, y); x.fillText("Width (est.)", M + 330, y); x.fillText(widthTitle(i.resolved), M + 560, y); x.fillText("W/H", M + 840, y); x.fillText("Axis tilt", M + 1020, y); y += 12;
     // The column header carries why the column says what it says, so a reader of the column sees it without hunting the page.
-    x.font = "18px sans-serif"; y = wrap(x, widthNote(i.resolved, i.calibrated), M, y + 22, W - 2 * M, 22);
+    x.font = "18px sans-serif"; y = wrap(x, widthNote(i.resolved, i.calibrated, widthWithheldOf(i.resolved, d)), M, y + 22, W - 2 * M, 22);
     // A refused tooth is not drawn as a finding here either: its width, W/H and tilt cells are blank, not caveated.
     // The refusal comes from the one resolved object this report already reads, never recomputed here.
     const refusedSet = new Set<number>([...(i.resolved?.unverified ?? []), ...(i.resolved?.notDetected ?? [])]);
@@ -461,7 +464,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
       y = wrap(x, line, M, y, W - 2 * M, 26);
     }
     y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
-    y = wrap(x, `${widthNote(i.resolved, i.calibrated)}The design on the page may use idealized widths; this table lists the widths measured from the segmented regions of the photo. Widths are the widest horizontal extent of the segmented region for each tooth, scaled by the photo scale (${i.scaleLine}); they are not measured between two placed landmarks, so the table does not say at which row each width was taken. Widths of the side teeth read narrow in a frontal photograph because the arch curves away from the camera; they are not corrected for it. ${i.calibrated ? "The mm column is a measurement against the caliper width you entered, and it names that anchor." : "The width column is in PIXELS: no caliper was entered, so the frame has no millimetre anchor, and the 8.5 mm central is a design assumption rather than a measurement of this photo. Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where a crown height was measured; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
+    y = wrap(x, `${widthNote(i.resolved, i.calibrated, withheldSet)}The design on the page may use idealized widths; this table lists the widths measured from the segmented regions of the photo. Widths are the widest horizontal extent of the segmented region for each tooth, scaled by the photo scale (${i.scaleLine}); they are not measured between two placed landmarks, so the table does not say at which row each width was taken. Widths of the side teeth read narrow in a frontal photograph because the arch curves away from the camera; they are not corrected for it. ${i.calibrated ? "The mm column is a measurement against the caliper width you entered, and it names that anchor." : "The width column is in PIXELS: no caliper was entered, so the frame has no millimetre anchor, and the 8.5 mm central is a design assumption rather than a measurement of this photo. Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where a crown height was measured; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
     y += 24;
   }
 
@@ -725,7 +728,7 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
   if (d && d.traced.length) {
     x.fillStyle = SUB; x.font = "bold 20px sans-serif";
     x.fillText("Tooth", M, y); x.fillText(widthTitle(i.resolved), M + 300, y); x.fillText("W/H", M + 640, y); x.fillText("Axis tilt", M + 820, y); y += 10;
-    x.font = "18px sans-serif"; y = wrap(x, widthNote(i.resolved, i.calibrated), M, y + 20, W - 2 * M, 22);
+    x.font = "18px sans-serif"; y = wrap(x, widthNote(i.resolved, i.calibrated, widthWithheldOf(i.resolved, d)), M, y + 20, W - 2 * M, 22);
     // The one-page card prints no number for a refused tooth either: the three cells stay empty and the line under the
     // table names the teeth. The refusal is read from the resolved object this report already carries.
     const refusedCard = new Set<number>([...(i.resolved?.unverified ?? []), ...(i.resolved?.notDetected ?? [])]);

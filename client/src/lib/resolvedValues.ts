@@ -102,6 +102,30 @@ const unconfirmed = (fdis: number[]) =>
     ? `the outline for ${fdis[0]} could not be confirmed as that tooth`
     : `the outlines for ${fdis.join(" and ")} could not be confirmed as those teeth`;
 
+/**
+ * WHICH WIDTHS THE DENOMINATOR USED, WHEN ONE OF THEM IS NOT PRINTED.
+ *
+ * The caption said "Denominator: the mean of the two traced centrals, 2 teeth" while the 21 row on the same page read
+ * "withheld". A reader who tries to check 11's percentage by hand cannot: the average it is divided by includes a width the
+ * page will not print. The ratio is not wrong - the traced width exists and the row is withheld for its own reason - but the
+ * caption has to say which widths it used, so the arithmetic is stated rather than implied.
+ */
+export function denominatorWithheldNote(dependsOn: number[], withheld: Set<number> | number[] | Map<number, unknown>): string {
+  const has = (f: number) => (Array.isArray(withheld) ? withheld.includes(f) : withheld.has(f));
+  const hidden = (dependsOn ?? []).filter(has);
+  if (!hidden.length) return "";
+  const list = hidden.length === 1 ? `${hidden[0]}` : `${hidden.slice(0, -1).join(", ")} and ${hidden[hidden.length - 1]}`;
+  return ` The width of ${list} is not printed on this page, so the ratio is taken against a traced width the page withholds: it cannot be checked by hand from the columns.`;
+}
+
+/** The same sentence in Arabic, so a page in Arabic does not drop the disclosure the English page carries. */
+export function arabicDenominatorNote(dependsOn: number[], withheld: Set<number> | number[] | Map<number, unknown>): string {
+  const has = (f: number) => (Array.isArray(withheld) ? withheld.includes(f) : withheld.has(f));
+  const hidden = (dependsOn ?? []).filter(has);
+  if (!hidden.length) return "";
+  return ` عرض ${hidden.join(" و")} غير مطبوع على هذه الصفحة، فالنسبة مأخوذة من عرض متتبَّع لا تطبعه الصفحة: لا يمكن التحقق منها يدويًا من الأعمدة.`;
+}
+
 export function resolveReference(input: {
   verified: (fdi: number) => boolean;
   outermost: [number, number];
