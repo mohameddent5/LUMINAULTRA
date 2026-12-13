@@ -102,14 +102,14 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     for (const t of d.traced) {
       y += 30;
       x.font = "22px sans-serif"; x.fillStyle = INK;
-      x.fillText(`${t.fdi} ${t.name.toLowerCase()}${t.traceOk ? "" : ` (outline not traced: ${t.traceReasons.join(", ")})`}`, M, y);
+      x.fillText(`${t.fdi} ${t.name.toLowerCase()}${t.outlineStatus === "approximate" ? ` (outline approximate: ${t.outlineReason})` : t.outlineStatus === "unresolved" ? ` (outline unresolved: ${t.outlineReason ?? "required bounds unavailable"})` : " (outline traced)"}`, M, y);
       x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : `${t.wMm.toFixed(1)} mm (assumed)`, M + 330, y);
       x.fillText(cw ? Math.round((t.wMm / cw) * 100) + " %" : "n/a", M + 560, y);
-      x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
-      x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : "unclear", M + 1020, y);
+      x.fillText(t.outlineStatus === "traced" && t.wh ? t.wh.toFixed(2) : t.outlineStatus === "approximate" ? "not measured: edge unresolved" : "not measured", M + 840, y);
+      x.fillText(t.outlineStatus === "traced" && t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : "unclear", M + 1020, y);
     }
     y += 36; x.font = "19px sans-serif"; x.fillStyle = SUB;
-    y = wrap(x, `The design on the page may use idealized widths; this table lists the widths traced from the photo. Widths come from the traced tooth edges and the photo scale (${i.scaleLine}). ${i.calibrated ? "The mm column is a measurement against the caliper width you entered." : "The mm column is NOT a measurement: it comes from assuming a central incisor is 8.5 mm wide, so it moves with that assumption (a 10% error in the real central width is a 10% error in every mm here). Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
+    y = wrap(x, `The design on the page may use idealized widths; widths use each identity-established tooth's detected mask span, including approximate outlines; the width ratios remain available. Approximate outlines do not provide vertical measurements: crown height, W/H, and incisal edge level are withheld because the incisal edge was refused. Widths use detected mask edges and the photo scale (${i.scaleLine}). ${i.calibrated ? "The mm column is a measurement against the caliper width you entered." : "The mm column is NOT a measurement: it comes from assuming a central incisor is 8.5 mm wide, so it moves with that assumption (a 10% error in the real central width is a 10% error in every mm here). Width vs central needs no scale and does not depend on that assumption."} W/H is shown only where the gum margin was found; reference band 0.5 to 1.15 is our own plausibility range, 0.75 to 0.80 is a teaching norm for frontal photos (perceived width over height, about 0.79 in one photo study); caliper studies on casts report higher ratios (about 0.87 to 0.92), so treat it as a guide, not a fault line. Axis tilt: the long axis of each traced outline against the facial-midline direction, after roll correction; three independent readings of the same outline (its shape moments, the line from its centre to its biting edge, and a fit of its two side borders) must agree within 12 degrees, otherwise the cell reads unclear rather than a number; a tooth under 10 px across is not read at all. + means the biting edge leans toward the image right.`, M, y, W - 2 * M, 26);
     y += 24;
   }
 
@@ -119,7 +119,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     const b = d.basis;
     const nOut = d.traced.length;
     const lines = [
-      `Tooth outlines: ${nOut} detected anterior teeth were outlined, limited to FDI 11-13 and 21-23. Posterior teeth visible in the photo are not outlined or listed.`,
+      `Tooth outlines: ${nOut} identity-established anterior teeth are listed, limited to FDI 11-13 and 21-23. Traced outlines follow supported photo edges. Approximate outlines are bounded by the supported gum margin and fitted incisal curve, are not measurements, and carry their refusal reason. If identity is not established, the report withholds FDI labels and per-tooth rows. Posterior teeth visible in the photo are not outlined or listed.`,
       `Midline: ${b.midline}`,
       `Incisal curve: ${d.incBasis}`,
       `Horizontal line: ${b.plane}`,
@@ -208,11 +208,11 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     x.fillText("Tooth", M, y); x.fillText(i.calibrated ? "Width" : "Width vs central", M + 300, y); x.fillText("W/H", M + 640, y); x.fillText("Axis tilt", M + 820, y); y += 10;
     for (const t of d.traced) {
       y += 32; x.font = "22px sans-serif"; x.fillStyle = INK;
-      x.fillText(`${t.fdi} ${t.name.toLowerCase()}${t.traceOk ? "" : ` (outline not traced: ${t.traceReasons.join(", ")})`}`, M, y);
+      x.fillText(`${t.fdi} ${t.name.toLowerCase()}${t.outlineStatus === "approximate" ? ` (outline approximate: ${t.outlineReason})` : t.outlineStatus === "unresolved" ? ` (outline unresolved: ${t.outlineReason ?? "required bounds unavailable"})` : " (outline traced)"}`, M, y);
       x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : cwm ? Math.round((t.wMm / cwm) * 100) + " %" : "n/a", M + 300, y);
       // A bare "-" reads as "no value"; every blank now says why, so the card never withholds a number silently.
-      x.fillText(t.wh ? t.wh.toFixed(2) : "no gum margin", M + 640, y);
-      x.fillText(t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : t.axisSpreadDeg !== undefined ? `readings ${Math.round(t.axisSpreadDeg)}° apart` : "outline too soft", M + 820, y);
+      x.fillText(t.outlineStatus === "traced" && t.wh ? t.wh.toFixed(2) : t.outlineStatus === "approximate" ? "not measured: edge unresolved" : "not measured", M + 640, y);
+      x.fillText(t.outlineStatus === "traced" && t.axisDeg !== null && t.axisDeg !== undefined ? `${t.axisDeg.toFixed(1)}°` : "unclear", M + 820, y);
     }
     y += 30;
     // An outline is drawn dashed when we do not trust it. The card used to leave the reader to guess why, so it says it:

@@ -4,6 +4,8 @@ export type Image = { width: number; height: number; data: Uint8ClampedArray }; 
 export type ToothInput = { fdi: number; mask: Uint8Array };                      // SAM mask, 0/1
 
 export type Trace = {
+  state: "traced" | "approximate" | "refused";
+  reason?: string;
   fdi: number;
   ok: boolean;
   reasons: string[];
@@ -140,7 +142,7 @@ export function traceTooth(
   im: Image, tooth: ToothInput, lips: Pt[], rollRad = 0, cfg: Cfg = DEFAULTS,
 ): Trace {
   const fail = (r: string): Trace => ({
-    fdi: tooth.fdi, ok: false, reasons: [r], outline: [], incisal: [], gingival: null,
+    state: "refused", fdi: tooth.fdi, ok: false, reasons: [r], outline: [], incisal: [], gingival: null,
     widthPx: 0, crownHeightPx: null, incisalY: NaN, gumShowPx: null, incisalSupport: 0,
   });
   const m = cleanMask(im, tooth.mask, lips);
@@ -193,7 +195,7 @@ export function traceTooth(
   if (support < cfg.minSupport) reasons.push(`only ${Math.round(support * 100)}% of incisal edge is on an image edge`);
 
   return {
-    fdi: tooth.fdi, ok: reasons.length === 0, reasons, outline, incisal, gingival, widthPx,
+    state: reasons.length === 0 ? "traced" : "refused", fdi: tooth.fdi, ok: reasons.length === 0, reasons, outline, incisal, gingival, widthPx,
     crownHeightPx: gingival ? incisalY - median(gingival.map(rotY)) : null,
     incisalY,
     gumShowPx: hasMargin ? median(gumRuns) : null,

@@ -73,7 +73,9 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   const arc = sorted.map((t) => t.edge);
   // tooth outlines on top. Real mask contours only when the gum margin is hidden by the lip (the full-height ideal arch would float over the lip); with the gum visible the ideal outline is kept, as before.
   for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) {
-    if (!d.gumShown && t.real) {
+    if (t.approximate) {
+      halo(toothPath(t.approximate.outline), "rgba(251,146,60,0.98)", lw * 0.8, [lw * 2, lw * 1.6]);
+    } else if (!d.gumShown && t.real) {
       // as photographed: thin dashed contour of the real tooth; proposal: solid thin outline on the real incisal edge and measured widths
       if (showReal) halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
       // fit the proposal to the visible part: same top and bottom as the real tooth (the lip hides the neck), ideal widths and shape
@@ -130,19 +132,21 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
 }
 
 /** Touching-contact closing: where two neighbouring real contours leave a small gap, move each facing side half the gap toward the other (never more than 14 % of a tooth width). Pure geometry on the contours. */
-export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; y: number }[]; axis: [{ x: number; y: number }, { x: number; y: number }]; wPx: number }[] {
-  const ts = d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3 && t.trace?.ok && t.trace.outline.length > 6).map((t) => {
-    const xs = t.trace!.outline.map((q) => q.x);
-    return { t, pts: t.trace!.outline.map((q) => ({ x: q.x, y: q.y })), x0: Math.min(...xs), x1: Math.max(...xs) };
+export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; y: number }[]; status: "traced" | "approximate"; reason?: string; axis: [{ x: number; y: number }, { x: number; y: number }]; wPx: number }[] {
+  const ts = d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3 && ((t.trace?.ok && t.trace.outline.length > 6) || (t.approximate && t.approximate.outline.length > 5))).map((t) => {
+    const pts = t.trace?.ok ? t.trace.outline : t.approximate!.outline;
+    const xs = pts.map((q) => q.x);
+    return { t, pts: pts.map((q) => ({ x: q.x, y: q.y })), status: t.trace?.ok ? "traced" as const : "approximate" as const, reason: t.approximate?.reason, x0: Math.min(...xs), x1: Math.max(...xs) };
   }).sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
   for (let i = 0; i + 1 < ts.length; i++) {
     const a = ts[i], b = ts[i + 1], gap = b.x0 - a.x1, wa = a.x1 - a.x0, wb = b.x1 - b.x0;
     if (gap <= 0 || gap > 0.14 * Math.min(wa, wb)) continue;
+    if (a.status !== "traced" || b.status !== "traced") continue;
     const mv = gap / 2;
     for (const q of a.pts) { const k = (q.x - (a.x1 - 0.3 * wa)) / (0.3 * wa); if (k > 0) q.x += mv * Math.min(1, k); }
     for (const q of b.pts) { const k = ((b.x0 + 0.3 * wb) - q.x) / (0.3 * wb); if (k > 0) q.x -= mv * Math.min(1, k); }
   }
-  return ts.map(({ t, pts }) => {
+  return ts.map(({ t, pts, status, reason }) => {
     const n = pts.length, mx = pts.reduce((u, q) => u + q.x, 0) / n, my = pts.reduce((u, q) => u + q.y, 0) / n;
     let sxx = 0, syy = 0, sxy = 0; for (const q of pts) { sxx += (q.x - mx) ** 2; syy += (q.y - my) ** 2; sxy += (q.x - mx) * (q.y - my); }
     let th = 0.5 * Math.atan2(2 * sxy, sxx - syy); let ax = Math.cos(th), ay = Math.sin(th); if (ay > 0) { ax = -ax; ay = -ay; }
@@ -150,7 +154,7 @@ export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; 
     const tilt = Math.atan2(ax, -ay); const tc = Math.max(-0.44, Math.min(0.44, tilt)); ax = Math.sin(tc); ay = -Math.cos(tc);
     const ys = pts.map((q) => q.y), L = Math.max(...ys) - Math.min(...ys);
     const xs = pts.map((q) => q.x);
-    return { fdi: t.fdi, pts, axis: [{ x: mx - ax * L * 0.4, y: my - ay * L * 0.4 }, { x: mx + ax * L * 0.4, y: my + ay * L * 0.4 }] as [{ x: number; y: number }, { x: number; y: number }], wPx: Math.max(...xs) - Math.min(...xs) };
+    return { fdi: t.fdi, pts, status, reason, axis: [{ x: mx - ax * L * 0.4, y: my - ay * L * 0.4 }, { x: mx + ax * L * 0.4, y: my + ay * L * 0.4 }] as [{ x: number; y: number }, { x: number; y: number }], wPx: Math.max(...xs) - Math.min(...xs) };
   });
 }
 
@@ -159,7 +163,7 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
   const tc = tracedContours(d).filter((t) => t.fdi % 10 >= 1 && t.fdi % 10 <= 3);
   // a tooth cut by the frame edge has no real width: draw it dashed, with no width or axis
   const clipped = (pts: Pt[]) => !!imgSize && pts.some((q) => q.x <= 2 || q.y <= 2 || q.x >= imgSize.w - 2 || q.y >= imgSize.h - 2);
-  for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.97)", lw * 0.7, clipped(t.pts) ? [lw * 2, lw * 1.6] : []);
+  for (const t of tc) halo(toothPath(t.pts), t.status === "approximate" ? "rgba(251,146,60,0.98)" : "rgba(253,224,71,0.97)", lw * 0.7, t.status === "approximate" || clipped(t.pts) ? [lw * 2, lw * 1.6] : []);
   // Per-tooth contours only. The old dark axes and gold midline spanned the traced view and looked like a loop/X over the photo.
   if (markers) {
     // measured gum margin point at each tooth's centre, where the gum edge was found (pink); none is drawn where it was not
@@ -176,7 +180,7 @@ function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: ()
   const lf = Math.max(4.5, Math.min(fs * 0.95, (tc.length ? Math.min(...tc.map((t) => t.wPx)) : fs * 4) * 0.3));
   g.save(); g.font = `600 ${lf}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
   for (const t of tc) {
-    if (clipped(t.pts)) continue;
+    if (t.status === "approximate" || clipped(t.pts)) continue;
     const cx = t.pts.reduce((u, q) => u + q.x, 0) / t.pts.length, cy = t.pts.reduce((u, q) => u + q.y, 0) / t.pts.length, txt = d.scaleTag === "calibrated" ? (t.wPx * d.mmPerPx).toFixed(1) : `${Math.round(t.wPx)}`;
     g.strokeStyle = "rgba(15,23,42,0.85)"; g.lineWidth = lf * 0.3; g.strokeText(txt, cx, cy); g.fillStyle = "#fff"; g.fillText(txt, cx, cy);
     // FDI tooth number (by position from the midline, not read from the photo), just above the contour
@@ -192,7 +196,7 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
   const mk = () => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(sw)); c.height = Math.max(1, Math.round(sh)); return c; };
   const sc = mk().width / sw;
   for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) {
-    const r = tc.find((x) => x.fdi === t.fdi);
+    const r = tc.find((x) => x.fdi === t.fdi && x.status === "traced");
     if (!r) continue;
     const fill = (c: HTMLCanvasElement, poly: Pt[]) => { const q = c.getContext("2d")!; q.scale(sc, sc); q.fillStyle = "#000"; q.beginPath(); q.moveTo(poly[0].x, poly[0].y); for (const s of smoothSegments(poly)) q.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); q.closePath(); q.fill(); return q; };
     const part = (a: Pt[], b: Pt[], color: string) => {
@@ -203,7 +207,7 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
     part(t.poly, r.pts, "rgba(34,197,94,0.55)");
     part(r.pts, t.poly, "rgba(239,68,68,0.55)");
   }
-  for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.9)", lw * 0.5);
+  for (const t of tc) halo(toothPath(t.pts), t.status === "approximate" ? "rgba(251,146,60,0.98)" : "rgba(253,224,71,0.9)", lw * 0.5, t.status === "approximate" ? [lw * 2, lw * 1.6] : []);
   for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) halo(toothPath(t.poly), "rgba(255,255,255,0.95)", lw * 0.5, [lw * 2, lw * 1.5]);
 }
 
@@ -283,15 +287,15 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   // An extra contour is only a usable outline when its own trace is dense enough to be a tooth. On his photo the contour
   // beyond the last front tooth traced 16 points against 36-44 on every real tooth, and drawn as a crown it read as a box
   // on the gum. A coarse trace is not drawn; extras are not measured either way, so no number changes.
-  const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain, fdi: t.fdi })), ...d.extra.filter((pts) => pts.length >= EXTRA_MIN_PTS && nearRow(pts)).map((pts) => ({ pts: swapManual(pts), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
+  const tc = tr0.map((t) => ({ pts: t.status === "approximate" ? t.pts : swapManual(t.pts), dash: t === uncertain || t.status === "approximate", approximate: t.status === "approximate", fdi: t.fdi }));
   // Optional idealized look: a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
-  const ord0 = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
+  const ord0 = tc.map((_, i) => i).filter((i) => !tc[i]!.approximate).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
   const xbR: (number | null)[] = tc.map(() => null), xbL: (number | null)[] = tc.map(() => null);
   for (let k = 0; k + 1 < ord0.length; k++) { const A = ext[ord0[k]], B = ext[ord0[k + 1]]; const gap = B.x0 - A.x1; if (gap < 0.25 * Math.min(A.x1 - A.x0, B.x1 - B.x0)) { const m = (A.x1 + B.x0) / 2; xbR[ord0[k]] = m; xbL[ord0[k + 1]] = m; } }
   if (cleanIdeal) {
-    const ord = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
+    const ord = tc.map((_, i) => i).filter((i) => !tc[i]!.approximate).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
     for (let k = 0; k + 1 < ord.length; k++) { const a = ext[ord[k]], b = ext[ord[k + 1]]; const gap = b.x0 - a.x1; if (gap < 0.25 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) { const m = (a.x1 + b.x0) / 2; a.x1 = m; b.x0 = m; } }
   }
   const WHLOG = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("whlog");
@@ -303,6 +307,10 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   }
   for (let ti = 0; ti < tc.length; ti++) {
     const t = tc[ti];
+    if (t.approximate) {
+      halo(toothPath(t.pts), "rgba(251,146,60,0.98)", lw * 0.9, [lw * 2, lw * 1.6]);
+      continue;
+    }
     if (cleanIdeal) {
       const e = ext[ti], ecx = (e.x0 + e.x1) / 2, ecy = (e.y0 + e.y1) / 2, rx = (e.x1 - e.x0) / 2, ry = (e.y1 - e.y0) / 2 * 1.04;
       const ncp = t.pts.length; let sxx = 0, syy = 0, sxy = 0; for (const q of t.pts) { sxx += (q.x - ecx) ** 2; syy += (q.y - ecy) ** 2; sxy += (q.x - ecx) * (q.y - ecy); }
@@ -310,7 +318,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       const lim = 6 * Math.PI / 180, tt = ncp ? Math.max(-lim, Math.min(lim, Math.atan2(ax, ay))) : 0, co = Math.cos(tt), si = Math.sin(tt);
       const N = 2.6, dense: Pt[] = [];
       for (let i = 0; i < 72; i++) { const a = (i / 72) * 2 * Math.PI, c = Math.cos(a), sn = Math.sin(a); const ux = Math.sign(c) * Math.abs(c) ** (2 / N) * rx, uy = Math.sign(sn) * Math.abs(sn) ** (2 / N) * ry; dense.push({ x: ecx + ux * co + uy * si, y: ecy - ux * si + uy * co }); }
-      halo(() => { g.beginPath(); g.moveTo(dense[0].x, dense[0].y); for (let i = 1; i < dense.length; i++) g.lineTo(dense[i].x, dense[i].y); g.closePath(); }, "rgba(255,255,255,0.97)", lw * 0.9, t.dash ? [lw * 2, lw * 1.6] : []);
+      halo(() => { g.beginPath(); g.moveTo(dense[0].x, dense[0].y); for (let i = 1; i < dense.length; i++) g.lineTo(dense[i].x, dense[i].y); g.closePath(); }, t.approximate ? "rgba(251,146,60,0.98)" : "rgba(255,255,255,0.97)", lw * 0.9, t.dash ? [lw * 2, lw * 1.6] : []);
       halo(() => { g.beginPath(); g.moveTo(ecx - si * ry * 1.15, ecy - co * ry * 1.15); g.lineTo(ecx + si * ry * 1.15, ecy + co * ry * 1.15); }, "rgba(255,255,255,0.85)", lw * 0.45);
       continue;
     }
@@ -320,6 +328,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     {
       const e = ext[ti], wT = e.x1 - e.x0, band = 0.25 * wT;
       sm = sm.map((q) => {
+        if (t.approximate) return q;
         let x = q.x;
         const bR = xbR[ti], bL = xbL[ti];
         if (bR !== null) { const w = Math.max(0, Math.min(1, (q.x - (e.x1 - band)) / band)); x = x + (bR - e.x1) * w; }
@@ -334,7 +343,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
     for (let k = 0; k < (ti === 0 || ti === tc.length - 1 ? 7 : 3); k++) { const src = sm; sm = src.map((q, i) => { const a = src[(i + n - 1) % n], b = src[(i + 1) % n]; return { x: (a.x + 2 * q.x + b.x) / 4, y: (a.y + 2 * q.y + b.y) / 4 }; }); }
     const dense: Pt[] = [];
     for (let i = 0; i < n; i++) { const p0 = sm[(i + n - 1) % n], p1 = sm[i], p2 = sm[(i + 1) % n], p3 = sm[(i + 2) % n]; for (let u = 0; u < 4; u++) { const s = u / 4, s2 = s * s, s3 = s2 * s; dense.push({ x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * s + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * s2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * s3), y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * s + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * s2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * s3) }); } }
-    const big = dense.map((q) => ({ x: q.x, y: cy + (q.y - cy) * (1 + cleanFullnessPct / 100) }));
+    const big = t.approximate ? dense : dense.map((q) => ({ x: q.x, y: cy + (q.y - cy) * (1 + cleanFullnessPct / 100) }));
     // crown model: position, width, height and tilt come from the mask; the outline itself is a crown. Manual contours
     // are the operator's own drawing and are never replaced.
     const crownFit = cleanCrown && !manualContours ? fitCrown(big, (d.angle * 180) / Math.PI) : null;
