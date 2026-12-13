@@ -188,8 +188,9 @@ export function getDesignRefusal(): string { return lastRefusal; }
  * The maths is a port of arch_measure/fit_arch.py (scipy least_squares, loss soft_l1, f_scale 15, residuals clipped at
  * +/-400 px). scipy is not available here and a general optimiser is not needed for ten parameters on a few hundred
  * columns: an analytic Jacobian and a damped Gauss-Newton step with the soft_l1 IRLS weight converge in 8 to 15
- * iterations, 9 to 15 ms on a real 640-column band and less on a synthetic one. It is deterministic (fixed start, fixed
- * iteration cap, no randomness), so one frame always draws the same curves.
+ * iterations, measured at 8 ms for a whole design on a 300-column band and 17 ms for the fit alone on a real
+ * 640-column band. It is deterministic (fixed start, fixed iteration cap, no randomness), so one frame always draws the
+ * same curves.
  *
  * Two decisions come out of it, and both are made on the numbers below rather than by feel:
  *   - the caller keeps the template curves when the fit is not credible (no band, too few columns, scale pinned, a band
