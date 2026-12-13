@@ -2,6 +2,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { applyBodyParsers, securityHeaders } from "./security";
 
 const app = express();
 const httpServer = createServer(app);
@@ -12,22 +13,14 @@ declare module "http" {
   }
 }
 
+app.use(securityHeaders());
 app.use((_req, res, next) => {
   // cross-origin isolation lets the in-browser model use several CPU threads
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   res.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
   next();
 });
-app.use(
-  express.json({
-    limit: "25mb",
-    verify: (req, _res, buf) => {
-      req.rawBody = buf;
-    },
-  }),
-);
-
-app.use(express.urlencoded({ extended: false }));
+applyBodyParsers(app);
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {

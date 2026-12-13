@@ -3,6 +3,7 @@ import type { Server } from "http";
 import { SYNCED_KEYS } from "@shared/schema";
 import { storage, usingDatabase } from "./storage";
 import { setupAuth, requireAuth } from "./auth";
+import { largeJson } from "./security";
 
 const allowed = new Set<string>(SYNCED_KEYS);
 const uid = (req: any) => (req.user as { id: string }).id;
@@ -14,7 +15,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // All synced collections for the signed-in user.
   app.get("/api/data", requireAuth, async (req, res) => res.json(await storage.getAllData(uid(req))));
 
-  app.put("/api/data/:key", requireAuth, async (req, res) => {
+  app.put("/api/data/:key", requireAuth, largeJson, async (req, res) => {
     const key = String(req.params.key);
     if (!allowed.has(key)) return res.status(400).json({ message: "Unknown data key" });
     if (req.body === undefined || req.body === null || typeof req.body !== "object") {

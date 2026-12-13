@@ -10,6 +10,7 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  countUsers(): Promise<number>;
   getAllData(userId: string): Promise<Record<string, unknown>>;
   putData(userId: string, key: string, value: unknown): Promise<void>;
   deleteData(userId: string, key: string): Promise<void>;
@@ -29,6 +30,7 @@ export class PgStorage implements IStorage {
   async getUser(id: string) { return (await this.db.select().from(users).where(eq(users.id, id)))[0]; }
   async getUserByUsername(name: string) { return (await this.db.select().from(users).where(eq(users.username, name)))[0]; }
   async createUser(u: InsertUser) { return (await this.db.insert(users).values(u).returning())[0]; }
+  async countUsers() { return (await this.db.select({ id: users.id }).from(users).limit(1)).length; }
   async getAllData(userId: string) {
     const rows = await this.db.select().from(userData).where(eq(userData.userId, userId));
     return Object.fromEntries(rows.map((r) => [r.key, r.value]));
@@ -48,6 +50,7 @@ export class MemStorage implements IStorage {
   private d = new Map<string, Map<string, unknown>>();
   async getUser(id: string) { return this.u.get(id); }
   async getUserByUsername(name: string) { return Array.from(this.u.values()).find((x) => x.username === name); }
+  async countUsers() { return this.u.size; }
   async createUser(i: InsertUser) { const user = { ...i, id: randomUUID() }; this.u.set(user.id, user); return user; }
   async getAllData(uid: string) { return Object.fromEntries(this.d.get(uid) ?? []); }
   async putData(uid: string, key: string, value: unknown) {

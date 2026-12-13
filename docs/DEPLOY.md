@@ -12,9 +12,9 @@ The app is one Node process (Express API + built React client). It needs a Postg
 | `DATABASE_URL` | the Postgres connection string from step 1 (a NEW database, not the one that leaked in the old `.env`) |
 | `DATABASE_SSL` | optional: `require` for hosted databases that need TLS, `no-verify` for a self-signed certificate |
 | `DATABASE_POOL_MAX` | optional: max connections (default 10) |
-| `SESSION_SECRET` | a long random string, for example from `openssl rand -hex 32` |
+| `SESSION_SECRET` | required, 32+ characters, for example from `openssl rand -hex 32`. The server refuses to start without it |
 | `NODE_ENV` | `production` |
-| `ALLOW_REGISTRATION` | leave unset for the first run; set to `false` after you create your own account so nobody else can sign up |
+| `ALLOW_REGISTRATION` | leave unset: the first account can always be created, after that registration is closed. Set to `true` only to let more people sign up |
 
 Never commit these. `.env` is git-ignored; `.env.example` shows the names.
 
@@ -25,7 +25,7 @@ npm run db:migrate   # applies migrations/ (creates users and user_data); safe t
 npm run build
 npm start            # serves on $PORT (default 5000)
 ```
-Open the site, choose "New clinic? Create an account", then set `ALLOW_REGISTRATION=false` and restart.
+Open the site, choose "New clinic? Create an account", registration then closes by itself.
 
 ## 4. Check it works
 - `GET /api/health` returns `{"ok":true,"database":true}`. If `database` is false, `DATABASE_URL` is not being read.
