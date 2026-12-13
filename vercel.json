@@ -3,7 +3,7 @@
   "framework": null,
   "installCommand": "npm ci",
   "buildCommand": "VITE_BASE=/ VITE_STATIC=1 npx vite build --outDir dist-static --emptyOutDir",
-  "outputDirectory": "dist-static",
+  "outputDirectory": "client/dist-static",
   "headers": [
     {
       "source": "/(.*)",
