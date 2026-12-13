@@ -40,16 +40,20 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function printReport(rows: Finding[], flags: string[], calibrated: boolean, scaleText: string) {
   const w = window.open("", "_blank");
   if (!w) return;
-  const key = rows.filter((r) => (r.level !== "ok" || r.unreliable) && r.value !== "n/a");
+  const measured = rows.filter((r) => r.tier === "measured" && !r.unreliable && r.value !== "n/a");
+  const proxies = rows.filter((r) => r.tier === "proxy");
+  const refused = rows.filter((r) => r.tier === "refused" || r.unreliable || r.value === "n/a");
   const flagged = rows.filter((r) => r.level !== "ok").length;
-  const card = (r: Finding) => `<div class="card"><b>${esc(r.label)}: ${esc(r.unreliable ? "check by eye" : r.value + (r.range ? " (" + r.range + ")" : ""))}</b><div>${r.unreliable ? "Not reliable on this photo" : r.level === "check" ? "Outside the goal on this photo" : "Borderline or uncertain"} (goal: ${esc(GOAL[r.id] || "n/a")})</div><div class="v">Verify: ${esc(VERIFY[r.id] || "Check clinically.")}</div></div>`;
-  const snap = rows.filter((r) => !key.includes(r)).map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.unreliable ? "Not reliable, check by eye: " + r.unreliable : r.value + (r.range ? " (" + r.range + ")" : ""))}</td><td>${esc(GOAL[r.id] || "")}${SRC[r.id] ? `<br><small>${esc(SRC[r.id][0] + ": " + SRC[r.id][1])}</small>` : ""}</td><td>${r.unreliable ? "Check by eye" : r.level === "ok" ? "Right" : r.level === "note" ? "Uncertain" : "Wrong"}</td></tr>`).join("");
+  const card = (r: Finding) => `<div class="card"><b>${esc(r.label)}: ${esc(r.value + (r.range ? " (" + r.range + ")" : ""))}</b><div>Measured (gate passed), goal: ${esc(GOAL[r.id] || "n/a")}</div></div>`;
+  const snap = rows.filter((r) => !measured.includes(r) && !proxies.includes(r) && !refused.includes(r)).map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.unreliable ? "Not reliable, check by eye: " + r.unreliable : r.value + (r.range ? " (" + r.range + ")" : ""))}</td><td>${esc(GOAL[r.id] || "")}${SRC[r.id] ? `<br><small>${esc(SRC[r.id][0] + ": " + SRC[r.id][1])}</small>` : ""}</td><td>${r.unreliable ? "Check by eye" : r.level === "ok" ? "Right" : r.level === "note" ? "Uncertain" : "Wrong"}</td></tr>`).join("");
   const list = ["Review key findings before the patient is seated.", "Prepare full-smile and at-rest photographs for clinical comparison.", ...(rows.some((r) => r.id === "gum-show" && r.level !== "ok") ? ["Periodontal probing is recommended: gum show is outside the goal."] : []), "Frontal clinical photograph with a horizontal reference level may be useful.", ...(flagged >= 3 ? ["Several parameters flagged: consider mounted models before consultation."] : []), ...flags.map((f) => `Flag to check clinically: ${f}`)];
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pre-clinical DSD screening summary</title><style>@page{size:A4;margin:9mm}body{font:10.5px/1.3 system-ui,sans-serif;margin:0;color:#0f172a}h1{font-size:17px;margin:0}h2{background:#0e7490;color:#fff;padding:3px 8px;font-size:10.5px;margin:8px 0 4px}.card{border:1px solid #94a3b8;border-radius:6px;padding:4px 6px;margin:3px 0}.v{color:#475569;font-size:12px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #e2e8f0;padding:2px 4px;text-align:left;vertical-align:top}.meta{display:flex;gap:24px;background:#f1f5f9;padding:6px 8px;margin-top:8px}li{margin:1px 0;list-style:none}li:before{content:"\\2610  "}small{color:#475569}</style></head><body>
 <h1>Pre-clinical DSD screening summary</h1><small>Screening only. Requires clinical verification before any decision. No single score is given on purpose.</small>
 <div class="meta"><span>Patient ID: ________</span><span>Date: ${esc(new Date().toLocaleString())}</span><span>Scale: ${esc(scaleText)}</span><span>Mode: single photo, no depth</span></div>
-<h2>KEY FINDINGS (${key.length})</h2>${key.length ? key.map(card).join("") : "<div class='card'>No measured parameter is outside its goal on this photo. Still verify clinically.</div>"}
-<h2>OTHER PARAMETERS (the rest are in the key findings above)</h2><table><tr><th>Measure</th><th>Value</th><th>Goal</th><th>Flag</th></tr>${snap}</table>
+<h2>KEY FINDINGS (${measured.length})</h2>${measured.length ? measured.map(card).join("") : "<div class='card'>No metrics passed the measurement gate.</div>"}
+<h2>PROXY / ESTIMATE ONLY (${proxies.length})</h2><div class="card">${proxies.map((r) => `<div><b>${esc(r.label)}: ${esc(r.value)}</b><div>${esc(r.tierReason || r.note)}</div></div>`).join("")}</div>
+<h2>REFUSED / NOT MEASURED (${refused.length})</h2><div class="card">${refused.map((r) => `<div><b>${esc(r.label)}: not measured</b><div>${esc(r.tierReason || r.unreliable || r.note)}</div></div>`).join("")}</div>
+${snap ? `<h2>Other parameters</h2><table><tr><th>Measure</th><th>Value</th><th>Goal</th><th>Flag</th></tr>${snap}</table>` : ""}
 <h2>ADDITIONAL OBSERVATIONS</h2><div class="card">Heights in the design are derived (width / 0.78), not measured. Numbers come from a face mesh and rough tooth boxes (about 5 to 15% error); gum show and mm values are estimates (about 1 mm). Decay flags are investigational.</div>
 <h2>PRE-SESSION CONSIDERATIONS</h2><ul style="padding:0">${list.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></body></html>`);
   w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
@@ -172,6 +176,13 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
         level: cov.measuredCount < cov.total ? "note" : "ok",
         note: (cov.withheld.length ? `Not measurable on this photo: ${cov.withheld.map((w2) => `${w2.label} (${w2.reasons[0]})`).join("; ")}. ` : "") + "Each core metric is either measured or explicitly not measurable with its reason; nothing is filled in by assumption. No single score is given on purpose. Capture type is assumed to be a posed smile (no retracted-view classifier yet).",
       });
+    }
+    // Report tiers: existing face-mesh and tooth-box findings are proxies unless refused; no unsupported contour values are called measured.
+    for (const row of f) {
+      if (row.id === "gum-show") { row.tier = "refused"; row.tierReason = "no validated contour-and-margin reportGate input"; row.unreliable = row.tierReason; }
+      else if (row.id === "gum-box") { row.tier = "proxy"; row.tierReason = "tooth-box top proxy, not a detected margin"; }
+      else if (row.unreliable || row.value === "n/a") { row.tier = "refused"; row.tierReason = row.unreliable || "not measurable"; }
+      else { row.tier = "proxy"; row.tierReason = "derived from existing face mesh / tooth-box screening; not independently validated by reportGate"; }
     }
     return f;
 }

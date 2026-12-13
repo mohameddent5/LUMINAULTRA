@@ -51,7 +51,10 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   y += ih + 40;
 
   const head = (t: string) => { x.fillStyle = INK; x.font = "bold 30px sans-serif"; x.fillText(t, M, y); y += 10; x.fillStyle = RULE; x.fillRect(M, y, W - 2 * M, 2); y += 30; };
-  const usable = i.rows.filter((r) => !r.unreliable && r.value !== "n/a" && !/^(agree|frames|phone-tilt|teeth-found)$/.test(r.id));
+  const measured = i.rows.filter((r) => r.tier === "measured" && !r.unreliable && r.value !== "n/a");
+  const proxies = i.rows.filter((r) => r.tier === "proxy");
+  const refused = i.rows.filter((r) => r.tier === "refused" || r.unreliable || r.value === "n/a");
+  const usable = measured;
   head(`Measured on this photo (${usable.length})`);
   x.font = "bold 20px sans-serif"; x.fillStyle = SUB;
   x.fillText("Measure", M + 30, y); x.fillText("Value", M + 500, y); x.fillText("Goal", M + 700, y); x.fillText("Basis", M + 930, y); y += 12;
@@ -75,7 +78,13 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   if (!usable.length) { x.font = "22px sans-serif"; x.fillStyle = SUB; x.fillText("No measurement was reliable on this photo.", M, y + 20); y += 40; }
   y += 14;
   x.font = "19px sans-serif"; x.fillStyle = SUB;
-  x.fillText("Dot: green inside the goal, amber borderline, red outside. Goals are teaching norms, not diagnoses.", M, y + 14); y += 54;
+  x.fillText("Measured rows passed the numeric report gate. Goals are teaching norms, not diagnoses.", M, y + 14); y += 54;
+  head(`Proxy / estimate only (${proxies.length})`);
+  x.font = "20px sans-serif"; x.fillStyle = SUB;
+  for (const r of proxies) y = wrap(x, `${r.label}: ${r.value}. ${r.tierReason || r.note}`, M, y, W - 2 * M, 25);
+  head(`Refused or not measured (${refused.length})`);
+  x.font = "20px sans-serif"; x.fillStyle = SUB;
+  for (const r of refused) y = wrap(x, `${r.label}: not measured. ${r.tierReason || r.unreliable || r.note}`, M, y, W - 2 * M, 25);
 
   const d = i.design3;
   if (d && d.traced.length) {
@@ -165,7 +174,7 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
   const cards: Array<[string, string, string]> = [];
   for (const [id, lab] of KEY) {
     const r = i.rows.find((q) => q.id === id);
-    if (r && !r.unreliable && r.value !== "n/a") cards.push([lab, shortVal(r.value), DOT[r.level]]);
+    if (r && r.tier === "measured" && !r.unreliable && r.value !== "n/a") cards.push([lab, shortVal(r.value), DOT[r.level]]);
   }
   const shown = cards.slice(0, 6), cw = (W - 2 * M - 24 * 2) / 3;
   shown.forEach(([lab, val, col], k) => {
@@ -176,6 +185,12 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
     x.fillStyle = INK; x.font = "bold 24px sans-serif"; wrap(x, val, cx + 22, cy + 68, cw - 36, 28);
   });
   y += Math.ceil(shown.length / 3) * 128 + 20;
+  const proxies = i.rows.filter((r) => r.tier === "proxy");
+  const refused = i.rows.filter((r) => r.tier === "refused" || r.unreliable || r.value === "n/a");
+  x.fillStyle = SUB; x.font = "bold 20px sans-serif"; y = wrap(x, `Proxy / estimate only (${proxies.length})`, M, y, W - 2 * M, 25);
+  x.font = "18px sans-serif"; for (const r of proxies) y = wrap(x, `${r.label}: ${r.value}. ${r.tierReason || r.note}`, M, y, W - 2 * M, 23);
+  x.font = "bold 20px sans-serif"; y = wrap(x, `Refused or not measured (${refused.length})`, M, y, W - 2 * M, 25);
+  x.font = "18px sans-serif"; for (const r of refused) y = wrap(x, `${r.label}: not measured. ${r.tierReason || r.unreliable || r.note}`, M, y, W - 2 * M, 23);
 
   const d = i.design3;
   if (d && d.traced.length) {

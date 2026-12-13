@@ -22,6 +22,8 @@ export interface ScreenInput {
 }
 export type Level = "ok" | "note" | "check";
 export interface Finding {
+  tier?: "measured" | "proxy" | "refused";
+  tierReason?: string;
   id: string;
   label: string;
   /** measured value with unit, or "n/a" */
