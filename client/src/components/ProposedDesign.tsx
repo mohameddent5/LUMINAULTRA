@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getCleanFullness, setCleanFullness, getCleanIdeal, setCleanIdeal } from "@/lib/designDraw";
+import { getCleanFullness, setCleanFullness, getCleanIdeal, setCleanIdeal, getCleanCrown, setCleanCrown } from "@/lib/designDraw";
 import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport } from "@/lib/designDraw";
@@ -16,6 +16,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [more, setMore] = useState(false);
   const [full, setFull] = useState(getCleanFullness());
   const [ideal, setIdeal] = useState(getCleanIdeal());
+  const [crown, setCrown] = useState(getCleanCrown());
   const [manualTick, setManualTick] = useState(0);
   useEffect(() => { const f = () => setManualTick((n) => n + 1); window.addEventListener("lumina-manual", f); return () => window.removeEventListener("lumina-manual", f); }, []);
   const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("clean");
@@ -51,7 +52,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
     drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
-  }, [d, src, showReal, layer, markers, full, ideal, manualTick]);
+  }, [d, src, showReal, layer, markers, full, ideal, crown, manualTick]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
@@ -77,7 +78,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         </div>
       {/* Fit mode changes the PROPOSED outlines (and the corrections list), not the clean Outline layer, which is always
           fitted to the photographed teeth. Shown only where it applies, so it cannot read as a switch over the default
-          view; the clean layer's own control is "Idealized ovals" below. */}
+          view; clean outlines use the traced boundary by default, with optional contact-gap closing and ideal crowns below. */}
       {layer !== "clean" && (
       <div className="flex gap-1" role="group" aria-label="Design mode" data-testid="fit-mode">
         <button type="button" className={btn(fit === "own")} aria-pressed={fit === "own"} data-testid="fit-own" onClick={() => { setDesignFit("own"); setFit("own"); }}>Fitted to each tooth</button>
@@ -85,7 +86,8 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       </div>
       )}
       {layer === "clean" && d && d.traced.length + d.extra.length < 6 && <p className="text-amber-200 text-sm" data-testid="few-teeth">Only {d.traced.length + d.extra.length} teeth outlined. Check the ends of the row. Use Trace to fix or add an outline.</p>}
-      {layer === "clean" && <button type="button" className={btn(ideal)} aria-pressed={ideal} data-testid="tight-crown" onClick={() => { setCleanIdeal(!ideal); setIdeal(!ideal); }}>Idealized ovals</button>}
+      {layer === "clean" && <button type="button" className={btn(ideal)} aria-pressed={ideal} data-testid="tight-crown" onClick={() => { setCleanIdeal(!ideal); setIdeal(!ideal); }}>Close small contact gaps</button>}
+      {layer === "clean" && <button type="button" className={btn(crown)} aria-pressed={crown} data-testid="ideal-crowns" onClick={() => { setCleanCrown(!crown); setCrown(!crown); }}>Idealized crown shapes</button>}
       {layer === "clean" && false && <label className="flex items-center gap-2 min-h-[44px] text-sm" data-testid="fullness"><span>Outline fullness</span><input type="range" min={0} max={12} step={1} value={full} onChange={(e) => { const v = Number(e.target.value); setCleanFullness(v); setFull(v); }} className="flex-1" aria-label="Outline fullness percent" /><span>{full}%</span></label>}
       {layer === "clean" && full > 6 && <p className={`${muted} text-xs`}>Display only: the outlines are drawn larger about each tooth centre. Neighbouring outlines can overlap at high values. No measurement uses this setting.</p>}
       {layer === "traced" && <label className="flex items-center gap-2 min-h-[40px] text-sm"><input type="checkbox" checked={markers} onChange={(e) => setMarkers(e.target.checked)} data-testid="show-contacts" />Show markers: contact points (cyan, from the outlines) and the estimated gum edge (pink, only where found, can sit inside the crown)</label>}
@@ -93,7 +95,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       <canvas ref={b} className="w-full h-auto rounded-xl" hidden={showPhoto} data-testid="design-after" />
       {d && !d.gumShown && d.teeth.some((t) => t.real) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={showReal} onChange={(e) => setShowReal(e.target.checked)} data-testid="show-real" />Show the tooth outlines as photographed (dashed)</label>}
       <canvas ref={a} className="w-full h-auto rounded-xl" hidden={!showPhoto} data-testid="design-before" />
-      <p className={`${muted} text-sm`}>{layer === "clean" ? "Estimate from one photo, for you to judge. Not a result. " : layer === "map" ? "Add / reduce map: green is where the ideal outline lies outside the photographed tooth (material to add), red is where the tooth lies outside the ideal (to reduce). Outlines and widths are estimates, edges can be off at the gum or a shadow. A planning aid for you to judge, not a prescription." : layer === "traced" ? "Traced outline: each tooth's own detected outline from the photo (smoothed, small contact gaps closed), with its own axis line. This is the photographed tooth, not a design. Widths are estimates; edges can be off where the gum or a shadow blends with the tooth." : null}{layer === "clean" || layer === "traced" ? null : fit === "own" ? "Each outline follows that tooth's own detected width and position; the outline shape is idealized. A proposal, not a trace and not a result." : "An idealized proposal from ratios, not a trace and not a result."} {layer === "clean" ? null : "Widths in mm are estimates. For the dentist to review."}</p>
+      <p className={`${muted} text-sm`}>{layer === "clean" ? (crown ? "Idealized crown shapes fitted to one photo. Not a trace or a result. " : "Traced boundary from one photo, smoothed for display. Not a result. ") : layer === "map" ? "Add / reduce map: green is where the ideal outline lies outside the photographed tooth (material to add), red is where the tooth lies outside the ideal (to reduce). Outlines and widths are estimates, edges can be off at the gum or a shadow. A planning aid for you to judge, not a prescription." : layer === "traced" ? "Traced outline: each tooth's own detected outline from the photo (smoothed, small contact gaps closed), with its own axis line. This is the photographed tooth, not a design. Widths are estimates; edges can be off where the gum or a shadow blends with the tooth." : null}{layer === "clean" || layer === "traced" ? null : fit === "own" ? "Each outline follows that tooth's own detected width and position; the outline shape is idealized. A proposal, not a trace and not a result." : "An idealized proposal from ratios, not a trace and not a result."} {layer === "clean" ? null : "Widths in mm are estimates. For the dentist to review."}</p>
       <div data-testid="design-corrections" hidden={layer === "clean"}>
         <details open={d.corrections.length > 0 && d.corrections.length <= 4}><summary className="cursor-pointer min-h-[44px] flex items-center font-semibold" data-testid="corrections-summary">Corrections to reach the ideal: {d.corrections.length ? `${d.corrections.length} to check by eye` : "none above the measurement error"}</summary>
         {d.corrections.length > 0 && <ul className={`${muted} list-disc pl-5`}>{d.corrections.map((c) => <li key={c}>{c}</li>)}</ul>}

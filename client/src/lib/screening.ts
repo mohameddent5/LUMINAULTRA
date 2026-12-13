@@ -37,6 +37,16 @@ export interface Finding {
   num?: number;
 }
 
+/** Convert the box-top proxy to a separate row and report gum show only when a detected margin is available. */
+export function reportGumFindings(rows: Finding[], detectedMargin?: Finding | null): Finding[] {
+  const out = rows.map((row) => row.id === "gum-show"
+    ? { ...row, id: "gum-box", label: "Gum show, tooth-box-top proxy (not a margin)", level: "note" as const, note: "This estimate is the upper lip to tooth-box top, not a detected gingival margin; the box top may sit above the true margin." }
+    : row);
+  const clean = out.filter((row) => row.id !== "gum-show");
+  if (detectedMargin) clean.push(detectedMargin);
+  return clean;
+}
+
 /** assumed width of an upper central incisor, only used to turn a ratio into an approximate mm figure */
 export const CENTRAL_WIDTH_MM = 8.5;
 /** horizontal visible iris diameter used as the scale: 12.2 mm, the constant of Sci Rep 2023 (https://www.nature.com/articles/s41598-023-40839-6; 94 subjects, mean absolute error 2.9% horizontal and 4.3% vertical on facial distances, not teeth). Corneal diameter studies give SD about 0.4 to 0.5 mm (about 4%). */
@@ -211,12 +221,12 @@ export function measureLines(L: RefLines): Finding[] {
   if (L.marks?.upperLip && L.ctop !== undefined && L.cw) {
     const sc = scaleOf(L);
     const gumPx = L.ctop - L.marks.upperLip.y;
-    const goal = "Goal: 0 to 2 mm ok, 2 to 3 mm borderline, above 3 mm gummy. Sources disagree on the limit (about 1 to 2 mm is normal, \"excessive\" is above 2 mm for some authors and 3 to 4 mm for others, and one video study found tolerance differs by sex, up to about 3 mm for female and 1.5 mm for male smiles), so read the band as a guide. Only valid if the photo is a natural posed smile. The top of the tooth box stands in for the gingival margin; on the one photo with hand-marked cervical margins it sat 7 to 21% of the box height above them (median 16%, 7 teeth), so this number is probably too high by 1 to 2 mm, and the lip edge comes from the face mesh";
+    const goal = "Goal: 0 to 2 mm ok, 2 to 3 mm borderline, above 3 mm gummy. Sources disagree on the limit (about 1 to 2 mm is normal, \"excessive\" is above 2 mm for some authors and 3 to 4 mm for others, and one video study found tolerance differs by sex, up to about 3 mm for female and 1.5 mm for male smiles), so read the band as a guide. Only valid if the photo is a natural posed smile. This is a box-top proxy, not a detected gingival margin; the tooth-box top may sit above the true margin; on the one photo with hand-marked cervical margins it sat 7 to 21% of the box height above them (median 16%, 7 teeth), so this number is probably too high by 1 to 2 mm, and the lip edge comes from the face mesh";
     if (sc.tag === "calibrated") {
       const gum = gumPx / sc.ppm;
       out.push({
         num: gum,
-        id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: gum <= 0 ? `none (lip covers about ${r1(-gum)} mm of crown)` : `${r1(gum)} mm`,
+        id: "gum-show", label: "Gum show estimate (upper lip to central box top)", value: gum <= 0 ? `none (lip covers about ${r1(-gum)} mm of crown)` : `${r1(gum)} mm`,
         level: gum > 3 ? "check" : gum > 2 ? "note" : "ok",
         note: `${goal}; ${sc.text}.`,
       });
@@ -224,7 +234,7 @@ export function measureLines(L: RefLines): Finding[] {
       const pct = (gumPx / Math.max(1, L.cw)) * 100;
       out.push({
         num: pct,
-        id: "gum-show", label: "Gum show at this smile (upper lip edge to top of the central teeth)", value: gumPx <= 0 ? `none (lip covers about ${r1(-pct)}% of a central width of crown)` : `about ${r1(pct)}% of a central width`,
+        id: "gum-show", label: "Gum show estimate (upper lip to central box top)", value: gumPx <= 0 ? `none (lip covers about ${r1(-pct)}% of a central width of crown)` : `about ${r1(pct)}% of a central width`,
         level: "note",
         note: `${goal}. Measured as a share of a central incisor's width, so the mm band cannot be applied: millimetres only after caliper calibration (enter a measured central width), never from an assumed iris or tooth width.`,
       });
@@ -342,10 +352,15 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
   let asym: Finding | null = null;
   if (trusted) {
     const dh = ((B.by + B.bh) - (A.by + A.bh)) / Math.max(1, (A.bh + B.bh) / 2);
+    const edgeDiffPx = Math.abs((B.by + B.bh) - (A.by + A.bh));
     asym = {
-      id: "incisal-asym", label: "Central incisal edges, height difference", value: `${r1(Math.abs(dh) * 100)}% of central length (${dh > 0 ? "patient's left lower" : "patient's right lower"})`,
+      id: "incisal-asym", label: "Central incisal edges, height difference",
+      value: edgeDiffPx < 1
+        ? "below image resolution (<1 px); box bottoms are not identical measurements"
+        : `${r1(Math.abs(dh) * 100)}% of central length (${dh > 0 ? "patient's left lower" : "patient's right lower"})`,
+      unreliable: edgeDiffPx < 1 ? "The two central tooth-box bottoms differ by less than one image pixel; the difference cannot be resolved." : undefined,
       level: Math.abs(dh) > 0.12 ? "check" : Math.abs(dh) > 0.06 ? "note" : "ok",
-      note: "From the bottom of the two central tooth boxes. Includes any plane cant, and box bottoms are rough (about 5%).",
+      note: "From the bottom of the two central tooth boxes. Includes any plane cant, and box bottoms are rough (about 5%); a difference under one pixel is below image resolution, not a measured zero.",
     };
   }
   return { lines: L, trusted, asym, enough: true, centrals: [A, B] };

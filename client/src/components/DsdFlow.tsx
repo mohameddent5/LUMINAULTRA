@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ContourEditor } from "@/components/ContourEditor";
 import { tracedContours } from "@/lib/designDraw";
 import { suggestCaptureType, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
-import { autoLines, measureLines, scaleOf, type Finding, type ScreenInput } from "@/lib/screening";
+import { autoLines, measureLines, reportGumFindings, scaleOf, type Finding, type ScreenInput } from "@/lib/screening";
 import { EYE_SD_TOL_DEG, type FrameStats } from "@/lib/frameStats";
 import { gingivalTop } from "@/lib/gingival";
 import type { Consensus } from "@/lib/consensus";
@@ -59,7 +59,7 @@ const FLAG = { ok: ["Right", "bg-emerald-400"], note: ["Uncertain / borderline",
 export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: number | undefined, agree: { c: Consensus | null; running: boolean } | null | undefined, fs: FrameStats | null | undefined, capOverride?: CaptureTypeId): Finding[] {
     const a = autoLines(input);
     if (calMm && a.lines.cw && calMm > 3 && calMm < 15) a.lines.pxPerMm = a.lines.cw / calMm;
-    const f: Finding[] = [...measureLines(a.lines)];
+    const f: Finding[] = measureLines(a.lines);
     if (a.asym) f.push(a.asym);
     {
       // M7: per-FDI-slot inventory row (present / unclear outline / not visible, never "missing").
@@ -95,35 +95,33 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
     if (nUp % 2 === 1 && !clearCentrals) for (const x of f) if (x.id === "midline" || x.id === "midline-angle") x.unreliable = `an odd number of upper teeth (${nUp}) was found, so the gap taken as the dental midline may be one tooth off`;
     if (!a.enough) f.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so tooth-based numbers are not available." });
     else if (!a.trusted) f.push({ id: "midline-unreliable", label: "Dental midline", value: "n/a", level: "note", note: "The row found is not symmetric enough (missing, broken or merged tooth): mark by eye." });
+    // The box-top estimate from measureLines is not a detected gum margin. Remove it from reports; only retain a headline if
+    // the colour-step detector finds a plausible margin on both central teeth.
+    let detectedGum: Finding | null = null;
     if (a.centrals && a.lines.marks?.upperLip && a.lines.cw) {
       try {
-        const tops = a.centrals.map((t) => gingivalTop(src, input.region.x0 + t.bx, t.bw, input.region.y0 + t.by, t.bh)).filter((v): v is number => v !== null);
+        const rawTops = a.centrals.map((t) => gingivalTop(src, input.region.x0 + t.bx, t.bw, input.region.y0 + t.by, t.bh));
+        const tops = rawTops.filter((v): v is number => v !== null);
         if (tops.length === 2) {
           const sc = scaleOf(a.lines), calibrated = sc.tag === "calibrated", cw = Math.max(1, a.lines.cw);
           const conv = (px: number) => (calibrated ? px / sc.ppm : (px / cw) * 100);
           const unit = calibrated ? " mm" : "% of a central width";
           const top = (tops[0] + tops[1]) / 2, g2 = conv(top - a.lines.marks.upperLip.y);
-          const box = f.find((x) => x.id === "gum-show");
-          const g1 = box && a.lines.ctop !== undefined ? conv(a.lines.ctop - a.lines.marks.upperLip.y) : null;
+          const g1 = a.lines.ctop !== undefined ? conv(a.lines.ctop - a.lines.marks.upperLip.y) : null;
           const tooBig = (d: number) => (calibrated ? d > 1.5 : d > 20); // 1.5 mm when calibrated; 20% of a central width otherwise (our own screening choice, not a published norm)
           const diff = g1 === null ? null : Math.abs(g1 - g2);
           const r1 = (v: number) => Math.round(v * 10) / 10;
-          const ok = g1 !== null && a.centrals.every((t, k) => tops[k] >= input.region.y0 + t.by - 1 && tops[k] <= input.region.y0 + t.by + 0.4 * t.bh);
+          const ok = a.centrals.every((t, k) => tops[k] >= input.region.y0 + t.by - 1 && tops[k] <= input.region.y0 + t.by + 0.4 * t.bh);
           const lvl = (g: number): "ok" | "note" | "check" => (calibrated ? (g > 3 ? "check" : g > 2 ? "note" : "ok") : "note");
           const show = (g: number) => (g <= 0 ? "none" : calibrated ? `${r1(g)} mm` : `about ${r1(g)}${unit}`);
           const scaleNote = calibrated ? sc.text : "shown as a share of a central incisor's width; millimetres only after caliper calibration";
-          if (box && ok && g1 !== null) {
-            f.push({ id: "gum-box", label: "Gum show, tooth-box-top estimate (cross-check)", value: show(g1), level: lvl(g1), note: "Uses the top of the tooth box as the gingival margin. On the labelled photo (ex6) this sat about 16% of the box height too high, so it tends to read high." });
-            box.label = "Gum show at this smile (lip edge to gingival margin, colour-step estimate)";
-            box.value = show(g2); box.level = lvl(g2);
-            box.note = `Estimated. The gingival margin is where the gum colour changes to tooth down the middle of each central; on the one hand-labelled photo (ex6, 7 teeth) it was off by a median 8% of tooth height versus 16% for the box top (tuned on that same photo, no leave-one-out possible). Lip edge from the face mesh; ${scaleNote}. Box-top estimate: ${show(g1)}${diff !== null && tooBig(diff) ? `. The two differ by ${r1(diff)}${unit}: check by eye.` : "."} Valid only for a natural posed smile.`;
-            if (diff !== null && tooBig(diff) && box.level === "ok") box.level = "note";
-          } else {
-            f.push({ id: "gum-colour", label: "Gum show, colour-step estimate (cross-check)", value: show(g2), level: lvl(g2), note: "The colour step fell outside the tooth box range, so the box-top figure stays as the headline." });
+          if (ok) {
+            detectedGum = { id: "gum-show", label: "Gum show (detected gingival margin)", value: show(g2), level: lvl(g2), note: `Estimated from the detected gum-tooth colour step on both central teeth and the face-mesh upper lip; ${scaleNote}. This is a photo estimate, not a clinical periodontal measurement.${diff !== null && g1 !== null && tooBig(diff) ? ` The separate box-top proxy is ${show(g1)} (${r1(diff)}${unit} different); check by eye.` : ""} Valid only for a natural posed smile.` };
           }
         }
       } catch { /* pixel read failed: cross-check skipped */ }
     }
+    f.splice(0, f.length, ...reportGumFindings(f, detectedGum));
     f.push(...smileArcFindings(input));
     f.push(...endSideFindings(input));
     if (agree) {

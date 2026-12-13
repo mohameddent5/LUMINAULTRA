@@ -1,11 +1,13 @@
 /** Screening measurements on synthetic landmarks. Run with `npm run test:screen`. Behaviour pins only. */
 import { summarizeFrames } from "../client/src/lib/frameStats";
-import { screen, measureLines, restDisplay } from "../client/src/lib/screening";
-import { autoDesign } from "../client/src/lib/autoDesign";
+import { screen, measureLines, reportGumFindings, restDisplay } from "../client/src/lib/screening";
+import { autoDesign, maskContour } from "../client/src/lib/autoDesign";
+import { getCleanCrown } from "../client/src/lib/designDraw";
+import { gingivalTop } from "../client/src/lib/gingival";
 import { consensus } from "../client/src/lib/consensus";
 import { designSvg } from "../client/src/lib/designExport";
 let failed = 0;
-const check = (n: string, ok: boolean) => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}`); if (!ok) failed++; };
+const check = (n: string, ok: boolean, detail = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${detail ? ` :: ${detail}` : ""}`); if (!ok) failed++; };
 const tooth = (cx: number, bottom: number, w = 40, h = 52): any => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
 const row = (shift = 0, slopeDeg = 0): any[] => [-125, -85, -45, 0, 45, 85, 125].map((x, i) => { void i; return tooth(300 + x + (x > 0 ? 0 : 0) + shift, 200 + Math.tan((slopeDeg * Math.PI) / 180) * x); });
 // 6 teeth with the gap at x=300: centres at 255,... build explicit
@@ -15,11 +17,30 @@ const face = (rollDeg = 0, midX = 300): any => ({ ipl: [{ x: 100, y: 100 }, { x:
 const get = (a: any[], id: string) => a.find((x) => x.id === id);
 void row;
 {
+  check("default clean outline uses traced boundaries, not ideal crown shapes", getCleanCrown() === false);
+  const w = 50, h = 70, data = new Uint8ClampedArray(w * h * 4);
+  const poly = [{ x: 22, y: 5 }, { x: 34, y: 20 }, { x: 32, y: 52 }, { x: 25, y: 64 }, { x: 12, y: 50 }, { x: 15, y: 18 }];
+  const inside = (x: number, y: number) => { let hit = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit; } return hit; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inside(x + 0.5, y + 0.5)) data[(y * w + x) * 4 + 3] = 255;
+  const outline = maskContour({ data, width: w, height: h }, 100, 200);
+  check("Moore trace returns a closed boundary for a tapered, off-centre canine mask", !!outline && outline.length > 20);
+  if (outline) {
+    const top = outline.filter((p) => p.y < 220), bottom = outline.filter((p) => p.y > 250);
+    const span = (ps: {x:number;y:number}[]) => Math.max(...ps.map(p=>p.x)) - Math.min(...ps.map(p=>p.x));
+    check("canine trace keeps the asymmetric taper instead of replacing it with a template", span(top) < span(bottom) && outline.some(p => p.x > 130) && outline.some(p => p.x < 120));
+    const shifted = maskContour({ data, width: w, height: h }, 107, 211);
+    check("boundary coordinates preserve independent x/y image offsets", !!shifted && shifted.length === outline.length && shifted.every((p, i) => Math.abs(p.x - outline[i].x - 7) < 1e-6 && Math.abs(p.y - outline[i].y - 11) < 1e-6));
+  }
+}
+{
   const a = screen({ face: face(), teeth: teeth(), region });
   check("level symmetric case: eye line ok", get(a, "eye-line").level === "ok");
   check("level symmetric case: midline ok", get(a, "midline").level === "ok");
   check("level symmetric case: incisal plane ok", get(a, "incisal-plane").level === "ok");
   check("level symmetric case: asymmetry ok", get(a, "incisal-asym").level === "ok");
+  const subPixel = [tooth(170, 200), tooth(212, 200.4), tooth(255, 200), tooth(345, 200), tooth(388, 200), tooth(430, 200)];
+  const subPixelAsym = get(screen({ face: face(), teeth: subPixel, region }), "incisal-asym");
+  check("sub-pixel central edge difference is reported below resolution, not as 0.0%", /below image resolution/.test(subPixelAsym.value) && !!subPixelAsym.unreliable && !/0\.0%/.test(subPixelAsym.value));
 }
 {
   const a = screen({ face: face(6), teeth: teeth(6), region });
@@ -66,6 +87,17 @@ void row;
   check("two facial midline estimates disagreeing: midline is marked not reliable", !!get(c, "midline").unreliable && !!get(c, "midline-angle").unreliable);
   const d = measureLines({ ...L, marks: { glabella: { x: 50, y: -40 }, subnasale: { x: 50, y: 0 }, stomion: { x: 50, y: 30 }, menton: { x: 50, y: 50 }, upperLip: { x: 50, y: 28 } }, ctop: 25 });
   check("agreeing estimates: midline not marked", !get(d, "midline").unreliable);
+  const boxOnly = measureLines({ ...L, marks: { glabella: { x: 50, y: -40 }, subnasale: { x: 50, y: 0 }, stomion: { x: 50, y: 30 }, menton: { x: 50, y: 50 }, upperLip: { x: 50, y: 20 } }, ctop: 12 });
+  check("raw box-top gum estimate is explicitly labeled as a proxy", /box top/.test(get(boxOnly, "gum-show").label) && /not a detected gingival margin/i.test(get(boxOnly, "gum-show").note));
+  const withheld = reportGumFindings(boxOnly);
+  check("report abstains from gum-show when no detected margin is supplied", !get(withheld, "gum-show") && !!get(withheld, "gum-box") && /not a margin/.test(get(withheld, "gum-box").label));
+  const detected = { id: "gum-show", label: "detected margin", value: "0.8 mm", level: "ok" as const, note: "synthetic detector result" };
+  const reported = reportGumFindings(boxOnly, detected);
+  check("report uses detected margin for gum-show and keeps box-top only as a proxy row", get(reported, "gum-show") === detected && !!get(reported, "gum-box"));
+  const pixels = new Uint8ClampedArray(20 * 80 * 4);
+  for (let y = 0; y < 80; y++) for (let x = 0; x < 20; x++) { const i = (y * 20 + x) * 4; if (y < 40) { pixels[i] = 255; pixels[i + 1] = 0; pixels[i + 2] = 0; } else { pixels[i] = 245; pixels[i + 1] = 240; pixels[i + 2] = 220; } pixels[i + 3] = 255; }
+  const mockCanvas: any = { width: 20, height: 80, getContext: () => ({ getImageData: (x:number,y:number,w:number,h:number) => { const data = new Uint8ClampedArray(w*h*4); for (let yy=0; yy<h; yy++) for (let xx=0; xx<w; xx++) { const from=((y+yy)*20+x+xx)*4,to=(yy*w+xx)*4; data.set(pixels.slice(from,from+4),to); } return {data}; } }) };
+  check("synthetic gum-tooth color step is found, but a flat profile is refused", gingivalTop(mockCanvas, 0, 20, 15, 50) !== null && gingivalTop({ ...mockCanvas, getContext: () => ({ getImageData: (x:number,y:number,w:number,h:number) => { const q=mockCanvas.getContext().getImageData(x,y,w,h); for(let i=0;i<q.data.length;i+=4){q.data[i]=245;q.data[i+1]=240;q.data[i+2]=220;} return q; } }) }, 0, 20, 15, 50) === null);
 }
 {
   const mk = (e: number): any => ({ eyeDeg: e, comDeg: 0.5, midPct: 1, irisRel: 0.02 });

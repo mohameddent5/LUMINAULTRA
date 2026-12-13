@@ -51,7 +51,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     chip("inferred", top.x, top.y - fs * 0.9);
   }
   // tooth fills (very faint) and outlines
-  for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
+  if (!clean) for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
   const sorted = [...d.teeth].sort((a, b) => a.zenith.x - b.zenith.x);
   const topY = bb.y0 - bh * 0.18;
   // incisal plane (design) across the smile
@@ -229,7 +229,7 @@ let cleanIdeal = false;
 /** Crown-model outlines (OFF until it is verified visually against the references and the PDF export): the clean outline is drawn from a fitted crown instead of a spline through the raw
  * mask, which turned crowns into pointed balloons wherever the mask was deformed by a dark gap or a merged neighbour.
  * Set false to fall back to the spline. */
-let cleanCrown = true;
+let cleanCrown = false;
 export function getCleanCrown(): boolean { return cleanCrown; }
 export function setCleanCrown(v: boolean): void { cleanCrown = v; }
 export function getCleanIdeal(): boolean { return cleanIdeal; }
@@ -254,7 +254,7 @@ function polyPath(g: G, poly: Pt[]): () => void {
   };
 }
 
-/** Clean layer: thin outline on each detected tooth (its own traced outline, slightly smoothed and opened 3% about its centre), the midline and the smile arc through the incisal edges. No fills, no numbers. */
+/** Clean layer: the measured boundary of each detected tooth (smoothed and contact gaps closed), the midline and incisal arc. Ideal crown shapes remain an explicit opt-in. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
   const tr0 = tracedContours(d);
   // two centrals that differ by more than 15% in width usually mean one mask is merged with a neighbour or clipped: the wider outline is drawn dashed (uncertain), nothing else changes
@@ -284,7 +284,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   // beyond the last front tooth traced 16 points against 36-44 on every real tooth, and drawn as a crown it read as a box
   // on the gum. A coarse trace is not drawn; extras are not measured either way, so no number changes.
   const tc = [...tr0.map((t) => ({ pts: swapManual(t.pts), dash: t === uncertain, fdi: t.fdi })), ...d.extra.filter((pts) => pts.length >= EXTRA_MIN_PTS && nearRow(pts)).map((pts) => ({ pts: swapManual(pts), dash: false, fdi: 0 })), ...manualAdds.map((pts) => ({ pts, dash: true, fdi: 0 }))];
-  // idealized look (default): a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
+  // Optional idealized look: a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
   const ord0 = tc.map((_, i) => i).sort((a, b) => ext[a].x0 + ext[a].x1 - ext[b].x0 - ext[b].x1);
