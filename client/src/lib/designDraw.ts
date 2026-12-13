@@ -131,9 +131,9 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
 
 /** Touching-contact closing: where two neighbouring real contours leave a small gap, move each facing side half the gap toward the other (never more than 14 % of a tooth width). Pure geometry on the contours. */
 export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; y: number }[]; axis: [{ x: number; y: number }, { x: number; y: number }]; wPx: number }[] {
-  const ts = d.teeth.filter((t) => t.real && t.real.length > 6).map((t) => {
-    const xs = t.real!.map((q) => q.x);
-    return { t, pts: t.real!.map((q) => ({ x: q.x, y: q.y })), x0: Math.min(...xs), x1: Math.max(...xs) };
+  const ts = d.teeth.filter((t) => t.trace?.ok && t.trace.outline.length > 6).map((t) => {
+    const xs = t.trace!.outline.map((q) => q.x);
+    return { t, pts: t.trace!.outline.map((q) => ({ x: q.x, y: q.y })), x0: Math.min(...xs), x1: Math.max(...xs) };
   }).sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
   for (let i = 0; i + 1 < ts.length; i++) {
     const a = ts[i], b = ts[i + 1], gap = b.x0 - a.x1, wa = a.x1 - a.x0, wb = b.x1 - b.x0;

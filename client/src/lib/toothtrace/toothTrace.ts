@@ -15,6 +15,7 @@ export type Trace = {
   incisalY: number;          // roll-corrected
   gumShowPx: number | null;
   incisalSupport: number;    // share of edge columns sitting on a real image edge
+  edgeSigmaPx?: number | null;
 };
 
 export const DEFAULTS = {
@@ -197,6 +198,7 @@ export function traceTooth(
     incisalY,
     gumShowPx: hasMargin ? median(gumRuns) : null,
     incisalSupport: support,
+    edgeSigmaPx: null,
   };
 }
 

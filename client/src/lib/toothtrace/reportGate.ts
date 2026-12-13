@@ -9,6 +9,7 @@ export type Tooth = {
   incisalY: number | null;       // roll-corrected
   gumShowPx: number | null;      // gum above a traced margin, never above a box top
   crownHeightPx: number | null;
+  edgeSigmaPx?: number | null;
 };
 export type Value =
   | { status: 'measured'; value: number; unit: 'px' | '%'; basis?: string }
@@ -61,7 +62,7 @@ function toothGum(t: Tooth, limit: number | null): Value {
 // Pass null until it has been measured. There is deliberately no default.
 export function buildReport(teeth: Tooth[], edgeSigmaPx: number | null) {
   const get = (f: number) => teeth.find(t => t.fdi === f);
-  const limit = noiseLimit(edgeSigmaPx);
+  const limit = noiseLimit(edgeSigmaPx ?? teeth.find(t => t.edgeSigmaPx != null)?.edgeSigmaPx ?? null);
 
   const rows = teeth.map(t => {
     const why = usable(t, t.fdi);

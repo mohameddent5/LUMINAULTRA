@@ -1,6 +1,7 @@
 import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
 import { gingivalTop } from "./gingival";
 import { PHYSIO_BOUNDS } from "./physioBounds";
+import { traceTooth, type Image as TraceImage, type Pt as TracePt } from "./toothtrace/toothTrace";
 
 /**
  * Idealized proposal for the upper anterior six, generated from norms and a few robust anchors. It is not a trace of the photo.
@@ -10,7 +11,7 @@ import { PHYSIO_BOUNDS } from "./physioBounds";
  * incisal curve following the lower lip, fixed papilla depth, template tooth shapes.
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
-export interface DesignTooth { /** smoothed outline of the real tooth mask in photo pixels (thin contour that follows the real incisal edge and borders); absent when no mask */ real?: P2[]; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
+export interface DesignTooth { /** reliable toothTrace boundary from the actual tooth mask */ real?: P2[]; /** the only source row allowed to treat this outline as measured */ trace?: import("./toothtrace/toothTrace").Trace; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
   teeth: DesignTooth[];
@@ -571,6 +572,8 @@ function bandValleys(bot: Float64Array, top: Float64Array, aLo: number): number[
 
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
   const GOLD = RATIO_SETS[ratioSet].r;
+  const traceImage: TraceImage | null = photo ? { width: photo.width, height: photo.height, data: photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height).data } : null;
+  const traceLips: TracePt[] = inp.face?.lipRing?.length ? inp.face.lipRing : [{x:0,y:0},{x:photo?.width ?? 1,y:0},{x:photo?.width ?? 1,y:photo?.height ?? 1},{x:0,y:photo?.height ?? 1}];
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   lastRefusal = "";
   if (up.length < 3) { lastRefusal = `Only ${up.length} upper teeth were found.`; return null; }
@@ -801,7 +804,21 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       }
       const fdi = (side === "R" ? 10 : 20) + slot + 1;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
-      const realPoly = det ? maskContour(tightMask(det as never, inp.teeth as never), x0 + det.bx, y0 + det.by) : null;
+      let realPoly: P2[] | null = null;
+      let toothTrace: import("./toothtrace/toothTrace").Trace | undefined;
+      if (det && traceImage) {
+        const bbox = tightMask(det as never, inp.teeth as never);
+        if (bbox) {
+          const mask = new Uint8Array(photo!.width * photo!.height);
+          const ox = Math.round(x0 + det.bx), oy = Math.round(y0 + det.by);
+          for (let yy = 0; yy < bbox.height; yy++) for (let xx = 0; xx < bbox.width; xx++) {
+            const X = ox + xx, Y = oy + yy;
+            if (X >= 0 && Y >= 0 && X < photo!.width && Y < photo!.height && bbox.data[(yy * bbox.width + xx) * 4 + 3] > 127) mask[Y * photo!.width + X] = 1;
+          }
+          toothTrace = traceTooth(traceImage, { fdi, mask }, traceLips, ang);
+          if (toothTrace.ok) realPoly = toothTrace.outline;
+        }
+      }
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
       // Reported as the measured tilt of the traced tooth. It is only stated when the mask can carry it: a tooth a
       // few pixels across has no usable long axis. On a guided capture with 20-30 px teeth the principal axis of the
@@ -884,7 +901,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         modShiftPx = Math.round(Math.hypot(rEx - eP.x, rEy - eP.y) * 10) / 10;
         modWidthPct = Math.round((bbw(poly) / Math.max(1, bbw(realPoly)) - 1) * 1000) / 10;
       }
-      teeth.push({ real: realPoly ?? undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ real: realPoly ?? undefined, trace: det ? toothTrace : undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;

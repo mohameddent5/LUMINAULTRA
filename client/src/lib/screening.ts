@@ -13,7 +13,7 @@ import { endSides, endSideText, type EndSide } from "./spacingGeometry";
 import { hardwareInTeeth } from "./bracesCheck";
 import { poseFromMatrixEstimate } from "./poseDepth";
 export interface ScreenInput {
-  face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 }; pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean }; matrixPose?: { yawDeg: number; pitchDeg: number; rollDeg: number } | null } | null;
+  face?: { irisPx?: number; lowerLip?: P2[]; mouthInner?: [P2, P2]; lipRing?: P2[]; ipl: [P2, P2]; mid: [P2, P2]; com: [P2, P2]; marks?: { glabella: P2; subnasale: P2; stomion: P2; menton: P2; upperLip?: P2 }; pose?: { yawDeg: number; pitchDeg: number; rollDeg: number; reliability: number; measurementGrade: boolean }; matrixPose?: { yawDeg: number; pitchDeg: number; rollDeg: number } | null } | null;
   /** tooth boxes in region coordinates; region.x0 and y0 convert them to canvas pixels */
   teeth: ScreenTooth[];
   region: { x0: number; y0: number };

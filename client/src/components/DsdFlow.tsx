@@ -10,6 +10,7 @@ import { smileArcFindings, endSideFindings, inventoryOf } from "@/lib/screening"
 import { inventoryFinding } from "@/lib/fdiInventory";
 import { type RatioSetId } from "@/lib/autoDesign";
 import { autoDesign } from "@/lib/autoDesign";
+import { buildReport, fromTrace, print as printTrace } from "@/lib/toothtrace/reportGate";
 import { metricCoverage, metricStates } from "@/lib/metricStates";
 import { RefLinesEditor } from "./RefLinesEditor";
 import { ProposedDesign } from "./ProposedDesign";
@@ -177,9 +178,16 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
         note: (cov.withheld.length ? `Not measurable on this photo: ${cov.withheld.map((w2) => `${w2.label} (${w2.reasons[0]})`).join("; ")}. ` : "") + "Each core metric is either measured or explicitly not measurable with its reason; nothing is filled in by assumption. No single score is given on purpose. Capture type is assumed to be a posed smile (no retracted-view classifier yet).",
       });
     }
-    // Report tiers: existing face-mesh and tooth-box findings are proxies unless refused; no unsupported contour values are called measured.
+    // Run real detections through the same trace and report gate used by exports.
+    const traces = d?.teeth.flatMap(t => t.trace ? [t.trace] : []) ?? [];
+    const gated = buildReport(traces.map(fromTrace), null);
+    const measuredGum = gated.gumShow.status === "measured" ? gated.gumShow : null;
     for (const row of f) {
-      if (row.id === "gum-show") { row.tier = "refused"; row.tierReason = "no validated contour-and-margin reportGate input"; row.unreliable = row.tierReason; }
+      if (row.id === "gum-show") {
+        if (measuredGum) { row.value = printTrace(gated.gumShow); row.num = measuredGum.value; row.tier = "measured"; row.tierReason = "actual toothTrace contours and visible margins passed reportGate"; row.unreliable = undefined; }
+        else { row.tier = "refused"; row.tierReason = gated.gumShow.status === "refused" ? gated.gumShow.reason : "margin not measured"; row.unreliable = row.tierReason; }
+      }
+      else if (row.id === "incisal-asym") { const edge = gated.centralEdge; row.tier = edge.status === "measured" ? "measured" : "refused"; row.tierReason = edge.status === "refused" ? edge.reason : "toothTrace central edges passed reportGate"; row.unreliable = edge.status === "refused" ? edge.reason : undefined; if (edge.status === "measured") row.value = printTrace(edge); }
       else if (row.id === "gum-box") { row.tier = "proxy"; row.tierReason = "tooth-box top proxy, not a detected margin"; }
       else if (row.unreliable || row.value === "n/a") { row.tier = "refused"; row.tierReason = row.unreliable || "not measurable"; }
       else { row.tier = "proxy"; row.tierReason = "derived from existing face mesh / tooth-box screening; not independently validated by reportGate"; }

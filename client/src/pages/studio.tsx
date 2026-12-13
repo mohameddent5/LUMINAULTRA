@@ -361,6 +361,7 @@ type FaceGuides = {
   irisPx?: number;
   lowerLip?: Pt[];
   mouthInner?: [Pt, Pt];
+  lipRing?: Pt[];
   /** head pose estimate from the face mesh (heuristic, not validated); M11 reposition guidance */
   pose?: PoseEstimate;
   /**
@@ -397,6 +398,7 @@ function faceGuides(f: { x: number; y: number }[], w: number, h: number): FaceGu
     com: [cL, cR],
     lipMid,
     lowerLip: [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308].map(P),
+    lipRing: INNER_LIP.map(P),
     mouthInner: [P(78), P(308)],
     irisPx: f.length > 477 ? (Math.hypot(P(469).x - P(471).x, P(469).y - P(471).y) + Math.hypot(P(474).x - P(476).x, P(474).y - P(476).y)) / 2 : undefined,
     marks: { glabella: P(9), subnasale: P(2), stomion: lipMid, menton: chin, upperLip: P(13) },
