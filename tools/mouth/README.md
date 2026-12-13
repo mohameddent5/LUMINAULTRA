@@ -1,0 +1,11 @@
+# Mouth-corner training
+
+Dataset: Hugging Face ID `Gholamreza/facial-keypoints` (also referred to as `Gholomreza/facial-keypoints`). Prepare the dataset images locally and a 68-point landmark CSV. Each CSV row must contain the image filename followed by `x0,y0,...,x67,y67`, with coordinates in the original image's pixels. The trainer uses mouth-corner landmarks 48 and 54.
+
+Run it from the repository root:
+
+```sh
+python tools/mouth/train_mouth_fixed.py --photos photos/ --labels labels.csv --out mouth.onnx
+```
+
+Optional settings are `--epochs`, `--steps-per-epoch`, `--batch`, and `--lr`. The photo directory and CSV must be prepared locally before running.
