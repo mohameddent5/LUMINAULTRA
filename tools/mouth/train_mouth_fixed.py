@@ -117,7 +117,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--photos", required=True); ap.add_argument("--labels", required=True)
     ap.add_argument("--epochs", type=int, default=8); ap.add_argument("--steps-per-epoch", type=int, default=250)
-    ap.add_argument("--batch", type=int, default=32); ap.add_argument("--lr", type=float, default=3e-3)
+    ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--lr-body", type=float, default=1e-4, help="pretrained features; higher destroys them")
+    ap.add_argument("--lr-head", type=float, default=3e-3)
     ap.add_argument("--out", default="mouth.onnx")
     a = ap.parse_args()
     items = read_labels(a.photos, a.labels)
@@ -128,19 +130,25 @@ def main():
     print(f"labelled {len(items)}  train {len(tr)}  held-out {len(va)}", flush=True)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     net = Net().to(dev)
-    opt = torch.optim.AdamW(net.parameters(), a.lr, weight_decay=.01)
-    sch = torch.optim.lr_scheduler.CosineAnnealingLR(opt, a.epochs)
+    body = list(net.a.parameters()) + list(net.b.parameters()) + list(net.c.parameters())
+    head = list(net.la.parameters()) + list(net.lb.parameters()) + list(net.lc.parameters()) + list(net.head.parameters())
+    opt = torch.optim.AdamW([{"params": body, "lr": a.lr_body},
+                             {"params": head, "lr": a.lr_head}], weight_decay=.01)
+    total = max(1, a.epochs * a.steps_per_epoch)
     lossf = nn.L1Loss()
     for e in range(a.epochs):
         net.train()
         dl = torch.utils.data.DataLoader(DS(tr, a.steps_per_epoch*a.batch), a.batch, shuffle=True)
         tot = 0
         for i,(x, pts, vis) in enumerate(dl):
+            step = e * a.steps_per_epoch + i + 1
+            for g, base in zip(opt.param_groups, (a.lr_body, a.lr_head)):
+                g["lr"] = base * (1 + math.cos(math.pi * step / total)) / 2   # anneal: a flat lr orbits
             e_ = net.expect(x.to(dev)); m = vis.float().to(dev).unsqueeze(1)
             loss = ((torch.abs(e_-pts.to(dev)).mean(-1)*m).sum()/m.sum().clamp(min=1))
             opt.zero_grad(); loss.backward(); opt.step(); tot += loss.item()
             if i+1 >= a.steps_per_epoch: break
-        sch.step(); print(f"epoch {e} loss {tot/max(i+1,1):.2f}px(@{H})", flush=True)
+        print(f"epoch {e} loss {tot/max(i+1,1):.2f}px(@{H}) lr_head {opt.param_groups[1]['lr']:.2e}", flush=True)
     net.eval().cpu()
     random.seed(1); A=[]
     for p,kp in va[:200]:

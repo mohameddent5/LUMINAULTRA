@@ -5,9 +5,9 @@ Dataset: Hugging Face ID `Gholamreza/facial-keypoints` (also referred to as `Gho
 Run it from the repository root:
 
 ```sh
-python tools/mouth/train_mouth_fixed.py --photos photos/ --labels labels.csv --out mouth.onnx
+python tools/mouth/train_mouth_fixed.py --photos photos/ --labels labels.csv --epochs 8 --steps-per-epoch 250 --batch 8 --out mouth.onnx
 ```
 
-Optional settings are `--epochs`, `--steps-per-epoch`, `--batch`, and `--lr`. The photo directory and CSV must be prepared locally before running.
+Optional settings are `--lr-body` and `--lr-head` for separate learning rates. The photo directory and CSV must be prepared locally before running.
 `eval_mouth.py` scores a checkpoint on subject-disjoint mouth-only crops and reports a do-nothing centre baseline alongside the model.
 A result below that baseline on full faces proves only that training ran, not that the locator works on close-ups.
