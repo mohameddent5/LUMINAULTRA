@@ -454,7 +454,7 @@ export function startLive(
     frames++;
     if (now - t0 > 1000) { fps = (frames * 1000) / (now - t0); frames = 0; t0 = now; }
     status(hint ?? (g.steady ? "Hold it, capturing" : "Hold still"), !hint && g.steady);
-    if (g.fire && raw && !localStorage.getItem("dbgNoFire")) { stopped = true; cb.onFire(raw); }
+    if (g.fire && raw && !(import.meta.env.DEV && localStorage.getItem("dbgNoFire"))) { stopped = true; cb.onFire(raw); }
   };
 
   const loop = (myGen: number) => {

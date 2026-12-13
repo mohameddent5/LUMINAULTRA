@@ -36,7 +36,7 @@ const curDf = () => (getSamMode() === "fast" ? FAST_DF : 1);
 interface Plan { label: string; threads?: number; side: number; worker: boolean; limitMs: number }
 function plans(): Plan[] {
   const ls = typeof localStorage !== "undefined" ? localStorage : null;
-  const forced = Number(ls?.getItem("dbgThreads")) || undefined;
+  const forced = import.meta.env.DEV ? Number(ls?.getItem("dbgThreads")) || undefined : undefined;
   return [
     { label: "worker, auto threads, 1024 px", threads: forced, side: 1024, worker: true, limitMs: 90000 },
     { label: "worker, 1 thread, 768 px", threads: 1, side: 768, worker: true, limitMs: 90000 },
@@ -88,7 +88,7 @@ function withStall<T>(start: (touch: () => void) => Promise<T>, firstMs: number,
  */
 export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onProgress?: (f: number) => void, mouth?: { x: number; y: number }[] | null): Promise<SamTeeth | null> {
   // test hook for the failure states: localStorage dbgSamFail = "fail" (engine error) or "hang" (never finishes)
-  const dbg = typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamFail") : null;
+  const dbg = import.meta.env.DEV && typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamFail") : null;
   if (dbg === "fail") throw new Error("test: engine failed");
   if (dbg === "hang") return new Promise<SamTeeth | null>(() => {});
   samReport.attempts = []; samReport.perf = [];
@@ -100,7 +100,7 @@ export async function samRead(canvas: HTMLCanvasElement, roi: SamBox | null, onP
     if (p.worker && !canWorker) continue;
     const t0 = performance.now();
     try {
-      if (i < Number(typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamAttemptFail") : 0)) throw Object.assign(new Error("test: simulated failure"), { stage: "encoding the photo (test)" });
+      if (import.meta.env.DEV && i < Number(typeof localStorage !== "undefined" ? localStorage.getItem("dbgSamAttemptFail") : 0)) throw Object.assign(new Error("test: simulated failure"), { stage: "encoding the photo (test)" });
       let res: SamTeeth | null;
       if (p.worker) res = await withStall((touch) => runInWorker(p, canvas, roi, (f) => { touch(); onProgress?.(f); }, mouth), p.limitMs, 40000, HARD_MS);
       else {

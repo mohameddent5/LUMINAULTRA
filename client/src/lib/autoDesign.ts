@@ -929,7 +929,6 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // finder actually detected. On the dev photos the finder stops at the front six (plus an occasional seventh), so no
   // predicted premolar has a detected counterpart: there is no position or width error to report, and an unvalidated
   // outline does not go on a photo. Turn this on only when that validation exists and its error is acceptable.
-  const ARCH_DRAW_VALIDATED = false;
   const PM_RATIO = [0.84, 0.79];
   const c2fit = (edgeCurve.length > 2 ? 0 : 0);
   void c2fit;
@@ -1110,7 +1109,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         centerPx: Math.round((sgn2 > 0 ? midX + centerAbs : midX - centerAbs) * 10) / 10,
         edgeB: Math.round(bEdge * 10) / 10,
         poly,
-        drawn: ARCH_DRAW_VALIDATED && onPhoto && !det && (j === 0 ? true : arch[arch.length - 1]?.drawn === true),
+        drawn: false,
         detectedPx: det ? Math.round(det.w * 10) / 10 : undefined,
         detectedCenterPx: det ? Math.round((sgn2 > 0 ? midX + det.c : midX - det.c) * 10) / 10 : undefined,
         nearestDetPx: nearest === null ? undefined : Math.round(nearest * 10) / 10,

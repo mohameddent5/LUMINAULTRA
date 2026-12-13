@@ -1,9 +1,7 @@
 import type { AutoDesign } from "./autoDesign";
 import { smoothSegments, openSegments } from "./designExport";
-import { fitCrown, crownPoly, crownSilhouette, crownProportions, clampCrownRatio, type CrownKind } from "./crownShape";
+import { fitCrown, crownPoly, crownProportions, clampCrownRatio, type CrownKind } from "./crownShape";
 
-/** Following the mask silhouette instead of the fitted crown: measured on a real photo it reads as blobs, not crowns. */
-const CROWN_SILHOUETTE_ON = false;
 /** Hold each central's width-to-height ratio inside CENTRAL_WH_RANGE before the outline is drawn. */
 const CROWN_WH_CLAMP_ON = true;
 
@@ -393,9 +391,7 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
       // small and too noisy for it, and the outlines came out as rounded blobs that lost the flat incisal edge and the
       // parallel sides the references show (Mohamed's own photo, build 6f8cb56). The crown polygon is the better shape
       // at this pixel budget; the silhouette code stays for masks that are large enough to test it on.
-      const sil = CROWN_SILHOUETTE_ON ? crownSilhouette(big, { left: xbL[ti], right: xbR[ti] }) : null;
-      if (sil) halo(toothPath(sil), "rgba(255,255,255,0.97)", lw * 1.0, t.dash ? [lw * 2, lw * 1.6] : []);
-      else {
+      {
         // per-tooth proportions: where this mask is widest and how wide its incisal band is, so a worn central and a
         // long lateral do not get the same template. Clamped inside crownProportions.
         const cp0 = crownPoly(crownFit, kind, 10, crownProportions(big) ?? undefined).map((q) => ({ x: crownFit!.cx + (q.x - crownFit!.cx) * DRAW_INSET, y: q.y }));

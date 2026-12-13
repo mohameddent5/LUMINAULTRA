@@ -217,7 +217,7 @@ export function LiveCam({ onSnapshot, onClose, error, shot }: {
   // tracking loop: same as the first build (rAF, overlay on every frame that has a face), plus retry and CPU fallback
   useEffect(() => {
     const frame: { c: HTMLCanvasElement | null; d?: HTMLCanvasElement | null } = { c: null };
-    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = localStorage.getItem("dbgGpu") ? "GPU" : "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false, guideAt = 0, prevLum: number[] | null = null;
+    let frames = 0, fpsAt = performance.now(); let stop = false, lm: any = null, delegate: "GPU" | "CPU" = import.meta.env.DEV && localStorage.getItem("dbgGpu") ? "GPU" : "CPU", noFace = 0, lastT = -1, tsLast = 0, roAt = 0, faceShown = false, guideAt = 0, prevLum: number[] | null = null;
     const load = async () => {
       for (let n = 0; !stop; n++) {
         try { lm = await getVideoLandmarker(delegate); setLoading(false); return; } catch { await new Promise((r) => setTimeout(r, Math.min(4000, 700 * (n + 1)))); }
