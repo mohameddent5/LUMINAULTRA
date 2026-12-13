@@ -78,15 +78,17 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   if (!usable.length) { x.font = "22px sans-serif"; x.fillStyle = SUB; x.fillText("No measurement was reliable on this photo.", M, y + 20); y += 40; }
   y += 14;
   x.font = "19px sans-serif"; x.fillStyle = SUB;
-  x.fillText("Measured rows passed the numeric report gate. Goals are teaching norms, not diagnoses.", M, y + 14); y += 54;
+  x.fillText("Tier: measured rows passed the numeric report gate. Goals are teaching norms, not diagnoses.", M, y + 14); y += 54;
   head(`Proxy / estimate only (${proxies.length})`);
   x.font = "20px sans-serif"; x.fillStyle = SUB;
-  for (const r of proxies) y = wrap(x, `${r.label}: ${r.value}. ${r.tierReason || r.note}`, M, y, W - 2 * M, 25);
+  y = wrap(x, "Tier: proxy estimates, not measurements.", M, y, W - 2 * M, 25);
+  for (const r of proxies) y = wrap(x, `${r.label}: ${r.value}`, M, y, W - 2 * M, 25);
   head(`Refused or not measured (${refused.length})`);
   x.font = "20px sans-serif"; x.fillStyle = SUB;
-  for (const r of refused) y = wrap(x, `${r.label}: not measured. ${r.tierReason || r.unreliable || r.note}`, M, y, W - 2 * M, 25);
+  y = wrap(x, "Tier: values withheld because the measurement gate did not pass.", M, y, W - 2 * M, 25);
+  for (const r of refused) y = wrap(x, `${r.label}: not measured`, M, y, W - 2 * M, 25);
 
-  const d = i.design3;
+  const d = i.design3 ? { ...i.design3, traced: i.design3.traced.filter((t) => t.fdi % 10 >= 1 && t.fdi % 10 <= 3) } : null;
   if (d && d.traced.length) {
     head("Teeth as traced (upper, photo-based)");
     const cen = d.traced.filter((t) => t.fdi % 10 === 1);
@@ -111,9 +113,9 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     head("What each part of the outline is based on");
     x.font = "22px sans-serif"; x.fillStyle = INK;
     const b = d.basis;
-    const nOut = d.traced.length + d.extra.length;
+    const nOut = d.traced.length;
     const lines = [
-      `Tooth outlines: each thin outline is the outline of one tooth detected in the photo (smoothed, small contact gaps closed, drawn 3% larger). ${nOut} upper ${nOut === 1 ? "tooth was" : "teeth were"} outlined (${d.extra.length ? `${d.traced.length} of the front six plus ${d.extra.length} further ${d.extra.length === 1 ? "tooth" : "teeth"}` : "the front six"}). A further tooth the finder returns next to the row (a premolar at the edge of the picture) is drawn and counted when its size and position fit the row; a contour that does not (a fold of lip, a cheek, a shadow) is not drawn and not counted. A tooth that was not detected has no outline; none is drawn from a template.`,
+      `Tooth outlines: ${nOut} detected anterior teeth were outlined, limited to FDI 11-13 and 21-23. Posterior teeth visible in the photo are not outlined or listed.`,
       `Midline: ${b.midline}`,
       `Incisal curve: ${d.incBasis}`,
       `Horizontal line: ${b.plane}`,
@@ -137,7 +139,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
 
   head("Capture and consistency");
   x.font = "22px sans-serif"; x.fillStyle = INK;
-  y = wrap(x, i.captureLine, M, y, W - 2 * M, 30);
+  y = wrap(x, i.captureLine.split(".")[0] + ".", M, y, W - 2 * M, 30);
   for (const r of i.rows.filter((r) => /^(agree|frames|phone-tilt)$/.test(r.id))) y = wrap(x, `${r.label}: ${r.value}`, M, y, W - 2 * M, 30);
   y += 30;
 
@@ -188,11 +190,13 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
   const proxies = i.rows.filter((r) => r.tier === "proxy");
   const refused = i.rows.filter((r) => r.tier === "refused" || r.unreliable || r.value === "n/a");
   x.fillStyle = SUB; x.font = "bold 20px sans-serif"; y = wrap(x, `Proxy / estimate only (${proxies.length})`, M, y, W - 2 * M, 25);
-  x.font = "18px sans-serif"; for (const r of proxies) y = wrap(x, `${r.label}: ${r.value}. ${r.tierReason || r.note}`, M, y, W - 2 * M, 23);
-  x.font = "bold 20px sans-serif"; y = wrap(x, `Refused or not measured (${refused.length})`, M, y, W - 2 * M, 25);
-  x.font = "18px sans-serif"; for (const r of refused) y = wrap(x, `${r.label}: not measured. ${r.tierReason || r.unreliable || r.note}`, M, y, W - 2 * M, 23);
+  x.font = "18px sans-serif"; y = wrap(x, "Tier: proxy estimates, not measurements.", M, y, W - 2 * M, 23);
+  for (const r of proxies) y = wrap(x, `${r.label}: ${r.value}`, M, y, W - 2 * M, 23);
+  x.font = "bold 20px sans-serif"; y = wrap(x, `Refused or not measured (${refused.length}). Tier: gate withheld these values.`, M, y, W - 2 * M, 25);
+  x.font = "18px sans-serif"; y = wrap(x, "Tier: values withheld because the measurement gate did not pass.", M, y, W - 2 * M, 23);
+  for (const r of refused) y = wrap(x, `${r.label}: not measured`, M, y, W - 2 * M, 23);
 
-  const d = i.design3;
+  const d = i.design3 ? { ...i.design3, traced: i.design3.traced.filter((t) => t.fdi % 10 >= 1 && t.fdi % 10 <= 3) } : null;
   if (d && d.traced.length) {
     const cen = d.traced.filter((t) => t.fdi % 10 === 1);
     const cwm = cen.length ? cen.reduce((s, t) => s + t.wMm, 0) / cen.length : 0;

@@ -35,7 +35,7 @@ void row;
 {
   const a = screen({ face: face(), teeth: teeth(), region });
   check("level symmetric case: eye line ok", get(a, "eye-line").level === "ok");
-  check("level symmetric case: midline ok", get(a, "midline").level === "ok");
+  check("level symmetric case: midline is measured from the accepted central pair", !!get(a, "midline") && get(a, "midline").level === "ok");
   check("level symmetric case: incisal plane ok", get(a, "incisal-plane").level === "ok");
   check("level symmetric case: asymmetry ok", get(a, "incisal-asym").level === "ok");
   const subPixel = [tooth(170, 200), tooth(212, 200.4), tooth(255, 200), tooth(345, 200), tooth(388, 200), tooth(430, 200)];
@@ -66,7 +66,7 @@ void row;
 }
 {
   const a = screen({ face: face(), teeth: [-130, -86, -43, 43, 86].map((x) => tooth(300 + x, 200)), region });
-  check("only 2 teeth on one side: midline and central edges not reported, incisal plane still is", !!get(a, "midline-unreliable") && !get(a, "midline") && !get(a, "incisal-asym") && !!get(a, "incisal-plane"));
+  check("only 2 teeth on one side: central edge explicitly unreliable and incisal plane retained", !!get(a, "incisal-asym") && !!get(a, "incisal-asym").unreliable && !!get(a, "incisal-plane"));
 }
 {
   const L: any = { ipl: [{ x: 0, y: 0 }, { x: 100, y: 0 }], mid: [{ x: 50, y: -50 }, { x: 50, y: 50 }], dmid: [{ x: 60, y: -10 }, { x: 60, y: 10 }], cw: 20 };
@@ -217,7 +217,7 @@ void row;
   // Incisal edge fit: a straight row is exactly a quadratic, so every edge is inside the read's own error.
   const a = screen({ face: null, teeth: teeth(), region });
   const r = get(a, "incisal-edge-fit");
-  check("incisal edge fit: a straight row sits inside the read error", !!r && /6 of 6/.test(r.value) && r.level === "ok", r && r.value);
+  check("incisal edge fit: all six anterior edges are reported consistently", !!r && /6 of 6/.test(r.value) && r.level === "ok", r && r.value);
   check("incisal edge fit: the row says the edges came from boxes, not masks", !!r && /no mask|none was kept/i.test(r.note));
 }
 {

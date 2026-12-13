@@ -1878,7 +1878,7 @@ export default function Studio() {
     return renderDentistReport({
       before: o, design: a, rows, goals: GOAL, sources: SRC, design3: d3, flags,
       clinic: clinicName() || "", patient: name.trim(), caseId: caseId || "", date: new Date().toLocaleDateString(),
-      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"}.${cond && typeof cond.sharpness === "number" && cond.sharpness < 3 ? ` Focus reading is low (${cond.sharpness}); the photo may be soft, and only the edge-energy test passed.` : ""} Overall confidence ${tier}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${cond ? ` ${conditionsLine(cond)}` : ""}${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
+      captureLine: `Photo capture: ${quality?.acceptable ? "passed all checks" : "did not pass all checks, treat as a rough idea"} Overall confidence ${tier}. Source: ${sourceRef.current === "camera-guided" ? "guided capture (locked shutter)" : "imported photo, not captured under the guide"}.${timingRef.current ? ` Reading time on this device: ${timingRef.current.total.toFixed(0)} s (face ${timingRef.current.face.toFixed(0)} s; includes loading the tooth models on the first photo of a session). Memory use is not measured.` : ""}`,
       scaleLine: sc, consentRecorded: !!consentAt.current, calibrated: !!d3 && d3.scaleTag === "calibrated", compact,
     });
   };
@@ -2276,14 +2276,8 @@ export default function Studio() {
                 {/* One line, not a paragraph: the caveat is kept word for word behind the disclosure, but on a phone the
                     block used to push the design canvas a third of a screen down the page. */}
                 <p className={`text-sm ${muted}`} data-testid="capture-source">
-                  {cond ? conditionsLine(cond) : (
-                    <span>
-                      Imported photo, not captured under the guide.{" "}
-                      <details className="inline">
-                        <summary className="inline cursor-pointer underline decoration-dotted">Details</summary>
-                        <span className="block">The existing photo checks still apply, but the conditions it was taken under are unknown.</span>
-                      </details>
-                    </span>
+                  {cond ? <details><summary className="cursor-pointer underline decoration-dotted">Capture diagnostics</summary><span className="block">{conditionsLine(cond)}</span></details> : (
+                    <span>Imported photo, not captured under the guide. Photo conditions are unknown.</span>
                   )}
                 </p>
                 {samOk && engine && region && originalRef.current && (

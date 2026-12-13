@@ -66,7 +66,7 @@ export function metricStates(rows: FindingLike[], design: DesignLike | null, cap
   const poseOver = row("head-pose")?.level === "check";
   push("wlRatio", whs.length >= 4 && !poseOver, whs.length >= 4 && !poseOver ? `from ${whs.length} traced teeth` : undefined, [poseOver ? "head turned or tilted over 10° without correction (head-pose row): widths foreshorten on the turned side" : "fewer than 4 traced tooth proportions available"]);
   const mu = row("midline-unreliable") as (FindingLike & { note?: string }) | undefined;
-  push("midline", has("midline") && (!inventory || (occupied(11) && occupied(21))), row("midline")?.value, [inventory && !(occupied(11) && occupied(21)) ? "one or both central slots (11/21) are not occupied in the inventory" : mu ? (mu.note || mu.value) : "no facial midline (no midline row)"]);
+  push("midline", has("midline") && (!inventory || (occupied(11) && occupied(21))) && !mu, row("midline")?.value, [inventory && !(occupied(11) && occupied(21)) ? "one or both central slots (11/21) are not occupied in the inventory" : mu ? (mu.note || mu.value) : "no facial midline (no midline row)"]);
   push("cant", has("incisal-plane") && (!inventory || ((occupied(11) || occupied(12)) && (occupied(21) || occupied(22)))), row("incisal-plane")?.value, [inventory && !((occupied(11) || occupied(12)) && (occupied(21) || occupied(22))) ? "the incisal plane needs occupied slots on both sides of the midline (inventory row)" : "incisal plane not defined by enough teeth (no incisal-plane row)"]);
   push("lowerThird", has("lower-third"), row("lower-third")?.value, ["face not fully in frame (no lower-third row)"]);
   return out;

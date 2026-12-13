@@ -574,6 +574,14 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const GOLD = RATIO_SETS[ratioSet].r;
   const traceImage: TraceImage | null = photo ? { width: photo.width, height: photo.height, data: photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height).data } : null;
   const traceLips: TracePt[] = inp.face?.lipRing?.length ? inp.face.lipRing : [{x:0,y:0},{x:photo?.width ?? 1,y:0},{x:photo?.width ?? 1,y:photo?.height ?? 1},{x:0,y:photo?.height ?? 1}];
+  const rawUp = inp.teeth.filter((t) => t.incisalDown).sort((a,b)=>a.cx-b.cx);
+  const refX = inp.face?.mid ? (inp.face.mid[0].x+inp.face.mid[1].x)/2-inp.region.x0 : ((rawUp[0]?.cx ?? 0)+(rawUp[rawUp.length-1]?.cx ?? 0))/2;
+  let split = rawUp.findIndex((t,i)=>i<rawUp.length-1 && t.cx<=refX && rawUp[i+1].cx>refX);
+  if (split < 0 && rawUp.length > 1) { split=0; for(let i=1;i<rawUp.length-1;i++) if(Math.abs((rawUp[i].cx+rawUp[i+1].cx)/2-refX)<Math.abs((rawUp[split].cx+rawUp[split+1].cx)/2-refX)) split=i; }
+  // split is the gap between the two central candidates; include three actual teeth on each side of that gap.
+  const anterior = split < 0 ? rawUp.slice(0,6) : rawUp.slice(Math.max(0, split - 2), Math.min(rawUp.length, split + 4));
+  const keep = new Set(anterior);
+  inp = {...inp,teeth:inp.teeth.filter(t=>!t.incisalDown||keep.has(t))};
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   lastRefusal = "";
   if (up.length < 3) { lastRefusal = `Only ${up.length} upper teeth were found.`; return null; }

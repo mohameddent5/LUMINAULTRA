@@ -45,15 +45,15 @@ function printReport(rows: Finding[], flags: string[], calibrated: boolean, scal
   const proxies = rows.filter((r) => r.tier === "proxy");
   const refused = rows.filter((r) => r.tier === "refused" || r.unreliable || r.value === "n/a");
   const flagged = rows.filter((r) => r.level !== "ok").length;
-  const card = (r: Finding) => `<div class="card"><b>${esc(r.label)}: ${esc(r.value + (r.range ? " (" + r.range + ")" : ""))}</b><div>Measured (gate passed), goal: ${esc(GOAL[r.id] || "n/a")}</div></div>`;
+  const card = (r: Finding) => `<div class="card"><b>${esc(r.label)}: ${esc(r.value + (r.range ? " (" + r.range + ")" : ""))}</b><div>Tier: measured (numeric gate passed). Goal: ${esc(GOAL[r.id] || "n/a")}</div></div>`;
   const snap = rows.filter((r) => !measured.includes(r) && !proxies.includes(r) && !refused.includes(r)).map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.unreliable ? "Not reliable, check by eye: " + r.unreliable : r.value + (r.range ? " (" + r.range + ")" : ""))}</td><td>${esc(GOAL[r.id] || "")}${SRC[r.id] ? `<br><small>${esc(SRC[r.id][0] + ": " + SRC[r.id][1])}</small>` : ""}</td><td>${r.unreliable ? "Check by eye" : r.level === "ok" ? "Right" : r.level === "note" ? "Uncertain" : "Wrong"}</td></tr>`).join("");
   const list = ["Review key findings before the patient is seated.", "Prepare full-smile and at-rest photographs for clinical comparison.", ...(rows.some((r) => r.id === "gum-show" && r.level !== "ok") ? ["Periodontal probing is recommended: gum show is outside the goal."] : []), "Frontal clinical photograph with a horizontal reference level may be useful.", ...(flagged >= 3 ? ["Several parameters flagged: consider mounted models before consultation."] : []), ...flags.map((f) => `Flag to check clinically: ${f}`)];
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pre-clinical DSD screening summary</title><style>@page{size:A4;margin:9mm}body{font:10.5px/1.3 system-ui,sans-serif;margin:0;color:#0f172a}h1{font-size:17px;margin:0}h2{background:#0e7490;color:#fff;padding:3px 8px;font-size:10.5px;margin:8px 0 4px}.card{border:1px solid #94a3b8;border-radius:6px;padding:4px 6px;margin:3px 0}.v{color:#475569;font-size:12px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #e2e8f0;padding:2px 4px;text-align:left;vertical-align:top}.meta{display:flex;gap:24px;background:#f1f5f9;padding:6px 8px;margin-top:8px}li{margin:1px 0;list-style:none}li:before{content:"\\2610  "}small{color:#475569}</style></head><body>
 <h1>Pre-clinical DSD screening summary</h1><small>Screening only. Requires clinical verification before any decision. No single score is given on purpose.</small>
 <div class="meta"><span>Patient ID: ________</span><span>Date: ${esc(new Date().toLocaleString())}</span><span>Scale: ${esc(scaleText)}</span><span>Mode: single photo, no depth</span></div>
 <h2>KEY FINDINGS (${measured.length})</h2>${measured.length ? measured.map(card).join("") : "<div class='card'>No metrics passed the measurement gate.</div>"}
-<h2>PROXY / ESTIMATE ONLY (${proxies.length})</h2><div class="card">${proxies.map((r) => `<div><b>${esc(r.label)}: ${esc(r.value)}</b><div>${esc(r.tierReason || r.note)}</div></div>`).join("")}</div>
-<h2>REFUSED / NOT MEASURED (${refused.length})</h2><div class="card">${refused.map((r) => `<div><b>${esc(r.label)}: not measured</b><div>${esc(r.tierReason || r.unreliable || r.note)}</div></div>`).join("")}</div>
+<h2>PROXY / ESTIMATE ONLY (${proxies.length})</h2><div class="card">Tier: proxy estimates, not measurements.<br>${proxies.map((r) => `<div><b>${esc(r.label)}: ${esc(r.value)}</b></div>`).join("")}</div>
+<h2>REFUSED / NOT MEASURED (${refused.length})</h2><div class="card">Tier: values withheld because the measurement gate did not pass.<br>${refused.map((r) => `<div><b>${esc(r.label)}: not measured</b></div>`).join("")}</div>
 ${snap ? `<h2>Other parameters</h2><table><tr><th>Measure</th><th>Value</th><th>Goal</th><th>Flag</th></tr>${snap}</table>` : ""}
 <h2>ADDITIONAL OBSERVATIONS</h2><div class="card">Heights in the design are derived (width / 0.78), not measured. Numbers come from a face mesh and rough tooth boxes (about 5 to 15% error); gum show and mm values are estimates (about 1 mm). Decay flags are investigational.</div>
 <h2>PRE-SESSION CONSIDERATIONS</h2><ul style="padding:0">${list.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></body></html>`);
@@ -179,7 +179,7 @@ export function reportRows(input: ScreenInput, src: HTMLCanvasElement, calMm: nu
       });
     }
     // Run real detections through the same trace and report gate used by exports.
-    const traces = d?.teeth.flatMap(t => t.trace ? [t.trace] : []) ?? [];
+    const traces = d?.teeth.filter(t => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3).flatMap(t => t.trace ? [t.trace] : []) ?? [];
     const gated = buildReport(traces.map(fromTrace), null);
     const measuredGum = gated.gumShow.status === "measured" ? gated.gumShow : null;
     for (const row of f) {
@@ -209,10 +209,11 @@ function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree 
       <h3 className="text-xl font-semibold">Report for the dentist</h3>
       <div className="rounded-xl border border-white/20 p-3 mt-2" data-testid="report-headline">
         <div className={muted}>Headline: gum show at this smile</div>
-        <div className="text-3xl font-semibold">{gum ? (gum.unreliable ? "not reliable, check by eye" : gum.value) : "not measurable"}{gum?.range && !gum.unreliable ? <span className="text-base font-normal opacity-75"> ({gum.range})</span> : null}</div>
+        <div className="text-3xl font-semibold">{gum ? (gum.tier === "refused" ? "not measured" : gum.value) : "not measurable"}{gum?.range && gum.tier === "measured" ? <span className="text-base font-normal opacity-75"> ({gum.range})</span> : null}</div>
         <div className={`${muted} text-sm`}>{basis}</div>
         <details className={`${muted} text-sm`}><summary className="cursor-pointer min-h-[44px] flex items-center underline">How this was measured</summary>{gum ? gum.note : "Needs a face in frame (lip edge) and 4 or more upper teeth. Without a calibrated central width it assumes an 8.5 mm central incisor."}</details>
       </div>
+      <p className={`${muted} mt-3 text-sm`}>Tier labels: measured passed the numeric gate; proxy is an estimate; refused means the gate withheld the value.</p>
       <button type="button" className="underline text-base min-h-[44px]" data-testid="report-print" onClick={() => printReport(rows, flags, calibrated, scTag.tag === "calibrated" ? "Calibrated on the caliper width entered" : "No millimetre scale: percent of a central width and pixels (no assumed iris or tooth width)")}>Print or save the report (one page)</button>
       <ul className="mt-3 divide-y divide-white/10">
         {shown.map((r) => (
@@ -221,10 +222,9 @@ function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree 
               <span className={`mt-1.5 inline-block w-3 h-3 rounded-full shrink-0 ${r.unreliable ? "bg-slate-400" : FLAG[r.level][1]}`} aria-hidden />
               <div className="min-w-0 flex-1">
                 <div className="font-semibold break-words">{r.label}</div>
-                <div className="break-words">{r.unreliable ? "Not reliable, check by eye" : <>{r.value}{r.range ? <span className={`text-sm ${muted}`}> ({r.range})</span> : null}</>} <span className={`text-sm ${muted}`}>· {r.unreliable ? "Check by eye" : FLAG[r.level][0]}</span></div>
+                <div className="break-words">{r.tier === "refused" ? "Not measured" : <>{r.value}{r.range ? <span className={`text-sm ${muted}`}> ({r.range})</span> : null}</>} <span className={`text-sm ${muted}`}>· {r.tier ?? (r.unreliable ? "refused" : "proxy")}</span></div>
                 {GOAL[r.id] && <div className={`text-sm ${muted}`}>Goal: {GOAL[r.id]}</div>}
                 <details className={`text-sm ${muted}`}><summary className="cursor-pointer underline min-h-[32px] flex items-center">Details and source</summary>
-                  {r.unreliable ? <p>Why not reliable: {r.unreliable}</p> : null}
                   <p>{r.note}</p>
                   {SRC[r.id] && <p>{SRC[r.id][0]}: {SRC[r.id][1]}</p>}
                   {VERIFY[r.id] && <p>To verify: {VERIFY[r.id]}</p>}

@@ -44,21 +44,21 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   if (traced) { drawTraced(g, d, lw, fs, halo, toothPath, line, markers, imgSize); return; }
   // Arch-model teeth beyond the front six: drawn only where the finder detected nothing, dashed and labelled, never
   // counted as a measurement.
-  for (const a of d.arch || []) {
+  for (const a of [] as AutoDesign["arch"]) {
     if (!a.drawn) continue;
     halo(toothPath(a.poly), "rgba(255,255,255,0.55)", lw * 0.9, [lw * 3.2, lw * 2.4]);
     const top = a.poly.reduce((m, q) => (q.y < m.y ? q : m), a.poly[0]);
     chip("inferred", top.x, top.y - fs * 0.9);
   }
   // tooth fills (very faint) and outlines
-  if (!clean) for (const t of d.teeth) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
+  if (!clean) for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
   const sorted = [...d.teeth].sort((a, b) => a.zenith.x - b.zenith.x);
   const topY = bb.y0 - bh * 0.18;
   // incisal plane (design) across the smile
   const far = bw * 0.85, cx = (bb.x0 + bb.x1) / 2;
   const planeY = d.origin.y;
   void planeY;
-  halo(line({ x: d.origin.x - ux * far, y: d.origin.y - uy * far }, { x: d.origin.x + ux * far, y: d.origin.y + uy * far }), "rgba(56,189,248,0.9)", lw * 0.8);
+  // No arch-wide blue incisal-plane stroke in the anterior contour view.
   if (d.gumShown) {
   // soft gum tint above the scalloped line so the gingival contour reads as a shape
   g.save(); g.beginPath(); g.moveTo(d.gumCurve[0].x, d.gumCurve[0].y); for (const s of openSegments(d.gumCurve)) g.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y);
@@ -72,7 +72,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   if (d.idealCurve) halo(() => { const c = d.idealCurve!; g.beginPath(); g.moveTo(c[0].x, c[0].y); for (const p of c) g.lineTo(p.x, p.y); }, "rgba(253,224,71,0.95)", lw * 0.7, [lw * 3, lw * 2.4]);
   const arc = sorted.map((t) => t.edge);
   // tooth outlines on top. Real mask contours only when the gum margin is hidden by the lip (the full-height ideal arch would float over the lip); with the gum visible the ideal outline is kept, as before.
-  for (const t of d.teeth) {
+  for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) {
     if (!d.gumShown && t.real) {
       // as photographed: thin dashed contour of the real tooth; proposal: solid thin outline on the real incisal edge and measured widths
       if (showReal) halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
@@ -90,7 +90,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     } else halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.7);
   }
   // midline
-  halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
+  // no midline connector in the per-tooth trace layer
   if (d.tracedPlane) halo(line(d.tracedPlane[0], d.tracedPlane[1]), "rgba(192,132,252,0.95)", lw * 0.8, [lw * 4, lw * 2.5]);
   // traced real gum margin (solid, from the photo) against the proposed zenith line; the gap is the callout in mm, as on hand-made sheets
   const rg = sorted.filter((t) => t.gumReal);
@@ -131,7 +131,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
 
 /** Touching-contact closing: where two neighbouring real contours leave a small gap, move each facing side half the gap toward the other (never more than 14 % of a tooth width). Pure geometry on the contours. */
 export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; y: number }[]; axis: [{ x: number; y: number }, { x: number; y: number }]; wPx: number }[] {
-  const ts = d.teeth.filter((t) => t.trace?.ok && t.trace.outline.length > 6).map((t) => {
+  const ts = d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3 && t.trace?.ok && t.trace.outline.length > 6).map((t) => {
     const xs = t.trace!.outline.map((q) => q.x);
     return { t, pts: t.trace!.outline.map((q) => ({ x: q.x, y: q.y })), x0: Math.min(...xs), x1: Math.max(...xs) };
   }).sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
@@ -156,15 +156,14 @@ export function tracedContours(d: AutoDesign): { fdi: number; pts: { x: number; 
 
 type Pt = { x: number; y: number };
 function drawTraced(g: G, d: AutoDesign, lw: number, fs: number, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void, toothPath: (poly: Pt[]) => () => void, line: (a: Pt, b: Pt) => () => void, markers: boolean, imgSize?: { w: number; h: number }) {
-  const tc = tracedContours(d);
+  const tc = tracedContours(d).filter((t) => t.fdi % 10 >= 1 && t.fdi % 10 <= 3);
   // a tooth cut by the frame edge has no real width: draw it dashed, with no width or axis
   const clipped = (pts: Pt[]) => !!imgSize && pts.some((q) => q.x <= 2 || q.y <= 2 || q.x >= imgSize.w - 2 || q.y >= imgSize.h - 2);
   for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.97)", lw * 0.7, clipped(t.pts) ? [lw * 2, lw * 1.6] : []);
-  for (const t of tc) if (!clipped(t.pts)) halo(line(t.axis[0], t.axis[1]), "rgba(15,23,42,0.9)", lw * 0.45);
-  halo(line(d.midline[0], d.midline[1]), "rgba(252,211,77,0.95)", lw * 0.8);
+  // Per-tooth contours only. The old dark axes and gold midline spanned the traced view and looked like a loop/X over the photo.
   if (markers) {
     // measured gum margin point at each tooth's centre, where the gum edge was found (pink); none is drawn where it was not
-    for (const t of d.teeth) if (t.gumReal) { g.save(); g.fillStyle = "rgba(244,114,182,1)"; g.strokeStyle = "rgba(15,23,42,0.9)"; g.lineWidth = lw * 0.5; g.beginPath(); g.arc(t.gumReal.x, t.gumReal.y, lw * 1.3, 0, 6.3); g.stroke(); g.fill(); g.restore(); }
+    for (const t of d.teeth.filter((t) => t.fdi % 10 >= 1 && t.fdi % 10 <= 3 && t.gumReal)) { const p = t.gumReal!; g.save(); g.fillStyle = "rgba(244,114,182,1)"; g.strokeStyle = "rgba(15,23,42,0.9)"; g.lineWidth = lw * 0.5; g.beginPath(); g.arc(p.x, p.y, lw * 1.3, 0, 6.3); g.stroke(); g.fill(); g.restore(); }
     // contact points: where two neighbouring contours face each other, at the height of their most facing points (measured from the contours, not a rule)
     const ord = [...tc].sort((a, b) => Math.min(...a.pts.map((q) => q.x)) - Math.min(...b.pts.map((q) => q.x)));
     for (let i = 0; i + 1 < ord.length; i++) {
@@ -192,7 +191,7 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
   const tc = tracedContours(d);
   const mk = () => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(sw)); c.height = Math.max(1, Math.round(sh)); return c; };
   const sc = mk().width / sw;
-  for (const t of d.teeth) {
+  for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) {
     const r = tc.find((x) => x.fdi === t.fdi);
     if (!r) continue;
     const fill = (c: HTMLCanvasElement, poly: Pt[]) => { const q = c.getContext("2d")!; q.scale(sc, sc); q.fillStyle = "#000"; q.beginPath(); q.moveTo(poly[0].x, poly[0].y); for (const s of smoothSegments(poly)) q.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.to.x, s.to.y); q.closePath(); q.fill(); return q; };
@@ -205,7 +204,7 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
     part(r.pts, t.poly, "rgba(239,68,68,0.55)");
   }
   for (const t of tc) halo(toothPath(t.pts), "rgba(253,224,71,0.9)", lw * 0.5);
-  for (const t of d.teeth) halo(toothPath(t.poly), "rgba(255,255,255,0.95)", lw * 0.5, [lw * 2, lw * 1.5]);
+  for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) halo(toothPath(t.poly), "rgba(255,255,255,0.95)", lw * 0.5, [lw * 2, lw * 1.5]);
 }
 
 /** Display-only outline fullness for the clean layer, percent grown about each tooth centre (3 = the long-standing default). Does not touch any measurement. */
@@ -256,7 +255,7 @@ function polyPath(g: G, poly: Pt[]): () => void {
 
 /** Clean layer: the measured boundary of each detected tooth (smoothed and contact gaps closed), the midline and incisal arc. Ideal crown shapes remain an explicit opt-in. */
 function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => () => void, halo: (draw: () => void, color: string, w: number, dash?: number[]) => void) {
-  const tr0 = tracedContours(d);
+  const tr0 = tracedContours(d).filter((t) => t.fdi % 10 >= 1 && t.fdi % 10 <= 3);
   // two centrals that differ by more than 15% in width usually mean one mask is merged with a neighbour or clipped: the wider outline is drawn dashed (uncertain), nothing else changes
   const c1 = tr0.find((t) => t.fdi === 11), c2 = tr0.find((t) => t.fdi === 21);
   const uncertain = c1 && c2 && Math.max(c1.wPx, c2.wPx) / Math.max(1, Math.min(c1.wPx, c2.wPx)) > 1.15 ? (c1.wPx > c2.wPx ? c1 : c2) : null;
@@ -272,8 +271,9 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   // on his photo the finder also returns one contour out on the cheek, and drawn as an outline it reads as a stray box on
   // the face rather than as a tooth. An extra more than about one tooth-width beyond the row's edge is not drawn at all -
   // it is not counted in any measurement either way, so nothing measured changes.
-  const rowXs = d.teeth.flatMap((t) => t.poly.map((q) => q.x));
-  const rowW = [...d.teeth.map((t) => { const xs = t.poly.map((q) => q.x); return Math.max(...xs) - Math.min(...xs); })].sort((a, b) => a - b);
+  const anteriorTeeth = d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3);
+  const rowXs = anteriorTeeth.flatMap((t) => t.poly.map((q) => q.x));
+  const rowW = [...anteriorTeeth.map((t) => { const xs = t.poly.map((q) => q.x); return Math.max(...xs) - Math.min(...xs); })].sort((a, b) => a - b);
   const medW = rowW.length ? rowW[Math.floor(rowW.length / 2)] : 0;
   const nearRow = (pts: Pt[]) => {
     if (!rowXs.length || !(medW > 0)) return true;
@@ -419,7 +419,5 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   // the incisal plane line is skipped here: the arc already carries that information, and two near-parallel lines
   // crossing the crowns is the clutter the references do not have. It stays in the proposal and traced layers.
 
-  halo(() => { g.beginPath(); g.moveTo(d.midline[0].x, d.midline[0].y); g.lineTo(d.midline[1].x, d.midline[1].y); }, "rgba(252,211,77,0.95)", lw * 0.65);
-  const ec = d.edgeCurve;
-  if (ec && ec.length > 2) halo(() => { g.beginPath(); g.moveTo(ec[0].x, ec[0].y); for (let i = 1; i < ec.length; i++) g.lineTo(ec[i].x, ec[i].y); }, "rgba(252,211,77,0.95)", lw * 0.65);
+  // No arch-spanning midline or edge-curve stroke in the clean outline view.
 }

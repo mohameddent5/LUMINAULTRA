@@ -18,7 +18,7 @@ console.log("Slot assignment");
   const inv = buildInventory(six(), 187);
   const at = (fdi: number) => inv.slots.find((s) => s.fdi === fdi)!;
   check("six anterior teeth map to slots 13..23", [13, 12, 11, 21, 22, 23].every((f) => at(f).state === "present"));
-  check("premolar slots are not visible, never missing", at(14).state === "not-visible" && at(24).state === "not-visible");
+  check("posterior slots are excluded", inv.slots.length === 6 && !inv.slots.some((s) => s.fdi >= 14 && s.fdi <= 18 || s.fdi >= 24 && s.fdi <= 28));
   check("both centrals present", inv.centralsPresent);
   check("sufficient with 6 anterior slots", inv.sufficient && inv.anteriorPresent === 6);
   check("summary never calls a slot missing", !/missing/.test(inv.summary) && /not visible/.test(inv.summary));

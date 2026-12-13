@@ -281,22 +281,34 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
   }
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (up.length < 4) return { lines: L, trusted: false, asym: null, enough: false };
-  const med = up.reduce((s, t) => s + t.cx, 0) / up.length;
-  let best = 0;
-  for (let i = 0; i < up.length - 1; i++) if (Math.abs((up[i].cx + up[i + 1].cx) / 2 - med) < Math.abs((up[best].cx + up[best + 1].cx) / 2 - med)) best = i;
-  const A = up[best], B = up[best + 1];
+  const med = f?.mid ? (f.mid[0].x + f.mid[1].x) / 2 - inp.region.x0 : (up[0].cx + up[up.length - 1].cx) / 2;
+  let best = up.findIndex((t, i) => i < up.length - 1 && t.cx <= med && up[i + 1].cx > med);
+  if (best < 0) {
+    best = 0;
+    for (let i = 1; i < up.length - 1; i++) if (Math.abs((up[i].cx + up[i + 1].cx) / 2 - med) < Math.abs((up[best].cx + up[best + 1].cx) / 2 - med)) best = i;
+  }
+  // Restrict every downstream anterior metric to the three detections on each side of the facial/dental midline.
+  // best is the gap between the central pair. Include up to three actual teeth on either side.
+  const anteriorStart = Math.max(0, best - 2);
+  const anterior = up.slice(anteriorStart, Math.min(up.length, best + 4));
+  const anteriorBest = best - anteriorStart;
+  const measured = { ...inp, teeth: inp.teeth.filter((t) => !t.incisalDown || anterior.includes(t)) };
+  inp = measured;
+  const selected = anterior;
+  const A = selected[anteriorBest], B = selected[anteriorBest + 1];
   const midX = inp.region.x0 + (A.bx + A.bw + B.bx) / 2;
   const top = inp.region.y0 + Math.min(A.by, B.by), bot = inp.region.y0 + Math.max(A.by + A.bh, B.by + B.bh);
   L.cw = (A.bw + B.bw) / 2;
   L.ctop = inp.region.y0 + (A.by + B.by) / 2;
   // the dental midline is only trusted when 3 teeth sit each side and the two sides have similar width (same rule as the design)
-  const nl = best + 1, nr = up.length - best - 1;
-  const first = up[Math.max(0, best - 2)], last = up[Math.min(up.length - 1, best + 3)];
+  const nl = anteriorBest + 1, nr = selected.length - anteriorBest - 1;
+  const first = selected[Math.max(0, anteriorBest - 2)], last = selected[Math.min(selected.length - 1, anteriorBest + 3)];
   const spanL = A.bx + A.bw - first.bx, spanR = last.bx + last.bw - B.bx;
   const trusted = nl >= 3 && nr >= 3 && Math.abs(spanL - spanR) / Math.max(spanL, spanR) <= 0.3;
-  if (trusted) L.dmid = [{ x: midX, y: top }, { x: midX, y: bot }];
-  const lo = Math.max(0, best - 2), hi = Math.min(up.length - 1, best + 3);
-  const pts = up.slice(lo, hi + 1).map((t) => ({ x: inp.region.x0 + t.bx + t.bw / 2, y: inp.region.y0 + t.by + t.bh }));
+  const midlineUsable = trusted || (!!f?.mid && nl >= 2 && nr >= 2);
+  if (midlineUsable) L.dmid = [{ x: midX, y: top }, { x: midX, y: bot }];
+  const lo = 0, hi = selected.length - 1;
+  const pts = selected.map((t) => ({ x: inp.region.x0 + t.bx + t.bw / 2, y: inp.region.y0 + t.by + t.bh }));
   if (pts.length >= 4) {
     const mx = pts.reduce((s, q) => s + q.x, 0) / pts.length, my = pts.reduce((s, q) => s + q.y, 0) / pts.length;
     let sxx = 0, sxy = 0;
@@ -324,7 +336,7 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
       }
       return { x: inp.region.x0 + t.bx + t.bw / 2, y: inp.region.y0 + t.by + t.bh, fromMask: false };
     };
-    const row = up.slice(lo, hi + 1);
+    const row = selected.slice(lo, hi + 1);
     const e = row.map(edgeOf);
     const n = e.length;
     const mx = e.reduce((s2, q) => s2 + q.x, 0) / n;
@@ -352,7 +364,7 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
     }
   }
   let asym: Finding | null = null;
-  if (trusted) {
+  if (selected.length >= 2) {
     const dh = ((B.by + B.bh) - (A.by + A.bh)) / Math.max(1, (A.bh + B.bh) / 2);
     const edgeDiffPx = Math.abs((B.by + B.bh) - (A.by + A.bh));
     asym = {
@@ -365,18 +377,14 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
       note: "From the bottom of the two central tooth boxes. Includes any plane cant, and box bottoms are rough (about 5%); a difference under one pixel is below image resolution, not a measured zero.",
     };
   }
-  return { lines: L, trusted, asym, enough: true, centrals: [A, B] };
+  return { lines: L, trusted: selected.length === 6 && midlineUsable, asym, enough: true, centrals: [A, B] };
 }
 
 /** M7 inventory for this photo: the midline reference is the facial midline when a face was found, else the mean tooth centre (labeled tentative inside the inventory). */
 export function inventoryOf(inp: ScreenInput): FdiInventory {
-  const up = inp.teeth.filter((t) => t.incisalDown);
-  const refX = inp.face?.mid
-    ? (inp.face.mid[0].x + inp.face.mid[1].x) / 2 - inp.region.x0
-    : up.length
-      ? up.reduce((s, t) => s + t.cx, 0) / up.length
-      : 0;
-  return buildInventory(inp.teeth, refX);
+  const up = inp.teeth.filter((t) => t.incisalDown).sort((a,b)=>a.cx-b.cx);
+  const refX = inp.face?.mid ? (inp.face.mid[0].x + inp.face.mid[1].x) / 2 - inp.region.x0 : up.reduce((s,t)=>s+t.cx,0)/Math.max(1,up.length);
+  return buildInventory(up, refX);
 }
 
 export function screen(inp: ScreenInput): Finding[] {
@@ -389,8 +397,8 @@ export function screen(inp: ScreenInput): Finding[] {
     out.push({ id: "no-teeth", label: "Upper teeth", value: "n/a", level: "note", note: "Fewer than 4 upper teeth were found, so no dental measurements were made." });
     return out;
   }
-  if (!trusted) out.push({ id: "midline-unreliable", label: "Dental midline and central edges", value: "n/a", level: "note", note: "The row found is not symmetric enough (fewer than 3 teeth on a side, or the two sides differ by more than 30% in width, e.g. a missing, broken or merged tooth), so the dental midline and the central edge heights were not measured. Mark them by eye." });
-  if (asym) out.push(asym);
+  if (!trusted && !inp.face?.mid) out.push({ id: "midline-unreliable", label: "Dental midline and central edges", value: "n/a", level: "note", unreliable: "The central pair or six-tooth symmetry check did not pass; midline and central edge are not measured.", note: "The row found is not symmetric enough (fewer than 3 teeth on a side, or the two sides differ by more than 30% in width, e.g. a missing, broken or merged tooth), so the dental midline and the central edge heights were not measured. Mark them by eye." });
+  if (asym) out.push({ ...asym, ...(trusted ? {} : { unreliable: "The central pair was found, but the six-tooth symmetry check did not pass; central edge is shown as a proxy only." }) });
   out.push(...smileArcFindings(inp));
   out.push(...endSideFindings(inp));
   // M8.2 (partial): orthodontic hardware sits INSIDE the tooth masks, so the edges and the numbers built from them can

@@ -27,9 +27,9 @@ import type { ScreenTooth } from "./screening";
 export type SlotState = "present" | "indistinct" | "not-visible" | "unknown";
 
 export interface SlotInfo {
-  /** FDI number: 11..17 (patient's upper right) or 21..27 (upper left). */
+  /** FDI number: 11..13 (patient's upper right) or 21..23 (upper left). */
   fdi: number;
-  /** slot from the midline: 1 central, 2 lateral, 3 canine, 4..7 premolars/molars */
+  /** slot from the midline: 1 central, 2 lateral, 3 canine */
   slot: number;
   side: "UR" | "UL";
   state: SlotState;
@@ -63,7 +63,7 @@ export const SLOT_RELWIDTH_BANDS: Record<number, [number, number]> = {
   3: [0.35, 0.75], // canine ~0.525 of the central in apparent frontal width
 };
 
-const SLOT_NAMES = ["central", "lateral", "canine", "first premolar", "second premolar", "first molar", "second molar"];
+const SLOT_NAMES = ["central", "lateral", "canine"];
 
 interface ToothWithSolidity extends ScreenTooth {
   solidity?: number;
@@ -76,10 +76,13 @@ interface ToothWithSolidity extends ScreenTooth {
  * pair straddles the reference, every slot is unknown.
  */
 export function buildInventory(teeth: ToothWithSolidity[], refX: number): FdiInventory {
-  const up = teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
+  const raw = teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
+  const split = raw.findIndex((t, i) => i < raw.length - 1 && t.cx <= refX && raw[i + 1].cx > refX);
+  const centralSplit = split < 0 ? -1 : split;
+  const up = centralSplit < 0 ? raw : [...raw.slice(Math.max(0, centralSplit - 2), centralSplit), ...raw.slice(centralSplit, centralSplit + 4)];
   const slots: SlotInfo[] = [];
   for (const side of ["UR", "UL"] as const) {
-    for (let slot = 1; slot <= 7; slot += 1) {
+    for (let slot = 1; slot <= 3; slot += 1) {
       slots.push({ fdi: (side === "UR" ? 10 : 20) + slot, slot, side, state: "unknown" });
     }
   }
@@ -91,13 +94,7 @@ export function buildInventory(teeth: ToothWithSolidity[], refX: number): FdiInv
     return base;
   }
   // central pair: the adjacent pair whose two centres straddle the reference x
-  let best = -1;
-  for (let i = 0; i < up.length - 1; i += 1) {
-    if (up[i].cx <= refX && up[i + 1].cx > refX) {
-      best = i;
-      break;
-    }
-  }
+  let best = up.findIndex((t, i) => i < up.length - 1 && t.cx <= refX && up[i + 1].cx > refX);
   if (best < 0) {
     // fall back to the pair nearest the reference, but say the assignment is tentative
     let dmin = Infinity;
@@ -107,7 +104,7 @@ export function buildInventory(teeth: ToothWithSolidity[], refX: number): FdiInv
       if (d < dmin) { dmin = d; best = i; }
     }
     if (dmin > (up[best].bw + up[best + 1].bw)) {
-      base.summary = "No tooth pair straddles the midline; slots not assigned.";
+      base.summary = "No anterior tooth pair straddles the midline; slots not assigned.";
       return base;
     }
     notes.push("The central pair does not straddle the midline, so the slot assignment is tentative.");
@@ -116,7 +113,7 @@ export function buildInventory(teeth: ToothWithSolidity[], refX: number): FdiInv
   const midX = (up[best].bx + up[best].bw + up[best + 1].bx) / 2;
   base.midX = midX;
   const place = (tooth: ToothWithSolidity, side: "UR" | "UL", slot: number) => {
-    if (slot < 1 || slot > 7) return;
+    if (slot < 1 || slot > 3) return;
     const info = slots.find((s) => s.side === side && s.slot === slot)!;
     const solid = tooth.solidity;
     info.solidity = solid;
@@ -124,8 +121,8 @@ export function buildInventory(teeth: ToothWithSolidity[], refX: number): FdiInv
   };
   place(up[best], "UR", 1);
   place(up[best + 1], "UL", 1);
-  for (let i = best - 1, slot = 2; i >= 0 && slot <= 7; i -= 1, slot += 1) place(up[i], "UR", slot);
-  for (let i = best + 2, slot = 2; i < up.length && slot <= 7; i += 1, slot += 1) place(up[i], "UL", slot);
+  for (let i = best - 1, slot = 2; i >= 0 && slot <= 3; i -= 1, slot += 1) place(up[i], "UR", slot);
+  for (let i = best + 2, slot = 2; i < up.length && slot <= 3; i += 1, slot += 1) place(up[i], "UL", slot);
 
   // slots past the last detected tooth on each side are not visible; that is not "missing"
   for (const s of slots) if (s.state === "unknown") s.state = "not-visible";
@@ -168,7 +165,7 @@ export function buildInventory(teeth: ToothWithSolidity[], refX: number): FdiInv
 
 /** Human-readable one-liner for the report. */
 export function inventoryFinding(inv: FdiInventory): { value: string; level: "ok" | "note"; note: string } {
-  const parts = [inv.summary, "Implant, pontic and restored states are never guessed from a photo; they can only come from clinical entry."];
+  const parts = [inv.summary, "Only upper anterior teeth FDI 13 to 23 are in scope. Implant, pontic and restored states are never guessed from a photo; they can only come from clinical entry."];
   if (inv.notes.length) parts.push(inv.notes.join(" "));
   return {
     value: inv.summary.split(".")[0] + ".",
