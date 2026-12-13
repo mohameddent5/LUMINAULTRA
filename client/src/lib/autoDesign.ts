@@ -1,5 +1,6 @@
 import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
 import { gingivalTop } from "./gingival";
+import { PHYSIO_BOUNDS } from "./physioBounds";
 
 /**
  * Idealized proposal for the upper anterior six, generated from norms and a few robust anchors. It is not a trace of the photo.
@@ -53,6 +54,12 @@ export interface AutoDesign {
   arch: { fdi: number; side: "R" | "L"; name: string; widthPx: number; widthRel: number; angleDeg: number; centerPx: number; edgeB: number; poly: P2[]; drawn: boolean; detectedPx?: number; detectedCenterPx?: number; nearestDetPx?: number }[];
   /** how many outlines are detected teeth and how many are inferred from the arch model */
   counts: { detected: number; inferred: number };
+  /**
+   * The arch fit behind the two curves: the six width/height ratios it measured, and whether it was used or why it was
+   * not. Absent when no band could be built from the masks at all (no masks, too few columns), which is the case where
+   * nothing about this design changed.
+   */
+  archFit?: { used: boolean; s: number; cols: number; ratios: { fdi: number; ratio: number }[]; reason?: string };
 }
 
 /** The tooth's filled mask minus any pixel that a neighbour owns outright: neighbours then share an edge instead of overlapping (the convex fill is what ran into the next tooth). */
@@ -159,6 +166,408 @@ export function maskLuma(t: { full?: ImageData }): number | null {
 
 let lastRefusal = "";
 export function getDesignRefusal(): string { return lastRefusal; }
+
+/**
+ * Arch fit: one smooth gum curve and one smooth incisal curve, least squares against the measured tooth band.
+ *
+ * Why this block exists
+ * ---------------------
+ * The two curves the proposal draws used to come from a template plus a few anchors: a quadratic through the six traced
+ * incisal edges with its curvature clamped to a template range, and a half-cosine scallop with a fixed papilla depth
+ * through the gum zeniths. On a photo whose band really is six crowns on one arch that reads well. On a photo where the
+ * band is short, tall, shifted, or spans both arches, a template still produces a tidy arch, because a template cannot
+ * fail: the nearest template is drawn and the measurement error behind it never reaches the reader.
+ *
+ * So the two curves are fitted to the band itself. One arch model with ten free numbers: the midline m, the central
+ * width s, a gum curve a0 + a1 t + a2 t^2 + a3 t^4 and an incisal curve b0 + b1 t + b2 t^2 + b3 t^4, with t = (a - m) / s
+ * and a, b in the roll-corrected plane frame (a along the incisal plane, b downward). The tooth boundaries are not free:
+ * contacts sit at m +/- k s with k = {1.000, 1.765, 2.659}, the cumulative widths of central, lateral and canine from
+ * Preston's proportions (8.5 : 6.5 : 7.6 mm). So the model can only describe six crowns that share one midline, one
+ * scale and two curves, which is what makes the six width/height ratios it reports worth gating on.
+ *
+ * The maths is a port of arch_measure/fit_arch.py (scipy least_squares, loss soft_l1, f_scale 15, residuals clipped at
+ * +/-400 px). scipy is not available here and a general optimiser is not needed for ten parameters on a few hundred
+ * columns: an analytic Jacobian and a damped Gauss-Newton step with the soft_l1 IRLS weight converge in 8 to 15
+ * iterations, 9 to 15 ms on a real 640-column band and less on a synthetic one. It is deterministic (fixed start, fixed
+ * iteration cap, no randomness), so one frame always draws the same curves.
+ *
+ * Two decisions come out of it, and both are made on the numbers below rather than by feel:
+ *   - the caller keeps the template curves when the fit is not credible (no band, too few columns, scale pinned, a band
+ *     that does not cover the row, or a ratio outside the band);
+ *   - the caller refuses, with the reason, when the fit is good enough to report six ratios that no human being can have.
+ */
+
+/** Cumulative tooth boundaries from the midline, in units of the central width (Preston: central 8.5, lateral 6.5, canine 7.6 mm). */
+const PRESTON_K: readonly number[] = [1.0, 1.765, 2.659];
+/** soft_l1 scale in px: residuals under this are near-quadratic, over it near-linear (fit_arch.py f_scale 15). */
+const ARCH_F_SCALE = 15;
+/** Residual clip in px. Without it every residual saturates on a large error, all gradients vanish, and the fit stops wherever it happens to be. */
+const ARCH_RESID_CLIP = 400;
+/**
+ * Central width as a share of the band width. The optimiser may search span/9 to span/2.5; the gate accepts a narrower
+ * window (span/9 to span/3.5, as arch_measure/final_fit.py did) and rejects a reading sitting ON the optimiser's lower
+ * bound, because a value pinned at a bound is the bound and not a fit. arch_measure/NOTES.md records that failure four
+ * times, each time as a term silently contributing nothing.
+ */
+const ARCH_S_LO = 1 / 9, ARCH_S_HI = 1 / 2.5, ARCH_GATE_S_LO = (1 / 9) * 1.02, ARCH_GATE_S_HI = 1 / 3.5;
+/** Iteration cap: the deterministic backstop. Convergence takes 8 to 15 iterations on a 300-column band. */
+const ARCH_MAX_ITERS = 30;
+/** Columns the fit actually reads. A 600-column band subsampled by 2 still fits a smooth quartic to within a pixel, at half the cost. */
+const ARCH_MAX_COLS = 240;
+/**
+ * A crown's width/height has to sit inside the repo's own physiological bound for it, not a number invented here:
+ * physioBounds.ts central_wl_ratio is 50 to 110 %, which is the 0.50 to 1.05 first pass in arch_measure widened to the
+ * bound this repo already asserts.
+ */
+export const ARCH_RATIO_MIN = PHYSIO_BOUNDS.central_wl_ratio.min / 100;
+export const ARCH_RATIO_MAX = PHYSIO_BOUNDS.central_wl_ratio.max / 100;
+
+export interface ArchBand {
+  /** one entry per column of the measured band, in the plane frame: a along the incisal plane, b downward */
+  cols: { a: number; top: number; bot: number }[];
+  /** contact candidates: columns where the crown height dips between two teeth, in the same a */
+  valleys: number[];
+}
+
+export interface ArchFitTooth { fdi: number; w: number; h: number; ratio: number }
+
+export interface ArchFitResult {
+  /** midline, in the plane frame's a */
+  m: number;
+  /** central width, in the band's own units (px) */
+  s: number;
+  /** b of the gingival margin at a */
+  gum: (a: number) => number;
+  /** b of the biting edge at a */
+  inc: (a: number) => number;
+  /** the six teeth the fit resolves, by FDI, with the width/height ratio it implies */
+  teeth: ArchFitTooth[];
+  /** sum of the soft_l1 losses at the solution (twice scipy's cost, which halves it) */
+  cost: number;
+  cols: number;
+  span: number;
+}
+
+const archClip = (v: number, lim: number) => (v < -lim ? -lim : v > lim ? lim : v);
+const softL1 = (r: number, f: number) => 2 * f * f * (Math.sqrt(1 + (r / f) * (r / f)) - 1);
+const archMedian = (v: readonly number[]) => {
+  if (!v.length) return 0;
+  const s = [...v].sort((p, q) => p - q);
+  return s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
+};
+const ARCH_ZERO = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/** One curve of the fit at a, from the parameter vector [m, s, a0..a3, b0..b3]. */
+const archCurveAt = (p: readonly number[], a: number, which: "gum" | "inc") => {
+  const m = p[0]!, s = Math.max(p[1]!, 6), t = (a - m) / s, t2 = t * t, t4 = t2 * t2;
+  const o = which === "gum" ? 2 : 6;
+  return p[o]! + p[o + 1]! * t + p[o + 2]! * t2 + p[o + 3]! * t4;
+};
+
+/**
+ * The six teeth the fitted arch resolves, exactly as fit_arch.py reads them: widths from the Preston boundaries at the
+ * fitted scale, heights from the two curves at each tooth's centre, and the two anatomical floors applied afterwards
+ * (canine crown at least 0.95 of the central, lateral at least 0.85) because without them a fitted canine comes out flat.
+ */
+function archTeeth(p: readonly number[]): ArchFitTooth[] {
+  const s = Math.max(p[1]!, 6);
+  const out: ArchFitTooth[] = [];
+  for (const [sgn, base] of [[-1, 11], [1, 21]] as const) {
+    const hs: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const t = (sgn * (PRESTON_K[i]! + (i === 0 ? 0 : PRESTON_K[i - 1]!))) / 2;
+      hs.push(archCurveAt(p, p[0]! + t * s, "inc") - archCurveAt(p, p[0]! + t * s, "gum"));
+    }
+    if (hs[0]! > 5) { hs[2] = Math.max(hs[2]!, 0.95 * hs[0]!); hs[1] = Math.max(hs[1]!, 0.85 * hs[0]!); }
+    for (let i = 0; i < 3; i++) {
+      const h = hs[i]!, w = (PRESTON_K[i]! - (i === 0 ? 0 : PRESTON_K[i - 1]!)) * s;
+      if (!(h >= 5)) continue;
+      out.push({ fdi: base + i, w, h, ratio: w / h });
+    }
+  }
+  return out.sort((a, b) => a.fdi - b.fdi);
+}
+
+/** Gaussian elimination with partial pivoting on the 10x10 normal equations; null when the system is singular. */
+function solveNormal(A: readonly number[][], b: readonly number[]): number[] | null {
+  const n = b.length;
+  const M = A.map((row, i) => [...row, b[i]!]);
+  for (let c = 0; c < n; c++) {
+    let piv = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r]![c]!) > Math.abs(M[piv]![c]!)) piv = r;
+    if (Math.abs(M[piv]![c]!) < 1e-12) return null;
+    if (piv !== c) { const tmp = M[piv]!; M[piv] = M[c]!; M[c] = tmp; }
+    const d = M[c]![c]!;
+    for (let r = c + 1; r < n; r++) {
+      const k = M[r]![c]! / d;
+      if (!k) continue;
+      for (let j = c; j <= n; j++) M[r]![j]! -= k * M[c]![j]!;
+    }
+  }
+  const x = new Array<number>(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) {
+    let sum = M[r]![n]!;
+    for (let j = r + 1; j < n; j++) sum -= M[r]![j]! * x[j]!;
+    x[r] = sum / M[r]![r]!;
+  }
+  return x.every((v) => Number.isFinite(v)) ? x : null;
+}
+
+/**
+ * Least-squares arch fit to one measured band. Returns null when the band cannot carry a fit at all (fewer than 40
+ * columns), never a best-effort answer: the caller falls back to the template curves in that case.
+ */
+export function fitArch(band: ArchBand): ArchFitResult | null {
+  if (band.cols.length < 40) return null;
+  // a band can be a thousand columns wide; the model has ten numbers, so reading every second or third column changes
+  // nothing measurable and keeps the fit inside a frame's budget
+  const strideCols = Math.max(1, Math.ceil(band.cols.length / ARCH_MAX_COLS));
+  const cols = strideCols > 1 ? band.cols.filter((_, i) => i % strideCols === 0) : band.cols;
+  if (cols.length < 40) return null;
+  const amin = cols[0]!.a, amax = cols[cols.length - 1]!.a;
+  const span = amax - amin + 1;
+  if (!(span > 0) || !Number.isFinite(span)) return null;
+  const bMin = Math.min(...cols.map((c) => c.top)), bMax = Math.max(...cols.map((c) => c.bot));
+  if (!Number.isFinite(bMin) || !Number.isFinite(bMax)) return null;
+  const medTop = archMedian(cols.map((c) => c.top)), medBot = archMedian(cols.map((c) => c.bot));
+  const m0 = 0.5 * (amin + amax);
+  const valleys = band.valleys.filter((v) => Number.isFinite(v) && v >= amin - 0.1 * span && v <= amax + 0.1 * span);
+  const PARAMS = 10;
+  const jac = new Float64Array((2 * cols.length + 8) * PARAMS);
+
+  /** Residuals at p, with their analytic Jacobian written into the shared buffer. */
+  const evaluate = (p: readonly number[]) => {
+    const m = p[0]!, s = Math.max(p[1]!, 6);
+    const g0 = p[2]!, g1 = p[3]!, g2 = p[4]!, g3 = p[5]!;
+    const i0 = p[6]!, i1 = p[7]!, i2 = p[8]!, i3 = p[9]!;
+    const r: number[] = [];
+    const put = (res: number, d: readonly number[]) => {
+      const o = r.length * PARAMS;
+      for (let i = 0; i < PARAMS; i++) jac[o + i] = d[i]!;
+      r.push(res);
+    };
+    for (let c = 0; c < cols.length; c++) {
+      const col = cols[c]!;
+      const t = (col.a - m) / s, t2 = t * t, t4 = t2 * t2;
+      const dg = g1 + 2 * g2 * t + 4 * g3 * t2 * t; // d(gum)/dt, so d/dm = -dg/s and d/ds = -dg*t/s
+      const di = i1 + 2 * i2 * t + 4 * i3 * t2 * t;
+      const rg = g0 + g1 * t + g2 * t2 + g3 * t4 - col.top;
+      const ri = i0 + i1 * t + i2 * t2 + i3 * t4 - col.bot;
+      put(archClip(rg, ARCH_RESID_CLIP), Math.abs(rg) > ARCH_RESID_CLIP ? ARCH_ZERO : [-dg / s, (-dg * t) / s, 1, t, t2, t4, 0, 0, 0, 0]);
+      put(archClip(ri, ARCH_RESID_CLIP), Math.abs(ri) > ARCH_RESID_CLIP ? ARCH_ZERO : [-di / s, (-di * t) / s, 0, 0, 0, 0, 1, t, t2, t4]);
+    }
+    // contacts should sit on observed valleys; a clip at 40 px leaves a constant residual with no gradient, as in the Python
+    for (const sgn of [-1, 1]) for (const k of PRESTON_K) {
+      const c0 = m + sgn * k * s;
+      if (c0 < amin - 0.1 * span || c0 > amax + 0.1 * span) continue;
+      if (!valleys.length) { put(30, ARCH_ZERO); continue; }
+      let near = Infinity, at = c0;
+      for (const v of valleys) { const d = Math.abs(v - c0); if (d < near) { near = d; at = v; } }
+      if (near >= 40) { put(40 * 0.9, ARCH_ZERO); continue; }
+      const slope = -Math.sign(at - c0) * 0.9; // d(residual)/d(contact position)
+      put(near * 0.9, [slope, slope * sgn * k, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+    // the two anatomical floors, as soft residuals: a fitted canine and lateral may not come out flat against the central
+    for (const sgn of [-1, 1]) {
+      const h: number[] = [], dh: number[][] = [];
+      for (let i = 0; i < 3; i++) {
+        const t = (sgn * (PRESTON_K[i]! + (i === 0 ? 0 : PRESTON_K[i - 1]!))) / 2, t2 = t * t, t4 = t2 * t2;
+        h.push(i0 + i1 * t + i2 * t2 + i3 * t4 - (g0 + g1 * t + g2 * t2 + g3 * t4));
+        dh.push([0, 0, -1, -t, -t2, -t4, 1, t, t2, t4]);
+      }
+      if (!(h[0]! > 5)) continue;
+      const canine = 0.95 * h[0]! - h[2]!, lateral = 0.85 * h[0]! - h[1]!;
+      put(Math.max(0, canine) * 3, canine > 0 ? dh[0]!.map((v, i) => 3 * (0.95 * v - dh[2]![i]!)) : ARCH_ZERO);
+      put(Math.max(0, lateral) * 3, lateral > 0 ? dh[0]!.map((v, i) => 3 * (0.85 * v - dh[1]![i]!)) : ARCH_ZERO);
+    }
+    return { r, n: r.length };
+  };
+  const costOf = (r: readonly number[]) => r.reduce((s2, v) => s2 + softL1(v, ARCH_F_SCALE), 0);
+
+  const solve = (p0: readonly number[], lo: readonly number[], hi: readonly number[]) => {
+    let p = p0.map((v, i) => Math.min(hi[i]!, Math.max(lo[i]!, v)));
+    let ev = evaluate(p);
+    let cost = costOf(ev.r);
+    if (!Number.isFinite(cost)) return null;
+    let lambda = 1e-3;
+    for (let iter = 0; iter < ARCH_MAX_ITERS; iter++) {
+      const A: number[][] = Array.from({ length: 10 }, () => new Array<number>(10).fill(0));
+      const g = new Array<number>(10).fill(0);
+      for (let k = 0; k < ev.n; k++) {
+        const rk = ev.r[k]!, w = 1 / Math.sqrt(1 + (rk / ARCH_F_SCALE) ** 2);
+        if (!w) continue;
+        const o = k * PARAMS;
+        for (let i = 0; i < 10; i++) {
+          const ji = jac[o + i]!;
+          if (!ji) continue;
+          g[i]! += w * ji * rk;
+          for (let j = i; j < 10; j++) A[i]![j]! += w * ji * jac[o + j]!;
+        }
+      }
+      for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) A[i]![j] = A[j]![i]!;
+      for (let i = 0; i < 10; i++) A[i]![i] = A[i]![i]! * (1 + lambda) + 1e-12;
+      const step = solveNormal(A, g.map((v) => -v));
+      if (!step) break;
+      const before = cost;
+      // scale the step to the box first: a step the bounds clamp away is rejected for the wrong reason and costs a
+      // residual evaluation every time, which is what made a pinned fit slow as well as wrong
+      let feasible = 1;
+      for (let i = 0; i < 10; i++) {
+        const d = step[i]!;
+        if (d > 0 && p[i]! + d > hi[i]!) feasible = Math.min(feasible, (hi[i]! - p[i]!) / d);
+        if (d < 0 && p[i]! + d < lo[i]!) feasible = Math.min(feasible, (lo[i]! - p[i]!) / d);
+      }
+      let scale = Math.max(1e-6, feasible), accepted = false;
+      for (let tries = 0; tries < 4; tries++) {
+        const q = p.map((v, i) => Math.min(hi[i]!, Math.max(lo[i]!, v + scale * step[i]!)));
+        const cand = evaluate(q);
+        const c2 = costOf(cand.r);
+        if (Number.isFinite(c2) && c2 < cost) { p = q; ev = cand; cost = c2; accepted = true; break; }
+        scale *= 0.5;
+      }
+      if (accepted) lambda = Math.max(1e-7, lambda / 3);
+      else {
+        lambda *= 10;
+        if (lambda > 1e7) break;
+        // the shared Jacobian buffer still holds the rejected trial, and the next normal equations must not mix the two
+        ev = evaluate(p);
+        continue;
+      }
+      // converged when the step stops moving or the cost stops falling
+      if (Math.max(...step.map((v) => Math.abs(v))) * scale < 1e-4) break;
+      if (before - cost < 1e-6 * before) break;
+    }
+    return { p, cost };
+  };
+
+  const lo0 = [amin - 0.25 * span, span * ARCH_S_LO, bMin - 60, -400, -900, -6000, bMin - 60, -400, -900, -6000];
+  const hi0 = [amax + 0.25 * span, span * ARCH_S_HI, bMax + 60, 400, 900, 6000, bMax + 60, 400, 900, 6000];
+  const starts: { p0: number[]; lo: number[]; hi: number[] }[] = [
+    { p0: [m0, span / (2 * PRESTON_K[2]!), medTop, 0, 0, 0, medBot, 0, 0, 0], lo: lo0, hi: hi0 },
+  ];
+  // the median gap between contact valleys is a tooth width, and 1.13 of it is a central: the mean of central, lateral
+  // and canine is 7.53 mm against a central's 8.5 mm. A second start, bounded to 0.72 to 1.35 of that reading.
+  const gaps: number[] = [];
+  for (let i = 1; i < valleys.length; i++) { const d = valleys[i]! - valleys[i - 1]!; if (d > 0.03 * span && d < 0.35 * span) gaps.push(d); }
+  if (gaps.length >= 3) {
+    const s0 = 1.13 * archMedian(gaps), lo = [...lo0], hi = [...hi0];
+    lo[1] = Math.max(span * ARCH_S_LO, 0.72 * s0);
+    hi[1] = Math.min(span * ARCH_S_HI, 1.35 * s0);
+    if (hi[1]! > lo[1]!) starts.push({ p0: [m0, Math.min(Math.max(s0, lo[1]!), hi[1]!), medTop, 0, 0, 0, medBot, 0, 0, 0], lo, hi });
+  }
+
+  let best: { p: number[]; cost: number; teeth: ArchFitTooth[] } | null = null, bestScore = -Infinity;
+  for (const start of starts) {
+    const sol = solve(start.p0, start.lo, start.hi);
+    if (!sol || !sol.p.every((v) => Number.isFinite(v))) continue;
+    const teeth = archTeeth(sol.p);
+    if (teeth.length < 6) continue; // a fit that lost a tooth is not a reading of six teeth; the gate needs all six
+    const plausible = teeth.filter((t) => t.ratio >= 0.55 && t.ratio <= 1.0).length;
+    const score = plausible - (0.0004 * sol.cost) / 6;
+    if (score > bestScore) { bestScore = score; best = { p: sol.p, cost: sol.cost, teeth }; }
+    // a start that already lands six ratios inside the band needs no second opinion; this is what keeps the fit at a
+    // few milliseconds per frame instead of running every start on every frame
+    if (archRatioGate(teeth).ok) break;
+  }
+  if (!best) return null;
+  const picked = best;
+  return {
+    m: picked.p[0]!,
+    s: Math.max(picked.p[1]!, 6),
+    gum: (a: number) => archCurveAt(picked.p, a, "gum"),
+    inc: (a: number) => archCurveAt(picked.p, a, "inc"),
+    teeth: picked.teeth,
+    cost: picked.cost,
+    cols: cols.length,
+    span,
+  };
+}
+
+/**
+ * The refusal: six fitted width/height ratios, all of which have to sit inside the physiological band. Shaped like
+ * plausibility() in plausibility.ts, which returns ok:false with the value, the bound and the cause rather than a
+ * corrected number.
+ */
+export function archRatioGate(teeth: readonly ArchFitTooth[]): { ok: boolean; reason?: string } {
+  if (teeth.length < 6) return { ok: false, reason: "the arch fit resolved fewer than six teeth, so their six width/height ratios cannot be checked" };
+  const bad = teeth.filter((t) => !(t.ratio >= ARCH_RATIO_MIN && t.ratio <= ARCH_RATIO_MAX));
+  if (!bad.length) return { ok: true };
+  const vals = teeth.map((t) => t.ratio);
+  const spread = Math.max(...vals) / Math.max(1e-6, Math.min(...vals));
+  const oneFactor = bad.length === teeth.length && spread < 1.4;
+  const list = bad.map((t) => `${t.fdi} at ${t.ratio.toFixed(2)}`).join(", ");
+  const cause = oneFactor
+    ? "All six read the same fraction, which is the signature of a band that spans both arches or of a lip covering the cervical third, not of six crowns on one arch."
+    : "The six ratios are scattered rather than off by one factor, so the band is not six crowns on one arch either.";
+  return {
+    ok: false,
+    reason:
+      `The arch fit measured the six crowns at ${list}, outside the physiological range for a crown's width/height ` +
+      `(${ARCH_RATIO_MIN.toFixed(2)} to ${ARCH_RATIO_MAX.toFixed(2)}, the bound this repo already asserts in physioBounds.ts central_wl_ratio). ` +
+      `${cause} No design is drawn: the nearest template would be a guess presented as a proposal.`,
+  };
+}
+
+/** Linear interpolation across the columns where the mask gave nothing, so the median filter has no holes to smear over. */
+function fillGaps(v: Float64Array): Float64Array {
+  const n = v.length, out = Float64Array.from(v);
+  let first = -1;
+  for (let i = 0; i < n; i++) if (Number.isFinite(v[i]!)) { first = i; break; }
+  if (first < 0) return out;
+  for (let i = 0; i < first; i++) out[i] = v[first]!;
+  for (let i = first + 1; i < n; i++) {
+    if (Number.isFinite(v[i]!)) continue;
+    let j = i;
+    while (j < n && !Number.isFinite(v[j]!)) j++;
+    const from = out[i - 1]!, to = j < n ? v[j]! : from, steps = j - i + 1;
+    for (let k = i; k < j; k++) out[k] = from + ((to - from) * (k - i + 1)) / steps;
+    i = j;
+  }
+  return out;
+}
+
+/** Median filter at the width reg8.py settled on (10 % of the span, odd): the raw edge traces each crown's own shoulder and is jagged at every interproximal. */
+function medianFilter(v: Float64Array, w: number): Float64Array {
+  const n = v.length, out = new Float64Array(n), half = w >> 1, buf: number[] = [];
+  for (let i = 0; i < n; i++) {
+    buf.length = 0;
+    for (let k = Math.max(0, i - half); k <= Math.min(n - 1, i + half); k++) buf.push(v[k]!);
+    buf.sort((p, q) => p - q);
+    out[i] = buf[buf.length >> 1]!;
+  }
+  return out;
+}
+
+/** 5-point moving mean, edges held, as in reg8.py. */
+function smooth5(v: Float64Array): Float64Array {
+  const n = v.length, out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0, c = 0;
+    for (let k = i - 2; k <= i + 2; k++) { if (k < 0 || k >= n) continue; s += v[k]!; c++; }
+    out[i] = s / c;
+  }
+  return out;
+}
+
+/** Contact candidates: columns where the crown height dips and stays under 92 % of the local peak (reg8.py valleys_of). */
+function bandValleys(bot: Float64Array, top: Float64Array, aLo: number): number[] {
+  const n = bot.length;
+  if (n < 40) return [];
+  const h = new Float64Array(n);
+  for (let i = 0; i < n; i++) h[i] = bot[i]! - top[i]!;
+  const w = Math.max(7, Math.round(0.06 * n) | 1), wMax = Math.max(7, Math.round(0.35 * n) | 1);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    let mn = Infinity, mx = -Infinity;
+    for (let k = Math.max(0, i - (w >> 1)); k <= Math.min(n - 1, i + (w >> 1)); k++) mn = Math.min(mn, h[k]!);
+    for (let k = Math.max(0, i - (wMax >> 1)); k <= Math.min(n - 1, i + (wMax >> 1)); k++) mx = Math.max(mx, h[k]!);
+    if (h[i] !== mn || !(h[i]! < 0.92 * mx)) continue;
+    const c = aLo + i;
+    if (out.every((o) => Math.abs(c - o) > 0.05 * n)) out.push(c);
+  }
+  return out;
+}
+
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
   const GOLD = RATIO_SETS[ratioSet].r;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
@@ -228,7 +637,81 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       incBasis = "smooth curve fitted through the traced incisal edges";
     }
   }
-  const edgeAt = (a: number) => cf.c0 + cf.c1 * a + cf.c2 * a * a;
+  // ---- the measured tooth band, and the arch fit of the two curves to it ----
+  // The band is the per-column top and bottom of the detected masks, in the plane frame: the same signal the Python
+  // pipeline read from its colour mask (arch_measure/reg8.py), taken here from the masks the finder already produced.
+  const archBand: ArchBand | null = (() => {
+    type Mask = { data: Uint8ClampedArray; width: number; height: number };
+    const bins = new Map<number, { top: number; bot: number }>();
+    for (const t of sel) {
+      const masks = t as unknown as { own?: Mask; full?: Mask };
+      const mk = masks.own ?? masks.full;
+      if (!mk || !mk.data || !mk.width || !mk.height) continue;
+      for (let y = 0; y < mk.height; y++) {
+        for (let x = 0; x < mk.width; x++) {
+          if (mk.data[(y * mk.width + x) * 4 + 3]! <= 40) continue;
+          const px = x0 + t.bx + x, py = y0 + t.by + y;
+          const a = Math.round((px - midX) * cs + (py - edgeY) * sn);
+          const b = -(px - midX) * sn + (py - edgeY) * cs;
+          const cell = bins.get(a);
+          if (!cell) bins.set(a, { top: b, bot: b });
+          else { if (b < cell.top) cell.top = b; if (b > cell.bot) cell.bot = b; }
+        }
+      }
+    }
+    if (bins.size < 40) return null;
+    const keys = Array.from(bins.keys()).sort((p, q) => p - q);
+    const aLo = keys[0]!, aHi = keys[keys.length - 1]!, width = aHi - aLo + 1;
+    let widestGap = 0;
+    for (let i = 1; i < keys.length; i++) widestGap = Math.max(widestGap, keys[i]! - keys[i - 1]!);
+    if (widestGap > 0.3 * width) return null; // the band left the teeth and came back: not one arch
+    const rawTop = new Float64Array(width).fill(NaN), rawBot = new Float64Array(width).fill(NaN);
+    for (const a of keys) { const c = bins.get(a)!; rawTop[a - aLo] = c.top; rawBot[a - aLo] = c.bot; }
+    const mw = Math.max(9, Math.round(0.10 * width) | 1);
+    const top = smooth5(medianFilter(fillGaps(rawTop), mw)), bot = smooth5(medianFilter(fillGaps(rawBot), mw));
+    const cols: ArchBand["cols"] = [];
+    for (let i = 0; i < width; i++) {
+      const t2 = top[i]!, b2 = bot[i]!;
+      if (Number.isFinite(t2) && Number.isFinite(b2) && b2 > t2 + 3) cols.push({ a: aLo + i, top: t2, bot: b2 });
+    }
+    if (cols.length < 40) return null;
+    // Contact candidates: where the crown height dips (reg8.py valleys_of), and where the finder's own neighbouring boxes
+    // meet. The second source is free information the Python did not have, and it matters: the scale s is pinned by the
+    // contacts, and on a smoothed band the height dips can flatten out, which leaves s pinned by nothing and every crown
+    // 1.5 times too tall. A missing pin is exactly the failure arch_measure/NOTES.md records four times.
+    const fromHeight = bandValleys(bot, top, aLo);
+    const byBox: number[] = [];
+    const ordered = [...sel].sort((p, q) => p.cx - q.cx);
+    for (let i = 1; i < ordered.length; i++) {
+      const left = ordered[i - 1]!, right = ordered[i]!;
+      const px = (x0 + left.bx + left.bw + (x0 + right.bx)) / 2;
+      const py = (y0 + left.by + left.bh + (y0 + right.by + right.bh)) / 2;
+      byBox.push((px - midX) * cs + (py - edgeY) * sn);
+    }
+    const valleys = [...byBox, ...fromHeight]
+      .sort((p, q) => p - q)
+      .filter((v, i, arr) => i === 0 || v - arr[i - 1]! > 0.02 * width);
+    return { cols, valleys };
+  })();
+  const archFitRes = archBand ? fitArch(archBand) : null;
+  const archRatios = archFitRes ? archRatioGate(archFitRes.teeth) : null;
+  const archScaleOk = !!archFitRes && archFitRes.s >= archFitRes.span * ARCH_GATE_S_LO && archFitRes.s <= archFitRes.span * ARCH_GATE_S_HI;
+  // the fit is only used where it has data: band within reach of both canines, not a short middle stretch of the row
+  const archCoversRow = !!archBand && archBand.cols[0]!.a <= -0.85 * xk && archBand.cols[archBand.cols.length - 1]!.a >= 0.85 * xk;
+  // The fit is a measurement of the six crowns only when its scale is inside the gate's window and its band covers the
+  // row. Short of that it is a fit to part of a row, and the design keeps the template curves and draws as it always did:
+  // refusing there would withhold a design over a band that was never asked to describe six crowns.
+  const archMeasured = !!(archFitRes && archScaleOk && archCoversRow);
+  const useArchFit = archMeasured && !!archRatios?.ok;
+  const archRefusal = archMeasured && archRatios && !archRatios.ok ? archRatios.reason ?? "" : "";
+  const edgeAtQuad = (a: number) => cf.c0 + cf.c1 * a + cf.c2 * a * a;
+  // the fitted incisal curve replaces the template one where it is credible; everything that reads the incisal curve
+  // (the tooth outlines, the drawn arc, the premolar predictions) follows from this one substitution
+  const edgeAt = useArchFit && archFitRes ? (a: number) => archFitRes.inc(a) : edgeAtQuad;
+  if (useArchFit) {
+    incBasis = "smooth incisal curve least-squares fitted to the measured tooth band (arch fit)";
+    arcBasis = "the arch fit's own incisal curve (not the lip arc)";
+  }
   const edgeCurve: P2[] = []; for (let j = 0; j <= 40; j++) { const a = -(xk + W[0] / 2) * 1.0 + (j / 40) * 2 * (xk + W[0] / 2); edgeCurve.push(to(a, edgeAt(a))); }
   // lip-parallel ideal (Sarver 2001): the lower-lip curve (quadratic fit in plane coordinates, within the six-tooth span) moved so it passes the fitted incisal edge at the midline
   let idealCurve: P2[] | null = null;
@@ -429,6 +912,9 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       lastRefusal = `Only ${fitted} upper front teeth were found${fitR === 0 || fitL === 0 ? ", all on one side of the smile" : ""}. A design would have to invent the rest, so none is drawn.`;
       return null;
     }
+    // the arch fit ran and its six width/height ratios are outside the physiological band: refuse with the reason
+    // instead of drawing the nearest template, which would present a failed band as a proposal
+    if (archRefusal) { lastRefusal = archRefusal; return null; }
     lastRefusal = "";
   }
   teeth.sort((a, b) => a.edge.x - b.edge.x);
@@ -632,17 +1118,25 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     }
   }
   const gum = teeth.map((t) => t.zenith);
-  // smooth scallop: half-cosine between neighbouring zeniths, fixed papilla depth, no sharp valleys
-  const depth = 0.22 * Hc, gumCurve: P2[] = [];
-  for (let k = 0; k < teeth.length - 1; k++) {
-    const A = teeth[k].zenith, B = teeth[k + 1].zenith, n = 10;
-    for (let j = 0; j < n; j++) {
-      const t = j / n, bell = (1 - Math.cos(2 * Math.PI * t)) / 2; // 0 at the zeniths, 1 halfway
-      const bx = A.x + (B.x - A.x) * t, by = A.y + (B.y - A.y) * t;
-      gumCurve.push({ x: bx + 0, y: by + depth * bell });
+  const gumCurve: P2[] = [];
+  if (useArchFit && archFitRes) {
+    // the fitted gum curve, sampled over the same drawn span as the scallop it replaces
+    const aOf = (p: P2) => (p.x - midX) * cs + (p.y - edgeY) * sn;
+    const aL = aOf(gum[0]!), aR = aOf(gum[gum.length - 1]!);
+    for (let j = 0; j <= 40; j++) { const a = aL + ((aR - aL) * j) / 40; gumCurve.push(to(a, archFitRes.gum(a))); }
+  } else {
+    // smooth scallop: half-cosine between neighbouring zeniths, fixed papilla depth, no sharp valleys
+    const depth = 0.22 * Hc;
+    for (let k = 0; k < teeth.length - 1; k++) {
+      const A = teeth[k].zenith, B = teeth[k + 1].zenith, n = 10;
+      for (let j = 0; j < n; j++) {
+        const t = j / n, bell = (1 - Math.cos(2 * Math.PI * t)) / 2; // 0 at the zeniths, 1 halfway
+        const bx = A.x + (B.x - A.x) * t, by = A.y + (B.y - A.y) * t;
+        gumCurve.push({ x: bx + 0, y: by + depth * bell });
+      }
     }
+    gumCurve.push(teeth[teeth.length - 1].zenith);
   }
-  gumCurve.push(teeth[teeth.length - 1].zenith);
   const all = teeth.flatMap((t) => t.poly);
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
   const half = S * 0.62;
@@ -682,7 +1176,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // on the outlines it is meant to follow; same curvature limits, so it cannot zigzag.
   let edgeCurveDrawn: P2[] | null = null;
   let incBasisDrawn = incBasis;
-  if (teeth.length >= 4) {
+  if (teeth.length >= 4 && !useArchFit) {
     const pd = teeth.map((t) => { const dx = t.edge.x - midX, dy = t.edge.y - edgeY; return { a: dx * cs + dy * sn, b: -dx * sn + dy * cs }; });
     const Md = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], vd = [0, 0, 0];
     for (const p of pd) { const r = [1, p.a, p.a * p.a]; for (let i = 0; i < 3; i++) { vd[i] += r[i] * p.b; for (let j = 0; j < 3; j++) Md[i][j] += r[i] * r[j]; } }
@@ -698,6 +1192,20 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   }
   return {
     extra: extraContours,
+    archFit: archFitRes ? {
+      used: useArchFit,
+      s: Math.round(archFitRes.s * 10) / 10,
+      cols: archFitRes.cols,
+      ratios: archFitRes.teeth.map((t) => ({ fdi: t.fdi, ratio: Math.round(t.ratio * 1000) / 1000 })),
+      reason: useArchFit
+        ? undefined
+        : archRefusal ||
+          (!archCoversRow
+            ? "the band does not cover the row, so the fit is not a reading of six crowns"
+            : !archScaleOk
+              ? "the fitted central width sits on or outside the scale window for this band, so the fit is not a reading of six crowns"
+              : "the fit did not resolve six checkable ratios"),
+    } : undefined,
     teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
