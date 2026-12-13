@@ -88,17 +88,21 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
   y = wrap(x, "Tier: values withheld because the measurement gate did not pass.", M, y, W - 2 * M, 25);
   for (const r of refused) y = wrap(x, `${r.label}: not measured`, M, y, W - 2 * M, 25);
 
-  const d = i.design3 ? { ...i.design3, traced: i.design3.traced.filter((t) => t.fdi % 10 >= 1 && t.fdi % 10 <= 3) } : null;
-  if (d && d.traced.length) {
+  const d = i.design3 ? { ...i.design3, traced: i.design3.identity.status === "established" ? i.design3.traced.filter((t) => t.fdi !== null && t.fdi % 10 >= 1 && t.fdi % 10 <= 3) : [] } : null;
+  if (!d || d.identity.status !== "established") {
+    head("Teeth as traced");
+    y = wrap(x, `Per-tooth rows withheld: identity ${d?.identity.status ?? "failed"}. ${d?.identity.reason ?? "No valid six-tooth width signature."}`, M, y, W - 2 * M, 26);
+  }
+  if (d && d.identity.status === "established" && d.traced.length) {
     head("Teeth as traced (upper, photo-based)");
-    const cen = d.traced.filter((t) => t.fdi % 10 === 1);
+    const cen = d.traced.filter((t) => t.fdi !== null && t.fdi !== undefined && t.fdi % 10 === 1);
     const cw = cen.length ? cen.reduce((s, t) => s + t.wMm, 0) / cen.length : 0;
     x.font = "bold 20px sans-serif"; x.fillStyle = SUB;
     x.fillText("Tooth", M, y); x.fillText("Width (est.)", M + 330, y); x.fillText("Width vs central", M + 560, y); x.fillText("W/H", M + 840, y); x.fillText("Axis tilt", M + 1020, y); y += 12;
     for (const t of d.traced) {
       y += 30;
       x.font = "22px sans-serif"; x.fillStyle = INK;
-      x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
+      x.fillText(`${t.fdi} ${t.name.toLowerCase()}${t.traceOk ? "" : ` (outline not traced: ${t.traceReasons.join(", ")})`}`, M, y);
       x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : `${t.wMm.toFixed(1)} mm (assumed)`, M + 330, y);
       x.fillText(cw ? Math.round((t.wMm / cw) * 100) + " %" : "n/a", M + 560, y);
       x.fillText(t.wh ? t.wh.toFixed(2) : "not measured", M + 840, y);
@@ -109,7 +113,7 @@ export function renderDentistReport(i: DentistReportInput): HTMLCanvasElement {
     y += 24;
   }
 
-  if (d) {
+  if (d && d.identity.status === "established") {
     head("What each part of the outline is based on");
     x.font = "22px sans-serif"; x.fillStyle = INK;
     const b = d.basis;
@@ -196,15 +200,15 @@ function renderCompact(i: DentistReportInput): HTMLCanvasElement {
   x.font = "18px sans-serif"; y = wrap(x, "Tier: values withheld because the measurement gate did not pass.", M, y, W - 2 * M, 23);
   for (const r of refused) y = wrap(x, `${r.label}: not measured`, M, y, W - 2 * M, 23);
 
-  const d = i.design3 ? { ...i.design3, traced: i.design3.traced.filter((t) => t.fdi % 10 >= 1 && t.fdi % 10 <= 3) } : null;
-  if (d && d.traced.length) {
-    const cen = d.traced.filter((t) => t.fdi % 10 === 1);
+  const d = i.design3 ? { ...i.design3, traced: i.design3.identity.status === "established" ? i.design3.traced.filter((t) => t.fdi !== null && t.fdi % 10 >= 1 && t.fdi % 10 <= 3) : [] } : null;
+  if (d && d.identity.status === "established" && d.traced.length) {
+    const cen = d.traced.filter((t) => t.fdi !== null && t.fdi % 10 === 1);
     const cwm = cen.length ? cen.reduce((s, t) => s + t.wMm, 0) / cen.length : 0;
     x.fillStyle = SUB; x.font = "bold 20px sans-serif";
     x.fillText("Tooth", M, y); x.fillText(i.calibrated ? "Width" : "Width vs central", M + 300, y); x.fillText("W/H", M + 640, y); x.fillText("Axis tilt", M + 820, y); y += 10;
     for (const t of d.traced) {
       y += 32; x.font = "22px sans-serif"; x.fillStyle = INK;
-      x.fillText(`${t.fdi} ${t.name.toLowerCase()}`, M, y);
+      x.fillText(`${t.fdi} ${t.name.toLowerCase()}${t.traceOk ? "" : ` (outline not traced: ${t.traceReasons.join(", ")})`}`, M, y);
       x.fillText(i.calibrated ? `${t.wMm.toFixed(1)} mm` : cwm ? Math.round((t.wMm / cwm) * 100) + " %" : "n/a", M + 300, y);
       // A bare "-" reads as "no value"; every blank now says why, so the card never withholds a number silently.
       x.fillText(t.wh ? t.wh.toFixed(2) : "no gum margin", M + 640, y);

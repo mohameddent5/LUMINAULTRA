@@ -6,6 +6,7 @@
  * between "ok", "note" and "check" are NEITHER-sourced and not clinically validated. A prompt to look, not a finding.
  */
 import { buildInventory, inventoryFinding, type FdiInventory } from "./fdiInventory";
+import { identifyAnterior } from "./toothIdentity";
 
 export type P2 = { x: number; y: number };
 export interface ScreenTooth { cx: number; cy: number; bx: number; by: number; bw: number; bh: number; incisalDown: boolean; /** mask solidity when the finder provides it; the FDI inventory marks ragged outlines indistinct */ solidity?: number; /** the tooth's own mask pixels, when the finder provides them (M8.2 hardware check reads them) */ own?: { data: Uint8ClampedArray; width: number; height: number } }
@@ -282,20 +283,15 @@ export function autoLines(inp: ScreenInput): { lines: RefLines; trusted: boolean
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   if (up.length < 4) return { lines: L, trusted: false, asym: null, enough: false };
   const med = f?.mid ? (f.mid[0].x + f.mid[1].x) / 2 - inp.region.x0 : (up[0].cx + up[up.length - 1].cx) / 2;
-  let best = up.findIndex((t, i) => i < up.length - 1 && t.cx <= med && up[i + 1].cx > med);
-  if (best < 0) {
-    best = 0;
-    for (let i = 1; i < up.length - 1; i++) if (Math.abs((up[i].cx + up[i + 1].cx) / 2 - med) < Math.abs((up[best].cx + up[best + 1].cx) / 2 - med)) best = i;
-  }
-  // Restrict every downstream anterior metric to the three detections on each side of the facial/dental midline.
-  // best is the gap between the central pair. Include up to three actual teeth on either side.
-  const anteriorStart = Math.max(0, best - 2);
-  const anterior = up.slice(anteriorStart, Math.min(up.length, best + 4));
-  const anteriorBest = best - anteriorStart;
-  const measured = { ...inp, teeth: inp.teeth.filter((t) => !t.incisalDown || anterior.includes(t)) };
-  inp = measured;
-  const selected = anterior;
-  const A = selected[anteriorBest], B = selected[anteriorBest + 1];
+  const identity=identifyAnterior(up);
+  if(identity.status!=="established") { L.dmid=undefined; return { lines:L, trusted:false, asym:null, enough:false }; }
+  const anterior=identity.selected.map(q=>q.tooth);
+  const measured={...inp,teeth:inp.teeth.filter(t=>!t.incisalDown||anterior.includes(t))};
+  inp=measured;
+  const selected=anterior;
+  const anteriorBest=2;
+  const A=selected[2],B=selected[3];
+
   const midX = inp.region.x0 + (A.bx + A.bw + B.bx) / 2;
   const top = inp.region.y0 + Math.min(A.by, B.by), bot = inp.region.y0 + Math.max(A.by + A.bh, B.by + B.bh);
   L.cw = (A.bw + B.bw) / 2;
@@ -433,10 +429,12 @@ export function endSideFindings(inp: ScreenInput): Finding[] {
 export function smileArcFindings(inp: ScreenInput): Finding[] {
   const f = inp.face;
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
-  if (!f || !f.lowerLip || f.lowerLip.length < 5 || up.length < 5) return [];
-  const mid = up.reduce((s, t) => s + t.cx, 0) / up.length;
-  const six = [...up].sort((a, b) => Math.abs(a.cx - mid) - Math.abs(b.cx - mid)).slice(0, 6).sort((a, b) => a.cx - b.cx);
-  if (six.length < 5) return [];
+  const identity=identifyAnterior(up);
+  if(identity.status!=="established")return [];
+  const six=identity.selected.map(q=>q.tooth);
+  if (!f || !f.lowerLip || f.lowerLip.length < 5 || six.length !== 6) return [];
+  const mid = (six[2].cx + six[3].cx) / 2;
+  if (six.length !== 6) return [];
   const th = Math.atan2(f.ipl[1].y - f.ipl[0].y, f.ipl[1].x - f.ipl[0].x), c = Math.cos(-th), s_ = Math.sin(-th);
   const rot = (p: P2): P2 => ({ x: p.x * c - p.y * s_, y: p.x * s_ + p.y * c });
   const x0 = inp.region.x0, y0 = inp.region.y0;

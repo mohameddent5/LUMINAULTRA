@@ -1,5 +1,6 @@
 import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
 import { gingivalTop } from "./gingival";
+import { identifyAnterior, type IdentityStatus, type ToothPosition } from "./toothIdentity";
 import { PHYSIO_BOUNDS } from "./physioBounds";
 import { traceTooth, type Image as TraceImage, type Pt as TracePt } from "./toothtrace/toothTrace";
 
@@ -34,8 +35,10 @@ export interface AutoDesign {
   gumShown: boolean;
   /** teeth whose crown height was not measurable (implausible width/height), so no length correction is listed */
   lenSkipped: number;
+  identity: {status: IdentityStatus; reason: string};
+  identityDiagnostics: {position:ToothPosition;fdi:number;traceOk:boolean;traceReasons:string[]}[];
   /** per detected tooth, as traced (not idealized). axisDeg: long axis vs the facial-midline direction after roll correction (+ = incisal end leans toward the image right); null when the mask is too round to tell. */
-  traced: { fdi: number; name: string; wMm: number; hMm: number | null; wh: number | null; axisDeg: number | null; axisSpreadDeg?: number; axisHow?: string }[];
+  traced: { fdi: number; position: ToothPosition; name: string; traceOk: boolean; traceReasons: string[]; wMm: number; hMm: number | null; wh: number | null; axisDeg: number | null; axisSpreadDeg?: number; axisHow?: string }[];
   basis: { midline: string; plane: string; span: string; nUsed: number; fitted: number; ratio: number; arc: string; width: string };
   bbox: { x0: number; y0: number; x1: number; y1: number };
   /** which ends of the row lack visible detail (labelled in the drawing; no tooth is added) */
@@ -609,16 +612,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const traceImage: TraceImage | null = photo ? { width: photo.width, height: photo.height, data: photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height).data } : null;
   const traceLips: TracePt[] = inp.face?.lipRing?.length ? inp.face.lipRing : [{x:0,y:0},{x:photo?.width ?? 1,y:0},{x:photo?.width ?? 1,y:photo?.height ?? 1},{x:0,y:photo?.height ?? 1}];
   const rawUp = inp.teeth.filter((t) => t.incisalDown).sort((a,b)=>a.cx-b.cx);
-  const refX = inp.face?.mid ? (inp.face.mid[0].x+inp.face.mid[1].x)/2-inp.region.x0 : ((rawUp[0]?.cx ?? 0)+(rawUp[rawUp.length-1]?.cx ?? 0))/2;
-  let split = rawUp.findIndex((t,i)=>i<rawUp.length-1 && t.cx<=refX && rawUp[i+1].cx>refX);
-  if (split < 0 && rawUp.length > 1) { split=0; for(let i=1;i<rawUp.length-1;i++) if(Math.abs((rawUp[i].cx+rawUp[i+1].cx)/2-refX)<Math.abs((rawUp[split].cx+rawUp[split+1].cx)/2-refX)) split=i; }
-  // split is the gap between the two central candidates; include three actual teeth on each side of that gap.
-  const anterior = split < 0 ? rawUp.slice(0,6) : rawUp.slice(Math.max(0, split - 2), Math.min(rawUp.length, split + 4));
-  const keep = new Set(anterior);
-  inp = {...inp,teeth:inp.teeth.filter(t=>!t.incisalDown||keep.has(t))};
+  const identity = identifyAnterior(rawUp);
+  if (identity.status !== "established") { lastRefusal = `Tooth identity failed: ${identity.reason}. Per-tooth FDI rows are withheld.`; return null; }
+  const anterior = identity.selected.map(q=>q.tooth);
+  inp = {...inp,teeth:inp.teeth.filter(t=>!t.incisalDown||anterior.includes(t))};
   const up = inp.teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
   lastRefusal = "";
-  if (up.length < 3) { lastRefusal = `Only ${up.length} upper teeth were found.`; return null; }
   const { lines: lines0 } = autoLines(inp);
   const lines = rulerPxPerMm ? { ...lines0, pxPerMm: rulerPxPerMm } : calMm && lines0.cw && calMm > 3 && calMm < 15 ? { ...lines0, pxPerMm: lines0.cw / calMm } : lines0;
   const x0 = inp.region.x0, y0 = inp.region.y0;
@@ -632,14 +631,14 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     midX = fm[0].x + t * (fm[1].x - fm[0].x); midBasis = "facial midline (face mesh)";
   } else if (lines.dmid) { midX = lines.dmid[0].x; midBasis = "detected dental midline (no face in frame)"; }
   else { midX = x0 + cxAll; midBasis = "centre of the detected teeth (no face, row not symmetric)"; }
-  const sel = [...up].sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX)).slice(0, 6).sort((a, b) => a.cx - b.cx);
+  const sel = up;
   const span = sel[sel.length - 1].bx + sel[sel.length - 1].bw - sel[0].bx;
   const S = sel.length >= 6 ? span : (span * 6) / sel.length;
   const spanBasis = sel.length >= 6 ? "width of the 6 detected front teeth" : `estimated from ${sel.length} detected teeth, scaled to 6`;
   const u = S / (2 * (GOLD[0] + GOLD[1] + GOLD[2]));
   // anchor the central width on the two detected centrals when both are there and plausible against the smile-width estimate; the other widths follow by ratio
-  const cenDet = [...sel].sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX)).slice(0, 2);
-  const cMeas = cenDet.length === 2 ? (cenDet[0].bw + cenDet[1].bw) / 2 : 0;
+  const cenDet = identity.centralPair!;
+  const cMeas = (cenDet[0].bw + cenDet[1].bw) / 2;
   const cAnch = cMeas >= 0.85 * u && cMeas <= 1.2 * u ? cMeas : u;
   const W = [GOLD[0] * cAnch, GOLD[1] * cAnch, GOLD[2] * cAnch]; // canine, lateral, central
   const cW = W[2];
@@ -844,7 +843,9 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         for (let k = 0; k < poly.length; k++) poly[k] = rot(poly[k]);
         zenithPt = rot(zenithPt);
       }
-      const fdi = (side === "R" ? 10 : 20) + slot + 1;
+      const item=identity.selected.find(q=>q.tooth===det)!;
+      const fdi = item.fdi!;
+      const position = item.position;
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       let realPoly: P2[] | null = null;
       let toothTrace: import("./toothtrace/toothTrace").Trace | undefined;
@@ -942,10 +943,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
-      const tr: AutoDesign["traced"][number] = { fdi, name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
+      const tr: AutoDesign["traced"][number] = { fdi, position:item.position, traceOk:!!toothTrace?.ok, traceReasons:toothTrace?.reasons??["no trace"], name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
       traced.push(tr);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
-      if (Math.abs(dw - W[i] * mmPerPx) >= tolMm) corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`);
+      if (identity.status === "established" && Math.abs(dw - W[i] * mmPerPx) >= tolMm) corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`);
       if (photo) {
         const gy = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
         if (gy !== null && gy >= y0 + det.by - 0.02 * det.bh && gy <= y0 + det.by + 0.4 * det.bh) {
@@ -1260,7 +1261,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
               ? "the fitted central width sits on or outside the scale window for this band, so the fit is not a reading of six crowns"
               : "the fit did not resolve six checkable ratios"),
     } : undefined,
-    teeth, gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, identity:{status:identity.status,reason:identity.reason}, identityDiagnostics: identity.selected.map(q=>({position:q.position,fdi:q.fdi!,traceOk:!!teeth.find(t=>t.fdi===q.fdi)?.trace?.ok,traceReasons:teeth.find(t=>t.fdi===q.fdi)?.trace?.reasons??["not traced"]})), gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },

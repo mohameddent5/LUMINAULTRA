@@ -23,6 +23,7 @@
  * a labeled proxy, not a classification.
  */
 import type { ScreenTooth } from "./screening";
+import { identifyAnterior, type IdentityStatus, type ToothPosition } from "./toothIdentity";
 
 export type SlotState = "present" | "indistinct" | "not-visible" | "unknown";
 
@@ -42,6 +43,9 @@ export interface SlotInfo {
 
 export interface FdiInventory {
   slots: SlotInfo[];
+  identityStatus: IdentityStatus;
+  identityReason: string;
+  positions: { position: ToothPosition; state: SlotState; solidity?: number }[];
   /** slots 1..3 on both sides with a mapped tooth (present or indistinct) */
   anteriorPresent: number;
   /** both centrals clearly present: the midline-referencing metrics can run */
@@ -76,90 +80,24 @@ interface ToothWithSolidity extends ScreenTooth {
  * pair straddles the reference, every slot is unknown.
  */
 export function buildInventory(teeth: ToothWithSolidity[], refX: number): FdiInventory {
+  void refX; // Kept for call compatibility. Identity comes from width morphology, not a distance guess.
   const raw = teeth.filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
-  const split = raw.findIndex((t, i) => i < raw.length - 1 && t.cx <= refX && raw[i + 1].cx > refX);
-  const centralSplit = split < 0 ? -1 : split;
-  const up = centralSplit < 0 ? raw : [...raw.slice(Math.max(0, centralSplit - 2), centralSplit), ...raw.slice(centralSplit, centralSplit + 4)];
+  const identity = identifyAnterior(raw);
   const slots: SlotInfo[] = [];
-  for (const side of ["UR", "UL"] as const) {
-    for (let slot = 1; slot <= 3; slot += 1) {
-      slots.push({ fdi: (side === "UR" ? 10 : 20) + slot, slot, side, state: "unknown" });
-    }
-  }
-  const notes: string[] = [];
-  const base: FdiInventory = { slots, anteriorPresent: 0, centralsPresent: false, sufficient: false, midX: null, summary: "", notes };
-
-  if (up.length < 2) {
-    base.summary = "Fewer than two upper teeth found; no slot assignment.";
+  for (const side of ["UR", "UL"] as const) for (let slot = 1; slot <= 3; slot++) slots.push({fdi:(side === "UR"?10:20)+slot,slot,side,state:"unknown"});
+  const positions = identity.selected.map(({tooth,position})=>({position,state:tooth.solidity===undefined||tooth.solidity===null||tooth.solidity>=INDISTINCT_SOLIDITY?"present" as const:"indistinct" as const,...(typeof tooth.solidity==="number"?{solidity:tooth.solidity}:{})}));
+  const base: FdiInventory = {slots,identityStatus:identity.status,identityReason:identity.reason,positions,anteriorPresent:0,centralsPresent:false,sufficient:false,midX:null,summary:"",notes:[]};
+  if(identity.status!=="established") {
+    base.summary=identity.status==="failed"?`Identity failed: ${identity.reason}. Per-tooth rows are withheld.`:`Identity unconfirmed: ${identity.reason}. Teeth are shown by position only; FDI numbers are withheld.`;
+    base.notes.push(identity.reason);
     return base;
   }
-  // central pair: the adjacent pair whose two centres straddle the reference x
-  let best = up.findIndex((t, i) => i < up.length - 1 && t.cx <= refX && up[i + 1].cx > refX);
-  if (best < 0) {
-    // fall back to the pair nearest the reference, but say the assignment is tentative
-    let dmin = Infinity;
-    for (let i = 0; i < up.length - 1; i += 1) {
-      const mid = (up[i].bx + up[i].bw + up[i + 1].bx) / 2;
-      const d = Math.abs(mid - refX);
-      if (d < dmin) { dmin = d; best = i; }
-    }
-    if (dmin > (up[best].bw + up[best + 1].bw)) {
-      base.summary = "No anterior tooth pair straddles the midline; slots not assigned.";
-      return base;
-    }
-    notes.push("The central pair does not straddle the midline, so the slot assignment is tentative.");
-  }
-
-  const midX = (up[best].bx + up[best].bw + up[best + 1].bx) / 2;
-  base.midX = midX;
-  const place = (tooth: ToothWithSolidity, side: "UR" | "UL", slot: number) => {
-    if (slot < 1 || slot > 3) return;
-    const info = slots.find((s) => s.side === side && s.slot === slot)!;
-    const solid = tooth.solidity;
-    info.solidity = solid;
-    info.state = solid === undefined ? "present" : solid >= INDISTINCT_SOLIDITY ? "present" : "indistinct";
-  };
-  place(up[best], "UR", 1);
-  place(up[best + 1], "UL", 1);
-  for (let i = best - 1, slot = 2; i >= 0 && slot <= 3; i -= 1, slot += 1) place(up[i], "UR", slot);
-  for (let i = best + 2, slot = 2; i < up.length && slot <= 3; i += 1, slot += 1) place(up[i], "UL", slot);
-
-  // slots past the last detected tooth on each side are not visible; that is not "missing"
-  for (const s of slots) if (s.state === "unknown") s.state = "not-visible";
-
-  // morphology proxy: apparent width vs the same side's central
-  for (const side of ["UR", "UL"] as const) {
-    const cen = up[side === "UR" ? best : best + 1];
-    if (!cen || !cen.bw) continue;
-    for (let slot = 1; slot <= 3; slot += 1) {
-      const info = slots.find((s) => s.side === side && s.slot === slot)!;
-      if (info.state !== "present" && info.state !== "indistinct") continue;
-      const tooth = side === "UR" ? up[best - (slot - 1)] : up[best + slot];
-      if (!tooth) continue;
-      const rel = tooth.bw / cen.bw;
-      info.relWidth = rel;
-      const band = SLOT_RELWIDTH_BANDS[slot];
-      if (rel < band[0] || rel > band[1]) {
-        info.note = `${SLOT_NAMES[slot - 1]} slot ${info.fdi}: apparent width ${Math.round(rel * 100)}% of the central is outside the photo-measured norm band; possible substitution, shift, or a merged outline — unconfirmed.`;
-        notes.push(info.note);
-      }
-    }
-  }
-
-  const occupied = (s: SlotInfo) => s.state === "present" || s.state === "indistinct";
-  base.anteriorPresent = slots.filter((s) => s.slot <= 3 && occupied(s)).length;
-  base.centralsPresent = occupied(slots.find((s) => s.fdi === 11)!) && occupied(slots.find((s) => s.fdi === 21)!);
-  base.sufficient = base.anteriorPresent >= 4;
-
-  const fmt = (side: "UR" | "UL") =>
-    slots
-      .filter((s) => s.side === side)
-      .map((s) => (occupied(s) ? `${s.fdi}${s.state === "indistinct" ? " (unclear outline)" : ""}` : null))
-      .filter(Boolean)
-      .join(", ");
-  const ur = fmt("UR"), ul = fmt("UL");
-  base.summary = `UR: ${ur || "none seen"}; UL: ${ul || "none seen"}. Slots not listed are not visible in this photo — that is not proof of absence.`;
-  if (!base.sufficient) notes.unshift(`INSUFFICIENT: only ${base.anteriorPresent} of the 6 anterior slots are occupied in this photo; slot-based measurements are withheld.`);
+  identity.selected.forEach(({tooth,fdi})=>{if(fdi===null)return;const s=slots.find(q=>q.fdi===fdi)!;if(typeof tooth.solidity==="number")s.solidity=tooth.solidity;s.state=typeof tooth.solidity!=="number"||tooth.solidity>=INDISTINCT_SOLIDITY?"present":"indistinct";});
+  base.midX=(identity.centralPair![0].bx+identity.centralPair![0].bw+identity.centralPair![1].bx)/2;
+  for(const item of identity.selected){const fdi=item.fdi!,slot=fdi%10,central=identity.selected.find(q=>q.fdi===(fdi<20?11:21))!.tooth,info=slots.find(q=>q.fdi===fdi)!;const rel=item.tooth.bw/central.bw;info.relWidth=rel;const band=SLOT_RELWIDTH_BANDS[slot];if(rel<band[0]||rel>band[1]){info.note=`${SLOT_NAMES[slot-1]} slot ${fdi}: apparent width ${Math.round(rel*100)}% of the central is outside the photo-measured norm band; possible substitution, shift, or a merged outline — unconfirmed.`;base.notes.push(info.note);}}
+  base.anteriorPresent=6;base.centralsPresent=true;base.sufficient=true;
+  const fmt=(lo:number,hi:number)=>identity.selected.filter(q=>q.fdi!>=lo&&q.fdi!<=hi).map(q=>`${q.fdi}${typeof q.tooth.solidity==="number"&&q.tooth.solidity<INDISTINCT_SOLIDITY?" (unclear outline)":""}`).join(", ");
+  base.summary=`UR: ${fmt(11,13)}; UL: ${fmt(21,23)}. Identity established by the six-tooth width signature; posterior detections are excluded.`;
   return base;
 }
 

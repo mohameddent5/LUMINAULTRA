@@ -1,3 +1,4 @@
+import { identifyAnterior } from "../client/src/lib/toothIdentity";
 import { buildInventory, inventoryFinding, INDISTINCT_SOLIDITY } from "../client/src/lib/fdiInventory";
 import { screen, inventoryOf } from "../client/src/lib/screening";
 import { metricStates } from "../client/src/lib/metricStates";
@@ -15,22 +16,32 @@ const six = () => [
 
 console.log("Slot assignment");
 {
+  const premolar = tooth(770, 56);
+  const widths=[61,91,116,116,76,56], centers=[255,364,462,573,663,726];
+  const sig=centers.map((cx,i)=>({...tooth(cx,widths[i]),id:100+i}));
+  const iden=identifyAnterior([...sig,premolar]);
+  check("width signature selects six anterior detections and excludes one-sided premolar",iden.status==="established"&&iden.selected.map(q=>q.tooth.cx).join(",")==="255,364,462,573,663,726"&&!iden.selected.some(q=>q.tooth===premolar));
+  check("width signature derives FDI from morphology",iden.selected.map(q=>q.fdi).join(",")==="13,12,11,21,22,23");
+  const noCanine=identifyAnterior(sig,{canineTracesUsable:false});
+  check("untraceable canine leaves identity unconfirmed without FDI",noCanine.status==="unconfirmed"&&noCanine.selected.every(q=>q.fdi===null));
+}
+{
   const inv = buildInventory(six(), 187);
   const at = (fdi: number) => inv.slots.find((s) => s.fdi === fdi)!;
   check("six anterior teeth map to slots 13..23", [13, 12, 11, 21, 22, 23].every((f) => at(f).state === "present"));
   check("posterior slots are excluded", inv.slots.length === 6 && !inv.slots.some((s) => s.fdi >= 14 && s.fdi <= 18 || s.fdi >= 24 && s.fdi <= 28));
   check("both centrals present", inv.centralsPresent);
   check("sufficient with 6 anterior slots", inv.sufficient && inv.anteriorPresent === 6);
-  check("summary never calls a slot missing", !/missing/.test(inv.summary) && /not visible/.test(inv.summary));
+  check("summary never calls a slot missing", !/missing/.test(inv.summary) && /posterior detections are excluded/.test(inv.summary));
   check("report wording disclaims implant/pontic/restored guessing", /never guessed from a photo/.test(inventoryFinding(inv).note));
 }
 {
   const inv = buildInventory([tooth(160), tooth(195)], 150);
-  check("no straddling pair but near enough is tentative", inv.notes.some((n) => /tentative/.test(n)));
+  check("identity failure does not claim FDI slots",inv.identityStatus==="failed"&&inv.slots.every(s=>s.state==="unknown"));
 }
 {
-  const inv = buildInventory([tooth(60), tooth(320)], 500);
-  check("teeth far from the midline reference leave slots unassigned", inv.slots.every((s) => s.state === "unknown") && /not assigned/.test(inv.summary));
+  const inv = buildInventory([tooth(60,26),tooth(105,28),tooth(160,40),tooth(215,40),tooth(268,28),tooth(312,26)], 500);
+  check("width identity ignores reference distance",inv.identityStatus==="established"&&inv.midX!==null);
 }
 {
   const t = six();
@@ -45,12 +56,12 @@ console.log("Slot assignment");
   t[1].bw = 44; // UR lateral as wide as the central
   t[1].bx = t[1].cx - 22;
   const inv = buildInventory(t, 187);
-  check("lateral far outside the norm band is flagged as possible substitution (unconfirmed)", inv.slots.find((s) => s.fdi === 12)!.note !== undefined && /unconfirmed/.test(inv.slots.find((s) => s.fdi === 12)!.note!));
+  check("lateral outside identity signature withholds FDI",inv.identityStatus==="failed"&&inv.slots.every(s=>s.state==="unknown"));
   check("within-band teeth carry no morphology note", inv.slots.find((s) => s.fdi === 11)!.note === undefined);
 }
 {
   const inv = buildInventory(six().slice(1, 4), 187); // 3 teeth only
-  check("three anterior teeth is INSUFFICIENT and withholds", !inv.sufficient && inv.notes[0].startsWith("INSUFFICIENT"));
+  check("3 detections fail closed without FDI",inv.identityStatus==="failed"&&!inv.sufficient&&inv.slots.every(s=>s.state==="unknown"));
 }
 
 console.log("Screening row and metric demotion");
