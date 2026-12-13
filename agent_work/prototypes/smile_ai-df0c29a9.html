@@ -1,0 +1,482 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smile Design Assistant</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101214;color:#e8e8e8;font:14px system-ui}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;padding:12px}@media(max-width:800px){main{grid-template-columns:1fr}}
+canvas{max-width:100%;display:block;border-radius:8px;background:#000}#photo{width:100%;touch-action:none}
+#three{width:100%;height:420px;margin-top:12px}#three canvas{width:100%!important;height:100%!important}
+fieldset{border:1px solid #333;border-radius:8px;margin:0 0 10px;padding:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0;align-items:center}
+input[type=number],select{width:130px;background:#1b1e22;color:#eee;border:1px solid #444;border-radius:4px;padding:3px}
+button{padding:6px 9px;margin:2px;background:#23272d;color:#eee;border:1px solid #555;border-radius:6px}
+#report{white-space:pre-wrap;background:#16191c;padding:10px;border-radius:8px;margin-top:12px}#status{color:#ffcf66}
+</style></head><body><main>
+<section>
+<canvas id="photo" width="900" height="560"></canvas>
+<div id="status">Load a frontal smiling photo.</div>
+<canvas id="zoom" width="900" height="420" style="width:100%;margin-top:12px" hidden></canvas>
+<div id="three"></div>
+<div id="report"></div>
+</section>
+<aside>
+<fieldset><legend>Photos</legend>
+<label>Smile <input type="file" id="fSmile" accept="image/*"></label>
+<label>Lips at rest <input type="file" id="fRest" accept="image/*"></label>
+<label>Trained model (.onnx) <input type="file" id="fModel" accept=".onnx"></label>
+<button id="bMid">Set midline point</button><button id="bCal">Calibrate (2 clicks)</button>
+<label>Known length for calibration (mm)<input type="number" id="calMm" value="8.5" step="0.1"></label>
+<label>Design lines<input type="checkbox" id="lines" checked></label><label>Clip to lips<input type="checkbox" id="clip" checked></label>
+</fieldset>
+<fieldset><legend>Function</legend>
+<label>Sex<select id="sex"><option value="f">Female</option><option value="m">Male</option></select></label>
+<label>Age<input type="number" id="age" value="30"></label>
+<label>Incisal show at rest (mm)<input type="number" id="rest" step="0.5" placeholder="measure"></label>
+<label>F/V sound test<select id="fv"><option value="">not tested</option><option value="ok">edge meets wet-dry line</option><option value="long">too long</option><option value="short">too short</option></select></label>
+<label>S sound space (mm)<input type="number" id="sspace" step="0.5" placeholder="measure"></label>
+<label>Overjet (mm)<input type="number" id="oj" value="2.5" step="0.5"></label>
+<label>Overbite (mm)<input type="number" id="ob" value="2.5" step="0.5"></label>
+<label>Bruxism / wear<input type="checkbox" id="brux"></label>
+</fieldset>
+<fieldset><legend>Patient wishes</legend>
+<label>Look<select id="look"><option value="natural">Natural</option><option value="balanced" selected>Balanced</option><option value="bright">Bright and even</option></select></label>
+<label>Length<select id="len"><option value="keep">Keep</option><option value="longer">Longer</option><option value="shorter">Shorter</option></select></label>
+<label>Shade<select id="shade"><option>BL2</option><option selected>B1</option><option>A1</option><option>A2</option><option>A3</option></select></label>
+</fieldset>
+<fieldset><legend>Shape (empty = from face)</legend>
+<label>Central width (mm)<input type="number" id="cw" step="0.1" placeholder="auto"></label>
+<label>Form<select id="style"><option value="">auto</option><option>ovoid</option><option>square</option><option>triangular</option></select></label>
+</fieldset>
+<fieldset><legend>3D</legend>
+<label>Lower arch<input type="checkbox" id="lower" checked></label>
+<label>Arch scan (.stl)<input type="file" id="fScan" accept=".stl"></label>
+<label>Scan X<input type="range" id="sx" min="-30" max="30" value="0" step="0.2"></label><label>Scan Y<input type="range" id="sy" min="-30" max="30" value="0" step="0.2"></label><label>Scan Z<input type="range" id="sz" min="-30" max="30" value="0" step="0.2"></label>
+<button id="bStl">Export teeth STL</button><button id="bPng">Export photo PNG</button>
+</fieldset>
+</aside></main>
+<script>/* dentist_rules.js: hard-coded smile design knowledge.
+   Units: mm and degrees. Frontal view. x+ = viewer's right (patient's left), y+ = downward (incisal).
+   Values are textbook / literature averages and design targets, NOT patient measurements.
+   Verify them against your own references before clinical use. */
+(function (root) {
+'use strict';
+
+/* 1. CROWN DIMENSIONS (Wheeler's averages)
+      len = cervico-incisal, md = mesiodistal, mdc = mesiodistal at cervix, fl = faciolingual
+      tip / torque = Andrews crown angulation / inclination */
+const T = (len, md, mdc, fl, tip, torque, form, name) => ({len, md, mdc, fl, tip, torque, form, name});
+const TEETH = {
+  11: T(10.5, 8.5, 7.0, 7.0, 5,   7, 'central',  'central incisor'),
+  12: T( 9.0, 6.5, 5.0, 6.0, 9,   3, 'lateral',  'lateral incisor'),
+  13: T(10.0, 7.5, 5.5, 8.0, 11, -7, 'canine',   'canine'),
+  14: T( 8.5, 7.0, 5.0, 9.0, 2,  -7, 'premolar', 'first premolar'),
+  15: T( 8.5, 7.0, 5.0, 9.0, 2,  -7, 'premolar', 'second premolar'),
+  16: T( 7.5,10.0, 8.0,11.0, 5,  -9, 'molar',    'first molar'),
+  17: T( 7.0, 9.0, 7.0,11.0, 5,  -9, 'molar',    'second molar'),
+  31: T( 9.0, 5.0, 3.5, 6.0, 2,  -1, 'lowerIncisor', 'lower central incisor'),
+  32: T( 9.5, 5.5, 4.0, 6.5, 2,  -1, 'lowerIncisor', 'lower lateral incisor'),
+  33: T(11.0, 7.0, 5.5, 7.5, 5, -11, 'canine',   'lower canine'),
+  34: T( 8.5, 7.0, 5.0, 7.5, 2, -17, 'premolar', 'lower first premolar'),
+  35: T( 8.0, 7.0, 5.0, 8.0, 2, -22, 'premolar', 'lower second premolar'),
+  36: T( 7.5,11.0, 9.0,10.5, 2, -30, 'molar',    'lower first molar'),
+  37: T( 7.0,10.5, 8.0,10.0, 2, -35, 'molar',    'lower second molar')
+};
+for (let n = 1; n <= 7; n++) { TEETH[20 + n] = TEETH[10 + n]; TEETH[40 + n] = TEETH[30 + n]; }
+
+/* 2. OUTLINES in a unit box. x: 0 = mesial, 1 = distal. y: 0 = gingival zenith, 1 = incisal.
+      start point, then cubic Beziers [c1x,c1y,c2x,c2y,x,y]. Segment 0 ends at the zenith. */
+const FORMS = {
+  central: {start:[.20,.13], seg:[[.33,.04,.44,0,.57,0],[.73,0,.86,.11,.90,.25],[.96,.44,1,.62,1,.78],[1,.93,.95,.99,.83,.995],[.62,1.005,.32,.99,.09,1],[.025,1,0,.975,0,.92],[0,.7,.07,.4,.20,.13]]},
+  lateral: {start:[.19,.14], seg:[[.30,.04,.42,0,.53,0],[.71,0,.84,.11,.89,.26],[.96,.44,1,.57,.99,.72],[.98,.91,.87,.98,.68,.99],[.50,1,.32,.99,.20,.985],[.07,.97,.01,.91,.005,.82],[0,.6,.07,.34,.19,.14]]},
+  canine:  {start:[.16,.15], seg:[[.28,.04,.41,0,.55,0],[.72,0,.85,.11,.90,.25],[.97,.4,1,.5,.99,.62],[.97,.76,.87,.82,.77,.875],[.68,.93,.58,1,.48,1],[.36,.99,.2,.91,.08,.86],[-.04,.78,.01,.38,.16,.15]]},
+  premolar:{start:[.18,.14], seg:[[.30,.04,.4,0,.52,0],[.68,0,.82,.1,.88,.24],[.97,.42,1,.58,.97,.72],[.93,.86,.72,.92,.62,.95],[.55,.99,.45,1.01,.38,.96],[.2,.88,.02,.84,.02,.66],[.01,.46,.08,.27,.18,.14]]},
+  molar:   {start:[.12,.14], seg:[[.24,.04,.38,0,.50,0],[.66,0,.84,.06,.91,.2],[.99,.4,1,.6,.97,.78],[.93,.94,.8,1,.7,.95],[.6,.9,.52,.84,.47,.9],[.36,1.02,.06,1.01,.03,.8],[0,.55,.03,.3,.12,.14]]},
+  lowerIncisor:{start:[.18,.13], seg:[[.3,.04,.4,0,.5,0],[.62,0,.74,.05,.82,.14],[.92,.42,.99,.7,1,.9],[1,.97,.96,1,.9,1],[.65,1,.35,1,.1,1],[.04,1,0,.97,0,.9],[.01,.7,.08,.42,.18,.13]]}
+};
+
+/* 3. SURFACE ANATOMY in the same unit box (polylines) */
+const ANATOMY = {
+  central: {mesialLineAngle:[[.20,.18],[.15,.5],[.14,.9]], distalLineAngle:[[.82,.2],[.85,.55],[.83,.9]], developmentalGrooves:[[[.36,.45],[.35,.93]],[[.65,.45],[.66,.93]]], cervicalThird:.33, incisalThird:.67},
+  lateral: {mesialLineAngle:[[.22,.2],[.17,.5],[.17,.88]], distalLineAngle:[[.80,.22],[.82,.55],[.78,.86]], developmentalGrooves:[[[.37,.5],[.36,.9]],[[.64,.5],[.65,.9]]], cervicalThird:.33, incisalThird:.67},
+  canine:  {mesialLineAngle:[[.22,.2],[.14,.55],[.13,.84]], distalLineAngle:[[.78,.2],[.84,.5],[.80,.8]], labialRidge:[[.54,.05],[.50,.5],[.48,.98]], cervicalThird:.33, incisalThird:.67},
+  premolar:{labialRidge:[[.52,.05],[.47,.5],[.47,.95]]},
+  molar:   {buccalGroove:[[.47,.45],[.47,.88]]},
+  lowerIncisor:{}
+};
+
+/* 4. ESTHETIC RULES. min/max = acceptable band, ideal = default target */
+const RULES = {
+  centralWH:      {min:.75, ideal:.80, max:.85},   // width / length of central
+  RED:            {min:.62, ideal:.70, max:.80},   // Ward: recurring esthetic dental proportion
+  lateralStep:    {min:.5,  ideal:.75, max:1.0},   // lateral incisal edge above central, mm
+  lateralGingiva: {min:0,   ideal:.5,  max:1.0},   // lateral zenith coronal to central-canine line, mm
+  smileArc:       {min:0,   ideal:.5,  max:2.0},   // canine edge rise above central, mm
+  zenithDistal:   {central:1.0, lateral:.4, canine:0, premolar:0}, // Chu 2009, mm distal of midline
+  papilla:        {min:.35, ideal:.40, max:.45},   // papilla height / central crown length
+  connector:      [.50,.40,.30],                   // 50-40-30: 11-21, 11-12, 12-13 (of central length)
+  gingivalDisplay:{max:3},                         // mm visible above the zeniths
+  midlineShift:   {max:2},                         // mm from facial midline
+  midlineCant:    {max:2},                         // degrees from facial vertical
+  occlusalCant:   {max:2}                          // degrees from interpupillary line
+};
+const STYLES = { ovoid:{cervical:1, corner:0}, square:{cervical:1.12, corner:-.5}, triangular:{cervical:.86, corner:-.2} };
+
+/* 5. EYES: calibration and facial reference lines from clicked landmarks (photo pixels) */
+function calibrate(p1, p2, knownMm) { return Math.hypot(p2.x-p1.x, p2.y-p1.y) / knownMm; } // px per mm
+function facialFrame({pupilR, pupilL, glabella, philtrum}) {
+  const deg = r => r*180/Math.PI;
+  const interpupillaryDeg = deg(Math.atan2(pupilL.y-pupilR.y, pupilL.x-pupilR.x));
+  const midlineDeg = deg(Math.atan2(glabella.x-philtrum.x, philtrum.y-glabella.y));
+  return {interpupillaryDeg, midlineDeg, midlineX: philtrum.x};
+}
+
+/* 6. HANDS: build the design */
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const DEFAULTS = {centralWidth:8.6, wh:RULES.centralWH.ideal, red:RULES.RED.ideal, style:'ovoid',
+  smileArc:RULES.smileArc.ideal, lateralStep:RULES.lateralStep.ideal, lateralGingiva:RULES.lateralGingiva.ideal,
+  cant:0, midlineShift:0, teethPerSide:5};
+
+function outline(tooth, style) {
+  const f = FORMS[tooth.form], st = STYLES[style];
+  const s = f.seg.map(a => a.slice());
+  const zx = clamp(.5 + (RULES.zenithDistal[tooth.form] || 0) / tooth.width, .35, .66);
+  s[0][4] = zx; s[0][2] = zx - .13; s[1][0] = zx + .16;
+  const widen = (x,y) => y < .5 ? clamp(.5 + (x-.5)*(1 + (st.cervical-1)*(1-2*y)), 0, 1) : x;
+  const start = [widen(f.start[0], f.start[1]), f.start[1]];
+  s.forEach(a => { for (let i=0;i<6;i+=2) a[i] = widen(a[i], a[i+1]); });
+  return {start, seg:s, zenithX:zx};
+}
+
+function design(input = {}) {
+  const p = Object.assign({}, DEFAULTS, input);
+  const L = p.centralWidth / p.wh;
+  const ratio = [1, p.red, p.red**2*1.12, p.red**3*1.35, p.red**4*1.5];  // apparent widths
+  const widths = ratio.slice(0, p.teethPerSide).map(r => r*p.centralWidth);
+  const canineMid = widths[0] + widths[1] + widths[2]/2;
+  const teeth = [];
+  for (const side of [-1, 1]) {            // -1 = patient's right (quadrant 1), +1 = quadrant 2
+    let x = 0;
+    widths.forEach((w, i) => {
+      const fdi = (side < 0 ? 10 : 20) + i + 1, ref = TEETH[fdi], mid = x + w/2;
+      const rise = p.smileArc * (i === 0 ? 0 : (mid/canineMid)**2) + [0, p.lateralStep, 0, .8, 1.4][i];
+      const zenithY = -L + [0, p.lateralGingiva, 0, 1.0, 1.6][i];
+      const edgeY = -rise, length = edgeY - zenithY;
+      const t = {fdi, name:ref.name, form:ref.form, side, width:w, length, anatomicWidth:ref.md, tip:ref.tip, torque:ref.torque, x, edgeY, zenithY};
+      const o = outline(t, p.style);
+      // place unit box in mm, apply crown tip (gingival end leans distal), mirror, cant, midline
+      const shear = Math.tan(t.tip*Math.PI/180);   // gingival end distal, incisal edge stays put
+      const cc = Math.cos(p.cant*Math.PI/180), cs = Math.sin(p.cant*Math.PI/180);
+      const place = (u,v) => {
+        const dx = (u-.5)*w, dy = (v-1)*length;
+        const X = side*(x + w/2 + dx - dy*shear), Y = edgeY + dy;
+        return [X*cc - Y*cs + p.midlineShift, X*cs + Y*cc];
+      };
+      const sp = place(...o.start);
+      t.path = 'M' + sp.join(' ') + o.seg.map(a => ' C' + [0,2,4].map(k => place(a[k],a[k+1]).join(' ')).join(' ')).join('') + ' Z';
+      t.zenith = place(o.zenithX, 0);
+      t.incisalCenter = place(.5, 1);
+      t.anatomy = {};
+      for (const [key, val] of Object.entries(ANATOMY[ref.form])) {
+        if (!Array.isArray(val)) continue;
+        const lines = Array.isArray(val[0][0]) ? val : [val];
+        t.anatomy[key] = lines.map(l => l.map(q => place(...q)));
+      }
+      if (i < 3) t.mesialConnectorMm = RULES.connector[i] * L;
+      teeth.push(t); x += w;
+    });
+  }
+  return {params:p, centralLength:L, papillaMm:RULES.papilla.ideal*L, teeth};
+}
+
+/* 7. EYES AGAIN: criticise a design like a dentist would.
+      face = {midlineShift, midlineDeg, interpupillaryDeg, gingivalDisplay, lipArcMm} (all optional) */
+function evaluate(d, face = {}) {
+  const out = [], p = d.params;
+  const band = (label, v, r, unit='') => { if (v < r.min-1e-9 || v > r.max+1e-9) out.push({rule:label, value:+v.toFixed(2), allowed:`${r.min} to ${r.max}${unit}`}); };
+  const max = (label, v, m, unit) => { if (v !== undefined && Math.abs(v) > m) out.push({rule:label, value:+v.toFixed(2), allowed:`within ${m}${unit}`}); };
+  band('central width/length', p.wh, RULES.centralWH);
+  band('RED proportion', p.red, RULES.RED);
+  band('lateral incisal step', p.lateralStep, RULES.lateralStep, ' mm');
+  band('lateral gingival level', p.lateralGingiva, RULES.lateralGingiva, ' mm');
+  band('smile arc', p.smileArc, RULES.smileArc, ' mm');
+  max('midline shift', face.midlineShift ?? p.midlineShift, RULES.midlineShift.max, ' mm');
+  if (face.midlineDeg !== undefined) max('midline cant', p.cant - face.midlineDeg, RULES.midlineCant.max, ' deg');
+  if (face.interpupillaryDeg !== undefined) max('occlusal cant', p.cant - face.interpupillaryDeg, RULES.occlusalCant.max, ' deg');
+  if (face.gingivalDisplay > RULES.gingivalDisplay.max) out.push({rule:'gingival display', value:face.gingivalDisplay, allowed:'up to 3 mm'});
+  if (face.lipArcMm !== undefined && Math.abs(p.smileArc-face.lipArcMm) > .75) out.push({rule:'smile arc vs lower lip', value:p.smileArc, allowed:`${face.lipArcMm} +/- 0.75 mm`});
+  return out;
+}
+
+/* design from the face, clamped into the acceptable bands */
+function autoDesign(input = {}, face = {}) {
+  const p = Object.assign({}, DEFAULTS, input);
+  for (const [k, r] of [['wh',RULES.centralWH],['red',RULES.RED],['lateralStep',RULES.lateralStep],['lateralGingiva',RULES.lateralGingiva],['smileArc',RULES.smileArc]]) p[k] = clamp(p[k], r.min, r.max);
+  if (face.lipArcMm !== undefined) p.smileArc = clamp(face.lipArcMm, RULES.smileArc.min, RULES.smileArc.max);
+  if (face.interpupillaryDeg !== undefined) p.cant = face.interpupillaryDeg;
+  p.midlineShift = clamp(p.midlineShift, -RULES.midlineShift.max, RULES.midlineShift.max);
+  const d = design(p); d.findings = evaluate(d, face); return d;
+}
+
+/* 8. drawing: design lines as SVG. Pass pxPerMm and the pixel position of the midline/incisal edge to overlay a photo */
+function toSVG(d, {pxPerMm = 20, originX = 400, originY = 300, width = 800, height = 380, guides = true} = {}) {
+  const sw = 1.4/pxPerMm, line = pts => `<polyline points="${pts.map(q=>q.join(',')).join(' ')}"/>`;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g transform="translate(${originX} ${originY}) scale(${pxPerMm})" fill="none" stroke-width="${sw}">`;
+  for (const t of d.teeth) {
+    s += `<path d="${t.path}" stroke="#111"/><g stroke="#888" stroke-dasharray="${3*sw}">` + Object.values(t.anatomy).flat().map(line).join('') + '</g>';
+    s += `<circle cx="${t.zenith[0]}" cy="${t.zenith[1]}" r="${2*sw}" fill="#c00"/>`;
+  }
+  if (guides) {
+    const m = d.params.midlineShift, byX = d.teeth.slice().sort((a,b)=>a.zenith[0]-b.zenith[0]);
+    s += `<line x1="${m}" y1="${-d.centralLength-3}" x2="${m}" y2="3" stroke="#06c"/>`;
+    s += `<g stroke="#c00">${line(byX.map(t=>t.zenith))}</g><g stroke="#090">${line(byX.map(t=>t.incisalCenter))}</g>`;
+  }
+  return s + '</g></svg>';
+}
+
+const API = {TEETH, FORMS, ANATOMY, RULES, STYLES, calibrate, facialFrame, design, evaluate, autoDesign, toSVG};
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.DentistRules = API;
+})(this);
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+const R=window.DentistRules,$=id=>document.getElementById(id),C=$('photo'),g=C.getContext('2d');
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=id=>$(id).value===''?undefined:+$(id).value;
+const SHADE={BL2:['#ebe7d8','#f5f3ea'],B1:['#e4d7b7','#f0ead6'],A1:['#e0cdaa','#ede4cc'],A2:['#d6bc92','#e7d9bb'],A3:['#c9aa7e','#deccaa']};
+const S={img:null,an:null,origin:null,pxPerMm:6,clicks:[],mode:null,model:null,design:null};
+const status=t=>$('status').textContent=t;
+
+/* ---------- eyes ---------- */
+const INNER=[78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95];
+let mesh;
+async function landmarks(canvas){
+ if(!mesh){mesh=new FaceMesh({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/'+f});
+  mesh.setOptions({maxNumFaces:1,refineLandmarks:true,staticImageMode:true,selfieMode:false,minDetectionConfidence:.4});
+  mesh.onResults(r=>mesh.last=r);await mesh.initialize()}
+ mesh.last=null;await mesh.send({image:canvas});
+ const l=mesh.last?.multiFaceLandmarks?.[0];return l&&l.map(p=>({x:p.x*canvas.width,y:p.y*canvas.height}));
+}
+function loadImage(file){return new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(file);i.onload=()=>{URL.revokeObjectURL(u);
+ const k=Math.min(1,1400/i.width),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);
+ c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c)};i.onerror=no;i.src=u})}
+const inside=(x,y,p)=>{let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++)if((p[i].y>y)!==(p[j].y>y)&&x<(p[j].x-p[i].x)*(y-p[i].y)/(p[j].y-p[i].y)+p[i].x)c=!c;return c};
+
+/* mouth crop classes: 0 other, 1 tooth, 2 gum */
+async function classify(canvas,poly){
+ const xs=poly.map(p=>p.x),ys=poly.map(p=>p.y),pad=(Math.max(...xs)-Math.min(...xs))*.1;
+ const x0=Math.max(0,Math.floor(Math.min(...xs)-pad)),y0=Math.max(0,Math.floor(Math.min(...ys)-pad));
+ const w=Math.min(canvas.width,Math.ceil(Math.max(...xs)+pad))-x0,h=Math.min(canvas.height,Math.ceil(Math.max(...ys)+pad))-y0;
+ const d=canvas.getContext('2d').getImageData(x0,y0,w,h).data,cls=new Uint8Array(w*h),luma=new Float32Array(w*h),lum=[];
+ for(let i=0;i<w*h;i++){luma[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];if(inside(x0+i%w,y0+(i/w|0),poly))lum.push(luma[i])}
+ lum.sort((a,b)=>a-b);const hi=lum[Math.floor(lum.length*.95)]||255;
+ let net=null;
+ if(S.model){const N=256,c=document.createElement('canvas');c.width=c.height=N;c.getContext('2d').drawImage(canvas,x0,y0,w,h,0,0,N,N);
+  const p=c.getContext('2d').getImageData(0,0,N,N).data,t=new Float32Array(3*N*N);
+  for(let i=0;i<N*N;i++)for(let k=0;k<3;k++)t[k*N*N+i]=p[i*4+k]/255;
+  const o=(await S.model.run({image:new ort.Tensor('float32',t,[1,3,N,N])})).logits.data;
+  net=(x,y)=>{const i=(y*N/h|0)*N+(x*N/w|0);let b=0;for(let k=1;k<3;k++)if(o[k*N*N+i]>o[b*N*N+i])b=k;return b}}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,r=d[i*4],gg=d[i*4+1],b=d[i*4+2];
+  if(!inside(x0+x,y0+y,poly))continue;
+  if(net){cls[i]=net(x,y);continue}
+  const red=(r-gg)/(r+1),sat=(Math.max(r,gg,b)-Math.min(r,gg,b))/(Math.max(r,gg,b)+1);
+  if(luma[i]>hi*.45&&red<.22&&sat<.5)cls[i]=1;else if(red>=.22&&r>70)cls[i]=2}
+ return {cls,luma,x0,y0,w,h};
+}
+
+async function analyse(canvas){
+ const l=await landmarks(canvas);if(!l)return null;
+ const dist=(a,b)=>Math.hypot(l[a].x-l[b].x,l[a].y-l[b].y);
+ const eyes=(l.length>473?[l[468],l[473]]:[l[33],l[263]]).slice().sort((a,b)=>a.x-b.x);
+ /* horizontal iris diameter is about 11.7 mm in adults */
+ const pxPerMm=l.length>476?(dist(469,471)+dist(474,476))/2/11.7:Math.hypot(eyes[1].x-eyes[0].x,eyes[1].y-eyes[0].y)/63;
+ const frame=R.facialFrame({pupilR:eyes[0],pupilL:eyes[1],glabella:l[9],philtrum:l[2]});
+ const midX=y=>l[2].x-(y-l[2].y)*Math.tan(frame.midlineDeg*Math.PI/180);
+ const poly=INNER.map(i=>l[i]),open=dist(13,14)/pxPerMm,m=await classify(canvas,poly);
+ /* upper teeth near the midline: first tooth run in each column */
+ const tops=[],ends=[],gaps=[],cx=midX(l[13].y);
+ for(let x=Math.max(0,Math.round(cx-7*pxPerMm-m.x0));x<Math.min(m.w,cx+7*pxPerMm-m.x0);x++){
+  let y=0,lip=-1;for(;y<m.h;y++){if(lip<0&&inside(m.x0+x,m.y0+y,poly))lip=y;if(m.cls[y*m.w+x]===1)break}
+  if(y===m.h||lip<0)continue;const top=y;let miss=0,end=y;
+  for(;y<m.h&&miss<3;y++){if(m.cls[y*m.w+x]===1){end=y;miss=0}else miss++}
+  if(end-top<2*pxPerMm)continue;
+  let s=0;for(let k=top;k<=end;k++)s+=m.luma[k*m.w+x];
+  tops.push([top-lip,top+m.y0]);ends.push(end+m.y0);gaps.push([s/(end-top+1),x+m.x0]);
+ }
+ const med=a=>a.slice().sort((p,q)=>p-q)[a.length>>1],found=ends.length>pxPerMm*3;
+ const incisalY=found?med(ends):l[13].y+clamp(open*.6,2,9)*pxPerMm;
+ const topY=found?med(tops.map(t=>t[1])):null,gum=found?med(tops.map(t=>t[0]))/pxPerMm:undefined;
+ const near=gaps.filter(p=>Math.abs(p[1]-cx)<3*pxPerMm).sort((a,b)=>a[0]-b[0])[0];
+ /* lower inner lip curve for the smile arc */
+ const lowerY=x=>{let y=-1;for(let i=10;i<=20;i++){const a=poly[i%20],b=poly[(i+1)%20];if((a.x-x)*(b.x-x)<=0&&a.x!==b.x)y=a.y+(b.y-a.y)*(x-a.x)/(b.x-a.x)}return y};
+ const side=[-17,17].map(mm=>lowerY(cx+mm*pxPerMm)).filter(y=>y>0),lipArc=side.length?(l[14].y-side.reduce((a,b)=>a+b)/side.length)/pxPerMm:undefined;
+ const faceW=dist(234,454)/pxPerMm,ratio=dist(10,152)/dist(234,454),jaw=dist(172,397)/dist(234,454);
+ const form=jaw>.82&&ratio<1.3?'square':jaw<.74?'triangular':'ovoid';
+ return {l,poly,pxPerMm,frame,midX,open,incisalY,topY,gum,found,lipArc,faceW,form,
+  dentalShiftMm:near&&found?(near[1]-midX(incisalY))/pxPerMm:undefined,
+  currentLength:found&&gum>.5?(incisalY-topY)/pxPerMm:undefined,eyes};
+}
+
+/* ---------- judgement ---------- */
+function judge(an){
+ const why=[],sex=$('sex').value,age=+$('age').value||30,look=$('look').value,brux=$('brux').checked;
+ const cw=num('cw')??clamp(an?an.faceW/16:8.5,7.8,9.5),style=$('style').value||an?.form||'ovoid';
+ let dl=0;
+ const target=clamp((sex==='f'?3.4:1.9)-Math.max(0,age-30)*.04,.5,3.5),rest=num('rest');
+ if(rest!==undefined){dl+=clamp(target-rest,-2,2);why.push(`Incisal show at rest ${rest} mm against a target of about ${target.toFixed(1)} mm for this sex and age.`)}
+ const fv=$('fv').value;
+ if(fv==='long'){dl-=.5;why.push('F/V test says the edges are too long: shortened.')}
+ if(fv==='short'){dl+=.5;why.push('F/V test says the edges are short: lengthened.')}
+ if($('len').value==='longer'){dl+=.75;why.push('Patient asks for longer teeth.')}
+ if($('len').value==='shorter'){dl-=.75;why.push('Patient asks for shorter teeth.')}
+ const s=num('sspace'),ob=+$('ob').value,oj=+$('oj').value;
+ if(dl>0&&s!==undefined&&s<1){dl=0;why.push('No lengthening: the S-sound space is already under 1 mm.')}
+ if(dl>0&&s!==undefined&&s>=1)dl=Math.min(dl,s-1);
+ if(dl>0&&ob>=4){dl=0;why.push('No lengthening: deep overbite. Plan the occlusion first.')}
+ if(brux&&dl>.5){dl=.5;why.push('Lengthening capped at 0.5 mm because of bruxism or wear.')}
+ if(oj<1)why.push('Overjet under 1 mm (edge to edge or reverse): additive work on upper incisors needs an occlusal or orthodontic plan.');
+ if(oj>4)why.push('Overjet over 4 mm: consider orthodontics before veneers.');
+ if(brux)why.push('Protect the result with a night guard and test guidance on a mock-up.');
+ dl=clamp(dl,-2,2);
+ const base=cw/(look==='natural'?.80:.78),wh=clamp(cw/(base+dl),R.RULES.centralWH.min,R.RULES.centralWH.max);
+ const applied=cw/wh-base;
+ if(Math.abs(applied-dl)>.15)why.push(`Length change limited to ${applied.toFixed(1)} mm to keep width/length within ${R.RULES.centralWH.min*100}-${R.RULES.centralWH.max*100}%. Change the width or the gum level for more.`);
+ const input={centralWidth:cw,wh,style,red:look==='bright'?.66:.70,lateralStep:look==='natural'?1:look==='bright'?.5:.75,smileArc:brux?.3:.8};
+ return {input,dl:applied,why,cw,style};
+}
+
+/* ---------- hands: 2D ---------- */
+function redraw(){
+ const an=S.an,j=judge(an),face={};
+ if(an){Object.assign(face,{interpupillaryDeg:an.frame.interpupillaryDeg,midlineDeg:an.frame.midlineDeg,gingivalDisplay:an.gum});
+  if(an.lipArc!==undefined&&an.lipArc>0)face.lipArcMm=an.lipArc;}
+ const d=R.autoDesign({...j.input,...($('brux').checked?{smileArc:.3}:{})},face);S.design=d;
+ if(S.img){C.width=S.img.width;C.height=S.img.height;g.drawImage(S.img,0,0)}else g.clearRect(0,0,C.width,C.height);
+ const o=S.origin||{x:C.width/2,y:C.height/2},k=S.pxPerMm,y=o.y+(S.img?j.dl*k:0);
+ g.save();
+ if(an&&$('clip').checked){g.beginPath();an.poly.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.clip();
+  /* keep the patient's own gum; darken only the area the old teeth occupy */
+  g.fillStyle='#2a0d10';g.fillRect(0,y-d.centralLength*.6*k,C.width,C.height)}
+ g.translate(o.x,y);g.scale(k,k);const [a,b]=SHADE[$('shade').value];
+ [...d.teeth].sort((p,q)=>(q.fdi%10)-(p.fdi%10)).forEach(t=>{const p=new Path2D(t.path),gr=g.createLinearGradient(0,t.zenithY,0,t.edgeY);
+  gr.addColorStop(0,a);gr.addColorStop(.45,b);gr.addColorStop(.85,b);gr.addColorStop(1,'#cfd3d4');g.fillStyle=gr;g.fill(p);
+  g.save();g.clip(p);g.strokeStyle='rgba(70,50,30,.22)';g.lineWidth=1.1;g.filter=`blur(${k*.5}px)`;g.stroke(p);g.filter='none';
+  g.fillStyle=`rgba(20,8,5,${[0,.05,.1,.25,.4][t.fdi%10-1]})`;g.fill(p);g.restore();
+  g.strokeStyle='rgba(60,30,20,.5)';g.lineWidth=1/k;g.stroke(p);
+  if($('lines').checked&&k>4){g.strokeStyle='rgba(0,120,160,.55)';for(const ls of Object.values(t.anatomy))for(const ln of ls){g.beginPath();ln.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.stroke()}}});
+ g.restore();
+ if(an&&$('lines').checked){g.lineWidth=1.5;const ln=(c,x1,y1,x2,y2)=>{g.strokeStyle=c;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()};
+  const [e1,e2]=an.eyes,sl=(e2.y-e1.y)/(e2.x-e1.x);ln('#0cf',e1.x-60,e1.y-60*sl,e2.x+60,e2.y+60*sl);ln('#ff0',an.midX(an.l[10].y),an.l[10].y,an.midX(an.l[152].y),an.l[152].y)}
+ closeUp(an);report(an,j,d);build3D(j,d);
+}
+function closeUp(an){
+ const z=$('zoom');z.hidden=!an;if(!an)return;const xs=an.poly.map(p=>p.x),ys=an.poly.map(p=>p.y);
+ const w=(Math.max(...xs)-Math.min(...xs))*1.3,h=w*z.height/z.width,cx=(Math.max(...xs)+Math.min(...xs))/2,cy=(Math.max(...ys)+Math.min(...ys))/2;
+ z.getContext('2d').drawImage(C,cx-w/2,cy-h/2,w,h,0,0,z.width,z.height);
+}
+function report(an,j,d){
+ const f=[];
+ if(an){f.push('SEEN IN THE PHOTO (estimates)',`Scale ${S.pxPerMm.toFixed(1)} px/mm. Eye line ${an.frame.interpupillaryDeg.toFixed(1)} deg, facial midline ${an.frame.midlineDeg.toFixed(1)} deg.`,
+  `Face width ${an.faceW.toFixed(0)} mm, suggested form: ${an.form} (weak evidence, override freely).`,
+  an.found?`Gum show ${an.gum.toFixed(1)} mm. Dental midline ${an.dentalShiftMm===undefined?'not found':an.dentalShiftMm.toFixed(1)+' mm from facial midline'}.`:'Upper teeth not detected: set the midline point by hand.',
+  an.currentLength?`Visible central length now about ${an.currentLength.toFixed(1)} mm; design ${d.centralLength.toFixed(1)} mm.`:'Gum margin not visible, so current tooth length is unknown.','')}
+ f.push('DESIGN',`Central ${j.cw.toFixed(1)} x ${d.centralLength.toFixed(1)} mm, ${j.style}. Incisal edge change ${j.dl>=0?'+':''}${j.dl.toFixed(1)} mm.`,'','REASONING',...(j.why.length?j.why:['No functional inputs given yet: this is an esthetic proposal only.']));
+ const issues=d.findings.map(x=>`${x.rule}: ${x.value} (allowed ${x.allowed.replace(/\d+\.\d{3,}/g,n=>(+n).toFixed(1))})`);
+ if(an?.dentalShiftMm!==undefined&&Math.abs(an.dentalShiftMm)>2)issues.push('Existing dental midline is more than 2 mm off the face.');
+ f.push('','CHECKS',...(issues.length?issues:['No rule broken by the values that were measured.']),'',
+  'MISSING',...[['rest','incisal show at rest'],['sspace','S-sound space'],['fv','F/V test']].filter(([i])=>!$(i).value).map(([,n])=>'- '+n),'- static and dynamic occlusion: check on articulated scans and a mock-up');
+ $('report').textContent=f.join('\n');
+}
+
+/* ---------- hands: 3D ---------- */
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,2,1,1000);let ren=null,ctl,group=new THREE.Group(),scan=null;
+try{ren=new THREE.WebGLRenderer({antialias:true});$('three').appendChild(ren.domElement);ctl=new OrbitControls(cam,ren.domElement);
+ cam.position.set(25,12,95);ctl.target.set(0,3,-8);ctl.update();scene.add(group,new THREE.HemisphereLight(0xffffff,0x332222,1.6));
+ const dl=new THREE.DirectionalLight(0xffffff,1.4);dl.position.set(-30,40,60);scene.add(dl)}catch(e){$('three').textContent='3D view needs WebGL.'}
+
+function sample(path){const n=path.match(/-?[\d.]+(e-?\d+)?/g).map(Number),p=[[n[0],n[1]]];
+ for(let i=2;i+5<n.length;i+=6){const [x0,y0]=p[p.length-1],[a,b,c,d,e,f]=n.slice(i,i+6);
+  for(let k=1;k<=14;k++){const t=k/14,u=1-t;p.push([u*u*u*x0+3*u*u*t*a+3*u*t*t*c+t*t*t*e,u*u*u*y0+3*u*u*t*b+3*u*t*t*d+t*t*t*f])}}
+ return p}
+/* closed solid from a frontal outline: labial and palatal surfaces */
+function solid(poly,fl){
+ const ys=poly.map(p=>p[1]),y0=Math.min(...ys),y1=Math.max(...ys),rows=34,n=20,V=[],F=[],front=[],back=[];
+ for(let r=0;r<=rows;r++){const h=clamp(r/rows,.012,.988),y=y0+(y1-y0)*h,xs=[];
+  for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];if((a[1]>y)!==(b[1]>y))xs.push(a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]))}
+  const l=Math.min(...xs),rt=Math.max(...xs),w=rt-l,lab=Math.min(2.2,w*.24)*(.75+.25*Math.sin(Math.PI*clamp(h*.85+.12,0,1))),pal=Math.max(.9,fl*.62*(1-h*h*.85));
+  front[r]=[];back[r]=[];
+  for(let i=0;i<=n;i++){const s=(1-Math.cos(Math.PI*i/n))/2,x=l+w*s,e=Math.pow(Math.max(0,Math.sin(Math.PI*s)),.45);
+   front[r][i]=V.push([x,-y,lab*e])-1;back[r][i]=(i===0||i===n)?front[r][i]:V.push([x,-y,-pal*e])-1}}
+ const q=(a,b,c,d)=>{F.push([a,b,c],[a,c,d])};
+ for(let r=0;r<rows;r++)for(let i=0;i<n;i++){q(front[r][i],front[r+1][i],front[r+1][i+1],front[r][i+1]);q(back[r][i],back[r][i+1],back[r+1][i+1],back[r+1][i])}
+ for(let i=0;i<n;i++)for(const [r,flip] of [[0,false],[rows,true]]){const a=front[r][i],b=front[r][i+1],c=back[r][i+1],d=back[r][i];
+  for(let t of [[a,b,c],[a,c,d]]){if(new Set(t).size<3)continue;F.push(flip?[t[0],t[2],t[1]]:t)}}
+ return {V,F};
+}
+const K=.028;                                   /* arch curve z = -K x^2 */
+function alongArch(s){let x=0,a=0;while(a<s&&x<45){x+=.05;a+=.05*Math.hypot(1,2*K*x)}return x}
+function geometry(m){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(m.V.flat(),3));geo.setIndex(m.F.flat());geo.computeVertexNormals();return geo}
+function addTooth(m,side,s,w,torque,edge,zShift,mat,upper,fdi){
+ const x=alongArch(s+w/2),mesh3=new THREE.Mesh(geometry(m),mat);
+ mesh3.rotation.set(THREE.MathUtils.degToRad(upper?-torque:torque),side*Math.atan(2*K*x),0,'YXZ');
+ mesh3.position.set(side*x,edge,-K*x*x+zShift);mesh3.userData={upper,fdi,solid:m};group.add(mesh3);
+}
+function build3D(j,d){
+ if(!ren)return;group.clear();if(scan)group.add(scan);
+ const shade=new THREE.Color(SHADE[$('shade').value][1]),mat=new THREE.MeshPhysicalMaterial({color:shade,roughness:.28,clearcoat:.6,side:THREE.DoubleSide});
+ const flat=R.design({...d.params,cant:0,midlineShift:0}),k=j.cw/8.5;
+ for(const side of [-1,1]){let s=0;
+  for(const t of flat.teeth.filter(t=>t.side===side)){
+   const w=t.anatomicWidth*k,cx=side*(t.x+t.width/2),edge=-t.edgeY;
+   const pts=sample(t.path).map(([x,y])=>[(x-cx)*w/t.width,y-t.edgeY]);
+   addTooth(solid(pts,R.TEETH[t.fdi].fl),side,s,w,t.torque,edge,0,mat,true,t.fdi);s+=w-.05}
+  if(!$('lower').checked)continue;s=0;
+  const low=new THREE.MeshPhysicalMaterial({color:shade.clone().multiplyScalar(.82),roughness:.35,side:THREE.DoubleSide});
+  for(let i=1;i<=5;i++){const fdi=(side<0?40:30)+i,T=R.TEETH[fdi],F=R.FORMS[T.form];
+   let path=`M ${F.start.join(' ')}`+F.seg.map(a=>' C '+a.join(' ')).join('');
+   /* unit box to mm, then flipped so the incisal edge points up */
+   const pts=sample(path).map(([u,v])=>[side*(u-.5)*T.md,(1-v)*T.len]);
+   addTooth(solid(pts,T.fl),side,s,T.md,T.torque,+$('ob').value,-(+$('oj').value)-1.5,low,false,fdi);s+=T.md-.05}}
+}
+function exportSTL(){
+ let out='solid design\n';const v=new THREE.Vector3();group.updateMatrixWorld(true);
+ for(const o of group.children){if(!o.userData.upper)continue;const {V,F}=o.userData.solid;
+  for(const f of F){const p=f.map(i=>v.set(...V[i]).applyMatrix4(o.matrixWorld).toArray().map(n=>n.toFixed(4)).join(' '));
+   out+=`facet normal 0 0 0\nouter loop\nvertex ${p[0]}\nvertex ${p[1]}\nvertex ${p[2]}\nendloop\nendfacet\n`}}
+ return out+'endsolid design\n';
+}
+function save(name,url){const a=document.createElement('a');a.href=url;a.download=name;a.click()}
+if(ren)(function loop(){const e=$('three'),w=e.clientWidth,h=e.clientHeight;if(ren.domElement.width!==w||ren.domElement.height!==h){ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}ren.render(scene,cam);requestAnimationFrame(loop)})();
+
+/* ---------- controls ---------- */
+$('fSmile').onclick=e=>e.target.value='';
+$('fSmile').onchange=async e=>{if(!e.target.files[0])return;status('Reading the face...');
+ try{S.img=await loadImage(e.target.files[0]);S.an=await analyse(S.img)}catch(err){S.an=null;status('Face detection failed: '+err.message)}
+ if(!S.img)return;const a=S.an;
+ if(a){S.pxPerMm=a.pxPerMm;S.origin={x:a.midX(a.incisalY),y:a.incisalY};status('Face found. Check the yellow midline and drag the teeth if needed. Iris scale is approximate: calibrate for mm work.')}
+ else{S.pxPerMm=S.img.width/90;S.origin={x:S.img.width/2,y:S.img.height/2};status('No face found (normal for retracted close-ups). Calibrate, then set the midline point.')}
+ redraw()};
+$('fRest').onchange=async e=>{if(!e.target.files[0])return;status('Measuring the rest photo...');const a=await analyse(await loadImage(e.target.files[0]));
+ if(a&&a.found){$('rest').value=Math.max(0,(a.incisalY-a.l[13].y)/a.pxPerMm).toFixed(1);status('Rest incisal show measured. Confirm it clinically.');redraw()}else status('No teeth seen at rest. Enter 0 if that is right, or type your measurement.')};
+$('fModel').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/';
+ S.model=await ort.InferenceSession.create(new Uint8Array(await f.arrayBuffer()));status('Model loaded. Reload the photo to use it.')}catch(err){status('Model failed to load: '+err.message)}};
+$('fScan').onchange=async e=>{const f=e.target.files[0];if(!f||!ren)return;const geo=new STLLoader().parse(await f.arrayBuffer());geo.center();
+ scan=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0xc9b59a,transparent:true,opacity:.55}));redraw()};
+['sx','sy','sz'].forEach((id,i)=>$(id).oninput=e=>{if(scan)scan.position.setComponent(i,+e.target.value)});
+$('bCal').onclick=()=>{S.mode='cal';S.clicks=[];status('Click both ends of a known length.')};
+$('bMid').onclick=()=>{S.mode='mid';status('Click the midline at the incisal edge.')};
+const pos=e=>{const r=C.getBoundingClientRect();return {x:(e.clientX-r.left)*C.width/r.width,y:(e.clientY-r.top)*C.height/r.height}};
+let drag=null;
+C.onpointerdown=e=>{const p=pos(e);
+ if(S.mode==='cal'){S.clicks.push(p);if(S.clicks.length===2){S.pxPerMm=R.calibrate(...S.clicks,+$('calMm').value||8.5);if(S.an)S.an.pxPerMm=S.pxPerMm;S.mode=null;status('Calibrated.');redraw()}}
+ else if(S.mode==='mid'){S.origin=p;S.mode=null;status('Midline set.');redraw()}
+ else if(S.origin){drag={x:p.x-S.origin.x,y:p.y-S.origin.y};C.setPointerCapture(e.pointerId)}};
+C.onpointermove=e=>{if(drag){const p=pos(e);S.origin={x:p.x-drag.x,y:p.y-drag.y};redraw()}};
+C.onpointerup=C.onpointercancel=()=>drag=null;
+$('bStl').onclick=()=>save('smile_design.stl',URL.createObjectURL(new Blob([exportSTL()])));
+$('bPng').onclick=()=>save('smile_design.png',C.toDataURL());
+document.querySelectorAll('aside input:not([type=file]):not([type=range]),aside select').forEach(el=>el.onchange=redraw);
+window.__app={S,group,exportSTL,analyse};
+redraw();
+</script></body></html>

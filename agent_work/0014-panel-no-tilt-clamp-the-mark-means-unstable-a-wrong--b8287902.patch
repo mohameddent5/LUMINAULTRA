@@ -1,0 +1,283 @@
+From 1d878c969daff2e64c8eb2f04326f948eb3b5e12 Mon Sep 17 00:00:00 2001
+From: design-render <design-render@local>
+Date: Tue, 8 Dec 2026 05:48:37 +0200
+Subject: [PATCH 14/14] panel: no tilt clamp; the mark means unstable; a wrong
+ mask leaves the form tier
+
+The clamp capped a lean that repeats to under two degrees, so it is gone. The
+estimate now stands on its own repeatability: a spread over three degrees marks
+the crown unstable and it is drawn at the estimate and never reported as a
+number. An estimate more than twenty degrees off the dental midline is a mask
+that took in the lip, so that tooth is drawn as its own trace instead of as a
+lean. Tilt is measured from the dental midline, not the image edge, and the
+caption says which reference it uses.
+---
+ client/src/lib/crownShape.ts  | 20 ++++-----
+ client/src/lib/panelRender.ts | 78 +++++++++++++++++++++++------------
+ docs/design-panel.md          | 38 +++++++++--------
+ 3 files changed, 83 insertions(+), 53 deletions(-)
+
+diff --git a/client/src/lib/crownShape.ts b/client/src/lib/crownShape.ts
+index fb36f2d..1774689 100644
+--- a/client/src/lib/crownShape.ts
++++ b/client/src/lib/crownShape.ts
+@@ -22,12 +22,14 @@ export interface CrownFit {
+   /** crown width and height, photo px */
+   w: number;
+   h: number;
+-  /** long-axis tilt, degrees, positive = incisal end leans image-right. Limited to +-6 deg so a ragged mask cannot send it sideways. */
++  /**
++   * long-axis tilt, degrees, positive = incisal end leans image-right, measured against the frame's vertical. Not clamped:
++   * a bound that caps a number we can repeat is worse than the runaway it was guarding against. Whether the estimate is
++   * believable is decided by its own repeatability and by a sanity bound, not here.
++   */
+   tiltDeg: number;
+-  /** the estimator's own tilt, before the clamp: what the contour says, whether or not it is believable */
++  /** the same estimate, kept as its own field so a caller that wants a clamped value can apply its own rule */
+   tiltPrincipalDeg: number;
+-  /** true when the estimator wanted an angle past the clamp, so tiltDeg is the limit rather than the estimate */
+-  tiltClamped: boolean;
+ }
+ 
+ export type CrownKind = "central" | "lateral" | "canine";
+@@ -121,8 +123,7 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
+   if (!(w > 2 && h > 2)) return null;
+   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+   const principal = principalTiltDeg(rot);
+-  const rawTilt = principal === null ? 0 : principal;
+-  const tilt = Math.max(-6, Math.min(6, rawTilt));
++  const tilt = principal === null ? 0 : principal;
+   // back to photo coordinates
+   const b = rowAngleDeg * DEG, cb = Math.cos(b), sb = Math.sin(b);
+   return {
+@@ -131,8 +132,7 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
+     w,
+     h,
+     tiltDeg: tilt,
+-    tiltPrincipalDeg: rawTilt,
+-    tiltClamped: Math.abs(rawTilt) > 6,
++    tiltPrincipalDeg: tilt,
+   };
+ }
+ 
+@@ -210,8 +210,8 @@ export function refineTilt(
+   windowDeg = 2,
+ ): { tiltDeg: number; refinedDeg: number; atWindowEdge: boolean } {
+   const principal = fit.tiltDeg;
+-  const lo = Math.max(-6, principal - windowDeg);
+-  const hi = Math.min(6, principal + windowDeg);
++  const lo = principal - windowDeg;
++  const hi = principal + windowDeg;
+   const flat = { tiltDeg: principal, refinedDeg: principal, atWindowEdge: false };
+   if (!(hi > lo)) return flat;
+   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index a6a1b8f..1320c50 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -336,9 +336,14 @@ type Crown = {
+    * The fitted lean is at the limit the fit accepts, so the angle drawn is the most the fit will believe rather than the
+    * tooth's measured lean. The form is still drawn, at that angle: refusing the number, keeping the drawing, naming the tier.
+    */
+-  leanAtLimit: boolean;
+-  /** the tilt the estimator and the refinement disagree about: drawn at the estimate, marked as not resolved */
++  /** the lean estimate did not survive being traced again: drawn at the estimate, marked, never reported as a number */
+   leanUnresolved: boolean;
++  /** the tilt estimate in the frame's own coordinates, before any midline correction */
++  tiltEstimateDeg: number;
++  /** the same estimate measured from the dental midline, which is what decides whether it is believable */
++  tiltFromMidlineDeg: number;
++  /** a long axis so far from the midline that the mask, not the tooth, is what leans: no form is drawn */
++  maskUnusable: boolean;
+   /** highest point of visible enamel on this tooth, source px; null when the caller did not supply one */
+   enamelTop: number | null;
+   /** true when that point is the trace's box top standing in for the detection's value */
+@@ -411,6 +416,7 @@ export function crownOf(
+   mesial = 0,
+   enamelTopY: number | null = null,
+   enamelTopFromTrace = false,
++  rollDeg = 0,
+ ): Crown | null {
+   if (!contour || contour.length < 5) return null;
+   const measured = smoothRing(resampleClosed(contour, 288), sigmaPx);
+@@ -421,9 +427,11 @@ export function crownOf(
+   let placedFit: Crown["formFit"] = null;
+   let unresolvedHeight = false;
+   let tooTruncated = false;
+-  let leanAtLimit = false;
+   let leanUnresolved = false;
+   let tiltSpread: number | null = null;
++  let tiltEstimate = 0;
++  let tiltFromMidline = 0;
++  let maskUnusable = false;
+   if (fit) {
+     // the form is placed inside the measured crown exactly: width from the contacts, height from the gingival margin to
+     // the incisal edge. Its proportions are not "corrected" here, because a corrected height is a proposal growing into
+@@ -449,21 +457,28 @@ export function crownOf(
+     // is a number that was not measured, not the drawing.
+     {
+       const base = unresolvedHeight ? { ...fit, h: formH, cy: fit.cy + (fit.h - formH) / 2 } : { ...fit };
+-      // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window. A refinement that
+-      // wants to leave that window is not a better estimate, it is the trace and the form disagreeing about the lean, so
+-      // the drawn angle stays the estimate and the crown says the lean is unresolved rather than returning a bound.
+-      const refined = refineTilt(base, kind as CrownKind, { ...anat, mesial }, measured);
+-      // and the estimate has to survive being traced again: a tilt that moves more than five degrees under a pixel or two
+-      // of tracing noise is not a measurement, whatever it does to the drawing
+-      tiltSpread = tiltSpreadDeg(contour);
+-      const formFit = { ...base, tiltDeg: refined.tiltDeg };
+-      const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
+-      if (poly.length > 8) {
+-        ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
+-        proposed = true;
+-        placedFit = formFit;
+-        leanAtLimit = fit.tiltClamped;
+-        leanUnresolved = refined.atWindowEdge || fit.tiltClamped || (tiltSpread !== null && tiltSpread > 5);
++      tiltEstimate = base.tiltDeg;
++      // measured from the dental midline, not from the image edge: a rolled head rotates every crown by the same amount,
++      // and that shared rotation is not lean
++      tiltFromMidline = tiltEstimate - rollDeg;
++      // a long axis more than twenty degrees off the midline is a mask that took in the lip rather than a tooth that leans,
++      // and that belongs to the trace tier instead of being drawn as a lean
++      maskUnusable = Math.abs(tiltFromMidline) > 20;
++      if (!maskUnusable) {
++        // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window
++        const refined = refineTilt(base, kind as CrownKind, { ...anat, mesial }, measured);
++        // the estimate has to survive being traced again: a tilt that moves more than three degrees under a pixel or two of
++        // tracing noise is not a measurement, whatever it does to the drawing
++        tiltSpread = tiltSpreadDeg(contour);
++        const formFit = { ...base, tiltDeg: refined.tiltDeg };
++        const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
++        if (poly.length > 8) {
++          ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
++          proposed = true;
++          placedFit = formFit;
++          // the mark means UNSTABLE: a tilt whose stability cannot be measured at all is not a measurement either
++          leanUnresolved = tiltSpread === null || tiltSpread > 3;
++        }
+       }
+       // past this share the form is mostly proposal, which the caption says in words rather than hiding
+       tooTruncated = grown > formH * 0.4;
+@@ -558,8 +573,10 @@ export function crownOf(
+     formFit: proposed ? placedFit : null,
+     unresolvedHeight: proposed && unresolvedHeight,
+     tooTruncated,
+-    leanAtLimit,
+     leanUnresolved,
++    tiltEstimateDeg: tiltEstimate,
++    tiltFromMidlineDeg: tiltFromMidline,
++    maskUnusable,
+     enamelTop: enamelTopFromTrace ? Math.min(...measured.map((q) => q.y)) : enamelTopY,
+     enamelTopProvisional: enamelTopFromTrace,
+     tiltSpread,
+@@ -631,9 +648,9 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
+     // no proposal for this crown: what is drawn is its own trace, lighter, and dashed when the placement was refused, so
+     // the panel shows an unverified tooth as unverified instead of hiding it or drawing a design over it
+     ctx.strokeStyle = style.colours.outline;
+-    ctx.globalAlpha = c.refused ? 0.45 : 0.7;
++    ctx.globalAlpha = c.refused || c.maskUnusable ? 0.45 : 0.7;
+     ctx.lineWidth = style.lineWidth * 0.7;
+-    if (c.refused) ctx.setLineDash([8, 7]);
++    if (c.refused || c.maskUnusable) ctx.setLineDash([8, 7]);
+     ctx.beginPath();
+     pathThrough(ctx, c.measured, true, 0.9);
+     ctx.stroke();
+@@ -1052,10 +1069,17 @@ export function renderPanel(
+   // rebuilt once with their mesial side set. Everything about them - outline, axis, anatomy, marks - comes out of the same
+   // ring, so nothing is positioned against a box the form no longer fills.
+   const mid0 = midlineX(built.filter((c) => c.proposed));
++  // the reference the lean is measured from: the dental midline, taken as the mean of the two centrals' own long axes. A
++  // rolled head rotates every crown by the same amount, so a lean measured against the image edge would report the head's
++  // roll as lean on every tooth at once.
++  const centrals = built.filter((c) => c.fdi === 11 || c.fdi === 21);
++  const rollDeg = centrals.length ? centrals.reduce((a, c) => a + c.tiltEstimateDeg, 0) / centrals.length : 0;
+   const crowns = built.map((c) => {
+-    if (!c.proposed) return c;
+     const side = c.cx < (mid0 ?? c.cx) ? -1 : 1;
+-    return crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side, c.enamelTop, c.enamelTopProvisional) ?? c;
++    return (
++      crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side, c.enamelTop, c.enamelTopProvisional, rollDeg) ??
++      c
++    );
+   });
+   if (crowns.length === 0) return;
+   // a crown whose box runs into the picture's edge is cut by the frame, not by the tooth: mark that end truncated
+@@ -1113,11 +1137,13 @@ export function renderPanel(
+       : "width and incisal edge measured; crown height anatomical, not measured - this frame does not show the gingival margin";
+     const standIn = proposed.some((c) => c.enamelTopProvisional);
+     const lean = leanAll
+-      ? "; lean not resolved on these crowns"
++      ? "; lean not repeatable on these crowns"
+       : leanSome
+-        ? "; lean not resolved on the marked crowns"
++        ? "; lean not repeatable on the marked crowns"
+         : "";
+-    const line = base + (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") + lean;
++    const reference = proposed.length ? "; tilt measured from the dental midline, not the image edge" : "";
++    const line =
++      base + (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") + reference + lean;
+     // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
+     const left = Math.round(style.width * 0.012);
+     const avail = style.width - left * 2;
+diff --git a/docs/design-panel.md b/docs/design-panel.md
+index 7380a1d..4e7b208 100644
+--- a/docs/design-panel.md
++++ b/docs/design-panel.md
+@@ -86,7 +86,7 @@ in the frame for that to be anything but a tall tooth drawn into the lip, the pa
+ The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
+ never sit outside their crown.
+ 
+-## Lean: estimated, then checked, and marked when it is not resolved
++## Lean: estimated, then checked, and marked when it is not repeatable
+ 
+ The form is stood on the crown's own long axis, so the tilt has to be a real estimate. It comes from the second-moment
+ principal axes of the filled contour: area moments, so a ragged edge counts by the area it encloses rather than by where
+@@ -94,26 +94,30 @@ its vertices land, and the long axis is the axis perpendicular to the major one,
+ it is tall and its major axis lies across the tooth. The previous code took the major axis itself as the long axis, which
+ measured a horizontal line and called it vertical, and returned the clamp on every crown.
+ 
+-Then the estimate has to survive being traced again. A principal axis is ill-conditioned on a shape close to isotropic, and
+-a mask that takes in some lip is close to isotropic, so the tilt is measured for repeatability: the contour is redrawn
+-twelve times with a pixel or two of jitter on every boundary point and the whole boundary a pixel or two further in or
+-out, and the spread of the resulting estimates is reported. A spread past five degrees means the tilt is not a
+-measurement, and the crown is marked unresolved whatever the number does to the drawing. The seed is fixed, so the same
+-contour gives the same spread on every render.
++There is no clamp. A bound that caps a number we can repeat to under two degrees is worse than the runaway it was
++guarding against, because it draws a tooth upright when we know which way it leans. What decides is the estimate's own
++repeatability: the contour is redrawn twelve times with a pixel or two of jitter on every boundary point and the whole
++boundary a pixel or two further in or out, and the spread of the resulting estimates is the number that matters. The seed
++is fixed, so the same contour gives the same spread on every render.
+ 
+-The optimiser then refines the tilt inside a two-degree window around that estimate, taking the angle whose form covers
+-the traced crown best. It is not allowed to wander: if the best angle sits on the edge of the window, the trace and the
+-form disagree about the lean and the crown is marked unresolved rather than given a number the evidence did not support.
+-A flat optimum inside the window is a resolved tilt, and a near-zero lean on a symmetric crown is a real answer.
++- **Spread of three degrees or less**, and an estimate inside the sanity bound: the lean is resolved, the crown is drawn
++  at its estimate and carries no mark.
++- **Spread over three degrees**: the lean is not repeatable. The crown is still drawn, at the estimate, and marked: a short
++  navy tick across each side wall in the incisal third, where the embrasure opens, so the mark touches neither the
++  contacts nor the zenith dash nor the red incisal mark at the two ends. It is never reported as a number.
++- **Estimate outside twenty degrees of the dental midline**: the mask is wrong rather than the tooth leaning, so the tooth
++  leaves the form tier and is drawn as its own trace, broken, like a refused crown. That is the trace tier's problem.
+ 
+-The clamp stays, because a ragged mask must not be able to send the form sideways. A crown whose estimate reaches it is
+-drawn at the clamped angle, never upright, and is marked: a short navy tick across each side wall in the incisal third,
+-where the embrasure opens, so the mark touches neither the contacts nor the zenith dash and the red incisal mark at the
+-two ends. A mark on every crown is not a distinction, so when the lean is unresolved on every drawn crown the caption
+-says it once and the per-crown ticks come off; they go back on the moment it is unresolved on some and not others.
++Tilt is measured from the dental midline, taken as the mean of the two centrals' own long axes, and the caption says so. A
++rolled head rotates every crown by the same amount, and a lean measured against the image edge would report that roll as
++lean on every tooth at once.
++
++A mark on every crown is not a distinction, so when the lean is not repeatable on every drawn crown the caption says it
++once and the per-crown ticks come off; they go back on the moment it is not repeatable on some and not others. A panel
++carrying a single drawn crown keeps its ticks, because that is a fixture and its job is to show the mark.
+ 
+ `script/fixtures/lean-20deg.json` is a contour rotated twenty degrees about its own centroid, kept as the regression case:
+-the estimate must clamp it, the crown must still be drawn, and the mark must fire.
++the estimate must catch it, the crown must still be drawn, and the mark must fire.
+ 
+ ## Solid means verified, dashed means not
+ 
+-- 
+2.34.1
+

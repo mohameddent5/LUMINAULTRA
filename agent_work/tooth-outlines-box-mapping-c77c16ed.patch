@@ -1,0 +1,52 @@
+diff --git a/script/tooth-outlines.py b/script/tooth-outlines.py
+index f6682a2..26b2ff7 100644
+--- a/script/tooth-outlines.py
++++ b/script/tooth-outlines.py
+@@ -66,6 +66,37 @@ def box_iou(a, b):
+     return inter / (ar(a) + ar(b) - inter + 1e-9)
+ 
+ 
++def boxes_from_output(out, input_hw, image_wh):
++    """The detector's boxes in the photograph's own pixels, from the padded network input.
++
++    OWLv2's boxes are normalised to the network input, not to the photograph. Owlv2Processor scales the long
++    side to that input (960 by default) and pads the rest bottom and right, so a normalised coordinate
++    multiplied by the photograph's width and height is only right on a square frame. transformers'
++    post_process_* helpers do exactly that multiplication, which is why a 1280x824 frame came back with every
++    box about 100 px above the teeth (b073d815, transformers 4.46.3), and why the same call silently returns
++    garbage boxes on any non-square frame in that version. Unpad and unscale here, explicitly, so this script
++    does not depend on what the installed version does inside the library call.
++    """
++    import torch
++
++    in_h, in_w = input_hw
++    W, H = image_wh
++    scale = min(in_w / float(W), in_h / float(H))     # the processor's resize: long side to the network input
++    # the photograph sits at 0,0 of the padded input and the padding is bottom and right; measured on
++    # transformers 4.46.3. If a future version centres the pad, this pair of zeros is the only line to change.
++    pad_x, pad_y = 0.0, 0.0
++    scores = torch.sigmoid(out.logits[0])[:, 0]
++    b = out.pred_boxes[0]
++    cx, cy, bw, bh = b[:, 0], b[:, 1], b[:, 2], b[:, 3]
++    x0 = torch.clamp(((cx - bw / 2) * in_w - pad_x) / scale, 0, W)
++    x1 = torch.clamp(((cx + bw / 2) * in_w - pad_x) / scale, 0, W)
++    y0 = torch.clamp(((cy - bh / 2) * in_h - pad_y) / scale, 0, H)
++    y1 = torch.clamp(((cy + bh / 2) * in_h - pad_y) / scale, 0, H)
++    rows = [(float(s), [float(a) for a in (p0, p1, q0, q1)])
++            for s, p0, p1, q0, q1 in zip(scores, x0, y0, x1, y1) if float(s) >= THRESHOLD]
++    return sorted(rows, key=lambda t: -t[0])
++
++
+ def detect_boxes(img, models_note):
+     """OWLv2, one text query, the locked threshold and NMS."""
+     import torch
+@@ -80,8 +111,7 @@ def detect_boxes(img, models_note):
+     inp = proc(text=[[QUERY]], images=img, return_tensors="pt")
+     with torch.no_grad():
+         out = model(**inp)
+-    r = proc.post_process_grounded_object_detection(out, target_sizes=torch.tensor([[H, W]]), threshold=THRESHOLD)[0]
+-    raw = sorted([(float(s), [float(v) for v in b]) for s, b in zip(r["scores"], r["boxes"])], key=lambda t: -t[0])
++    raw = boxes_from_output(out, tuple(inp["pixel_values"].shape[-2:]), (W, H))
+     keep = []
+     for s, b in raw:
+         if all(box_iou(b, k[1]) < NMS_IOU for k in keep):

@@ -1,0 +1,94 @@
+From 447a00477802ed70034b54b145496473b38bdc99 Mon Sep 17 00:00:00 2001
+From: design-render <design-render@local>
+Date: Tue, 8 Dec 2026 05:36:30 +0200
+Subject: [PATCH 3/3] panel: silhouette from tooth type, not from the trace
+
+The crown form's proportions now come from an anatomy table per tooth type (central, lateral, canine) instead of shares read
+off the contour, so the form tapers to its neck even where the trace does not. crownPoly takes the cervical taper and the
+incisal dome depth as optional proportions. The outline is drawn from the smoothed ring rather than the fitted B-spline's
+control polygon, which was rounding the neck back into a box.
+---
+ client/src/lib/crownShape.ts  |  9 +++++++--
+ client/src/lib/panelRender.ts | 23 ++++++++++++++++++++---
+ 2 files changed, 27 insertions(+), 5 deletions(-)
+
+diff --git a/client/src/lib/crownShape.ts b/client/src/lib/crownShape.ts
+index 138eb8a..3126c6c 100644
+--- a/client/src/lib/crownShape.ts
++++ b/client/src/lib/crownShape.ts
+@@ -104,6 +104,10 @@ export interface CrownProportions {
+   widestAt: number;
+   /** width of the incisal edge, share of the crown's widest width */
+   edgeHalf: number;
++  /** how much narrower the cervical neck is than the widest point, share of the widest half-width; default keeps the plate */
++  taper?: number;
++  /** depth of the incisal dome below the edge's corners, share of the crown height; default keeps the plate */
++  dome?: number;
+ }
+ 
+ /** Bounds for the per-tooth fit: outside these a mask is telling us about a shadow or a neighbour, not about a crown. */
+@@ -148,8 +152,9 @@ export function crownProportions(pts: readonly P2[], bands = 16): CrownProportio
+ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof?: CrownProportions): P2[] {
+   const { w, h } = f;
+   const hw = w / 2;
+-  const tp = CROWN_CERVICAL_TAPER;
+-  const dip = (kind === "canine" ? CROWN_CANINE_DIP : CROWN_EDGE_CURVE * 2) * h;
++  const tp = prof && typeof prof.taper === "number" ? Math.max(0.05, Math.min(0.3, prof.taper)) : CROWN_CERVICAL_TAPER;
++  const dip =
++    (kind === "canine" ? CROWN_CANINE_DIP : prof && typeof prof.dome === "number" ? prof.dome : CROWN_EDGE_CURVE * 2) * h;
+   // half-width at height t (t = 0 at the incisal edge, 1 at the cervical end), in units of the half-width
+   const widestAt = prof ? Math.max(WIDEST_AT_RANGE[0], Math.min(WIDEST_AT_RANGE[1], prof.widestAt)) : CROWN_WIDEST_AT;
+   // a canine ends in a single cusp: its edge is much narrower than the body, and the cusp reaches further down than a
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index 37428cd..e158edf 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -309,6 +309,19 @@ type Crown = {
+   truncated: { cervical: boolean; incisal: boolean };
+ };
+ 
++/**
++ * The silhouette of each tooth type, as shares of its own height and width. This is the drawing's proposal and it comes
++ * from anatomy, not from the trace: a central is a tapered shield whose sides converge to a narrower neck, widest near the
++ * junction of the middle and incisal thirds, with a domed incisal edge; a lateral is narrower and more rounded; a canine
++ * comes to a point with a distal slope. The measured width and height only set the scale and the placement.
++ */
++const ANATOMY: Record<Crown["kind"], { widestAt: number; edgeHalf: number; taper: number; dome: number }> = {
++  central: { widestAt: 0.34, edgeHalf: 0.76, taper: 0.22, dome: 0.11 },
++  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.18, dome: 0.14 },
++  canine: { widestAt: 0.3, edgeHalf: 0.4, taper: 0.2, dome: 0.22 },
++  other: { widestAt: 0.36, edgeHalf: 0.8, taper: 0.16, dome: 0.12 },
++};
++
+ function kindOf(fdi: number): Crown["kind"] {
+   const t = fdi % 10;
+   if (t === 1) return "central";
+@@ -346,7 +359,10 @@ export function crownOf(
+     // the lip or over the lower teeth, which is a line in the wrong place.
+     // the form's proportions come from the tooth type, not from the trace: reading the widest point and the edge width
+     // off a boxy contour reproduces the box. The trace supplies position and extent; the type supplies the shape.
+-    const poly = crownPoly(fit, kind as CrownKind, 14, { widestAt: 0.42, edgeHalf: kind === "canine" ? 0.58 : 0.72 });
++    // SHAPE FROM ANATOMY, SIZE FROM MEASUREMENT. The contour sets position, width, height and lean; the silhouette is
++    // what that tooth type looks like. Nothing about the silhouette is read off the trace, because the trace is a box
++    // and following it is what produced boxes: the form tapers to its neck even where the trace does not.
++    const poly = crownPoly(fit, kind as CrownKind, 16, ANATOMY[kind]);
+     if (poly.length > 8) {
+       ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
+       proposed = true;
+@@ -475,10 +491,11 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
+   ctx.lineCap = "round";
+   ctx.shadowColor = "rgba(0,0,0,0.45)";
+   ctx.shadowBlur = style.lineWidth * 0.8;
++  // the ring is already resampled and smoothed, so it is drawn as it is. Drawing the fitted B-spline's control polygon
++  // instead rounded the neck away and gave back the box: the curve followed the control points, not the crown.
+   const stroke = () => {
+     ctx.beginPath();
+-    if (c.ctrl) pathBSpline(ctx, c.ctrl);
+-    else pathThrough(ctx, c.ring, true, 0.9);
++    pathThrough(ctx, c.ring, true, 0.9);
+     ctx.stroke();
+   };
+   if (!c.truncated.cervical && !c.truncated.incisal) {
+-- 
+2.34.1
+

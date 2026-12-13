@@ -1,0 +1,11 @@
+--- his3/src/dsdRules.ts	2026-12-11 06:40:43.000000000 +0200
++++ /tmp/tree/src/dsdRules.ts	2026-12-11 06:41:45.805275269 +0200
+@@ -405,7 +405,7 @@
+   const midKnown = Number.isFinite(face.dentalMidlineX) && Number.isFinite(face.facialMidlineX);
+   if (!midKnown) {
+     assumptions.push(
+-      "Midline: no face in this photograph, so the dental midline is NOT compared with the facial midline and no midline finding is reported. This is unmeasured, not normal."
++      "Midline: the facial and dental midlines are not both known in this photograph, so the dental midline is NOT compared with the facial midline and no midline finding is reported. This is unmeasured, not normal."
+     );
+   }
+   const midMm = midKnown ? Math.abs(face.dentalMidlineX - face.facialMidlineX) * scale.mmPerPx : NaN;

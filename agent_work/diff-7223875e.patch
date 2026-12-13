@@ -1,0 +1,427 @@
+--- dsdRules.orig.ts	2026-12-11 06:35:09.889574272 +0200
++++ src/dsdRules.ts	2026-12-11 06:36:20.744046073 +0200
+@@ -37,6 +37,12 @@
+   incisalY: number;          // image y of the incisal edge (down = larger)
+   zenithY: number;           // image y of the gingival zenith
+   centerX: number;
++  /**
++   * How widthPx was obtained. PROJECTED = measured in this view, so it shrinks with the cosine of the
++   * tooth's angle to the camera. THREE_D = a 3D width from dsd3D, where that cosine was measured and
++   * removed. Absent means PROJECTED: an unstated basis is a projected one.
++   */
++  widthBasis?: "PROJECTED" | "THREE_D";
+ }
+ 
+ export interface FaceObs {
+@@ -184,30 +190,56 @@
+   maxYawLateralsDeg: RULES.maxYawForPosteriorAnteriorsDeg,
+ };
+ 
++/** A number that leaves this engine has to be finite; `undefined` arrives at runtime where the type says number. */
++const num = (v: number | undefined): number | undefined =>
++  typeof v === "number" && Number.isFinite(v) ? v : undefined;
++
+ export function proposeDsd(obs: Observation, gates: Gates = DEFAULT_GATES): DsdProposal {
+   const { teeth, face, scale, landmarkNoisePx: noise } = obs;
+   const findings: Finding[] = [];
+   const out: ToothProposal[] = [];
+-  const yaw = Math.abs(face.headYawDeg);
++  const assumptions: string[] = [];
+ 
+-  // Rule: incisal plane is parallel to the interpupillary line.
+-  const planeSlope = Math.tan((face.interpupillaryAngleDeg * Math.PI) / 180);
++  // Absent is withheld, never zero. A missing head turn or eye line used to arrive as NaN: the gate
++  // comparisons silently failed and the proportion printed as NaN. Both are now named, and an absent
++  // input closes the gate it governs instead of opening it.
++  const yawDeg = num(face.headYawDeg);
++  const yaw = yawDeg === undefined ? Infinity : Math.abs(yawDeg);
++  const yawBlocked = yawDeg === undefined
++    ? "head turn is not in this input, so no width can be trusted to be unforshortened"
++    : `head yaw ${yaw.toFixed(1)}° exceeds ${gates.maxYawCentralsDeg}°`;
++  const ipdDeg = num(face.interpupillaryAngleDeg);
++
++  // Rule: incisal plane is parallel to the interpupillary line. Without that line there is no slope,
++  // so there is no plane, so there is no edge to propose. Declaring it horizontal would be inventing
++  // the one reference the rule is defined against.
++  const planeSlope = ipdDeg === undefined ? undefined : Math.tan((ipdDeg * Math.PI) / 180);
+   const t11 = teeth.t11, t21 = teeth.t21;
+ 
+   const centralsUsable =
+-    !!t11 && !!t21 && t11.visible && t21.visible && yaw <= gates.maxYawCentralsDeg;
++    !!t11 && !!t21 && t11.visible && t21.visible && planeSlope !== undefined && yaw <= gates.maxYawCentralsDeg;
+ 
+   // Reference plane: the level that best satisfies BOTH centrals' W/L targets at once.
+   // Each tooth's W/L-derived edge is projected onto the eye-line slope, then averaged.
+   let planeY = 0;
+   let planeX = 0;
++  const slope = planeSlope ?? 0;
+   if (centralsUsable) {
+     planeX = (t11!.centerX + t21!.centerX) / 2;
+     const wlEdgeAtPlaneX = (t: ToothObs) =>
+-      t.zenithY + t.widthPx / RULES.centralWL.target - planeSlope * (t.centerX - planeX);
++      t.zenithY + t.widthPx / RULES.centralWL.target - slope * (t.centerX - planeX);
+     planeY = (wlEdgeAtPlaneX(t11!) + wlEdgeAtPlaneX(t21!)) / 2;
+   }
+-  const yOnPlane = (x: number) => planeY + planeSlope * (x - planeX);
++  const yOnPlane = (x: number) => planeY + slope * (x - planeX);
++
++  // What the reference line is worth in the one number the drawing prints. A tilt rotates the plane,
++  // and the proportion moves with it. Computed from this frame's own two centrals, not quoted.
++  const wlAtTilt = (deg: number): number[] => {
++    const s2 = Math.tan(((ipdDeg ?? 0) + deg) * (Math.PI / 180));
++    const e = (t: ToothObs) => t.zenithY + t.widthPx / RULES.centralWL.target - s2 * (t.centerX - planeX);
++    const py = (e(t11!) + e(t21!)) / 2;
++    return [t11!, t21!].map(t => t.widthPx / (py + s2 * (t.centerX - planeX) - t.zenithY));
++  };
+ 
+   // ── Centrals: width/length to target, edges to one plane ──
+   for (const id of ["t11", "t21"] as const) {
+@@ -218,12 +250,12 @@
+       continue;
+     }
+     if (!centralsUsable) {
+-      out.push({
+-        tooth: id,
+-        status: "INSUFFICIENT_VISUAL_EVIDENCE",
+-        reason: `head yaw ${yaw.toFixed(1)}° exceeds ${gates.maxYawCentralsDeg}° or partner central missing`,
+-        rulesApplied: [],
+-      });
++      const why = planeSlope === undefined
++        ? "the eye line is not in this input, so the incisal plane has no slope and no edge can be placed"
++        : yawDeg === undefined
++          ? yawBlocked
++          : `${yawBlocked} or partner central missing`;
++      out.push({ tooth: id, status: "INSUFFICIENT_VISUAL_EVIDENCE", reason: why, rulesApplied: [] });
+       continue;
+     }
+ 
+@@ -231,6 +263,17 @@
+     const finalEdgeY = yOnPlane(t.centerX);
+     const currentWL = t.widthPx / t.lengthPx;
+     const resultingWL = t.widthPx / (finalEdgeY - t.zenithY);
++    // The proposal boundary: nothing non-finite leaves here. A NaN proportion on a clinician's screen
++    // is worse than a withheld tooth, because it reads as a number.
++    if (!Number.isFinite(finalEdgeY) || !Number.isFinite(resultingWL) || !Number.isFinite(currentWL)) {
++      out.push({
++        tooth: id,
++        status: "INSUFFICIENT_VISUAL_EVIDENCE",
++        reason: "the target edge did not come out as a finite number on this input, so nothing is drawn for this tooth",
++        rulesApplied: rules,
++      });
++      continue;
++    }
+     rules.push(RULES.centralsLevel.id, RULES.incisalPlaneParallelToEyeLine.id, RULES.centralWL.id);
+     if (!edgeDiffers) rules.push("edgeDifferenceBelowNoise");
+ 
+@@ -257,13 +300,20 @@
+       continue;
+     }
+     // Widths of teeth away from the midline shrink with the cosine of their angle to the camera.
+-    // A frontal 2D photo cannot undo that, so no width target is ever offered.
+-    const canProposeEdge = yaw <= gates.maxYawLateralsDeg && centralsUsable;
++    // A frontal 2D photo cannot undo that. A 3D width can: dsd3D measures the cosine, so the EDGE of a
++    // side tooth may be placed even where the yaw gate would otherwise refuse it. No width target is
++    // offered either way, because no rule in this file declares one for a lateral or a canine.
++    const threeD = t.widthBasis === "THREE_D";
++    const canProposeEdge = centralsUsable && (threeD || yaw <= gates.maxYawLateralsDeg);
+     if (!canProposeEdge) {
++      // Two different causes, two different reasons: a turned view, or no central plane to place the
++      // edge against. One sentence for both sent the clinician looking for the wrong capture.
+       out.push({
+         tooth: id,
+         status: "NOT_PROPOSED",
+-        reason: "width foreshortened in this view, which inflates apparent excess",
++        reason: !centralsUsable
++          ? "no level to place this edge against: the centrals could not be established from this input"
++          : "width foreshortened in this view, which inflates apparent excess",
+         rulesApplied: ["foreshorteningGate"],
+       });
+       continue;
+@@ -272,13 +322,23 @@
+     const offsetMm = isLateral ? (RULES.lateralShorterThanCentralMm.min + RULES.lateralShorterThanCentralMm.max) / 2 : 0;
+     const offsetPx = offsetMm / scale.mmPerPx;
+     const edgeY = yOnPlane(t.centerX) - offsetPx;
++    if (!Number.isFinite(edgeY)) {
++      out.push({
++        tooth: id,
++        status: "INSUFFICIENT_VISUAL_EVIDENCE",
++        reason: "the target edge did not come out as a finite number on this input, so nothing is drawn for this tooth",
++        rulesApplied: ["edgeOnlyNoWidth"],
++      });
++      continue;
++    }
+     out.push({
+       tooth: id,
+       status: "PROPOSED",
+-      reason: isLateral ? "edge only: slightly above central plane" : "edge only: on central plane",
++      reason: (isLateral ? "edge only: slightly above central plane" : "edge only: on central plane") +
++        (threeD ? ", width measured in 3D" : ""),
+       targetIncisalY: edgeY,
+       deltaLengthMm: mm(edgeY - t.incisalY, scale),
+-      rulesApplied: [RULES.lateralShorterThanCentralMm.id, "edgeOnlyNoWidth"],
++      rulesApplied: [RULES.lateralShorterThanCentralMm.id, "edgeOnlyNoWidth", ...(threeD ? ["widthBasis3D"] : [])],
+     });
+   }
+ 
+@@ -325,6 +385,20 @@
+     }
+   }
+ 
++  // F: the reference line is stated with what it is worth, not only that it is an assumption.
++  if (centralsUsable && ipdDeg !== undefined) {
++    const base = wlAtTilt(0), tilted = wlAtTilt(3);
++    const worth = Math.max(...base.map((b, i) => Math.abs(tilted[i] - b)));
++    const gap = Math.max(...base.map(b => Math.abs(b - RULES.centralWL.target)));
++    assumptions.push(
++      `Eye line: the incisal plane is drawn parallel to it (${ipdDeg.toFixed(1)}°). ` +
++      `A 3° error in that line is worth ${worth.toFixed(3)} in width/length on this frame ` +
++      `(t11 ${base[0].toFixed(3)} -> ${tilted[0].toFixed(3)}, t21 ${base[1].toFixed(3)} -> ${tilted[1].toFixed(3)}), ` +
++      `which is ${worth > gap ? "more" : "less"} than the ${gap.toFixed(3)} between the drawn values and the target.`
++    );
++  }
++  if (scale.provenance !== "MEASURED") assumptions.push(`Scale: ${scale.anchorNote}`);
++
+   return {
+     kind: "PROPOSAL",
+     teeth: out,
+@@ -336,7 +410,7 @@
+       RULES.lateralShorterThanCentralMm.source,
+       RULES.gingivalZenith.source,
+     ],
+-    assumptions: scale.provenance === "MEASURED" ? [] : [scale.anchorNote],
++    assumptions,
+     signedOffBy: null,
+   };
+ }
+--- dsdRender.orig.ts	2026-12-11 06:35:09.891300676 +0200
++++ src/dsdRender.ts	2026-12-11 06:35:13.655765032 +0200
+@@ -47,13 +47,19 @@
+ 
+ export function footerLines(p: DsdProposal, obs: Observation): { text: string; color: string }[] {
+   const L: { text: string; color: string }[] = [];
+-  const centrals = p.teeth.filter(t => (t.tooth === "t11" || t.tooth === "t21") && t.status === "PROPOSED");
++  // Only a central with a finite edge and a finite proportion can be printed; a NaN is not a number.
++  const centrals = p.teeth.filter(
++    t => (t.tooth === "t11" || t.tooth === "t21") && t.status === "PROPOSED" &&
++      Number.isFinite(t.targetIncisalY ?? NaN) && Number.isFinite(t.resultingWL ?? NaN)
++  );
+   L.push({ text: "PROPOSAL - NOT A TREATMENT PLAN", color: "#ffffff" });
+   L.push({
+     text: `Target proportion ${RULES.centralWL.target.toFixed(2)} width/length: DECLARED, not measured. ${RULES.centralWL.source}`,
+     color: GREY,
+   });
+-  for (const a of p.assumptions) L.push({ text: `Scale: ${a}. It is an assumption, not a measurement.`, color: GREY });
++  // Each assumption carries its own framing ("Scale: ...", "Eye line: ..."). Prefixing every one with
++  // "Scale:" labelled the reference-line assumption as a scale assumption.
++  for (const a of p.assumptions) L.push({ text: a, color: GREY });
+ 
+   if (centrals.length) {
+     const apparent = centrals
+@@ -62,9 +68,10 @@
+         return `${c.tooth} reads ${(t.widthPx / t.lengthPx).toFixed(2)}`;
+       })
+       .join(",  ");
+-    const drawn = centrals.map(c => `${c.tooth} ${c.resultingWL!.toFixed(2)}`).join(",  ");
++    const drawn = centrals.map(c => `${c.tooth} ${(c.resultingWL as number).toFixed(2)}`).join(",  ");
+     L.push({ text: `Apparent width/length on this photograph:  ${apparent}.  As drawn (target ${RULES.centralWL.target.toFixed(2)}, one common plane):  ${drawn}.`, color: GREY });
+     const deltas = centrals
++      .filter(c => c.deltaLengthMm && Number.isFinite(c.deltaLengthMm.value))
+       .map(c => `${c.tooth} ${c.deltaLengthMm!.value >= 0 ? "+" : ""}${c.deltaLengthMm!.value.toFixed(1)} mm`)
+       .join(",  ");
+     L.push({ text: `Length change (scale ASSUMED): ${deltas}.`, color: CYAN });
+--- dsdSummary.orig.ts	2026-12-11 06:35:09.890206449 +0200
++++ src/dsdSummary.ts	2026-12-11 06:36:20.744156863 +0200
+@@ -15,6 +15,7 @@
+  * Keep the full audit footer (dsdRender) for the record; show this to the person.
+  */
+ import type { DsdProposal, ToothId } from "./dsdRules";
++import { RULES } from "./dsdRules";
+ 
+ export interface CaptureState {
+   faceInFrame: boolean;       // full face visible => eye line, midline and yaw are measurable
+@@ -35,22 +36,35 @@
+ 
+ export function plainSummary(p: DsdProposal, cap: CaptureState): PlainSummary {
+   const drawn: string[] = [];
+-  const proposed = p.teeth.filter(t => t.status === "PROPOSED");
++  // A tooth counts as drawn only if it has a finite edge AND a finite proportion. A PROPOSED tooth
++  // carrying a NaN used to print "Resulting width/length NaN and NaN" under a headline claiming a full
++  // draw, because the headline counted statuses and the line formatted whatever was there. It is
++  // withheld here instead, with a plain reason, and the headline counts what is actually drawn.
++  const proposed = p.teeth.filter(
++    t => t.status === "PROPOSED" && Number.isFinite(t.targetIncisalY ?? NaN) &&
++      (t.resultingWL === undefined || Number.isFinite(t.resultingWL))
++  );
++  const unusable = p.teeth.filter(t => t.status === "PROPOSED" && !proposed.includes(t));
+   const centrals = proposed.filter(t => t.tooth === "t11" || t.tooth === "t21");
++  const target = RULES.centralWL.target.toFixed(2);        // the declared target, read from RULES
+   if (centrals.length === 2) {
+-    const wl = centrals.map(c => c.resultingWL!.toFixed(2)).join(" and ");
+-    drawn.push(`Both central edges on one level line. Resulting width/length ${wl} against a declared target of 0.80.`);
++    const wl = centrals.map(c => (c.resultingWL as number).toFixed(2)).join(" and ");
++    drawn.push(`Both central edges on one level line. Resulting width/length ${wl} against a declared target of ${target}.`);
+   }
+   const others = proposed.filter(t => !centrals.includes(t));
+   if (others.length) drawn.push(`Edge position only for ${list(others.map(o => o.tooth))}.`);
+ 
+   // group withheld teeth by the plain reason, not by the engine's wording
+   const groups = new Map<string, ToothId[]>();
+-  for (const t of p.teeth.filter(t => t.status !== "PROPOSED")) {
++  for (const t of p.teeth.filter(t => t.status !== "PROPOSED" || unusable.includes(t))) {
+     const why =
+-      t.status === "NOT_PROPOSED" || /yaw|foreshort/i.test(t.reason)
++      unusable.includes(t)
++        ? "came out without a usable number in this photo, so nothing is drawn for it"
++        : /eye line|no slope|plane|no level/i.test(t.reason)
++        ? "the eye line is not in this photo, so no level could be set for the edges"
++        : t.status === "NOT_PROPOSED" || /yaw|foreshort/i.test(t.reason)
+         ? "seen at an angle in this photo, so its width reads too small"
+-        : /not visible|not measure/i.test(t.reason)
++        : /not visible|not measure|not in this input|head turn/i.test(t.reason)
+         ? "could not be found in this photo"
+         : "not enough evidence in this photo";
+     groups.set(why, [...(groups.get(why) ?? []), t.tooth]);
+@@ -61,15 +75,15 @@
+   if (!cap.faceInFrame)
+     toUnlock.push("Add one full-face photo (eyes to chin, same session). This gives the eye line, the facial midline and head turn, which this tooth close-up cannot.");
+   if (!cap.multiView)
+-    toUnlock.push("Film 5-10 seconds: smile, then 'ahh', then turn the head slowly left and right, from 50 cm or more. This fixes the width of the side teeth.");
++    toUnlock.push("Film 5-10 seconds: smile, then 'ahh', then turn the head slowly left and right, from 50 cm or more. This measures how far each side tooth is turned away from the camera, so its edge can be placed without guessing that angle. It does not give the side teeth a width target: the engine holds their width back either way.");
+   if (!cap.mouthOpenFrame)
+     toUnlock.push("Make sure part of that clip shows the upper edges with the mouth slightly open. The lower teeth hide them in a smile, which is why the length change is not measurable.");
+   if (!cap.measuredScale)
+     toUnlock.push("Hold a bank card flat against the front teeth for one frame. Without it every millimetre figure rests on an assumed 8.5 mm central.");
+ 
+-  const lines = p.teeth.filter(t => t.status !== "PROPOSED").length;
++  const withheldCount = p.teeth.length - proposed.length;
+   const headline = proposed.length
+-    ? `Drew ${proposed.length} of ${p.teeth.length} teeth; withheld ${lines}. ${toUnlock.length ? `${toUnlock.length} capture${toUnlock.length > 1 ? "s" : ""} would unlock the rest.` : "Nothing further can be added from this input."}`
++    ? `Drew ${proposed.length} of ${p.teeth.length} teeth; withheld ${withheldCount}. ${toUnlock.length ? `${toUnlock.length} capture${toUnlock.length > 1 ? "s" : ""} would unlock the rest.` : "Nothing further can be added from this input."}`
+     : "Nothing could be drawn from this input.";
+ 
+   return {
+--- dsd3D.orig.ts	2026-12-11 06:35:09.890750717 +0200
++++ src/dsd3D.ts	2026-12-11 06:36:31.872797960 +0200
+@@ -81,6 +81,13 @@
+ 
+ // ───────────── fusion ─────────────
+ 
++/** A tracked landmark on a phone close-up should be better than this. Above it, the alarm is real. */
++export const LANDMARK_SIGMA_PLAUSIBLE_PX = 2.5;
++/** Secondary diagnostic: 0.05% of signal energy unexplained. 1% was never reachable below ~28 px of noise. */
++export const UNEXPLAINED_ALARM_FRACTION = 0.0005;
++/** A residual this many times the noise estimate is a mis-track, not a noisy landmark. */
++export const OUTLIER_SIGMA_MULTIPLE = 5;
++
+ export interface Fusion3D {
+   /** 3 x P, arch landmarks in the aligned frame (units = pixels at the mean view scale). */
+   S: Mat;
+@@ -93,12 +100,36 @@
+   yawSpreadDeg: number;
+   pitchSpreadDeg: number;
+   warnings: string[];
++  /** Frames with too few visible landmarks to seed the 3D solve, but enough for the occlusion path. */
++  partialFrames?: number[];
++  /** Largest single-landmark residual against the rank-3 model, in px. */
++  worstResidualPx?: number;
+ }
+ 
++/** Below this many visible landmarks a frame cannot seed the affine pose fit (completeHidden needs 8). */
++export const MIN_VISIBLE_LANDMARKS = 8;
++
+ export function fuseViews(frames: Frame[], minFrames = 4): Fusion3D {
++  const P = frames.length ? frames[0].length : 0;
++  const seenIn = (f: Frame) => f.filter(p => p !== null).length;
++  // A retracted view loses a contact or an edge, so a real clip can contain NO frame with every landmark
++  // visible. A frame is usable for the occlusion path if it can seed a pose fit, but the 3D solve itself
++  // still needs complete frames; when there are too few, the refusal now names how many exist and which
++  // landmarks blocked them, instead of "got 0".
++  const usable = frames.map((f, i) => ({ f, i })).filter(x => seenIn(x.f) >= MIN_VISIBLE_LANDMARKS);
+   const complete = frames.map((f, i) => ({ f, i })).filter(x => x.f.every(p => p !== null));
+-  if (complete.length < minFrames) throw new Error(`need >= ${minFrames} frames with every landmark visible, got ${complete.length}`);
+-  const F = complete.length, P = complete[0].f.length;
++  if (complete.length < minFrames) {
++    const blocked = frames
++      .map((f, i) => ({ i, miss: f.map((p, j) => (p === null ? `#${j}` : "")).filter(Boolean) }))
++      .filter(x => x.miss.length > 0)
++      .map(x => `frame ${x.i} missing ${x.miss.join(",")}`);
++    throw new Error(
++      `the 3D solve needs >= ${minFrames} frames with EVERY landmark visible; ${complete.length} of ${frames.length} are complete ` +
++        `and ${usable.length} have at least ${MIN_VISIBLE_LANDMARKS} landmarks. ` +
++        (blocked.length ? `Missing landmarks by frame: ${blocked.join(" | ")}` : "")
++    );
++  }
++  const F = complete.length;
+ 
+   // registered measurement matrix W (2F x P)
+   const W = zeros(2 * F, P);
+@@ -119,6 +150,13 @@
+     for (let j = 0; j < P; j++) Sh[k][j] = Math.sqrt(sig[k]) * V3[k][j];
+     for (let r = 0; r < 2 * F; r++) { let s = 0; for (let j = 0; j < P; j++) s += W[r][j] * V3[k][j]; Mh[r][k] = s / Math.sqrt(sig[k]); }
+   }
++  const model = mul(Mh, Sh);
++  let worstResidualPx = 0;
++  for (let fi = 0; fi < F; fi++) for (let j = 0; j < P; j++) {
++    const dx = W[2 * fi][j] - model[2 * fi][j], dy = W[2 * fi + 1][j] - model[2 * fi + 1][j];
++    const r = Math.hypot(dx, dy);
++    if (r > worstResidualPx) worstResidualPx = r;
++  }
+ 
+   // metric upgrade: rows of M must be orthogonal with equal scale -> solve L = Q Q^T linearly
+   const bil = (a: number[], b: number[]) => [a[0] * b[0], a[0] * b[1] + a[1] * b[0], a[0] * b[2] + a[2] * b[0], a[1] * b[1], a[1] * b[2] + a[2] * b[1], a[2] * b[2]];
+@@ -170,10 +208,24 @@
+   if (yawSpread < 15) warnings.push(`yaw span ${yawSpread.toFixed(0)}° < 15°: depth poorly constrained`);
+   if (pitchSpread < 4) warnings.push(`pitch span ${pitchSpread.toFixed(0)}° < 4°: add a slight nod`);
+   const unexplained = resid / Math.max(total, 1e-12);
+-  if (unexplained > 0.01) warnings.push(`rank-3 model leaves ${(unexplained * 100).toFixed(1)}% unexplained: landmarks noisy, mis-tracked, or head/arch not rigid`);
++  // The alarm is the noise estimate, in pixels, against a declared bound for a tracked landmark.
++  // `unexplained` is a FRACTION of total signal energy, so it grows with the size of the arch and not
++  // with the landmark error: it first crossed 1% at about 28 px of injected noise, which no real clip
++  // reaches, while a single point mis-tracked by 20 px raised sigma and said nothing. It is kept as a
++  // secondary diagnostic with a threshold that corresponds to something achievable.
++  const sigmaPx = Math.sqrt(resid / dof);
++  if (sigmaPx > LANDMARK_SIGMA_PLAUSIBLE_PX)
++    warnings.push(`landmark noise ${sigmaPx.toFixed(2)} px exceeds the plausible ${LANDMARK_SIGMA_PLAUSIBLE_PX} px for a tracked landmark: detections are noisy or mis-tracked`);
++  if (unexplained > UNEXPLAINED_ALARM_FRACTION)
++    warnings.push(`rank-3 model leaves ${(unexplained * 100).toFixed(2)}% of the signal energy unexplained (alarm above ${(UNEXPLAINED_ALARM_FRACTION * 100).toFixed(2)}%): landmarks noisy, mis-tracked, or head/arch not rigid`);
++  // A single mis-tracked point is an OUTLIER, not a noise level: it barely moves sigma and used to pass
++  // silently. This is the alarm for the case that actually happens on a real clip.
++  if (worstResidualPx > OUTLIER_SIGMA_MULTIPLE * sigmaPx)
++    warnings.push(`one landmark sits ${worstResidualPx.toFixed(1)} px off the arch, ${(worstResidualPx / sigmaPx).toFixed(1)}x the ${sigmaPx.toFixed(2)} px noise estimate: a single point was mis-tracked and the arch is fitted around it`);
+   return {
+-    S, P, usedFrames: complete.map(x => x.i),
+-    noiseSigmaPx: Math.sqrt(resid / dof), unexplained,
++    S, P, usedFrames: complete.map(x => x.i),          // the frames the 3D solve actually used
++    noiseSigmaPx: sigmaPx, unexplained, worstResidualPx,
++    partialFrames: usable.filter(x => !x.f.every(p => p !== null)).map(x => x.i),
+     yawSpreadDeg: yawSpread, pitchSpreadDeg: pitchSpread, warnings,
+   };
+ }
+@@ -281,6 +333,10 @@
+       lengthPx: g.trueLength * completed.scale,
+       incisalY: p(LM.I).y, zenithY: p(LM.Z).y,
+       centerX: (p(LM.M).x + p(LM.D).x) / 2,
++      // The engine can only open the foreshortening gate if it knows the width is a 3D distance and
++      // not this view's projection. Without this field a measured cosine was indistinguishable from
++      // an unmeasured one, so laterals and canines stayed refused on a 3D-reconstructed arch.
++      widthBasis: basis === "ANATOMICAL" ? "THREE_D" : "PROJECTED",
+     } satisfies ToothObs;
+   });
+   const hiddenSigma = frame.some(p => p === null) ? completed.predSigmaPx : 0;
+@@ -315,9 +371,13 @@
+       const ph = phiAtArc(cum + w / 2), p = arc(ph), tn = Math.hypot(p.tx, p.tz);
+       const tx = (side * p.tx) / tn, tz = p.tz / tn;
+       const cx = side * p.x, cz = p.z;
+-      const mes = side === 1 ? -1 : 1;                           // mesial = toward the midline
+-      truth[pointIndex(ti, LM.M)] = [cx + mes * (w / 2) * Math.abs(tx) * Math.sign(side), 0, cz + mes * (w / 2) * tz * side];
+-      truth[pointIndex(ti, LM.D)] = [cx - mes * (w / 2) * Math.abs(tx) * Math.sign(side), 0, cz - mes * (w / 2) * tz * side];
++      // The tangent below points AWAY from the midline (the arc is parameterised outward), so mesial is
++      // minus it and distal is plus it. The old version multiplied mes (already -sign(side)) by
++      // sign(side), which is -1 on both sides: the left half's contacts were swapped, t11.M sat a whole
++      // central width from t21.M, and adjacent contacts did not meet. Widths survived it because
++      // |D - M| is a norm, which is why every printed width error still looked right.
++      truth[pointIndex(ti, LM.M)] = [cx - (w / 2) * tx, 0, cz - (w / 2) * tz];
++      truth[pointIndex(ti, LM.D)] = [cx + (w / 2) * tx, 0, cz + (w / 2) * tz];
+       truth[pointIndex(ti, LM.I)] = [cx, lens[id] / 2, cz];
+       truth[pointIndex(ti, LM.Z)] = [cx, -lens[id] / 2, cz];
+       cum += w;

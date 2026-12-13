@@ -1,0 +1,193 @@
+From 88028a79afb64664f6e99a72b21b42e75983fce7 Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Tue, 8 Dec 2026 05:59:18 +0200
+Subject: [PATCH 17/17] panel: a waist in the width profile, and all three
+ types fitted to his drawings
+
+The width profile gains a second term. A skewed bell is monotonic either side of its peak, so it cannot be widest at the
+contacts, narrower just below them and broad again at the incisal edge, which is the shape he draws and the reason the
+forms read as rounded tiles. The waist is a Gaussian notch at its own height with its own depth and width, multiplied into
+the bell, and it is fitted like everything else.
+
+All three types are now fitted to his own plates rather than to a textbook: four centrals, one lateral, two canines, from
+image-d4acdf68 (six white outlines) and image-b073d815 (nine coloured ones). Worst residual against his line, in points of
+the crown width: 5.9, 10.8, 6.7, 7.4 on the four centrals, 10.8 on the lateral, 7.2 and 9.5 on the canines. The canine was
+the worst fit before this and is the largest change: his drawn canines have a much narrower neck and a shallower cusp than
+the old constants assumed (taper 0.20 -> 0.50, edgeHalf 0.40 -> 0.60, dome 0.26 -> 0.08, edgeExp 1.8 -> 1.2).
+
+Two things the fit says that are worth knowing. The waist is shallow, 0.04, because his white-plate centrals narrow to
+0.90 and 0.86 at six tenths of their height while his coloured-plate centrals read 0.99 and 0.97 there with no waist at
+all. And his widest point is not one place: on a nearly flat profile it moves by a fifth of the crown height between his
+own drawings, which is why the table's value is now fitted to the profile rather than to that point.
+
+The canine's cusp constants are no longer overrides: crownPoly takes the tooth type's dip and edge width from the table
+when one is supplied, and falls back to the constants for a caller that draws a crown without a table entry.
+
+docs/design-panel.md records the method, the sample sizes, the residuals and the extraction's resolution.
+---
+ client/src/lib/crownShape.ts  | 29 ++++++++++++++++++++++----
+ client/src/lib/panelRender.ts | 39 ++++++++++++++++++++++-------------
+ docs/design-panel.md          | 33 +++++++++++++++++++++++++++++
+ 3 files changed, 83 insertions(+), 18 deletions(-)
+
+diff --git a/client/src/lib/crownShape.ts b/client/src/lib/crownShape.ts
+index 4eede95..3d01c4c 100644
+--- a/client/src/lib/crownShape.ts
++++ b/client/src/lib/crownShape.ts
+@@ -497,6 +497,16 @@ export interface CrownProportions {
+   edgeExp?: number;
+   /** how strongly the mesio-incisal corner is sharpened against the disto-incisal one (default 0.28) */
+   shearGain?: number;
++  /**
++   * A slight waist: how much narrower the crown is at one height than the bell alone would make it, as a share of the
++   * widest width, and where that height sits (0 at the incisal edge, 1 at the cervical end). His plates show it on every
++   * tooth he draws - widest at the contacts, a little narrower below them, then broad again at the incisal edge - and a
++   * single skewed bell cannot make that shape, which is why the forms read as rounded tiles.
++   */
++  waistDepth?: number;
++  waistAt?: number;
++  /** how wide the waist is, share of the crown height; a narrow waist reads as a pinch, a wide one as a long taper */
++  waistSpread?: number;
+   /**
+    * Which way the mesial side lies across the crown: -1 toward -x, +1 toward +x, 0 for a symmetric edge. The mesio-incisal
+    * corner is the sharper of the two and the disto-incisal corner rounder and slightly higher, and that asymmetry is the
+@@ -550,15 +560,17 @@ export function crownProportions(pts: readonly P2[], bands = 16): CrownProportio
+ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof?: CrownProportions): P2[] {
+   const { w, h } = f;
+   const hw = w / 2;
+-  const tp = prof && typeof prof.taper === "number" ? Math.max(0.05, Math.min(0.3, prof.taper)) : CROWN_CERVICAL_TAPER;
++  const tp = prof && typeof prof.taper === "number" ? Math.max(0.05, Math.min(0.45, prof.taper)) : CROWN_CERVICAL_TAPER;
++  // the incisal dip: a canine's cusp by default, but the tooth type's own value when the table supplies one. The constant is
++  // the fallback for callers that draw a crown without a table entry (the test harness, a shape probe), not an override.
+   const dip =
+-    (kind === "canine" ? CROWN_CANINE_DIP : prof && typeof prof.dome === "number" ? prof.dome : CROWN_EDGE_CURVE * 2) * h;
++    (prof && typeof prof.dome === "number" ? prof.dome : kind === "canine" ? CROWN_CANINE_DIP : CROWN_EDGE_CURVE * 2) * h;
+   // half-width at height t (t = 0 at the incisal edge, 1 at the cervical end), in units of the half-width
+   const widestAt = prof ? Math.max(WIDEST_AT_RANGE[0], Math.min(WIDEST_AT_RANGE[1], prof.widestAt)) : CROWN_WIDEST_AT;
+   // a canine ends in a single cusp: its edge is much narrower than the body, and the cusp reaches further down than a
+   // central's dome. His plates draw 13 and 23 that way; with the shared proportions they came out as rounded corners.
+   const edgeHalfRaw = prof ? Math.max(EDGE_HALF_RANGE[0], Math.min(EDGE_HALF_RANGE[1], prof.edgeHalf)) : CROWN_EDGE_HALF;
+-  const edgeHalf = kind === "canine" ? Math.min(edgeHalfRaw, CROWN_CANINE_EDGE_HALF) : edgeHalfRaw;
++  const edgeHalf = prof ? edgeHalfRaw : kind === "canine" ? Math.min(edgeHalfRaw, CROWN_CANINE_EDGE_HALF) : edgeHalfRaw;
+   // ONE continuous width profile over the height, with no piecewise join. A skewed bell: the max sits where the anatomy
+   // puts it, and its two tails are set by the two anatomical widths - the incisal edge and the neck - so the silhouette
+   // has no straight band and no seam where the curvature changes.
+@@ -571,10 +583,19 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
+     const c = Math.max(0, Math.min(1, x));
+     return c * c * (3 - 2 * c);
+   };
++  const waistDepth = prof && typeof prof.waistDepth === "number" ? Math.max(0, Math.min(0.30, prof.waistDepth)) : 0;
++  const waistAt = prof && typeof prof.waistAt === "number" ? Math.max(0.05, Math.min(0.90, prof.waistAt)) : 0.40;
++  const waistSpread = prof && typeof prof.waistSpread === "number" ? Math.max(0.08, Math.min(0.35, prof.waistSpread)) : 0.16;
+   const halfAt = (t: number) => {
+     // the falloff is itself a smooth function of t, so the profile is smooth across the peak as well as at the ends
+     const sg = s1 + (s2 - s1) * smoothstep(t);
+-    return Math.exp(-0.5 * Math.pow((t - peak) / Math.max(1e-4, sg), 2));
++    const bell = Math.exp(-0.5 * Math.pow((t - peak) / Math.max(1e-4, sg), 2));
++    // and one more term on top of it: the waist. A bell is monotonic either side of its peak, so it cannot be widest at
++    // the contacts, narrower just below them, and broad again at the incisal edge. His drawn centrals are exactly that,
++    // and without this term the form is 0.97 of its widest width where he draws 0.90 and 0.86.
++    if (!(waistDepth > 0)) return bell;
++    const waist = 1 - waistDepth * Math.exp(-0.5 * Math.pow((t - waistAt) / waistSpread, 2));
++    return bell * waist;
+   };
+   const local: P2[] = [];
+   // 1. incisal edge, left to right: a dome, its centre below the corners
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index d1c5106..4da92ab 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -389,24 +389,35 @@ const ANATOMY: Record<
+     ratio: number;
+     edgeExp: number;
+     shearGain: number;
++    waistAt: number;
++    waistDepth: number;
++    waistSpread: number;
+   }
+ > = {
+   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
+   // hidden does not get squeezed into a box shaped by the part of it the frame happens to show.
+-  // The central's numbers come from his own plate (image-d4acdf68), not from a textbook. His two drawn centrals were
+-  // extracted as outlines, and these five values are the fit of the form's own rendered width profile to the width profile
+-  // he draws, measured through this same code path so the smoothing is inside the fit. What changed and why: his incisal
+-  // edge is broad and nearly flat across and turns down only at the corners (edgeExp 2.0 -> 2.8, dome 0.16 -> 0.08), it
+-  // stays about 0.88 of the widest width almost to the edge (edgeHalf 0.76 -> 0.83), his neck is narrower than the table
+-  // held (taper 0.26 -> 0.31), and his widest point sits higher (0.42 -> 0.60). Width at nine tenths of the height went
+-  // from 0.68 of the widest to 0.85 against his 0.88-0.90; that was the largest single error on the form. One residual is
+-  // left and is honest: his profile has a slight waist at six tenths of the height (0.90 and 0.86 of the widest on the two
+-  // crowns) and a single skewed bell cannot make one, so the form stays 0.97 there. His two crowns also disagree by 0.14 at
+-  // three quarters of the height, which is the noise floor of the extraction.
+-  central: { widestAt: 0.6, edgeHalf: 0.83, taper: 0.31, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22 },
+-  lateral: { widestAt: 0.42, edgeHalf: 0.82, taper: 0.22, dome: 0.19, ratio: 0.73, edgeExp: 2.3, shearGain: 0.14 },
+-  canine: { widestAt: 0.34, edgeHalf: 0.4, taper: 0.2, dome: 0.26, ratio: 0.76, edgeExp: 1.8, shearGain: 0.55 },
+-  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2 },
++  // The shape numbers for all three types are fitted to his own drawings, not taken from a textbook. Two of his plates
++  // carry outlines: image-d4acdf68, six white outlines on one arch, and image-b073d815, nine coloured ones on another. The
++  // fit compares the form's own rendered width profile, measured through this code path so the ring smoothing is inside it,
++  // with the profile he draws at six heights from the cervical end to the incisal edge.
++  // Sample sizes, because they are small and it matters: 4 centrals (both centrals of the white plate, and the two on the
++  // coloured plate that straddle the middle of the photograph), 1 lateral (the crown immediately mesial to a central on the
++  // coloured plate), 2 canines (the two narrowest, at the ends of that arch). The lateral rests on a single drawing.
++  // What the fit says: his incisal edge is broad and nearly flat across and turns down only at the corners (edgeExp 2.8 on
++  // a central), his necks are much narrower than the table held (taper 0.35 central, 0.50 canine), and his canines are not
++  // the sharp point the old constants assumed: a narrow neck, a shallow cusp and a comparatively broad incisal end
++  // (edgeHalf 0.60, dome 0.08, edgeExp 1.2). Worst residual against his line, in points of the crown width: 6 to 11 on the
++  // centrals and the lateral, 7 to 10 on the canines.
++  // The waist term is small on purpose. His white-plate centrals narrow to 0.90 and 0.86 of their widest width at six
++  // tenths of the height and widen again toward the edge, which is the shape a single bell cannot make; his coloured-plate
++  // centrals read 0.99 and 0.97 there, with no waist at all. The fitted depth of 0.04 is what the four drawings support
++  // between them, and the form still reads 0.96 where the white plate draws 0.86.
++  // Not fitted here: the width-to-height ratio, the corner shear and the mesial asymmetry, which need more drawings than
++  // these three plates carry.
++  central: { widestAt: 0.52, edgeHalf: 0.88, taper: 0.35, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22, waistAt: 0.31, waistDepth: 0.04, waistSpread: 0.16 },
++  lateral: { widestAt: 0.28, edgeHalf: 0.85, taper: 0.31, dome: 0.14, ratio: 0.73, edgeExp: 2.2, shearGain: 0.14, waistAt: 0.27, waistDepth: 0.01, waistSpread: 0.16 },
++  canine: { widestAt: 0.38, edgeHalf: 0.60, taper: 0.50, dome: 0.08, ratio: 0.76, edgeExp: 1.2, shearGain: 0.55, waistAt: 0.41, waistDepth: 0.00, waistSpread: 0.16 },
++  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2, waistAt: 0.4, waistDepth: 0.06, waistSpread: 0.16 },
+ };
+ 
+ function kindOf(fdi: number): Crown["kind"] {
+diff --git a/docs/design-panel.md b/docs/design-panel.md
+index 5738559..0815502 100644
+--- a/docs/design-panel.md
++++ b/docs/design-panel.md
+@@ -164,3 +164,36 @@ the lip it is the lip.
+ 
+ Forms are built for the six front crowns, FDI 11 to 23. A tooth outside that set is drawn as its own trace: the form is a
+ proposal about a front crown, and drawing one on a premolar would put a design on a tooth nobody asked to design.
++
++## The form's shape comes from his drawings
++
++The silhouette began as a textbook shape with two free proportions. It is now fitted to his own hand. Two of his plates
++carry outlines: six white ones on one arch (`image-d4acdf68`) and nine coloured ones on another (`image-b073d815`). For
++each tooth type, the form's own rendered width profile is compared with the profile he draws at six heights from the
++cervical end down to the incisal edge, and the table's numbers are chosen to minimise that difference. The comparison runs
++through the same code path that draws the panel, so the ring smoothing is inside the fit rather than outside it.
++
++The sample is small and the count belongs next to the numbers. Four centrals: both centrals of the white plate, and the
++two on the coloured plate that straddle the middle of the photograph. One lateral: the crown immediately mesial to a
++central on the coloured plate. Two canines: the two narrowest crowns, at the ends of that arch. The lateral rests on a
++single drawing and is the weakest row in the table; if the other five plates arrive, it is the first thing to refit.
++
++Worst residual against his line, in points of the crown width: six to eleven on the centrals and the lateral, seven to ten
++on the canines. Before the fit the central was twenty points too narrow at nine tenths of its height, which is the error
++that made the forms read as rounded tiles, and eleven points too wide at six tenths.
++
++His contours are widest at the contacts, slightly narrower below them, and broad again at the incisal edge, which a single
++skewed bell cannot draw: a bell is monotonic either side of its peak. So the width profile carries a waist term as well.
++Its depth is small, 0.04 of the widest width, because his drawings disagree about it: the two white-plate centrals narrow
++to 0.90 and 0.86 at six tenths of their height, and the two coloured-plate centrals read 0.99 and 0.97 there with no waist
++at all. Four drawings support a slight waist and no more, and the form still reads 0.96 where the white plate draws 0.86.
++
++Not fitted, because these plates cannot carry it: the width-to-height ratio, the corner shear and the mesial asymmetry.
++
++Where the numbers come from has a resolution, and it is a few percent of the crown width rather than a pixel. His white
++line work runs from about 195 to 250 in brightness along its length, so at every threshold it breaks into dozens to
++hundreds of fragments, and the incisal arc and the gum arc he draws across the plate connect what is left into one
++component spanning all six crowns; no component there is a closed ring. Those outlines are therefore taken as a per-row
++envelope inside a window set per crown, and the top third of that envelope steps in and out by up to ten pixels where a
++neighbouring line runs close. His coloured outlines have no interior lines and do separate into closed rings by hue, but
++they touch at the contacts, so they are split by hue before they are labelled.
+-- 
+2.34.1
+

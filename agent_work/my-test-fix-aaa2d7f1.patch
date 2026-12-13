@@ -1,0 +1,15 @@
+--- his3/test/run-tests.ts	2026-12-11 06:40:46.000000000 +0200
++++ /tmp/tree/test/run-tests.ts	2026-12-11 06:41:24.749936217 +0200
+@@ -178,6 +178,12 @@
+   ok("and no midline finding is invented", !noFace.findings.some((f: any) => /midline/i.test(f.text)));
+   const withFace: any = proposeDsd(observationFromFusion(fu, proj(0, 0), FACE, scale, { basis: "ANATOMICAL" }).obs);
+   ok("with a face, the declaration is absent", !withFace.assumptions.some((a: string) => /midline is NOT compared/.test(a)));
++  // One midline present and the other absent is not "no face in this photograph": say what is missing.
++  const halfFace = { ...FACE, facialMidlineX: undefined } as any;
++  const half: any = proposeDsd(observationFromFusion(fu, proj(0, 0), halfFace, scale, { basis: "ANATOMICAL" }).obs);
++  const decl: string = half.assumptions.find((a: string) => /midline is NOT compared/.test(a)) ?? "";
++  ok("a half-known midline is declared as half-known, not as no face",
++    /not both known/.test(decl) && !/no face/.test(decl), decl.slice(0, 90));
+ }
+ 
+ console.log(`\n${pass} passed, ${fail} failed`);

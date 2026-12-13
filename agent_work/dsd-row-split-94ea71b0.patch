@@ -1,0 +1,1038 @@
+From ac16d4eb44af442d99c12a86a6271e200171dedb Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Wed, 9 Dec 2026 10:34:59 +0200
+Subject: [PATCH 1/2] measure: the row without a face, and a seam split that
+ measured dead
+
+rowSplit.ts finds the tooth row from the enamel the frame shows (adaptive redness split over the
+bright pixels, since the app's fixed cut is a rule about one white balance and these frames do not
+share one), and offers a seam split for a band the eroder cannot separate. The seam split is kept
+because it is the measurement, not because it works: on the 21 annotated frames the largest dip in
+the column profile is 1.1 to 2.3 grey levels against a 40 to 75 row contrast, because the dentist's
+own ink lies on the contacts. Its scope and its death are written in the file header.
+
+segment-diag.mjs is the harness that produced the numbers: it runs the app's own region builder,
+segmentTeeth, autoDesign and detectBoundaries in headless Chrome, with the depth floor on or off,
+and dumps the label map in full canvas coordinates so a mask can be fed back through
+script/edge-support.mjs --masks.
+
+Measured with it, on the 21 annotated frames: 12 have no face at any scale or padding (landmarker 0
+of 12 at native, 640, 960, 1920 and pad 1.5x, 2x, 3x; BlazeFace fires 0.15 to 0.65), 5 refuse
+because the enamel is one band (component areas 10,571 to 21,544 px), and cutting that band at the
+app's own candidate contacts yields six FDI on 19 frames with cuts that fall through the middle of
+crowns. The depth floor leaves the per-tooth label maps byte-identical on all 9 polygon frames.
+---
+ client/src/lib/rowSplit.ts | 401 +++++++++++++++++++++++++++++++++++++
+ script/segment-diag.mjs    | 393 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 794 insertions(+)
+ create mode 100644 client/src/lib/rowSplit.ts
+ create mode 100644 script/segment-diag.mjs
+
+diff --git a/client/src/lib/rowSplit.ts b/client/src/lib/rowSplit.ts
+new file mode 100644
+index 0000000..8608c15
+--- /dev/null
++++ b/client/src/lib/rowSplit.ts
+@@ -0,0 +1,401 @@
++/**
++ * THE TOOTH ROW WITHOUT A FACE, AND THE SEAMS BETWEEN ITS TEETH.
++ *
++ * Two things the app cannot do today on a photograph with no whole face in it:
++ *
++ *   1. It has no mouth opening, so gradeFrame falls back to buildSeeded + autoSeed: one bright point, an ellipse of
++ *      0.42w by 0.30w around it. On a close-up of the teeth that ellipse is not the tooth row - it takes in lip, gum and
++ *      skin - and the segmenter reads a different mouth. rowPolygon builds the row's own outline instead, from the
++ *      enamel the frame actually shows.
++ *
++ *   2. Teeth that touch are one blob. segmentTeeth splits them by eroding its mask by max(2, round(max(w,h)/120)) and
++ *      labelling the cores; that works when the enamel is separated by a dark gap, and it cannot work when the enamel
++ *      is one continuous band - which is what a bracketed arch, or two teeth meeting with no shadowed contact, looks
++ *      like. On the frames in hand the eroded band comes back as ONE component of 10,000 to 21,000 px and the design is
++ *      refused for tooth count. rowLabels takes the teeth the enamel itself separates, and cuts the components that are
++ *      still too wide to be one tooth at the contacts the photograph shows.
++ *
++ * The enamel rule is the app's own: samTeeth.autoToothRoi's "biggest bright, low-red blob" test, which is the rule the
++ * app already uses to find teeth by colour when no face ROI is known (samTeeth.ts:963). It is copied here rather than
++ * imported because importing samTeeth pulls the onnxruntime bundle into this measurement, and it is copied rather than
++ * invented because a second colour rule of my own would make every number downstream a number about my rule. Its right
++ * home is one exported function; that is reported, not done, since samTeeth is not mine to change tonight.
++ *
++ * Neither function invents a boundary. rowPolygon takes the extent of enamel the app's own rule finds; rowLabels cuts
++ * only where the photograph is darker than the enamel on both sides of the cut, by a stated share of that row's own
++ * contrast, and never closer together than the narrowest crown the app's own width ratios allow for a crown that tall.
++ *
++ * Measurement only, for now: nothing calls this from the app. Wiring it in is a change to the capture path, and is
++ * reported rather than made.
++ */
++import { type Pt, type Region } from "./toothRegion";
++
++/** A polygon over the whole canvas: the same shape findSmile hands back when it finds no face (studio.tsx:443). */
++export function framePolygon(src: HTMLCanvasElement): Pt[] {
++  return [
++    { x: 0, y: 0 },
++    { x: src.width, y: 0 },
++    { x: src.width, y: src.height },
++    { x: 0, y: src.height },
++  ];
++}
++
++/** Enamel is bright. The bound is the app's own (samTeeth.ts:963, `l > 120`). */
++export const BRIGHT = 120;
++
++/** Redness: red over green, normalised by luma. Enamel is the least red bright thing in a mouth. */
++const redness = (r: number, g: number, l: number) => (r - g) / (l + 1);
++
++export type EnamelSplit = {
++  bin: Uint8Array;
++  /** the two redness populations the frame's bright pixels fall into, and the cut between them */
++  lo: number;
++  hi: number;
++  thr: number;
++  brightShare: number;
++  enamelShare: number;
++};
++
++/**
++ * The enamel in this frame, split off the rest of its bright pixels by redness alone.
++ *
++ * The app's fixed rule (samTeeth.ts:963, (r-g)/(l+1) < 0.3) is a rule about one white balance, and the frames in hand do
++ * not share one: the low-redness population's own mean runs from -0.20 on one frame to +0.22 on another. A fixed cut
++ * therefore calls gum enamel on a warm frame and calls enamel gum on a cool one. This splits the frame's bright pixels
++ * into their two redness populations (one-dimensional two-means, seeded at the 10th and 90th percentile, so it is
++ * deterministic) and calls the less red of the two enamel. Nothing absolute enters but the app's own brightness floor,
++ * and each frame's own lighting sets the cut.
++ */
++export function enamelSplit(base: ImageData): EnamelSplit {
++  const { width: w, height: h, data: d } = base;
++  const n = w * h;
++  const rho = new Float32Array(n);
++  const bright = new Uint8Array(n);
++  let nb = 0;
++  for (let i = 0; i < n; i++) {
++    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
++    const l = 0.299 * r + 0.587 * g + 0.114 * b;
++    if (l > BRIGHT) { bright[i] = 1; nb++; }
++    rho[i] = redness(r, g, l);
++  }
++  const vals = new Float32Array(nb);
++  let k = 0;
++  for (let i = 0; i < n; i++) if (bright[i]) vals[k++] = rho[i];
++  vals.sort();
++  let lo = vals[Math.floor(0.1 * (nb - 1))] ?? 0;
++  let hi = vals[Math.floor(0.9 * (nb - 1))] ?? 0;
++  for (let it = 0; it < 40; it++) {
++    let s0 = 0, c0 = 0, s1 = 0, c1 = 0;
++    const mid = (lo + hi) / 2;
++    for (let i = 0; i < nb; i++) {
++      if (vals[i] <= mid) { s0 += vals[i]; c0++; } else { s1 += vals[i]; c1++; }
++    }
++    if (!c0 || !c1) break;
++    const n0 = s0 / c0, n1 = s1 / c1;
++    if (Math.abs(n0 - lo) < 1e-6 && Math.abs(n1 - hi) < 1e-6) { lo = n0; hi = n1; break; }
++    lo = n0;
++    hi = n1;
++  }
++  const thr = (lo + hi) / 2;
++  const bin = new Uint8Array(n);
++  let ne = 0;
++  for (let i = 0; i < n; i++) if (bright[i] && rho[i] <= thr) { bin[i] = 1; ne++; }
++  return { bin, lo, hi, thr, brightShare: nb / n, enamelShare: ne / n };
++}
++
++function enamelBin(base: ImageData): Uint8Array {
++  return enamelSplit(base).bin;
++}
++
++type Comp = { id: number; n: number; x0: number; y0: number; x1: number; y1: number };
++
++/** 8-connected components with bounding boxes and the label map. Iterative, so a big blob cannot blow the stack. */
++function components(bin: Uint8Array, w: number, h: number, minArea: number): { comps: Comp[]; lab: Int32Array } {
++  const lab = new Int32Array(w * h);
++  const out: Comp[] = [];
++  const stack: number[] = [];
++  for (let s = 0; s < w * h; s++) {
++    if (!bin[s] || lab[s]) continue;
++    const id = out.length + 1;
++    let n = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
++    lab[s] = id;
++    stack.push(s);
++    while (stack.length) {
++      const p = stack.pop()!;
++      const x = p % w;
++      const y = (p - x) / w;
++      n++;
++      if (x < x0) x0 = x;
++      if (x > x1) x1 = x;
++      if (y < y0) y0 = y;
++      if (y > y1) y1 = y;
++      for (let dy = -1; dy <= 1; dy++)
++        for (let dx = -1; dx <= 1; dx++) {
++          const xx = x + dx, yy = y + dy;
++          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
++          const q = yy * w + xx;
++          if (bin[q] && !lab[q]) { lab[q] = id; stack.push(q); }
++        }
++    }
++    out.push({ id, n, x0, y0, x1, y1 });
++  }
++  return { comps: out.filter((c) => c.n >= minArea), lab };
++}
++
++export type RowStats = {
++  /** separate enamel rows the frame holds: 1 for a close-up of one arch, 2 for a retracted view of both */
++  rows: number;
++  /** the row taken, as the vertical extent of its enamel */
++  bandY: [number, number];
++  rowPx: number;
++  framePx: number;
++  /** enamel components in the row taken, and how many the rule found in the frame */
++  compsInRow: number;
++  compsTotal: number;
++  /** the two redness populations the enamel split found in this frame, and the cut between them */
++  rednessLo: number;
++  rednessHi: number;
++  rednessCut: number;
++  enamelShare: number;
++};
++
++/**
++ * The tooth row's own outline, from the enamel the frame shows. Returns the polygon and, for the record, how many rows
++ * were found and which one was taken. null when the frame carries no enamel the app's rule recognises.
++ */
++export function rowPolygon(src: HTMLCanvasElement): { poly: Pt[]; stats: RowStats } | null {
++  const w = src.width;
++  const h = src.height;
++  const base = src.getContext("2d", { willReadFrequently: true })!.getImageData(0, 0, w, h);
++  const split = enamelSplit(base);
++  const bin = split.bin;
++  let total = 0;
++  for (let i = 0; i < w * h; i++) total += bin[i];
++  if (total < 400) return null;
++  const { comps: all, lab } = components(bin, w, h, 1);
++  const big = all.filter((c) => c.n >= Math.max(200, 0.05 * total));
++  if (!big.length) return null;
++
++  // rows: components whose vertical extents overlap belong to the same row
++  const rows: Comp[][] = [];
++  for (const c of big.slice().sort((a, b) => a.y0 - b.y0)) {
++    const r = rows.find((g) => Math.min(...g.map((q) => q.y1)) >= Math.max(...g.map((q) => q.y0)) - 0.25 * (c.y1 - c.y0));
++    if (r) r.push(c);
++    else rows.push([c]);
++  }
++  rows.sort((a, b) => Math.min(...a.map((q) => q.y0)) - Math.min(...b.map((q) => q.y0)));
++  const take = rows[0]; // the upper row: the app calls the row whose biting edge is at the bottom "upper"
++  const ids = new Set(take.map((c) => c.id));
++  const keep = new Uint8Array(w * h);
++  for (let i = 0; i < w * h; i++) if (lab[i] && ids.has(lab[i])) keep[i] = 1;
++
++  const top = new Int32Array(w).fill(-1);
++  const bot = new Int32Array(w).fill(-1);
++  let rowPx = 0;
++  for (let y = 0; y < h; y++)
++    for (let x = 0; x < w; x++) {
++      const i = y * w + x;
++      if (!keep[i]) continue;
++      rowPx++;
++      if (top[x] < 0) top[x] = y;
++      bot[x] = y;
++    }
++  let first = -1, last = -1;
++  for (let x = 0; x < w; x++) if (top[x] >= 0) { if (first < 0) first = x; last = x; }
++  if (first < 0 || last - first < 20) return null;
++  // columns with no enamel (a gap between teeth that reaches the edge of the row) are bridged by their neighbours
++  for (let x = first + 1; x < last; x++) if (top[x] < 0) { top[x] = top[x - 1]; bot[x] = bot[x - 1]; }
++  const smooth = (a: Int32Array) => {
++    const r = Math.max(1, Math.round((last - first) / 90));
++    const out = new Int32Array(w);
++    for (let x = first; x <= last; x++) {
++      let s = 0, n = 0;
++      for (let k = -r; k <= r; k++) { const xx = x + k; if (xx >= first && xx <= last) { s += a[xx]; n++; } }
++      out[x] = Math.round(s / n);
++    }
++    return out;
++  };
++  const t2 = smooth(top);
++  const b2 = smooth(bot);
++  const poly: Pt[] = [];
++  for (let x = first; x <= last; x++) poly.push({ x, y: t2[x] });
++  for (let x = last; x >= first; x--) poly.push({ x, y: b2[x] });
++  const bandTop = Math.min(...Array.from(t2.slice(first, last + 1)));
++  const bandBot = Math.max(...Array.from(b2.slice(first, last + 1)));
++  return {
++    poly,
++    stats: {
++      rows: rows.length,
++      bandY: [bandTop, bandBot],
++      rowPx,
++      framePx: w * h,
++      compsInRow: take.length,
++      compsTotal: big.length,
++      rednessLo: +split.lo.toFixed(3),
++      rednessHi: +split.hi.toFixed(3),
++      rednessCut: +split.thr.toFixed(3),
++      enamelShare: +split.enamelShare.toFixed(3),
++    },
++  };
++}
++
++export type SeamReport = {
++  /** components the enamel separated on its own, kept and dropped */
++  compsKept: number;
++  compsDropped: number;
++  /** components that were wider than one crown can be, and were cut */
++  compsSplit: number;
++  /** where the cuts were placed, in region x */
++  seams: number[];
++  /** per split component: the profile contrast the cuts were read against, and the component's own height */
++  contrast: number[];
++  heightPx: number[];
++  /** teeth handed to the engine */
++  teeth: number;
++};
++
++/** No anterior crown is wider than this share of its own height: the app's widest is a central at W/H 0.78, and a
++ *  foreshortened or rotated crown does not reach 1.4. A component wider than that holds more than one tooth. */
++export const MAX_W_PER_H = 1.4;
++/** A contact counts when the profile there is darker than the enamel on both sides of it by this share of the row's own
++ *  10-90 contrast. The row's contrast, not a fixed number of grey levels: a dim frame and a bright one read alike. */
++export const SEAM_SHARE = 0.18;
++/** Cuts stay apart by this share of the row's own height: the narrowest crown the app's own ratios produce for a crown
++ *  that tall is the canine, 0.5625 of a central's width at W/H 0.78, which is 0.44 of its height. */
++export const MIN_TOOTH_HEIGHT_SHARE = 0.44;
++
++/**
++ * Per-tooth instance labels for the row: the teeth the enamel separates, plus a cut wherever a component is too wide to
++ * be one tooth and the photograph shows a darker contact inside it. Nothing else is cut.
++ */
++export function rowLabels(
++  region: Region,
++  opts: { seamShare?: number; minGapShare?: number; maxWperH?: number } = {},
++): { labels: Int32Array; report: SeamReport } | null {
++  const seamShare = opts.seamShare ?? SEAM_SHARE;
++  const minGapShare = opts.minGapShare ?? MIN_TOOTH_HEIGHT_SHARE;
++  const maxWperH = opts.maxWperH ?? MAX_W_PER_H;
++  const { w, h, base, mask } = region;
++  const d = base.data;
++  // The app's own mask, not a colour rule of mine: this module adds the cut, and changes nothing about what counts as
++  // enamel. segmentTeeth's erode-and-label step is what cannot split a continuous band; that is the only thing replaced.
++  const bin = new Uint8Array(w * h);
++  for (let i = 0; i < w * h; i++) if (mask[i] > 0.5) bin[i] = 1;
++  const { comps: all, lab } = components(bin, w, h, 1);
++  if (!all.length) return null;
++  const largest = Math.max(...all.map((c) => c.n));
++  const kept = all.filter((c) => c.n >= Math.max(150, 0.08 * largest));
++  if (!kept.length) return null;
++  const ids = new Set(kept.map((c) => c.id));
++  const lab0 = new Int32Array(w * h);
++  for (let i = 0; i < w * h; i++) lab0[i] = lab[i] && ids.has(lab[i]) ? lab[i] : 0;
++
++  const labels = new Int32Array(w * h);
++  const seams: number[] = [];
++  const contrasts: number[] = [];
++  const heights: number[] = [];
++  let next = 0;
++  let split = 0;
++  for (const c of kept) {
++    const cw = c.x1 - c.x0 + 1;
++    const ch = c.y1 - c.y0 + 1;
++    let cuts: number[] = [];
++    if (cw > maxWperH * ch && cw > 40) {
++      // This component's column profile. The rows averaged are the component's own vertical extent at that column,
++      // interpolated across the columns where the enamel is interrupted - because a contact IS an interruption: the
++      // seam is dark, so the enamel rule leaves it out, and a profile taken over enamel pixels alone would skip exactly
++      // the columns the cut has to be placed on. Averaging the pixels between the two enamel edges reads the seam.
++      const topAt = new Int32Array(cw).fill(-1);
++      const botAt = new Int32Array(cw).fill(-1);
++      for (let x = c.x0; x <= c.x1; x++) {
++        for (let y = c.y0; y <= c.y1; y++) {
++          if (lab0[y * w + x] !== c.id) continue;
++          if (topAt[x - c.x0] < 0) topAt[x - c.x0] = y;
++          botAt[x - c.x0] = y;
++        }
++      }
++      for (let k = 1; k < cw; k++) if (topAt[k] < 0) { topAt[k] = topAt[k - 1]; botAt[k] = botAt[k - 1]; }
++      for (let k = cw - 2; k >= 0; k--) if (topAt[k] < 0) { topAt[k] = topAt[k + 1]; botAt[k] = botAt[k + 1]; }
++      const L = new Float64Array(cw).fill(NaN);
++      for (let k = 0; k < cw; k++) {
++        if (topAt[k] < 0) continue;
++        let s = 0, n = 0;
++        for (let y = topAt[k]; y <= botAt[k]; y++) {
++          const i = y * w + (c.x0 + k);
++          const q = i * 4;
++          s += 0.299 * d[q] + 0.587 * d[q + 1] + 0.114 * d[q + 2];
++          n++;
++        }
++        if (n >= 3) L[k] = s / n;
++      }
++      const live: number[] = [];
++      for (let k = 0; k < cw; k++) if (!Number.isNaN(L[k])) live.push(k);
++      if (live.length > 20) {
++        const Ls = new Float64Array(cw).fill(NaN);
++        for (const k of live) {
++          let s = 0, n = 0;
++          for (let j = -2; j <= 2; j++) { const v = L[k + j]; if (!Number.isNaN(v)) { s += v; n++; } }
++          Ls[k] = s / n;
++        }
++        const vals = live.map((k) => Ls[k]).sort((a, b) => a - b);
++        const contrast = quantile(vals, 0.9) - quantile(vals, 0.1);
++        const minGap = Math.max(4, minGapShare * ch);
++        contrasts.push(+contrast.toFixed(1));
++        heights.push(ch);
++        if (contrast > 0) {
++          const cand: { k: number; prom: number }[] = [];
++          for (let j = 1; j < live.length - 1; j++) {
++            const k = live[j];
++            if (!(Ls[k] <= Ls[live[j - 1]] && Ls[k] <= Ls[live[j + 1]])) continue;
++            let a = j - 1;
++            while (a > 0 && Ls[live[a]] <= Ls[live[a + 1]]) a--;
++            let b = j + 1;
++            while (b < live.length - 1 && Ls[live[b]] <= Ls[live[b - 1]]) b++;
++            cand.push({ k, prom: Math.min(Ls[live[a]], Ls[live[b]]) - Ls[k] });
++          }
++          const acc: number[] = [];
++          for (const q of cand.slice().sort((p, q2) => q2.prom - p.prom)) {
++            if (q.prom < seamShare * contrast) continue;
++            if (acc.some((s) => Math.abs(s - q.k) < minGap)) continue;
++            if (q.k < minGap * 0.5 || cw - q.k < minGap * 0.5) continue;
++            acc.push(q.k);
++          }
++          acc.sort((a, b) => a - b);
++          cuts = acc.map((k) => c.x0 + k);
++        }
++        if (cuts.length) split++;
++      }
++    }
++    for (const s of cuts) seams.push(s);
++    for (let x = c.x0; x <= c.x1; x++) {
++      let id = 1;
++      while (id <= cuts.length && x >= cuts[id - 1]) id++;
++      const off = next + id;
++      for (let y = c.y0; y <= c.y1; y++) {
++        const i = y * w + x;
++        if (lab0[i] === c.id) labels[i] = off;
++      }
++    }
++    next += cuts.length + 1;
++  }
++  if (next < 1) return null;
++  return {
++    labels,
++    report: {
++      compsKept: kept.length,
++      compsDropped: all.length - kept.length,
++      compsSplit: split,
++      seams: seams.sort((a, b) => a - b),
++      contrast: contrasts,
++      heightPx: heights,
++      teeth: next,
++    },
++  };
++}
++
++function quantile(sorted: number[], q: number) {
++  if (!sorted.length) return 0;
++  const i = (sorted.length - 1) * q;
++  const lo = Math.floor(i), hi = Math.ceil(i);
++  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
++}
+diff --git a/script/segment-diag.mjs b/script/segment-diag.mjs
+new file mode 100644
+index 0000000..25d701f
+--- /dev/null
++++ b/script/segment-diag.mjs
+@@ -0,0 +1,393 @@
++/**
++ * SEGMENTATION DIAGNOSTIC, HEADLESS, ON THE APP'S OWN CODE.
++ *
++ * Where script/edge-support.mjs answers "how well does the contour the app would draw sit on an edge", this one answers
++ * "what did the segmenter see, and where did a tooth go". It builds the same region the app builds (buildRegion from the
++ * inner-lip polygon, or buildSeeded + autoSeed on the close-up path), runs segmentTeeth, and prints the engine's own
++ * per-stage mask columns, its per-tooth boxes and the autoDesign refusal verbatim. It also writes a PNG per job: the
++ * region pixels with the working mask and the per-tooth labels drawn over them, so the loss can be seen instead of argued.
++ *
++ * Nothing here is a second implementation of the finder: the region, the segmentation, the design and the refusal all come
++ * from the app's modules, bundled out of client/src/lib with the copy of esbuild that tsx carries.
++ *
++ * Usage:
++ *   node script/segment-diag.mjs --jobs jobs.json --out out.json [--dump-dir DIR] [--max-width 1280]
++ *
++ * jobs.json: [{ "name": "image-xxxx", "photo": "/path/p.jpg", "polygon": [[x,y],...] | null }]
++ *   polygon null = the close-up path (autoSeed + buildSeeded), exactly what gradeFrame takes when findSmile finds no face.
++ */
++import { execFileSync, spawnSync } from "node:child_process";
++import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
++import { tmpdir } from "node:os";
++import path from "node:path";
++
++const args = process.argv.slice(2);
++const arg = (name, fallback) => {
++  const i = args.indexOf(`--${name}`);
++  return i >= 0 ? args[i + 1] : fallback;
++};
++const jobsPath = arg("jobs");
++const outPath = arg("out", "");
++const dumpDir = arg("dump-dir", "");
++const labelsOut = arg("labels-out", "");
++if (!jobsPath) {
++  console.error("usage: node script/segment-diag.mjs --jobs jobs.json --out out.json [--dump-dir DIR]");
++  process.exit(2);
++}
++const maxWidth = Number(arg("max-width", "1280"));
++const depthFloor = (arg("depth-floor", "on") || "on").toLowerCase();
++const repo = path.resolve(import.meta.dirname, "..");
++
++const ESBUILD = [
++  "/usr/lib/node_modules/tsx/node_modules/esbuild/lib/main.js",
++  "/usr/lib/node_modules/esbuild/lib/main.js",
++].find((p) => existsSync(p));
++if (!ESBUILD) throw new Error("esbuild not found: the harness bundles the app's modules with the copy tsx carries");
++const { build } = await import("file://" + ESBUILD);
++
++const dir = mkdtempSync(path.join(tmpdir(), "segment-diag-"));
++const entry = path.join(dir, "entry.ts");
++const mod = (rel) => JSON.stringify(path.join(repo, rel));
++writeFileSync(
++  entry,
++  [
++    `export { autoSeed, buildRegion, buildSeeded } from ${mod("client/src/lib/toothRegion.ts")};`,
++    `export { segmentTeeth } from ${mod("client/src/lib/smileEngine.ts")};`,
++    `export { autoDesign, getDesignRefusal } from ${mod("client/src/lib/autoDesign.ts")};`,
++    `export { autoLines } from ${mod("client/src/lib/screening.ts")};`,
++    `export { rowPolygon, rowLabels, enamelSplit } from ${mod("client/src/lib/rowSplit.ts")};`,
++    `export { detectBoundaries, contactFractions, contactFlanks } from ${mod("client/src/lib/detectEdges.ts")};`,
++    `export { findNeutralPatch, applyPatch } from ${mod("client/src/lib/neutralPatch.ts")};`,
++    `export { chooseCrownPartition, CROWN_RATIO } from ${mod("client/src/lib/shapeSelect.ts")};`,
++  ].join("\n") + "\n",
++);
++const bundled = await build({
++  entryPoints: [entry],
++  bundle: true,
++  write: false,
++  format: "iife",
++  globalName: "APP",
++  platform: "browser",
++  target: "es2020",
++  logLevel: "silent",
++});
++const js = bundled.outputFiles[0].text;
++const readsDepthFloor = /__lumDepthFloor/.test(js);
++
++const branch = (() => {
++  try {
++    const head = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
++    const rev = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
++    return `${head} ${rev}`;
++  } catch {
++    return "unknown";
++  }
++})();
++
++const jobs = JSON.parse(readFileSync(jobsPath, "utf8")).map((j) => ({
++  ...j,
++  b64: readFileSync(j.photo).toString("base64"),
++  mime: path.extname(j.photo).toLowerCase() === ".png" ? "image/png" : "image/jpeg",
++}));
++
++const html = `<!doctype html>
++<html><head><meta charset="utf-8"></head><body><canvas id="src"></canvas><pre id="out" hidden></pre>
++<script>
++${js}
++(async function () {
++  const out = document.getElementById("out");
++  // detectEdges reads process.env for a debug flag; the page has no process, so give it an empty one
++  if (typeof window.process === "undefined") window.process = { env: {} };
++  const JOBS = ${JSON.stringify(jobs.map(({ b64, mime, ...rest }) => rest))};
++  const IMGS = ${JSON.stringify(jobs.map((j) => ({ b64: j.b64, mime: j.mime })))};
++  const results = [];
++  const nextLabelCount = (a) => { let m = 0; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; };
++  const load = (i) => new Promise((res, rej) => {
++    const img = new Image();
++    img.onload = () => res(img);
++    img.onerror = () => rej(new Error("decode failed: " + JOBS[i].name));
++    img.src = "data:" + IMGS[i].mime + ";base64," + IMGS[i].b64;
++  });
++  try {
++    if (${JSON.stringify(depthFloor)} === "off") window.__lumDepthFloor = 0;
++    for (let i = 0; i < JOBS.length; i++) {
++      const job = JOBS[i];
++      const row = { name: job.name, polygon: !!job.polygon };
++      try {
++        const img = await load(i);
++        const c = document.getElementById("src");
++        const s = Math.min(1, ${maxWidth} / img.naturalWidth);
++        c.width = Math.round(img.naturalWidth * s);
++        c.height = Math.round(img.naturalHeight * s);
++        const g = c.getContext("2d", { willReadFrequently: true });
++        g.drawImage(img, 0, 0, c.width, c.height);
++        row.canvas = { width: c.width, height: c.height };
++        if (job.mode === "detect") {
++          const px = g.getImageData(0, 0, c.width, c.height);
++          if (job.balance) {
++            const look = APP.findNeutralPatch(px.data, c.width, c.height);
++            row.patch = look && look.patch ? true : false;
++            if (look && look.patch) APP.applyPatch(px.data, look.patch);
++          }
++          const det = APP.detectBoundaries(px.data, c.width, c.height);
++          row.detect = {
++            teeth: det.teeth.length,
++            boxes: det.teeth.map((t) => [Math.round(t.x0), Math.round(t.x1), Math.round(t.y0), Math.round(t.y1)]),
++            boundaries: det.boundaries.map((v) => Math.round(v)),
++            six: det.six.map((v) => Math.round(v)),
++            weak: det.weak.map((v) => Math.round(v)),
++            heightPx: Math.round(det.heightPx),
++            note: det.note,
++            debug: { lCut: +Number(det.debug.lCut).toFixed(1), yCut: +Number(det.debug.yCut).toFixed(1), blobs: det.debug.blobs, row: det.debug.row, mouth: det.debug.mouth.map((v) => Math.round(v)) },
++          };
++          if (${JSON.stringify(dumpDir)} ) {
++            const o = document.createElement("canvas");
++            o.width = c.width; o.height = c.height;
++            const oc = o.getContext("2d");
++            oc.drawImage(c, 0, 0);
++            oc.lineWidth = 3;
++            const m = det.debug.mouth;
++            oc.strokeStyle = "#00ff00"; oc.strokeRect(m[0], m[1], m[2] - m[0], m[3] - m[1]);
++            oc.strokeStyle = "#ff2d55";
++            for (const t of det.teeth) oc.strokeRect(t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
++            oc.strokeStyle = "#00e0ff"; oc.lineWidth = 2;
++            for (const b of det.boundaries) { oc.beginPath(); oc.moveTo(b, m[1]); oc.lineTo(b, m[3]); oc.stroke(); }
++            row.dump = o.toDataURL("image/png");
++          }
++          const part = APP.chooseCrownPartition(det.boundaries, det.teeth.map((t) => ({ y0: Number.isFinite(t.y0r) ? t.y0r : t.y0, y1: Number.isFinite(t.y1r) ? t.y1r : t.y1 })));
++          row.detect.partition = part
++            ? { crowns: part.intervals.length, plausible: part.plausible.length, widths: part.intervals.map((v) => Math.round(v.widthPx)), ratios: part.intervals.map((v) => +v.ratio.toFixed(2)), complete: part.intervals.map((v) => v.complete) }
++            : null;
++          const cf = APP.contactFractions(px.data, c.width, c.height, det.boundaries);
++          row.detect.contactFrac = cf.map((v) => (Number.isFinite(v) ? +v.toFixed(2) : null));
++          results.push(row);
++          continue;
++        }
++        let poly = job.polygon ? job.polygon.map((q) => Array.isArray(q) ? { x: q[0], y: q[1] } : q) : null;
++        let region;
++        if (job.mode === "blabels") {
++          const px = g.getImageData(0, 0, c.width, c.height);
++          const det = APP.detectBoundaries(px.data, c.width, c.height);
++          row.detect = { teeth: det.teeth.length, boundaries: det.boundaries.map((v) => Math.round(v)), heightPx: Math.round(det.heightPx), mouth: det.debug.mouth.map((v) => Math.round(v)), note: det.note };
++          const es = APP.enamelSplit(px);
++          const bl = det.boundaries;
++          const labels = new Int32Array(c.width * c.height);
++          for (let y = 0; y < c.height; y++)
++            for (let x = 0; x < c.width; x++) {
++              const i = y * c.width + x;
++              if (!es.bin[i]) continue;
++              let id = 1;
++              while (id <= bl.length && x >= bl[id - 1]) id++;
++              labels[i] = id;
++            }
++          const reg = APP.buildRegion(c, [{ x: 0, y: 0 }, { x: c.width, y: 0 }, { x: c.width, y: c.height }, { x: 0, y: c.height }], false);
++          if (!reg) { row.error = "no region"; results.push(row); continue; }
++          row.region = { x0: reg.x0, y0: reg.y0, w: reg.w, h: reg.h, toothShare: reg.toothShare, luma: reg.luma, yellow: reg.yellow };
++          const eng2 = APP.segmentTeeth(reg, labels);
++          if (!eng2) { row.error = "segmentTeeth returned null"; results.push(row); continue; }
++          row.engine = { n: eng2.teeth.length, medianArea: eng2.medianArea, medianSolidity: eng2.medianSolidity, teeth: eng2.teeth.map((t) => ({ id: t.id, cx: Math.round(t.cx), cy: Math.round(t.cy), area: t.area, mw: t.mw, bw: t.bw, bh: t.bh, bx: t.bx, by: t.by, solidity: +t.solidity.toFixed(3), incisalDown: t.incisalDown })) };
++          const d2 = APP.autoDesign({ face: null, teeth: eng2.teeth, region: { x0: reg.x0, y0: reg.y0 } }, c);
++          row.design = d2 ? { ok: true, n: d2.teeth.length, fdi: d2.teeth.map((t) => t.fdi), named: d2.teeth.map((t) => t.name) } : { ok: false, refusal: APP.getDesignRefusal() };
++          if (${JSON.stringify(dumpDir)} ) {
++            const o = document.createElement("canvas");
++            o.width = c.width; o.height = c.height;
++            const oc = o.getContext("2d");
++            oc.drawImage(c, 0, 0);
++            const cols = ["#ff2d55", "#00e0a0", "#ffd60a", "#5ac8fa", "#bf5af2", "#ff9f0a", "#64d2ff", "#ff453a", "#30d158", "#ff6482", "#a2845e", "#5ac8fa", "#ff9f0a", "#64d2ff", "#ff453a", "#30d158", "#ff6482"];
++            for (let y = 0; y < c.height; y++)
++              for (let x = 0; x < c.width; x++) {
++                const v = labels[y * c.width + x];
++                if (!v) continue;
++                oc.fillStyle = cols[(v - 1) % cols.length];
++                oc.globalAlpha = 0.35;
++                oc.fillRect(x, y, 1, 1);
++              }
++            oc.globalAlpha = 1;
++            oc.strokeStyle = "#ffffff"; oc.lineWidth = 1;
++            for (const b of bl) { oc.beginPath(); oc.moveTo(b, 0); oc.lineTo(b, c.height); oc.stroke(); }
++            row.dump = o.toDataURL("image/png");
++          }
++          results.push(row);
++          continue;
++        }
++        if (job.region === "row") {
++          const rp = APP.rowPolygon(c);
++          if (!rp) { row.error = "rowPolygon found no row"; results.push(row); continue; }
++          poly = rp.poly;
++          row.row = rp.stats;
++          region = APP.buildRegion(c, poly, true);
++        } else region = poly ? APP.buildRegion(c, poly, false) : APP.buildSeeded(c, APP.autoSeed(c));
++        if (!region) { row.error = "no region"; results.push(row); continue; }
++        row.region = { x0: region.x0, y0: region.y0, w: region.w, h: region.h, toothShare: region.toothShare, luma: region.luma, yellow: region.yellow };
++        let seam = null;
++        if (job.labels === "seam") {
++          seam = APP.rowLabels(region, {});
++          if (!seam) { row.error = "rowLabels returned null"; results.push(row); continue; }
++          row.seam = seam.report;
++        }
++        const eng = APP.segmentTeeth(region, seam ? seam.labels : undefined);
++        if (!eng) { row.error = "segmentTeeth returned null"; results.push(row); continue; }
++        row.stages = (eng.debugStages || []).map((st) => {
++          let area = 0, cols = 0;
++          for (const y of st.maxY) { if (y >= 0) cols++; }
++          for (let x = 0; x < region.w; x++) for (let y = 0; y < region.h; y++) if (st.maxY[x] >= y) area++;
++          return { stage: st.stage, cols, area };
++        });
++        row.engine = {
++          n: eng.teeth.length,
++          medianArea: eng.medianArea,
++          medianSolidity: eng.medianSolidity,
++          teeth: eng.teeth.map((t) => ({ id: t.id, cx: Math.round(t.cx), cy: Math.round(t.cy), area: t.area, mw: t.mw, bw: t.bw, bh: t.bh, bx: t.bx, by: t.by, solidity: +t.solidity.toFixed(3), incisalDown: t.incisalDown })),
++        };
++        const d = APP.autoDesign({ face: null, teeth: eng.teeth, region: { x0: region.x0, y0: region.y0 } }, c);
++        row.design = d
++          ? { ok: true, n: d.teeth.length, fdi: d.teeth.map((t) => t.fdi), named: d.teeth.map((t) => t.name) }
++          : { ok: false, refusal: APP.getDesignRefusal() };
++        // the label map the engine worked on, in full canvas coordinates, for feeding back in as --masks
++        if (${JSON.stringify(labelsOut)} ) {
++          const src = seam ? seam.labels : (eng.debugLab || []).find((l) => l.stage === "labelled")?.data;
++          if (src) {
++            const full = new Int32Array(c.width * c.height);
++            for (let y = 0; y < region.h; y++)
++              for (let x = 0; x < region.w; x++) {
++                const v = src[y * region.w + x];
++                if (v > 0) full[(y + region.y0) * c.width + (x + region.x0)] = v;
++              }
++            const runs = [];
++            let cur = full[0], cnt = 0;
++            for (let i = 0; i < full.length; i++) { if (full[i] === cur) cnt++; else { runs.push([cur, cnt]); cur = full[i]; cnt = 1; } }
++            runs.push([cur, cnt]);
++            row.labelsOut = { width: c.width, height: c.height, runs, teeth: nextLabelCount(full) };
++          }
++        }
++        // dump: region pixels with the working mask outline and the tooth labels over them
++        if (${JSON.stringify(dumpDir)} ) {
++          const sc = Math.max(1, Math.round(700 / region.w));
++          const o = document.createElement("canvas");
++          o.width = region.w * sc;
++          o.height = region.h * sc;
++          const oc = o.getContext("2d");
++          oc.imageSmoothingEnabled = false;
++          const tmp = document.createElement("canvas");
++          tmp.width = region.w; tmp.height = region.h;
++          tmp.getContext("2d").putImageData(region.base, 0, 0);
++          oc.drawImage(tmp, 0, 0, o.width, o.height);
++          const lab = seam ? { data: Array.from(seam.labels) } : (eng.debugLab || []).find((l) => l.stage === "labelled");
++          const cols = ["#ff2d55", "#00e0a0", "#ffd60a", "#5ac8fa", "#bf5af2", "#ff9f0a", "#64d2ff", "#ff453a", "#30d158", "#ff6482"];
++          if (lab) {
++            for (let y = 0; y < region.h; y++) for (let x = 0; x < region.w; x++) {
++              const v = lab.data[y * region.w + x];
++              if (!v) continue;
++              oc.fillStyle = cols[(v - 1) % cols.length];
++              oc.fillRect(x * sc, y * sc, Math.max(1, sc - 0), Math.max(1, sc - 0));
++            }
++          }
++          // mask edge in white
++          for (let x = 0; x < region.w; x++) for (let y = 0; y < region.h; y++) {
++            const v = region.mask[y * region.w + x];
++            if (v <= 0.5) continue;
++            const nb = x === 0 || y === 0 || x === region.w - 1 || y === region.h - 1 ? 0 : region.mask[(y - 1) * region.w + x] <= 0.5 || region.mask[(y + 1) * region.w + x] <= 0.5 || region.mask[y * region.w + x - 1] <= 0.5 || region.mask[y * region.w + x + 1] <= 0.5;
++            if (nb) { oc.fillStyle = "#ffffff"; oc.fillRect(x * sc, y * sc, sc, sc); }
++          }
++          row.dump = o.toDataURL("image/png");
++          if (d && d.teeth && d.teeth.length) {
++            const o2 = document.createElement("canvas");
++            o2.width = c.width; o2.height = c.height;
++            const g2 = o2.getContext("2d");
++            g2.drawImage(c, 0, 0);
++            g2.lineWidth = 2;
++            for (const t of d.teeth) {
++              const pts = t.real || t.poly;
++              if (!pts || pts.length < 3) continue;
++              g2.beginPath();
++              pts.forEach((q, i) => (i ? g2.lineTo(region.x0 + q.x, region.y0 + q.y) : g2.moveTo(region.x0 + q.x, region.y0 + q.y)));
++              g2.closePath();
++              g2.strokeStyle = t.extra ? "#ffd60a" : "#00e0ff";
++              g2.stroke();
++              g2.fillStyle = "#ff2d55";
++              g2.font = "bold 15px sans-serif";
++              const cx0 = region.x0 + pts.reduce((a, q) => a + q.x, 0) / pts.length;
++              const cy0 = region.y0 + pts.reduce((a, q) => a + q.y, 0) / pts.length;
++              g2.fillText(String(t.fdi), cx0 - 8, cy0 + 5);
++            }
++            row.designDump = o2.toDataURL("image/png");
++          }
++        }
++      } catch (e) {
++        row.error = e && e.stack ? e.stack : String(e);
++      }
++      results.push(row);
++    }
++    out.textContent = JSON.stringify({ harnessBranch: ${JSON.stringify(branch)}, readsDepthFloor: ${readsDepthFloor}, results });
++    document.title = "done";
++  } catch (e) {
++    out.textContent = JSON.stringify({ error: e && e.stack ? e.stack : String(e) });
++    document.title = "ERR";
++  }
++})();
++</script></body></html>`;
++
++const htmlPath = path.join(dir, "segment-diag.html");
++writeFileSync(htmlPath, html);
++const r = spawnSync(
++  "google-chrome",
++  ["--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--force-device-scale-factor=1", "--virtual-time-budget=120000", "--user-data-dir=" + path.join(dir, "chrome"), "--dump-dom", "file://" + htmlPath],
++  { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 },
++);
++if (r.status !== 0) {
++  console.error("chrome failed (status " + r.status + ")\n" + String(r.stderr || "").split("\n").filter((l) => !l.includes("dbus")).join("\n").slice(0, 800));
++  process.exit(1);
++}
++const dom = String(r.stdout || "");
++const m = /<pre id="out"[^>]*>([\s\S]*?)<\/pre>/.exec(dom);
++if (!m) {
++  console.error("the page wrote no result. DOM head:\n" + dom.slice(0, 600));
++  process.exit(1);
++}
++const decode = (t) => t.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'");
++const res = JSON.parse(decode(m[1]));
++if (res.error) {
++  console.error("diag error: " + res.error);
++  process.exit(1);
++}
++for (const row of res.results) {
++  if (row.labelsOut) {
++    if (labelsOut) {
++      mkdirSync(labelsOut, { recursive: true });
++      writeFileSync(path.join(labelsOut, row.name + ".json"), JSON.stringify(row.labelsOut));
++    }
++    delete row.labelsOut;
++  }
++  if (row.designDump) {
++    if (dumpDir) {
++      mkdirSync(dumpDir, { recursive: true });
++      writeFileSync(path.join(dumpDir, row.name + "_design.png"), Buffer.from(row.designDump.replace(/^data:image\/png;base64,/, ""), "base64"));
++    }
++    delete row.designDump;
++  }
++  if (row.dump) {
++    if (!dumpDir) continue;
++    mkdirSync(dumpDir, { recursive: true });
++    const b64 = row.dump.replace(/^data:image\/png;base64,/, "");
++    writeFileSync(path.join(dumpDir, row.name + ".png"), Buffer.from(b64, "base64"));
++    delete row.dump;
++  }
++}
++if (outPath) writeFileSync(outPath, JSON.stringify(res, null, 1));
++console.log(`${res.results.length} jobs, branch ${res.harnessBranch}, readsDepthFloor=${res.readsDepthFloor}`);
++for (const row of res.results) {
++  const reg = row.region ? `${row.region.w}x${row.region.h} share ${row.region.toothShare.toFixed(3)}` : "-";
++  const eng = row.engine ? `${row.engine.n} teeth` : row.error || "-";
++  const des = row.design ? (row.design.ok ? `design ${row.design.fdi.join(",")}` : `REFUSED: ${row.design.refusal}`) : "-";
++  console.log(`  ${row.name.padEnd(22)} region ${reg.padEnd(26)} ${eng.padEnd(12)} ${des}`);
++  if (row.detect) {
++    const pt = row.detect.partition;
++    console.log(`      detect: ${row.detect.teeth} teeth h=${row.detect.heightPx} boundaries=[${row.detect.boundaries.join(",")}]`);
++    console.log(`      partition: ${pt ? pt.crowns + " crowns (" + pt.plausible + " plausible) widths=[" + pt.widths.join(",") + "] ratios=[" + pt.ratios.join(",") + "]" : "null"}`);
++  }
++  if (row.row) console.log(`      row: rows=${row.row.rows} bandY=${row.row.bandY.map(Math.round)} rowPx=${row.row.rowPx} (${(100*row.row.rowPx/row.row.framePx).toFixed(1)}% of frame)`);
++  if (row.seam) console.log(`      row labels: ${row.seam.teeth} teeth from ${row.seam.compsKept} components (${row.seam.compsDropped} dropped), ${row.seam.compsSplit} split at [${row.seam.seams.join(",")}] contrast=[${row.seam.contrast.join(",")}] h=[${row.seam.heightPx.join(",")}]`);
++  if (row.stages) console.log(`      stages: ${row.stages.map((s) => `${s.stage} cols=${s.cols} area=${s.area}`).join("  ")}`);
++  if (row.engine) console.log(`      teeth: ${row.engine.teeth.map((t) => `#${t.id} @${t.cx},${t.cy} a=${t.area} w=${t.mw} h=${t.bh} sol=${t.solidity}`).join("  ")}`);
++}
++if (outPath) console.log(`\nwrote ${outPath}`);
+-- 
+2.34.1
+
+From 28ef7a0faec93cbd0b62ef9da962e8d823a1b38c Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Wed, 9 Dec 2026 10:35:53 +0200
+Subject: [PATCH 2/2] measure: write the seven dead ends and the trap down
+ beside the instruments
+
+research/dsd/ROW-SPLIT.md records, with the number that killed each: the landmarker at four scales and
+three paddings (0 faces on all 12 faceless frames), the crop pass it cannot help, the app's fixed
+enamel cut as a row finder (44 to 87 per cent of the frame), the adaptive redness split as a mask
+(worse than the app's own: 5a6a0b05 7 teeth to 3), the darker contact column (largest dip 1.1 to 2.3
+grey levels against a 40 to 75 contrast), and the app's own crown partition (2 to 5 crowns, never
+six). It also records the trap: cutting the band at candidate contacts designs the six on 19 frames
+with cuts through the middle of crowns.
+
+The variant that produced that six is removed from segment-diag.mjs rather than kept, so no run of
+these instruments can print a six that was not found. The doc says what the ten lines were.
+
+The caveat that changes the earlier numbers is written down too: the annotator's ink bounds the
+enamel mask on these frames, so 12 and 13 at 0.65 and 0.76 within 3 px are an upper bound, not a
+clean-pixel figure.
+---
+ research/dsd/ROW-SPLIT.md | 99 +++++++++++++++++++++++++++++++++++++++
+ script/segment-diag.mjs   | 47 +------------------
+ 2 files changed, 100 insertions(+), 46 deletions(-)
+ create mode 100644 research/dsd/ROW-SPLIT.md
+
+diff --git a/research/dsd/ROW-SPLIT.md b/research/dsd/ROW-SPLIT.md
+new file mode 100644
+index 0000000..0ae416c
+--- /dev/null
++++ b/research/dsd/ROW-SPLIT.md
+@@ -0,0 +1,99 @@
++# The tooth row without a face, and the contact that is not in the pixels
++
++Scope: the 21 annotated clinical frames, one annotator. Every number here is a diagnostic of the finder on those frames,
++not inter-examiner agreement and not validation. Coordinates are the photograph's own pixels at the canvas the app
++builds (long side 1280, which for every frame in this set is native).
++
++Instruments, both on branch `dsd/row-split`:
++
++- `client/src/lib/rowSplit.ts` — the tooth row from the enamel the frame shows (`rowPolygon`), and a seam split for a
++  band the eroder cannot separate (`rowLabels`). Measurement only; nothing in the app calls it.
++- `script/segment-diag.mjs` — runs the app's own region builder, `segmentTeeth`, `autoDesign` and `detectBoundaries` in
++  headless Chrome, with `__lumDepthFloor` on or off, and dumps the per-tooth label map in full canvas coordinates so a
++  mask can be fed back through `script/edge-support.mjs --masks`.
++
++## What is wrong, in two sentences
++
++Twelve of the 21 frames contain no face the mesh model can fit, so the app has no mouth opening and falls back to an
++ellipse around a bright point; and on the frames that do have a polygon the enamel is one continuous band, so the
++segmenter's erode-and-label step returns a single component of 10,571 to 21,544 px and the design is refused for tooth
++count.
++
++## Seven dead ends, with the number that killed each
++
++1. **The face landmarker at other scales.** FaceLandmarker (IMAGE mode, `num_faces 1`, the same model file the app
++   loads) at native, and at long side 640, 960 and 1920: 0 faces on all 12 faceless frames at every scale.
++2. **The face landmarker on padded frames.** The frame padded with its own edge pixels to 1.5x, 2x and 3x each
++   dimension, which changes nothing about the content and only shrinks its share of the frame: 0 faces on all 12 at
++   every padding. The short-range BlazeFace detector the app already loads does fire on the same frames, 0.15 to 0.65
++   (23d3965c 0.30, f287be54 0.29, aa3fa16b 0.33, f5b24eb7 0.15, a3a4fe01 0.51, 3433615a 0.62, 96b3ff91 0.63,
++   d092ae7a 0.64, d62e4737 0.65), so the detector sees something and the 478-point mesh cannot fit it.
++3. **A crop pass.** Not run, because it cannot work in principle: the frames that fail are smile crops with the eyes
++   outside the frame (3433615a, aa3fa16b, d092ae7a, d62e4737, f5b24eb7, a3a4fe01) or intraoral (23d3965c, 5ac0b880,
++   2ee6cbe3, 96b3ff91, f287be54). Cropping removes more of the face, and the mesh needs the whole face, not the mouth.
++4. **The app's own fixed enamel cut as a row finder** (`samTeeth.ts:963`, `(r-g)/(l+1) < 0.3`). Applied to the whole
++   frame it calls 44 to 87 per cent of the frame enamel: pale gum and skin pass it. It is a rule about one white
++   balance, and the low-redness population's own mean runs from -0.20 on one frame to +0.22 on another.
++5. **An adaptive redness split as the mask** (two-means over the bright pixels' redness, cut between the two means).
++   This does isolate teeth on some frames (f5b24eb7, d19d9f67) and it is kept in `rowSplit.ts` for the row polygon, but
++   as the mask it is worse than the app's own: 5a6a0b05 goes from 7 teeth to 3, 7c8be190 from 12 to 11 with 2 upper.
++6. **A darker contact column.** The separator that would not invent a boundary: a contact is a column darker than the
++   enamel on both sides of it. Measured both ways it can be measured — over the enamel pixels of each column, and over
++   the component's own vertical extent at that column — the largest local dip is 1.1 to 2.3 grey levels against the
++   row's own p10-p90 contrast of 40 to 75, which is 0.01 to 0.03 of that contrast. There is no dip to cut at.
++7. **The app's own crown partition.** `detectBoundaries` finds 7 to 14 candidate contacts per frame; `chooseCrownPartition`
++   on those accepts 2 to 5 crowns, never six.
++
++## The trap: six teeth that are not six teeth
++
++Cutting the enamel band at `detectBoundaries`' candidate contacts (label = which interval the column falls in) produces
++a design with the six FDI 13,12,11,21,22,23 on **19 of the 21 frames**, including every frame the segmenter refused.
++
++It is worthless, and the overlays show why. On f5b24eb7 the cuts fall through the middle of the left central. On
++e1add5a0 the detector's own mouth box lands on the eyes and the cuts run across the face. The count gate cannot tell
++the difference between six crowns and six slabs of one band, so a design exists and looks like an answer.
++
++**Nothing that produces that output is kept.** The variant that made it is ten lines (enamel mask from
++`enamelSplit`, label = interval index at the pixel's column, feed as `instanceLabels`), and it is deliberately not in
++`segment-diag.mjs`, so no run of the committed instruments can print a six that was not found. The evidence is the two
++overlays, `trap_cuts_f5b24eb7.png` and the frame itself.
++
++## The caveat that changes the earlier numbers
++
++On these annotated frames the traced contour is bounded by the annotator's own ink: the black lines are dark and stop
++the enamel mask, the cyan and blue lines are bright and pass it. So the edge support measured on these frames, 12 and
++13 at medians 0.65 and 0.76 within 3 px, is partly support from the annotation's own edges. It is an **upper bound** on
++what the finder would score on clean pixels, not a measurement of the detector against the teeth.
++
++## What stands
++
++Depth floor on or off, the per-tooth label maps are byte-identical on all nine polygon frames, so the depth work cannot
++move edge support through the segmentation path on any of them. The only place the floor moves anything is
++`detectBoundaries`' boxes: 12 at 0.10 to 0.12, 13 at 0.05 to 0.06, paired per-tooth deltas 0.00 to 0.01 (box-mask run).
++
++Edge support on the four frames that produce a design, within 3 px / median px:
++
++| frame | 12 | 13 | teeth found | design |
++| --- | --- | --- | --- | --- |
++| 5a6a0b05 | 0.50 / 3.4 | 0.70 / 1.4 | 7 | 13-24 |
++| 7c8be190 | 0.79 / 1.0 | 0.82 / 1.4 | 12 | 13-14 |
++| 9287a1df | 0.88 / 1.0 | 0.83 / 1.0 | 10 | exactly the six |
++| fae9e336 | 0.46 / 3.8 | 0.68 / 1.0 | 6 | exactly the six |
++
++## What would move it
++
++The unannotated originals of these frames: the ink is what blocks both the separation (dead end 6) and an honest
++edge-support read (the caveat). Second best is the app's own SAM path, one mask per tooth, which separates touching
++crowns without needing a colour gap; it needs the onnx models, and no download happens without an explicit yes.
++
++## Rerun
++
++```
++node script/segment-diag.mjs --jobs jobs.json --out out.json --labels-out lab --dump-dir dump --depth-floor on
++node script/edge-support.mjs --photo P --max-width 1280 --polygon poly.json --masks lab/NAME.json --json out.json
++```
++
++`jobs.json` entries: `{name, photo, region: "poly"|"row"|"seeded", polygon: [[x,y],...]|null, labels: "seam"|undefined,
++mode: "detect"}`. `region: "row"` takes the row from the enamel; `labels: "seam"` hands the engine `rowLabels`
++instances; `mode: "detect"` reports what `detectBoundaries` and `chooseCrownPartition` make of the frame and draws
++their boxes and contacts.
+diff --git a/script/segment-diag.mjs b/script/segment-diag.mjs
+index 25d701f..7398608 100644
+--- a/script/segment-diag.mjs
++++ b/script/segment-diag.mjs
+@@ -55,7 +55,7 @@ writeFileSync(
+     `export { segmentTeeth } from ${mod("client/src/lib/smileEngine.ts")};`,
+     `export { autoDesign, getDesignRefusal } from ${mod("client/src/lib/autoDesign.ts")};`,
+     `export { autoLines } from ${mod("client/src/lib/screening.ts")};`,
+-    `export { rowPolygon, rowLabels, enamelSplit } from ${mod("client/src/lib/rowSplit.ts")};`,
++    `export { rowPolygon, rowLabels } from ${mod("client/src/lib/rowSplit.ts")};`,
+     `export { detectBoundaries, contactFractions, contactFlanks } from ${mod("client/src/lib/detectEdges.ts")};`,
+     `export { findNeutralPatch, applyPatch } from ${mod("client/src/lib/neutralPatch.ts")};`,
+     `export { chooseCrownPartition, CROWN_RATIO } from ${mod("client/src/lib/shapeSelect.ts")};`,
+@@ -165,51 +165,6 @@ ${js}
+         }
+         let poly = job.polygon ? job.polygon.map((q) => Array.isArray(q) ? { x: q[0], y: q[1] } : q) : null;
+         let region;
+-        if (job.mode === "blabels") {
+-          const px = g.getImageData(0, 0, c.width, c.height);
+-          const det = APP.detectBoundaries(px.data, c.width, c.height);
+-          row.detect = { teeth: det.teeth.length, boundaries: det.boundaries.map((v) => Math.round(v)), heightPx: Math.round(det.heightPx), mouth: det.debug.mouth.map((v) => Math.round(v)), note: det.note };
+-          const es = APP.enamelSplit(px);
+-          const bl = det.boundaries;
+-          const labels = new Int32Array(c.width * c.height);
+-          for (let y = 0; y < c.height; y++)
+-            for (let x = 0; x < c.width; x++) {
+-              const i = y * c.width + x;
+-              if (!es.bin[i]) continue;
+-              let id = 1;
+-              while (id <= bl.length && x >= bl[id - 1]) id++;
+-              labels[i] = id;
+-            }
+-          const reg = APP.buildRegion(c, [{ x: 0, y: 0 }, { x: c.width, y: 0 }, { x: c.width, y: c.height }, { x: 0, y: c.height }], false);
+-          if (!reg) { row.error = "no region"; results.push(row); continue; }
+-          row.region = { x0: reg.x0, y0: reg.y0, w: reg.w, h: reg.h, toothShare: reg.toothShare, luma: reg.luma, yellow: reg.yellow };
+-          const eng2 = APP.segmentTeeth(reg, labels);
+-          if (!eng2) { row.error = "segmentTeeth returned null"; results.push(row); continue; }
+-          row.engine = { n: eng2.teeth.length, medianArea: eng2.medianArea, medianSolidity: eng2.medianSolidity, teeth: eng2.teeth.map((t) => ({ id: t.id, cx: Math.round(t.cx), cy: Math.round(t.cy), area: t.area, mw: t.mw, bw: t.bw, bh: t.bh, bx: t.bx, by: t.by, solidity: +t.solidity.toFixed(3), incisalDown: t.incisalDown })) };
+-          const d2 = APP.autoDesign({ face: null, teeth: eng2.teeth, region: { x0: reg.x0, y0: reg.y0 } }, c);
+-          row.design = d2 ? { ok: true, n: d2.teeth.length, fdi: d2.teeth.map((t) => t.fdi), named: d2.teeth.map((t) => t.name) } : { ok: false, refusal: APP.getDesignRefusal() };
+-          if (${JSON.stringify(dumpDir)} ) {
+-            const o = document.createElement("canvas");
+-            o.width = c.width; o.height = c.height;
+-            const oc = o.getContext("2d");
+-            oc.drawImage(c, 0, 0);
+-            const cols = ["#ff2d55", "#00e0a0", "#ffd60a", "#5ac8fa", "#bf5af2", "#ff9f0a", "#64d2ff", "#ff453a", "#30d158", "#ff6482", "#a2845e", "#5ac8fa", "#ff9f0a", "#64d2ff", "#ff453a", "#30d158", "#ff6482"];
+-            for (let y = 0; y < c.height; y++)
+-              for (let x = 0; x < c.width; x++) {
+-                const v = labels[y * c.width + x];
+-                if (!v) continue;
+-                oc.fillStyle = cols[(v - 1) % cols.length];
+-                oc.globalAlpha = 0.35;
+-                oc.fillRect(x, y, 1, 1);
+-              }
+-            oc.globalAlpha = 1;
+-            oc.strokeStyle = "#ffffff"; oc.lineWidth = 1;
+-            for (const b of bl) { oc.beginPath(); oc.moveTo(b, 0); oc.lineTo(b, c.height); oc.stroke(); }
+-            row.dump = o.toDataURL("image/png");
+-          }
+-          results.push(row);
+-          continue;
+-        }
+         if (job.region === "row") {
+           const rp = APP.rowPolygon(c);
+           if (!rp) { row.error = "rowPolygon found no row"; results.push(row); continue; }
+-- 
+2.34.1
+

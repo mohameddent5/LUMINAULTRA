@@ -1,0 +1,224 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anatomic Smile Design</title>
+<style>
+body{margin:0;background:#111;color:#eee;font:14px system-ui}
+canvas{width:100%;display:block;touch-action:none}
+.p{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:12px}
+label{display:flex;flex-direction:column;gap:4px}
+button,select,input[type=file]{font:inherit;padding:6px}
+#info{padding:0 12px 12px;color:#aaa}
+</style></head><body>
+<canvas id="c" width="1200" height="760"></canvas>
+<div class="p">
+<label>Patient photo<input type="file" id="file" accept="image/*"></label>
+<label>Shade<select id="shade"><option>BL2</option><option selected>B1</option><option>A1</option><option>A2</option><option>A3</option></select></label>
+<label>Central width (mm)<input type="range" id="cw" min="7.5" max="10" step="0.1" value="8.6"></label>
+<label>Central W/H (%)<input type="range" id="wh" min="70" max="90" value="79"></label>
+<label>RED proportion (%)<input type="range" id="red" min="62" max="80" value="70"></label>
+<label>Smile arc (mm)<input type="range" id="arc" min="0" max="3" step="0.1" value="1.6"></label>
+<label>Translucency<input type="range" id="tr" min="0" max="100" value="55"></label>
+<label>Surface texture<input type="range" id="tx" min="0" max="100" value="50"></label>
+<label>Scale (photo)<input type="range" id="sc" min="20" max="200" value="100"></label>
+<label>Rotate (deg)<input type="range" id="rot" min="-10" max="10" step="0.5" value="0"></label>
+<label>Brightness<input type="range" id="br" min="50" max="120" value="100"></label>
+<label><span><input type="checkbox" id="gum" checked> Draw gingiva</span></label>
+<button id="mask">Trace lip opening</button>
+<button id="save">Export PNG</button>
+</div>
+<div id="info"></div>
+<script>
+const C=document.getElementById('c'),g=C.getContext('2d'),$=id=>document.getElementById(id);
+const SHADES={BL2:[[236,231,216],[245,243,234],[226,230,232]],B1:[[228,215,183],[240,234,214],[208,213,214]],
+A1:[[224,205,170],[237,228,204],[202,206,207]],A2:[[214,188,146],[231,217,187],[192,195,195]],A3:[[201,170,126],[222,204,170],[180,182,181]]};
+let photo=null,mask=[],tracing=false,off={x:0,y:0};
+const mix=(a,b,t)=>a+(b-a)*t,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),
+sm=(a,b,x)=>{x=clamp((x-a)/(b-a));return x*x*(3-2*x)},gs=(x,s)=>Math.exp(-x*x/(s*s));
+function noise(x,y){const h=(i,j)=>{const s=Math.sin(i*127.1+j*311.7)*43758.5453;return s-Math.floor(s)};
+ const i=Math.floor(x),j=Math.floor(y),u=sm(0,1,x-i),v=sm(0,1,y-j);
+ return mix(mix(h(i,j),h(i+1,j),u),mix(h(i,j+1),h(i+1,j+1),u),v)}
+
+/* Outline in unit box: x 0=mesial,1=distal; y 0=gingival zenith,1=incisal tip.
+   Each row is a cubic Bezier segment [c1x,c1y,c2x,c2y,x,y]. */
+const FORM={
+ central:{s:[.20,.13],seg:[[.33,.04,.44,0,.57,0],[.73,0,.86,.11,.90,.25],[.96,.44,1,.62,1,.78],[1,.93,.95,.99,.83,.995],[.62,1.005,.32,.99,.09,1],[.025,1,0,.975,0,.92],[0,.7,.07,.4,.20,.13]]},
+ lateral:{s:[.19,.14],seg:[[.30,.04,.42,0,.53,0],[.71,0,.84,.11,.89,.26],[.96,.44,1,.57,.99,.72],[.98,.91,.87,.98,.68,.99],[.50,1,.32,.99,.20,.985],[.07,.97,.01,.91,.005,.82],[0,.6,.07,.34,.19,.14]]},
+ canine:{s:[.16,.15],seg:[[.28,.04,.41,0,.55,0],[.72,0,.85,.11,.90,.25],[.97,.4,1,.5,.99,.62],[.97,.76,.87,.82,.77,.875],[.68,.93,.58,1,.48,1],[.36,.99,.2,.91,.08,.86],[-.04,.78,.01,.38,.16,.15]]},
+ premolar:{s:[.18,.14],seg:[[.30,.04,.4,0,.52,0],[.68,0,.82,.1,.88,.24],[.97,.42,1,.58,.97,.72],[.93,.86,.72,.92,.62,.95],[.55,.99,.45,1.01,.38,.96],[.2,.88,.02,.84,.02,.66],[.01,.46,.08,.27,.18,.14]]}
+};
+
+function renderTooth(type,w,h,o){
+ const pad=3,W=Math.ceil(w)+pad*2,H=Math.ceil(h)+pad*2;
+ const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');
+ const f=FORM[type],X=x=>pad+x*w,Y=y=>pad+y*h;
+ c.beginPath();c.moveTo(X(f.s[0]),Y(f.s[1]));
+ for(const s of f.seg)c.bezierCurveTo(X(s[0]),Y(s[1]),X(s[2]),Y(s[3]),X(s[4]),Y(s[5]));
+ c.fill();
+ const img=c.getImageData(0,0,W,H),d=img.data,N=W*H;
+ const dist=new Float32Array(N);for(let i=0;i<N;i++)dist[i]=d[i*4+3]>127?1e4:0;
+ const relax=(i,j,k)=>{if(j>=0&&j<N&&dist[j]+k<dist[i])dist[i]=dist[j]+k};
+ for(let i=0;i<N;i++){relax(i,i-1,1);relax(i,i-W,1);relax(i,i-W-1,1.414);relax(i,i-W+1,1.414)}
+ for(let i=N-1;i>=0;i--){relax(i,i+1,1);relax(i,i+W,1);relax(i,i+W+1,1.414);relax(i,i+W-1,1.414)}
+ /* 3D height field: labial convexity, edge roll, lobes, perikymata, micro-texture */
+ const Z=new Float32Array(N),R=w*.13;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const i=y*W+x,u=(x-pad)/w,v=(y-pad)/h,e=Math.min(dist[i]/R,1);
+  let z=Math.sqrt(e*(2-e))*R*.55;
+  z+=w*.20*Math.sqrt(Math.max(0,1-Math.pow((u-.5)*1.7,2)));
+  z+=h*.055*Math.sin(Math.PI*clamp(v*.85+.12));
+  const lobe=sm(.25,.6,v)*(1-sm(.9,1,v));
+  if(type==='canine')z+=w*.05*gs(u-.47,.13);
+  else z-=w*.016*(gs(u-.34,.07)+gs(u-.66,.07))*lobe;
+  z+=o.tx*(.07*Math.sin(v*h*.55+noise(u*5,v*4)*3)*(1-sm(.45,.85,v))+.22*noise(u*22,v*9));
+  Z[i]=z;
+ }
+ const L=[-.30,-.55,.78],ll=Math.hypot(...L);L.forEach((_,k)=>L[k]/=ll);
+ const Hv=[L[0],L[1],L[2]+1],hl=Math.hypot(...Hv);
+ const [cerv,body,inc]=SHADES[o.shade];
+ for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
+  const i=y*W+x,p=i*4;if(!d[p+3])continue;
+  const u=(x-pad)/w,v=(y-pad)/h;
+  let nx=(Z[i-1]-Z[i+1])/2,ny=(Z[i-W]-Z[i+W])/2,nz=1;const n=Math.hypot(nx,ny,nz);nx/=n;ny/=n;nz/=n;
+  const diff=Math.max(0,nx*L[0]+ny*L[1]+nz*L[2]);
+  const nh=Math.max(0,(nx*Hv[0]+ny*Hv[1]+nz*Hv[2])/hl);
+  const spec=Math.pow(nh,60)*(.55+.45*noise(u*14,v*11))*75+Math.pow(nh,12)*9;
+  let col=body.map((b,k)=>mix(cerv[k],b,sm(.08,.45,v)));
+  /* incisal translucency with mamelons, proximal translucency, halo */
+  const mam=.80+.055*Math.pow(Math.abs(Math.sin(u*Math.PI*3)),.7)+.02*noise(u*9,2);
+  let t=sm(mam-.05,mam+.07,v)*.9+(1-sm(0,.17,Math.min(u,1-u)))*sm(.45,.9,v)*.6;
+  t=clamp(t)*o.tr;
+  col=col.map((b,k)=>mix(b,inc[k]*.86,t));
+  const halo=gs(dist[i]-2.2,1.6)*sm(.93,.98,v)*o.tr;
+  col=col.map((b,k)=>mix(b,body[k],halo*.8));
+  const ao=.80+.20*sm(0,w*.09,dist[i]),lit=(.56+.48*diff)*ao*(1+(noise(u*7,v*9)-.5)*.045);
+  for(let k=0;k<3;k++)d[p+k]=clamp(col[k]*lit+spec,0,255);
+ }
+ c.putImageData(img,0,0);return cv;
+}
+
+function layout(){
+ const cw=+$('cw').value,ch=cw/(+$('wh').value/100),r=+$('red').value/100,arc=+$('arc').value,px=15.5;
+ const widths=[cw,cw*r,cw*r*r*1.12,cw*r*r*r*1.35,cw*r*r*r*r*1.5];
+ const types=['central','lateral','canine','premolar','premolar'];
+ const hs=[ch,ch-1.5,ch-.3,ch-2.3,ch-3];
+ const rise=[0,.7,.25,1.1,1.9];          /* incisal step in mm */
+ const list=[];let x=0;
+ widths.forEach((wm,i)=>{
+  const mid=x+wm/2,edge=-rise[i]-arc*Math.pow(mid/24,2)*(i?1:.3);
+  list.push({type:types[i],x:x*px,w:wm*px,h:hs[i]*px,y:(edge-hs[i])*px,i,mm:[wm,hs[i]]});
+  x+=wm-.12;
+ });
+ return list;
+}
+
+function gingiva(c,teeth){
+ for(const s of [-1,1]){
+  c.beginPath();c.moveTo(0,-330);c.lineTo(0,teeth[0].y+teeth[0].h*.50);
+  teeth.forEach(t=>{
+   c.lineTo(s*t.x,t.y+t.h*.50);
+   c.quadraticCurveTo(s*(t.x+t.w*.5),t.y+t.h*.22,s*(t.x+t.w),t.y+t.h*.50)});
+  const l=teeth[teeth.length-1];c.lineTo(s*520,l.y+l.h*.6);c.lineTo(s*520,-330);c.closePath();
+  const gr=c.createLinearGradient(0,-240,0,-80);
+  gr.addColorStop(0,'#8d3a42');gr.addColorStop(.5,'#c76a6e');gr.addColorStop(1,'#d98a86');
+  c.fillStyle=gr;c.fill();
+  c.save();c.clip();
+  for(let k=0;k<1400;k++){const a=noise(k*.37,s+2),b=noise(k*.91,s+7);
+   c.fillStyle=k%2?'rgba(255,215,210,.14)':'rgba(90,20,30,.10)';
+   c.fillRect(s*a*430-1,-230+b*180,2,2)}
+  for(const t of teeth){const x=s*(t.x+t.w/2),r=c.createRadialGradient(x,t.y-20,0,x,t.y-20,t.w*.6);
+   r.addColorStop(0,'rgba(255,190,180,.28)');r.addColorStop(1,'rgba(255,190,180,0)');
+   c.fillStyle=r;c.fillRect(x-t.w,t.y-90,t.w*2,160)}
+  c.restore();
+ }
+}
+
+/* default lip frame, used when there is no patient photo */
+function opening(){g.moveTo(-430,-95);g.bezierCurveTo(-270,-175,-110,-202,0,-190);g.bezierCurveTo(110,-202,270,-175,430,-95);
+ g.bezierCurveTo(290,5,140,45,0,45);g.bezierCurveTo(-140,45,-290,5,-430,-95);g.closePath()}
+function lips(){
+ const up=g.createLinearGradient(0,-290,0,-180);up.addColorStop(0,'#9c5450');up.addColorStop(1,'#7c3438');
+ g.fillStyle=up;g.beginPath();g.moveTo(-465,-97);g.bezierCurveTo(-300,-205,-150,-300,-55,-270);
+ g.quadraticCurveTo(0,-252,55,-270);g.bezierCurveTo(150,-300,300,-205,465,-97);g.lineTo(430,-95);
+ g.bezierCurveTo(270,-175,110,-202,0,-190);g.bezierCurveTo(-110,-202,-270,-175,-430,-95);g.fill();
+ const lo=g.createLinearGradient(0,30,0,160);lo.addColorStop(0,'#8a3b40');lo.addColorStop(.4,'#b8605f');lo.addColorStop(1,'#98504c');
+ g.fillStyle=lo;g.beginPath();g.moveTo(-465,-97);g.lineTo(-430,-95);g.bezierCurveTo(-290,5,-140,45,0,45);
+ g.bezierCurveTo(140,45,290,5,430,-95);g.lineTo(465,-97);g.bezierCurveTo(330,60,190,165,0,165);
+ g.bezierCurveTo(-190,165,-330,60,-465,-97);g.fill();
+}
+
+function smileLayer(){
+ const o={shade:$('shade').value,tr:+$('tr').value/100,tx:+$('tx').value/100};
+ const cv=document.createElement('canvas');cv.width=1000;cv.height=600;const c=cv.getContext('2d');
+ c.translate(500,390);
+ const teeth=layout();
+ /* lower arch, sits behind and in shadow */
+ let x=0;const low=[[5.4,'lateral'],[5.9,'lateral'],[6.6,'canine'],[5.6,'premolar'],[5,'premolar']];
+ low.forEach(([wm,ty],i)=>{const w=wm*15.5,h=(i==2?9:8)*15.5,img=renderTooth(ty,w,h,o);
+  for(const s of [-1,1]){c.save();c.scale(s,-1);c.filter='brightness(.62)';
+   c.drawImage(img,x-3,28+i*9-h-3);c.restore()}x+=w-2});
+ if($('gum').checked)gingiva(c,teeth);
+ [...teeth].reverse().forEach(t=>{
+  const img=renderTooth(t.type,t.w,t.h,o);
+  for(const s of [-1,1]){c.save();c.scale(s,1);
+   c.shadowColor='rgba(60,15,15,.35)';c.shadowBlur=4;c.shadowOffsetX=1;
+   c.filter=`brightness(${[1,.97,.92,.78,.62][t.i]})`;
+   c.drawImage(img,t.x-3,t.y-3);c.restore()}
+ });
+ return {cv,teeth};
+}
+
+let layer;
+function draw(rebuild=true){
+ if(rebuild||!layer)layer=smileLayer();
+ g.clearRect(0,0,C.width,C.height);
+ const s=+$('sc').value/100*(photo?1:1.2);
+ if(photo){const k=Math.min(C.width/photo.width,C.height/photo.height);
+  g.drawImage(photo,(C.width-photo.width*k)/2,(C.height-photo.height*k)/2,photo.width*k,photo.height*k)}
+ else{g.fillStyle='#b98272';g.fillRect(0,0,C.width,C.height)}
+ g.save();
+ if(!photo&&mask.length<3){g.translate(C.width/2+off.x,C.height/2+off.y);g.rotate(+$('rot').value*Math.PI/180);g.scale(s,s);
+  lips();g.beginPath();opening();g.fillStyle='#1a0809';g.fill();g.clip();
+  g.filter=`brightness(${$('br').value}%)`;g.drawImage(layer.cv,-500,-390);
+  const sh=g.createRadialGradient(0,-70,230,0,-70,450);sh.addColorStop(0,'rgba(20,0,0,0)');sh.addColorStop(1,'rgba(20,0,0,.8)');
+  g.filter='none';g.fillStyle=sh;g.fillRect(-500,-300,1000,400);g.restore();label();return}
+ if(mask.length>2){g.beginPath();mask.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();
+  if(!tracing){g.clip();g.fillStyle='#1a0809';g.fill()}}
+ if(!tracing){
+  g.translate(C.width/2+off.x,C.height/2+off.y);g.rotate(+$('rot').value*Math.PI/180);g.scale(s,s);
+  g.filter=`brightness(${$('br').value}%)`;
+  g.drawImage(layer.cv,-500,-300);
+ }
+ g.restore();
+ if(tracing){g.fillStyle=g.strokeStyle='#0ff';g.lineWidth=2;g.beginPath();
+  mask.forEach((p,i)=>{i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y)});g.stroke();
+  mask.forEach(p=>g.fillRect(p.x-3,p.y-3,6,6))}
+ label();
+}
+function label(){
+ $('info').textContent='Width × height (mm): '+layer.teeth.slice(0,3).map(t=>
+  ['Central','Lateral','Canine'][t.i]+' '+t.mm[0].toFixed(1)+' × '+t.mm[1].toFixed(1)).join('  |  ')+' (frontal apparent width)';
+}
+
+const pos=e=>{const r=C.getBoundingClientRect();return{x:(e.clientX-r.left)*C.width/r.width,y:(e.clientY-r.top)*C.height/r.height}};
+let drag=null;
+C.onpointerdown=e=>{const p=pos(e);if(tracing){mask.push(p);draw(false)}else{drag={x:p.x-off.x,y:p.y-off.y};C.setPointerCapture(e.pointerId)}};
+C.onpointermove=e=>{if(drag){const p=pos(e);off={x:p.x-drag.x,y:p.y-drag.y};draw(false)}};
+C.onpointerup=C.onpointercancel=()=>drag=null;
+$('mask').onclick=()=>{tracing=!tracing;if(tracing)mask=[];$('mask').textContent=tracing?'Done tracing':'Trace lip opening';draw(false)};
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();
+ i.onload=()=>{photo=i;mask=[];off={x:0,y:0};$('gum').checked=false;draw()};i.src=URL.createObjectURL(f)};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=C.toDataURL('image/png');a.download='smile_design.png';a.click()};
+['shade','cw','wh','red','arc','tr','tx','gum'].forEach(id=>$(id).oninput=()=>draw());
+['sc','rot','br'].forEach(id=>$(id).oninput=()=>draw(false));
+draw();
+</script>
+<script>
+window.addEventListener('load',()=>{
+  document.querySelector('.p').style.display='none';
+  document.getElementById('info').style.display='none';
+  document.getElementById('cw').value='8.8';
+  document.getElementById('wh').value='80';
+  draw(true);
+});
+</script>
+</body></html>

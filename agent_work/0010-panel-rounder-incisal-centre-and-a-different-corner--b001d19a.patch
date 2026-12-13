@@ -1,0 +1,87 @@
+From c3f950cc9c946d1f4f4862b3e854810602e3a5df Mon Sep 17 00:00:00 2001
+From: design-render <design-render@local>
+Date: Tue, 8 Dec 2026 05:42:25 +0200
+Subject: [PATCH 10/10] panel: rounder incisal centre, and a different corner
+ character per tooth type
+
+The incisal edge exponent and the mesio-incisal shear are now per tooth type rather than shared. A central gets a parabolic edge
+(2.0) with a light shear, a lateral a flatter edge with tighter corners (2.3) and an almost symmetric shear, and a canine a
+sharper cusp (1.8) with a strong shear, so its mesial slope is nearly straight where its distal slope curves. The central's dome
+goes to 0.16 and the lateral's to 0.19.
+---
+ client/src/lib/crownShape.ts  | 14 ++++++++------
+ client/src/lib/panelRender.ts | 18 +++++++++++++-----
+ 2 files changed, 21 insertions(+), 11 deletions(-)
+
+diff --git a/client/src/lib/crownShape.ts b/client/src/lib/crownShape.ts
+index a0f9f87..2202136 100644
+--- a/client/src/lib/crownShape.ts
++++ b/client/src/lib/crownShape.ts
+@@ -108,10 +108,10 @@ export interface CrownProportions {
+   taper?: number;
+   /** depth of the incisal dome below the edge's corners, share of the crown height; default keeps the plate */
+   dome?: number;
+-  /** how the wall leaves the widest point: above it toward the neck (default 1.25, larger is a harder shoulder) */
+-  upperExp?: number;
+-  /** and below it toward the incisal corners (default 0.62, smaller flares out faster) */
+-  lowerExp?: number;
++  /** exponent of the incisal edge curve: 2 is a parabola, higher is flatter in the middle with tighter corners */
++  edgeExp?: number;
++  /** how strongly the mesio-incisal corner is sharpened against the disto-incisal one (default 0.28) */
++  shearGain?: number;
+   /**
+    * Which way the mesial side lies across the crown: -1 toward -x, +1 toward +x, 0 for a symmetric edge. The mesio-incisal
+    * corner is the sharper of the two and the disto-incisal corner rounder and slightly higher, and that asymmetry is the
+@@ -191,13 +191,15 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
+   const local: P2[] = [];
+   // 1. incisal edge, left to right: a dome, its centre below the corners
+   const mesial = prof && typeof prof.mesial === "number" ? Math.max(-1, Math.min(1, prof.mesial)) : 0;
++  const edgeExp = prof && typeof prof.edgeExp === "number" ? Math.max(1.2, Math.min(3, prof.edgeExp)) : 1.5;
++  const shearGain = prof && typeof prof.shearGain === "number" ? Math.max(0, Math.min(1, prof.shearGain)) : 0.28;
+   for (let i = 0; i <= n; i++) {
+     const u = -1 + (2 * i) / n;
+     // the dome, sheared so the corner on the mesial side sits sharper (lower) and the distal corner higher and rounder
+-    const shear = mesial * 0.28 * u;
++    const shear = mesial * shearGain * u;
+     // the edge is a flatter curve that turns down more steeply at its ends (a superellipse, exponent 1.5) instead of a
+     // parabola, so each incisal corner reads as a corner with a radius rather than as a wall meeting a flat edge
+-    const dome = dip * (1 - Math.pow(Math.abs(u), 1.5));
++    const dome = dip * (1 - Math.pow(Math.abs(u), edgeExp));
+     local.push({ x: u * edgeHalf * hw, y: dome * (1 - shear) - mesial * 0.035 * h * u });
+   }
+   // 2. up the right side: out to the widest point, then in to the cervical neck
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index 079f416..6a526dd 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -339,14 +339,22 @@ type Crown = {
+  */
+ const ANATOMY: Record<
+   Crown["kind"],
+-  { widestAt: number; edgeHalf: number; taper: number; dome: number; ratio: number; upperExp: number; lowerExp: number }
++  {
++    widestAt: number;
++    edgeHalf: number;
++    taper: number;
++    dome: number;
++    ratio: number;
++    edgeExp: number;
++    shearGain: number;
++  }
+ > = {
+   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
+   // hidden does not get squeezed into a box shaped by the part of it the frame happens to show.
+-  central: { widestAt: 0.42, edgeHalf: 0.76, taper: 0.26, dome: 0.15, ratio: 0.8, upperExp: 0.95, lowerExp: 0.5 },
+-  lateral: { widestAt: 0.42, edgeHalf: 0.82, taper: 0.22, dome: 0.16, ratio: 0.73, upperExp: 1.0, lowerExp: 0.55 },
+-  canine: { widestAt: 0.34, edgeHalf: 0.4, taper: 0.2, dome: 0.22, ratio: 0.76, upperExp: 1.1, lowerExp: 0.6 },
+-  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, upperExp: 1.1, lowerExp: 0.6 },
++  central: { widestAt: 0.42, edgeHalf: 0.76, taper: 0.26, dome: 0.16, ratio: 0.8, edgeExp: 2.0, shearGain: 0.22 },
++  lateral: { widestAt: 0.42, edgeHalf: 0.82, taper: 0.22, dome: 0.19, ratio: 0.73, edgeExp: 2.3, shearGain: 0.14 },
++  canine: { widestAt: 0.34, edgeHalf: 0.4, taper: 0.2, dome: 0.26, ratio: 0.76, edgeExp: 1.8, shearGain: 0.55 },
++  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2 },
+ };
+ 
+ function kindOf(fdi: number): Crown["kind"] {
+-- 
+2.34.1
+

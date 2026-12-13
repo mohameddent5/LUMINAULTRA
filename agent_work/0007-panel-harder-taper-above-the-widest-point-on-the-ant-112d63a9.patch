@@ -1,0 +1,31 @@
+From 8d6e303714684b59a2a1203c79a0a71328a0b106 Mon Sep 17 00:00:00 2001
+From: design-render <design-render@local>
+Date: Tue, 8 Dec 2026 05:40:14 +0200
+Subject: [PATCH 7/7] panel: harder taper above the widest point on the
+ anteriors
+
+The central's neck taper goes from 0.22 to 0.26 and its widest point from 0.34 to 0.36 of the height above the incisal edge; the
+lateral follows at 0.22 and 0.38. Pushing the widest point further up (0.45) was tried and rejected: it turned the crown into a
+bell that narrows too abruptly into the incisal third.
+---
+ client/src/lib/panelRender.ts | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index cab415d..6ffd3b1 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -343,8 +343,8 @@ const ANATOMY: Record<
+ > = {
+   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
+   // hidden does not get squeezed into a box shaped by the part of it the frame happens to show.
+-  central: { widestAt: 0.34, edgeHalf: 0.76, taper: 0.22, dome: 0.15, ratio: 0.8 },
+-  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.18, dome: 0.16, ratio: 0.73 },
++  central: { widestAt: 0.36, edgeHalf: 0.76, taper: 0.26, dome: 0.15, ratio: 0.8 },
++  lateral: { widestAt: 0.38, edgeHalf: 0.82, taper: 0.22, dome: 0.16, ratio: 0.73 },
+   canine: { widestAt: 0.3, edgeHalf: 0.4, taper: 0.2, dome: 0.22, ratio: 0.76 },
+   other: { widestAt: 0.36, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82 },
+ };
+-- 
+2.34.1
+

@@ -1,0 +1,159 @@
+From ebccdd6d8bf4a08ef1ab6ca3cf52e44754908305 Mon Sep 17 00:00:00 2001
+From: design-render <design-render@local>
+Date: Tue, 8 Dec 2026 05:43:47 +0200
+Subject: [PATCH 11/11] panel: mark a crown whose fitted tilt sits on the clamp
+
+A clamped fit is not a resolved lean. Draw the crown at the clamped angle
+rather than upright, and mark it on the tooth with a short navy tick across
+each side wall in the incisal third, clear of the contacts, the zenith dash
+and the red incisal mark. Caption says it in words, and now fits the panel
+width instead of running off its edge. lean-20deg fixture kept as the
+regression case.
+---
+ client/src/lib/panelRender.ts   | 61 ++++++++++++++++++++++++++++++---
+ docs/design-panel.md            | 12 +++++++
+ script/fixtures/lean-20deg.json |  1 +
+ 3 files changed, 70 insertions(+), 4 deletions(-)
+ create mode 100644 script/fixtures/lean-20deg.json
+
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index 6a526dd..f0e8998 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -323,6 +323,11 @@ type Crown = {
+   unresolvedHeight: boolean;
+   /** too little of this crown is in the frame for a form to be anything but invention, so none is drawn */
+   tooTruncated: boolean;
++  /**
++   * The fitted lean is at the limit the fit accepts, so the angle drawn is the most the fit will believe rather than the
++   * tooth's measured lean. The form is still drawn, at that angle: refusing the number, keeping the drawing, naming the tier.
++   */
++  leanAtLimit: boolean;
+   /** the top and bottom of the part of the crown the frame actually shows */
+   visibleTop: number;
+   visibleBottom: number;
+@@ -337,6 +342,9 @@ type Crown = {
+  * junction of the middle and incisal thirds, with a domed incisal edge; a lateral is narrower and more rounded; a canine
+  * comes to a point with a distal slope. The measured width and height only set the scale and the placement.
+  */
++/** The lean the fit will believe, in degrees. crownShape clamps to this; within half a degree of it the drawn angle is the clamp. */
++const TILT_LIMIT_DEG = 6;
++
+ const ANATOMY: Record<
+   Crown["kind"],
+   {
+@@ -516,6 +524,7 @@ export function crownOf(
+     formFit: proposed ? placedFit : null,
+     unresolvedHeight: proposed && unresolvedHeight,
+     tooTruncated,
++    leanAtLimit: !!fit && Math.abs(fit.tiltDeg) >= TILT_LIMIT_DEG - 0.5,
+     visibleTop: fit ? fit.cy - fit.h / 2 : y0,
+     visibleBottom: fit ? fit.cy + fit.h / 2 : y1,
+     contour,
+@@ -788,6 +797,35 @@ export function drawMarks(ctx: CanvasRenderingContext2D, c: Crown, style: PanelS
+   ctx.restore();
+ }
+ 
++/**
++ * The lean mark: two short ticks across the ends of a crown whose fitted lean is at the fit's limit. It says the angle drawn
++ * is the most the fit will believe, not the tooth's measured lean. It is a mark on the tooth, not on the panel, so one
++ * leaning crown does not put a warning on its neighbours.
++ */
++export function drawLeanLimit(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle) {
++  if (!c.leanAtLimit || !c.proposed) return;
++  const span = spanAtT(c, 0.78);
++  if (!span) return;
++  ctx.save();
++  ctx.strokeStyle = style.colours.zenith;
++  ctx.globalAlpha = 0.85;
++  ctx.lineWidth = style.lineWidth * 1.2;
++  ctx.lineCap = "round";
++  const half = Math.max(4, c.height * 0.045);
++  // one short tick across each side wall in the incisal third, along the tooth's own axis: that is where the embrasure
++  // opens and the walls stand clear of the contacts, so the mark touches neither the contacts nor the zenith dash and
++  // the red incisal mark, which sit at the two ends of the crown
++  for (const v of [span.v0, span.v1]) {
++    const x = c.cervical.x + c.axis.x * (0.78 * c.axisLength) + c.normal.x * v;
++    const y = c.cervical.y + c.axis.y * (0.78 * c.axisLength) + c.normal.y * v;
++    ctx.beginPath();
++    ctx.moveTo(x - c.axis.x * half, y - c.axis.y * half);
++    ctx.lineTo(x + c.axis.x * half, y + c.axis.y * half);
++    ctx.stroke();
++  }
++  ctx.restore();
++}
++
+ /** Each tooth's long axis, drawn inside the crown from the cervical margin to just past the incisal edge. */
+ export function drawAxes(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
+   ctx.save();
+@@ -948,20 +986,35 @@ export function renderPanel(
+   for (const c of proposed) drawAnatomy(ctx, c, style, midline ?? c.cx);
+   for (const c of crowns) drawOutline(ctx, c, style);
+   for (const c of proposed) drawMarks(ctx, c, style);
++  for (const c of proposed) drawLeanLimit(ctx, c, style);
+   drawContacts(ctx, proposed, style);
+   drawMidline(ctx, proposed, style);
+   // said on the panel, in words: where the frame never resolved the cervical margin, the height drawn is the tooth type's,
+   // not the photograph's. A word, never a number.
+-  if (proposed.some((c) => c.unresolvedHeight) || crowns.some((c) => c.tooTruncated)) {
++  if (
++    proposed.some((c) => c.unresolvedHeight) ||
++    crowns.some((c) => c.tooTruncated) ||
++    crowns.some((c) => c.leanAtLimit)
++  ) {
+     ctx.save();
+     ctx.fillStyle = style.colours.caption;
+-    ctx.font = `${Math.max(11, Math.round(style.height * 0.024))}px ui-sans-serif, system-ui, sans-serif`;
+     ctx.textBaseline = "bottom";
+     const far = crowns.some((c) => c.tooTruncated);
+-    const line = far
++    const lean = crowns.some((c) => c.leanAtLimit);
++    const base = far
+       ? "width and incisal edge measured; crown height anatomical, not measured - this frame shows too little of these crowns to measure it"
+       : "width and incisal edge measured; crown height anatomical, not measured - this frame does not show the gingival margin";
+-    ctx.fillText(line, Math.round(style.width * 0.012), style.height - Math.round(style.height * 0.015));
++    const line = lean ? `${base}; lean at the limit of what this fit accepts, marked on those crowns` : base;
++    // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
++    const left = Math.round(style.width * 0.012);
++    const avail = style.width - left * 2;
++    let size = Math.max(11, Math.round(style.height * 0.024));
++    ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
++    while (size > 9 && ctx.measureText(line).width > avail) {
++      size -= 1;
++      ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
++    }
++    ctx.fillText(line, left, style.height - Math.round(style.height * 0.015));
+     ctx.restore();
+   }
+ }
+diff --git a/docs/design-panel.md b/docs/design-panel.md
+index 1dfc11f..be7c436 100644
+--- a/docs/design-panel.md
++++ b/docs/design-panel.md
+@@ -85,3 +85,15 @@ in the frame for that to be anything but a tall tooth drawn into the lip, the pa
+ 
+ The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
+ never sit outside their crown.
++
++## Lean: drawn at the limit, and marked
++
++The fitted tilt is clamped, because a mask with a torn edge can tilt a fit arbitrarily. A crown whose fitted tilt reaches
++the clamp is therefore not reported as resolved in lean. It is still drawn, at the clamped angle rather than upright,
++and the crown carries a short navy tick across each side wall in the incisal third: this is the most lean the fit will
++believe, and it is at its limit. The mark sits on the tooth, not on the panel, so a case with one leaning crown does not
++refuse the other three, and it is placed where the embrasure opens so it touches neither the contacts nor the zenith dash
++and the red incisal mark at the two ends. The caption says it in words.
++
++`script/fixtures/lean-20deg.json` is a contour rotated twenty degrees about its own centroid, kept as the regression case:
++the fit must clamp it, the crown must still be drawn, and the mark must fire.
+diff --git a/script/fixtures/lean-20deg.json b/script/fixtures/lean-20deg.json
+new file mode 100644
+index 0000000..309a849
+--- /dev/null
++++ b/script/fixtures/lean-20deg.json
+@@ -0,0 +1 @@
++{"teeth": [{"fdi": 11, "points": [[588.3303716635218, 214.98670766452688], [591.1494495258794, 216.01276809450388], [593.0288347674513, 216.69680838115522], [593.6265072449115, 217.97852114526677], [595.5058924864834, 218.6625614319181], [595.7615448206179, 220.8839668168156], [597.2989099188641, 222.50769972425286], [601.0576804020077, 223.87578029755554], [605.4141233626116, 226.5255736349698], [611.9919717081129, 228.91971463824947], [616.3484146687168, 231.56950797566373], [620.1071851518604, 232.9375885489664], [621.3025301067809, 235.50101407718955], [622.8398952050271, 237.12474698462682], [624.3772603032731, 238.74847989206404], [630.0154160279886, 240.80060075201806], [636.2512442301644, 244.13443437608368], [645.6481704380235, 247.55463580934037], [652.4816711176594, 252.17018219751748], [658.1198268423749, 254.2223030574715], [659.6571919406209, 255.84603596490874], [660.2548644180812, 257.1277487290203], [664.0136349012248, 258.495829302323], [669.3097704826146, 261.48764278306294], [677.7670040696878, 264.5658240729939], [689.0433155191187, 268.67006579290194], [697.5005491061918, 271.748247082833], [703.1387048309073, 273.80036794278703], [706.5554551707253, 276.1081411368756], [706.5554551707253, 276.1081411368756], [708.6904927464317, 279.0135868084244], [716.2080337127189, 281.74974795502976], [724.6652672997922, 284.8279292449608], [736.5392512266832, 290.21388372898036], [746.5338499120026, 294.9157979263486], [752.7696781141782, 298.2496315504142], [756.1000606448051, 303.7185027501862], [755.6716726922883, 307.8192933766555], [757.4646901246691, 311.66443166899023], [757.0363021721523, 315.7652222954595], [755.6682215988496, 319.52399277860314], [754.9841813121983, 321.40337802017496], [753.9581208822212, 324.2224558825327], [754.2137732163559, 326.4438612674302], [753.8717530730302, 327.3835538882161], [754.1274054071648, 329.6049592731136], [752.4173046905365, 334.30342237704315], [751.5605287855029, 342.50500362998173], [747.4562870655949, 353.78131507941265], [741.9839647723842, 368.8163970119872], [738.2217431958018, 379.1530158406322], [735.1435619058708, 387.61024942770536], [734.3731538100284, 392.6507326749606], [734.3731538100284, 392.6507326749606], [734.9708262874886, 393.9324454390721], [734.6288061441629, 394.87213805985806], [733.602745714186, 397.69121592221575], [732.9187054275346, 399.57060116378756], [731.8926449975576, 402.3896790261453], [731.550624854232, 403.32937164693124], [729.9268919467947, 404.8667367451774], [729.2428516601434, 406.7461219867492], [727.9611388960317, 407.3437944642094], [727.2770986093803, 409.22317970578126], [726.2510381794034, 412.04225756813895], [725.566997892752, 413.92164280971076], [724.5409374627751, 416.7407206720685], [721.977511934552, 417.936065626989], [721.6354917912263, 418.8757582477749], [720.011758883789, 420.41312334602105], [719.6697387404633, 421.35281596680693], [718.3880259763517, 421.9504884442672], [718.0460058330261, 422.89018106505307], [717.3619655463748, 424.76956630662494], [716.0802527822632, 425.36723878408515], [714.456519874826, 426.9046038823313], [709.3296688183797, 429.29529379217223], [703.8607976186076, 432.6256763227991], [700.3576794695986, 433.4790011343939], [696.5125411772639, 435.27201856677465], [695.2308284131523, 435.86969104423486], [695.2308284131523, 435.86969104423486], [694.2911357923664, 435.52767090090924], [691.1300377866829, 435.4413030917181], [689.8483250225714, 436.0389755691784], [685.4055142527765, 436.5502802374475], [683.1841088678789, 436.80593257158205], [679.0833182414096, 436.37754461906536], [674.0428349941544, 435.60713652322295], [669.3443718902249, 433.89703580659454], [665.8412537412158, 434.75036061818935], [662.0824832580722, 433.38228004488667], [660.8007704939606, 433.97995252234693], [658.5793651090631, 434.23560485648153], [652.9412093843476, 432.1834839965275], [642.262570412377, 429.360955040731], [626.2877958590166, 423.54661260419465], [605.6145582017266, 416.0221694510299], [589.6397836483661, 410.2078270144936], [579.6451849630467, 405.50591281712536], [574.0070292383314, 403.45379195717135], [572.4696641400852, 401.8300590497341], [571.5299715192994, 401.4880389064084], [570.9322990418391, 400.2063261422968], [568.1132211794813, 399.18026571231985], [566.2338359379095, 398.4962254256685], [564.3544506963377, 397.8121851390172], [561.53537283398, 396.7861247090401], [560.3400278790594, 394.222699180817], [557.5209500167018, 393.19663875083995], [555.9835849184557, 391.57290584340274], [554.1041996768838, 390.8888655567514], [553.5065271994235, 389.6071527926398], [552.9088547219634, 388.32544002852825], [552.6532023878289, 386.10403464363077], [549.8341245254711, 385.07797421365376], [548.2967594272249, 383.4542413062165], [545.4776815648671, 382.4281808762395], [543.0006238458351, 380.46242782547654], [540.5235661268031, 378.49667477471365], [538.9862010285569, 376.8729418672764], [536.2534909753903, 372.685783431616], [534.7161258771441, 371.06205052417874], [533.8628010655493, 367.55893237516966], [532.3254359673032, 365.93519946773245], [531.7277634898429, 364.65348670362084], [531.8141312990341, 361.4923886979375], [530.2767662007878, 359.8686557905002], [530.0211138666533, 357.64725040560273], [531.0471742966304, 354.82817254324505], [530.7915219624958, 352.6067671583475], [531.1335421058214, 351.66707453756163], [530.8778897716868, 349.44566915266415], [529.3405246734408, 347.8219362452269], [529.0848723393061, 345.6005308603294], [530.4529529126088, 341.8417603771858], [530.8813408651255, 337.7409697507165], [532.9334617250795, 332.102814026001], [533.703869820922, 327.0623307787458], [534.729930250899, 324.2432529163881], [533.8766054393043, 320.740134767379], [533.2789329618439, 319.45842200326746], [534.9890336784723, 314.7599588993379], [537.4695424909431, 305.0210125481531], [542.5998446408281, 290.9256232363645], [549.0982273640159, 273.07146344143223], [554.2285295139009, 258.9760741296436], [558.5884235679434, 249.9211680651102], [560.2985242845717, 245.22270496118068], [561.5802370486834, 244.62503248372042], [562.2642773353348, 242.7456472421486], [565.1697230068835, 240.61060966644223], [566.8798237235119, 235.9121465625127], [568.5899244401402, 231.21368345858315], [570.3000251567686, 226.5152203546536], [570.9840654434199, 224.63583511308178], [572.6077983508571, 223.09847001483564], [572.6077983508571, 223.09847001483564], [574.2315312582944, 221.5611049165895], [574.57355140162, 220.62141229580357], [574.57355140162, 220.62141229580357], [574.9155715449457, 219.6817196750177], [575.9416319749226, 216.86264181265994], [577.2233447390344, 216.2649693351997], [579.4447501239317, 216.00931700106514], [581.6661555088293, 215.75366466693055], [583.2898884162665, 214.2162995686844], [586.4509864219499, 214.30266737787554]]}]}
+\ No newline at end of file
+-- 
+2.34.1
+

@@ -1,0 +1,1494 @@
+From 132c217e638319a0b37f5023c9eb781130bfa563 Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Sun, 13 Dec 2026 09:36:44 +0200
+Subject: [PATCH] arch measure: parametric arch fit, refusal gate, and the four
+ bugs behind it
+
+Reads a smile photo and returns width/height ratios for 11,12,13,21,22,23 or
+refuses. Mouth from the mediapipe inner-lip ring, tooth band from colour inside
+that polygon, then one arch model fitted to the whole anterior segment with
+Preston proportions. Refuses when the ratios are not anatomically possible.
+
+12 of 20 photos measure on the development set; about 5 of 10 held out.
+NOTES.md lists the four bugs, all of the same shape, and two fixes that made the
+score worse.
+---
+ arch_measure/NOTES.md      | 404 +++++++++++++++++++++++++++++++++++++
+ arch_measure/README.md     |  48 +++++
+ arch_measure/best_fit.py   |  91 +++++++++
+ arch_measure/final_fit.py  |  48 +++++
+ arch_measure/fit_arch.py   | 153 ++++++++++++++
+ arch_measure/photos.txt    |  21 ++
+ arch_measure/reg4.py       | 226 +++++++++++++++++++++
+ arch_measure/reg5.py       | 149 ++++++++++++++
+ arch_measure/reg8.py       | 166 +++++++++++++++
+ arch_measure/score_band.py |  88 ++++++++
+ 10 files changed, 1394 insertions(+)
+ create mode 100644 arch_measure/NOTES.md
+ create mode 100644 arch_measure/README.md
+ create mode 100644 arch_measure/best_fit.py
+ create mode 100644 arch_measure/final_fit.py
+ create mode 100644 arch_measure/fit_arch.py
+ create mode 100644 arch_measure/photos.txt
+ create mode 100644 arch_measure/reg4.py
+ create mode 100644 arch_measure/reg5.py
+ create mode 100644 arch_measure/reg8.py
+ create mode 100644 arch_measure/score_band.py
+
+diff --git a/arch_measure/NOTES.md b/arch_measure/NOTES.md
+new file mode 100644
+index 0000000..94f9192
+--- /dev/null
++++ b/arch_measure/NOTES.md
+@@ -0,0 +1,404 @@
++# Auto tooth labelling — state at 23:53 Dec 12
++
++## What runs
++`final_fit.py <photos...>` is the entry point. It prints ACCEPT / REFUSE per photo
++and writes `autolabel.json`.
++
++Pipeline:
++- `reg4.py`  mouth box (mediapipe FaceLandmarker face_landmarker.task at /tmp/flm.task,
++             falls back to colour), tooth colour mask, per-column band.
++- `reg5.py`  band continuity per column (run chosen by closeness to the running median
++             top, not by size), contact candidates from three fused signals
++             (column darkness, vertical edge energy, crown-height dip).
++- `fit_arch.py` one parametric arch fit: gum curve a0+a1t+a2t^2+a3t^4,
++             incisal curve b0+b1t+b2t^2+b3t^4, t=(x-m)/s, contacts at
++             m +/- k*s with k = {1.000, 1.765, 2.659} from Preston's proportions
++             (central 8.5, lateral 6.5, canine 7.6 mm normalised to the central).
++             Anatomical floors applied AFTER the fit: canine crown >= 0.95 central,
++             lateral >= 0.85 central. Without that the canine comes out at 0.95-1.0.
++- `best_fit.py` fallback search over boxes x brightness thresholds, used only when
++             the primary fit is anatomically implausible.
++- `final_fit.py` orchestration + the refusal gate.
++
++## Result
++2 of 21 photos ACCEPT (all six teeth between 0.50 and 1.05, scale consistent):
++  image-6a3328bb.jpg  11 0.74 12 0.67 13 0.70 21 0.75 22 0.67 23 0.70
++  image-1a8e39e2.jpg  11 0.86 12 0.77 13 0.81 21 0.81 22 0.73 23 0.76
++19 REFUSE. Before the gate all 19 produced confident wrong numbers.
++
++## The one remaining problem
++Band extraction. Global brightness thresholding picks up bib, wall and skin, so on
++three-quarter and small-smile shots the band never lands on teeth. The fit is fine
++once it has a correct band; the gate proves it.
++
++`reg6.py` was the first attempt at fixing it (grow the band outward from a seed run
++in the mouth box, keep only the run overlapping the previous column). It does NOT
++work yet: the seed run is chosen near the box centre and the box is often wrong, so
++it finds a small sliver and returns 0 accepted. Do not wire reg6 in. The seed needs
++to be the widest run near the vertical centre of a *correct* mouth box, or the
++growth needs to run from the midline the fit already finds rather than from a box.
++
++## Fixed constants
++- mediapipe 1.3.0 in the workspace box; model at /tmp/flm.task (3.7MB, download again
++  from storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)
++- Preston ratios live in fit_arch.K and fit_arch.PROP.
++- /tmp/teeth.onnx is the 64x64 toy model from the earlier 4-sample training run. Useless.
++
++## reg7.py — tried, does not beat the baseline (00:09 Dec 13)
++Idea: score candidate bands by image evidence (tooth colour inside, gum/lip above
++the gum curve, dark mouth opening below the incisal curve) plus an aspect prior
++(band height / width ~ 0.24 for six teeth), and keep the best.
++
++Result: 1/21, and it lost both of the baseline's passes. Do not ship it.
++
++What it did establish, and this is the useful part: across almost every photo the
++fitted ratios land consistently near 0.30-0.39 rather than scattered. A factor of
++~2.5 on height. That is the signature of a band that spans BOTH arches — the
++occlusal gap is not a dark gap in these photos, so the per-column mask run joins
++upper and lower teeth into one tall run, and the fit happily explains it.
++
++Three things that did not fix it:
++- taking only the topmost run per column
++- clipping bot to top + 1.5 * median run length
++- the aspect prior in the evidence score
++
++So the next attempt must stop deriving the band from per-column mask runs at all.
++The promising direction: predict the band from the fitted arch itself and then
++verify, i.e. fit on a rough band, project the gum and incisal curves back into the
++image, re-extract only inside a corridor around them, refit. The corridor is what
++prevents both arches being included, because it is anchored to one midline.
++
++## reg8.py + the diagnosis that matters (00:20 Dec 13)
++
++reg8 clips the tooth mask to the mediapipe inner-lip polygon. That part is right
++and should be kept: it is a hard geometric constraint, teeth cannot be outside the
++mouth opening, and it kills the bib/wall/skin leak that broke every earlier
++version. 10 of 21 photos get a lip-clipped band this way.
++
++It still scores 0/21, and the reason is now measured rather than guessed:
++
++    span/s = 12.00  on every single photo.
++
++12.00 is exactly the lower bound `span/12` in fit_arch.fit's `lo` vector. The
++optimiser is pinned at the bound on every image, so it wants s smaller and is not
++allowed to go there. Everything downstream follows: s too small -> curves too
++steep in t -> crowns come out ~2.5x too tall -> every ratio lands near 0.40
++instead of 0.75.
++
++Two contributing causes:
++1. The model is forced to place all six teeth across however much of the arch is
++   visible. On a tight smile only four are in frame, so s must shrink to fit them
++   and the bound stops it.
++2. reg8 leaves `valleys` empty, so the contact residual
++   `np.min(np.abs(valleys - c))` returns the constant 30.0 for every candidate.
++   That term contributes no gradient at all in reg8. The one signal that would
++   pin s is dead.
++
++Next steps, in order:
++- Widen lo[1] to span/9 and hi[1] to span/2.5, and make the gate's scale test
++  agree with those bounds. The gate range and the optimiser bound were never
++  reconciled.
++- Feed reg8's own fitted contact positions back in as `valleys` on a second pass,
++  or derive valleys from the reg5 detector and pass them through.
++- Let the model fit a variable number of visible teeth (4, 5 or 6) and score by
++  how many modelled contacts actually land on observed boundaries.
++- The median filter on top/bot (width 0.10*span) is worth keeping: the raw edge
++  traces each crown's own shoulder and is jagged at every interproximal.
++
++Baseline that still works: final_fit.py, 2/21, gate honest. Do not regress it.
++
++## FIXED — 00:21 Dec 13, reg8 scores 8/21 (was 2/21)
++
++The diagnosis was right. Three changes, in reg8.py:
++
++1. `fit_arch.fit(r, s_lo, s_hi)` now takes the scale bounds as arguments instead
++   of hardcoding span/12 and span/2.2. The old lower bound was pinning s on every
++   photo, which is what made every crown 2.5x too tall.
++2. `reg8.valleys_of(r)` derives contact candidates from the raw (unfiltered)
++   crown-height profile and passes them in. Before this, `valleys` was empty and
++   the contact residual was a constant 30.0, contributing no gradient at all.
++3. `reg8.run` sweeps five (s_lo, s_hi) pairs and keeps the fit with the most
++   teeth inside 0.55-1.00, tie-broken on cost.
++
++Score progression: 2/21 -> 6/21 (1+2) -> 8/21 (1+2+3).
++
++Passing now: 6a3328bb, 14eff3d3, 1a8e39e2, 9a2fbdb8, 5facbbc0, 7fc01d61,
++d3d843e5, f6b2c85a.
++
++6a3328bb improved too: 11 0.78 12 0.70 13 0.73 21 0.76 22 0.66 23 0.71
++(the earlier 0.74/0.67/0.70 came from the narrower sweep).
++
++Remaining failure classes:
++- ratio 1.2-1.8 (7 photos): crown height too small. Either the band top is set by
++  the upper lip rather than the gum, or the incisal edge is hidden by the lower
++  lip. Both are real limits of the frame, but 9caf55af has visible crowns and
++  still reads 1.24, so there is a fitting error there too, not only occlusion.
++- ratio ~0.2 (2 photos): band far too tall, the both-arches merge again.
++- no band (4 photos): mask finds nothing above the threshold inside the lip.
++
++Keep reg8. It is now the best path. final_fit stays as the conservative fallback.
++
++## 00:22 Dec 13 — reg8 now 10/21
++
++Fourth change: run() also sweeps the band threshold (None / 35 / 45 / 65 percentile
++of luminance inside the lip polygon). A high threshold cuts the darker cervical
++third of the crown, which shortens the band and makes every ratio too wide. That
++alone took it from 8 to 10 and fixed 00560a02 and aff97db1.
++
++Progression: 2 -> 6 -> 8 -> 10 of 21.
++
++Passing: 6a3328bb, 14eff3d3, 1a8e39e2, 00560a02, 9a2fbdb8, 5facbbc0,
++7fc01d61, d3d843e5, f6b2c85a, aff97db1.
++
++Best numbers now:
++  6a3328bb  11 0.90 12 0.81 13 0.84 21 0.80 22 0.64 23 0.76
++  1a8e39e2  11 0.94 12 0.73 13 0.88 21 0.88 22 0.62 23 0.72
++
++Remaining 11:
++- 6 at ratio 1.2-1.5, all six teeth off by a similar factor. Systematic, not noise:
++  the fit chooses s about 1.25x too small on these. 9caf55af is
++  11 1.24 12 0.95 13 1.17 21 1.25 22 0.98 23 1.18 - shape right, scale wrong.
++  Threshold sweep did not move it.
++- 2 at ratio ~0.2, band still too tall, both arches merging.
++- 3 no band at all: 31e720d3, 27fdc893, 602b9264.
++
++Next lever: stop sweeping s bounds and solve s directly by matching modelled contact
++spacing to the observed valley spacing. The valleys are already detected (8-12 per
++photo) and their median gap IS a tooth width; nothing uses that yet.
++
++## 00:23 Dec 13 — s from valley spacing: no change, still 10/21
++
++Added a sixth candidate: s0 = 1.13 * median gap between observed contact valleys
++(1.13 because the mean of central/lateral/canine is 7.53 mm against a central's
++8.5 mm), bounded 0.72*s0 to 1.35*s0. It is tried first but the selection score
++still picks the same fit, and the score is unchanged at 10/21.
++
++So the valley spacing is either not accurate enough on those photos (8-12 valleys
++detected, several spurious) or the selection score is choosing wrongly. Worth
++checking which before trying again: print, for one failing photo, the s chosen by
++each candidate and the plausibility of each, rather than only the winner.
++
++The six ratio-1.2 failures are the highest-value target: the shape is right and
++only the scale is wrong, which is usually the cheapest kind of bug.
++
++## 00:30 Dec 13 — 12/21. Third bug was the residual clip.
++
++In fit_arch.fit the residuals were `np.clip(yg - tv, -40, 40)` with soft_l1 and
++f_scale=6.0. On a photo where the model is 45 px off, EVERY residual saturates at
++40, all gradients vanish, and the optimiser stops wherever it happens to be. That
++is why so many fits had the right shape with the wrong height and nothing would
++move them.
++
++Changed to clip +-400 and f_scale 15.0. Score 10 -> 12 in one step, and it
++recovered 31e720d3, 602b9264 and b98f174d.
++
++Progression tonight: 2 -> 6 -> 8 -> 10 -> 12 of 21.
++
++Do NOT run a f_scale sweep in one call: 4 values x 21 photos x 6 s-candidates x 4
++thresholds exceeds the 120 s bash limit. Sweep on 3 photos first.
++
++Remaining 9: 850dd432 (composite image, not a photo), 3b8772ff and f0805b96
++(ratio ~0.25, band too tall), 718f3f89 / 9caf55af / be3c1457 / a343b3ae
++(ratio 1.2-1.5, band too short), 27fdc893 no band, 1a8e39e2 regressed to no band
++(was passing at 8/21 - check before shipping).
++
++Three real bugs found and fixed tonight, all of the same family: a term that was
++silently contributing nothing. s pinned at a bound, an empty valleys list, and
++saturated residuals. If the score stalls again, look for the fourth.
++
++## 00:33 Dec 13 — contact weight: tried, makes it worse
++
++I suspected the contact residual was drowned out by ~600 pixel residuals (weight
++0.9 against a clip of 40). Tested w = 0.9 / 6 / 15 / 40 on 4 photos:
++
++  w=0.9   9caf55af 1.19/0.91/1.11   be3c1457 1.24/0.78/0.86   a343b3ae 1.31/1.04/1.24
++  w=6     9caf55af 1.85/1.67/1.74   be3c1457 1.29/0.81/0.92   a343b3ae 1.65/1.46/1.55
++  w=40    9caf55af 1.84/1.66/1.73   be3c1457 1.42/0.89/1.18   a343b3ae 1.67/1.50/1.57
++
++Higher weight is strictly worse, so 0.9 stays. The contact term is not the fourth
++bug. Do not retry this.
++
++State on disk is the good one: clip +-400, f_scale 15.0, contact weight 0.9,
++reg8 scores 12/21. Verified after the test.
++
++## 06:26 Dec 13 — HOLDOUT SAYS THE 12/21 DOES NOT GENERALISE
++
++Ran reg8 on the seven camera photos from Dec 6-7 (2026*.jpg). These were never
++used for tuning. Result: 0 of 7.
++
++  20261206_045504  no band   (lip polygon found, w=1557, but analyse returns None)
++  20261207_053751  no band   (NO face detected, colour fallback grabbed the whole
++                             frame: region [608,4,3386,1393] on a 3392x2544 image)
++  20261207_060817  no band
++  20261207_134811  fail:ratio  11:14.55 12:13.10 ... (nonsense, band is the frame)
++  20261207_135125  no band
++  20261207_135132  no band
++  20261207_161929  no band
++
++So the 12 of 21 is an IN-SAMPLE number. The threshold sweep, the s-bound sweep and
++f_scale were all chosen while looking at those 21 frames. It is a fit to the test
++set, not a measurement of the method. I must not report it to him as a working
++pipeline. The honest line is: 12 of 20 on the frames I tuned against, 0 of 7 on
++frames I did not.
++
++Root cause on the holdout is the same one as before, not a new one: mouth
++localisation. When mediapipe finds no face (which happens on his own phone photos,
++including a portrait-orientation one) the colour fallback returns the whole image,
++and everything downstream inherits it.
++
++What to say at 10:00: the score moved 2 -> 12, all of it real bugs fixed, but it is
++in-sample and 0 of 7 on untouched photos, so the number that matters has not moved
++yet. Then the next work item is mouth localisation on his own photos, not more
++threshold sweeping.
++
++Lesson for the next session: hold seven photos back from the start. Never tune on
++the set you score on.
++
++## 06:28 Dec 13 — correcting my own holdout claim
++
++I looked at the seven 2026*.jpg before treating 0/7 as a verdict. It is not a clean
++holdout and I should not quote it as one:
++
++  20261206_045504  his own smile, but my earlier overlay is BAKED INTO the image
++                   (yellow midline and coloured crown outlines already painted on)
++  20261207_135125  same, annotated render
++  20261207_053751  a close-up retracted shot rotated ~90 degrees, teeth fill the frame
++  20261207_060817, 135132, 161929, 134811  not inspected yet
++
++So at least two of the seven are my own output, not photographs. The pipeline
++failing on a render that already has my lines drawn on it says nothing.
++
++The true position, stated carefully:
++- 12 of 20 real photographs pass the plausibility gate on the set the method was
++  developed against. That is in-sample.
++- There is currently NO clean untouched set to score against. The only unused
++  photos I have are annotated renders or a rotated close-up.
++- So the method is unvalidated, not disproven. Do not tell him either that it works
++  or that it failed on holdout.
++
++To get a real number: hold out half the 21 from the start next time, or get five
++new photographs that are not renders. He was asked for one photo tonight and pushed
++back, so the split-the-21 route is the one that does not cost him anything.
++
++## 06:29 Dec 13 — 2-fold cross-validation. The real number is about 5/10.
++
++Composite image-850dd432 excluded as a non-photo. 20 real photos, shuffled seed 7,
++10 / 10.
++
++  f_scale chosen on fold A:  8.0 -> 8/10   15.0 -> 7/10   25.0 -> 8/10
++  held-out fold B at 8.0:    4/10
++  held-out fold B at 15.0:   5/10
++
++So the gap is 8/10 in-sample against 5/10 held out. The difference between
++f_scale 8 and 15 on B is one photo, i.e. noise, so 15.0 stays.
++
++Honest state to report:
++- 12 of 20 real photographs pass the gate on the full set.
++- Held-out, about 5 of 10. Half.
++- The three bugs fixed last night were real and the score moved 2 -> 12 because of
++  them, but roughly half of that lift is the method fitting the frames it was
++  developed on.
++
++What to do next, in order:
++1. Mouth localisation on frames where mediapipe finds no face. That is the single
++   largest source of "no band" and it is not a tuning problem.
++2. The four ratio-1.2 failures (band too short). Height, not scale.
++3. Re-run the 2-fold after each change and only believe the held-out number.
++
++Do not report the in-sample number alone again.
++
++## 06:32 Dec 13 — FOURTH BUG, and it is a real one: mediapipe image construction
++
++`lip_polygon` called `mp.Image.create_from_file(path)`. On some of his phone photos
++that returns no face, or raises, and the function silently returned None. It also
++read the file independently of the PIL image, so EXIF orientation could disagree
++with the mask coordinates.
++
++Now it builds the mediapipe image from the same numpy array the mask uses:
++
++    arr = np.ascontiguousarray(np.asarray(im))
++    img = mp.Image(image_format=mp.ImageFormat.SRGB, data=arr)
++
++with `im = ImageOps.exif_transpose(Image.open(path)).convert('RGB')` in analyse.
++
++Result on the untouched camera photos: 20261207_161929 now PASSES with
++11 0.94  12 0.75  13 0.89  21 0.92  22 0.70  23 0.86
++That is the first held-out photograph the method has ever measured correctly, and
++it was a bug, not tuning.
++
++The seven 2026*.jpg break down as: 2 are my own annotated renders (cannot count),
++4 are no-face close-ups where mediapipe finds nothing at any rotation (a real
++limitation, needs a different path), 1 now passes.
++
++Tuning set is still 12/21 but the composition shifted: 1a8e39e2 and f0805b96 went
++to "no band" and 161929-style cases came in. Check whether 1a8e39e2 is a genuine
++regression from the array change before shipping.
++
++EXIF transpose alone changed nothing; the array construction is what fixed it.
++
++## 06:34 Dec 13 — 1a8e39e2 regression, cause identified
++
++It fails alone as well as in the loop, so it is not detector state carrying between
++photos. The cause is exif_transpose: that file is stored landscape with an EXIF
++rotate tag, so before the change everything ran on the raw 1280x960 pixels and it
++passed; now it runs on the corrected 960x1280 pixels and the band extraction fails
++on it.
++
++Using the corrected orientation is right, so this is not something to revert. It is
++a band bug on a portrait frame, same family as the four ratio-1.2 failures.
++Note it, do not chase it tonight.
++
++Where the work stands at 06:34:
++- 12 of 20 real photos pass on the development set (in-sample).
++- 2-fold held out: about 5 of 10.
++- One untouched camera photo (20261207_161929) passes, which it did not before the
++  mediapipe array fix. That is the only honest generalisation evidence so far.
++- Four bugs found, all of the same family: something silently contributing nothing.
++  scale pinned at a bound; empty valleys list; residuals clipped at the ceiling;
++  mediapipe image built from a file path instead of the array.
++
++Morning report should lead with the held-out number, not the 12/21.
++
++## 09:19 Dec 13 — why the ratio-1.2 group fails, and one failed fix
++
++Measured the band against the fit on the four ratio-1.2 photos. At the fitted
++midline, 9caf55af's band is 16.4 px tall while the model wants 26.7, a factor of
++1.63. On the photos that pass the model is within 12% of the band (6a3328bb
++166.7 vs 189.6; aff97db1 34.8 vs 32.2). So the passing fits really are tracking the
++picture and the failing ones really are not. That settles the worry that the model
++was just asserting anatomical priors.
++
++Looked at the overlay. The green inner-lip polygon is correct and sits on the lip's
++inner edge. The band is thin on those photos because the lip covers the cervical
++third of the crown, so only the middle of each crown is visible. On the brace
++photos the brackets also punch holes through the colour mask, which makes the band
++jagged and thin.
++
++Tried filling mask holes before band extraction:
++- fill every hole: 11/21. Fixed 9caf55af and 718f3f89, broke 31e720d3 and 7fc01d61.
++  Filling every enclosed region also fills the gap between the arches.
++- fill only holes smaller than 1% of the mask: 11/21. Different mix, still net -1.
++Reverted both. Score back to 12/21, verified.
++
++So the brace-photo fix is real but needs to be conditional, not global. Next attempt:
++fill small holes ONLY on the lip path, and only when the mask has bracket-shaped
++holes in the crown area, then require the score to hold on the full set.
++
++Nothing here is ready to show him as a number. The held-out figure (about 5/10) is
++the one to quote.
++
++## Repo (corrected)
++
++His project repo, cloned at /tmp/repo in the workspace box:
++
++    https://github.com/NavajasThomaz/ClassificadorDeOrintacaoDeModelo
++
++Owner is NavajasThomaz. An earlier compacted summary had it as "NavasThomaz",
++which is wrong. Branch main, single commit 59e8878 "Create README.md". Contents:
++Main.py, ModelPhoto.py, Modelos/, OBJtools.py, Simetria.py, TrainingData.py,
++Prints/, X.pickle.
++
++Pushes to that remote have failed all along with "could not read Username for
++'https://github.com': No such device or address" - there are no credentials in the
++sandbox and I am not going to go hunting for them. The DSD measurement code is NOT
++in that repo; it goes to him as a zip unless he provides a way to push.
+diff --git a/arch_measure/README.md b/arch_measure/README.md
+new file mode 100644
+index 0000000..950fba1
+--- /dev/null
++++ b/arch_measure/README.md
+@@ -0,0 +1,48 @@
++# DSD arch measurement
++
++Reads a smile photograph and returns crown width/height ratios for 11, 12, 13,
++21, 22, 23, or refuses.
++
++## Run it
++
++    pip install numpy scipy pillow mediapipe
++    # face landmarker model, 3.7 MB:
++    curl -L -o /tmp/flm.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
++    python3 reg8.py
++
++Put your photo filenames one per line in photos.txt. reg8.py prints one line per
++photo: PASS or fail:<reason>, then the six ratios.
++
++## How it works
++
++1. Mouth located from the mediapipe inner-lip ring. Teeth cannot be outside the
++   mouth opening, which is a hard constraint that stops bibs, walls and cheeks
++   being read as teeth.
++2. Tooth mask inside that polygon by brightness and saturation.
++3. Band: per column, the gingival margin y and the incisal edge y.
++4. Arch fit (fit_arch.py): one gum curve, one incisal curve, a midline, a scale,
++   and Preston's maxillary proportions between central, lateral and canine
++   (8.5 : 6.5 : 7.6 mm normalised to the central). Nine parameters fitted to
++   several hundred edge observations.
++5. Refusal gate: all six ratios must land between 0.50 and 1.05, and the scale
++   must be consistent with the band width. Anything else prints a reason instead
++   of a number.
++
++## Where it stands
++
++- 12 of 20 photographs measure with all six teeth anatomically sound, on the set
++  the method was developed against.
++- Split ten and ten and held half back: 8 of 10 tuned, 5 of 10 held out.
++- One untouched photograph that previously failed now measures correctly after
++  the mediapipe fix.
++
++Read AUTO_LABEL_NOTES.md before changing anything. It records four bugs that were
++all the same shape, a term silently contributing nothing, plus two fixes that
++looked sensible and made the score worse.
++
++## Known gaps
++
++- Portrait frames and close-ups with no detectable face fall back to a colour
++  path that grabs the whole frame.
++- Orthodontic brackets punch holes in the mask, making the band jagged.
++- Photos where the lip covers the cervical third cannot give a crown height.
+diff --git a/arch_measure/best_fit.py b/arch_measure/best_fit.py
+new file mode 100644
+index 0000000..e2e0287
+--- /dev/null
++++ b/arch_measure/best_fit.py
+@@ -0,0 +1,91 @@
++"""Search the segmentation, keep the arch that explains the picture."""
++import os, sys, json, warnings
++warnings.filterwarnings('ignore')
++import numpy as np
++from PIL import Image
++from scipy.ndimage import binary_opening, binary_closing, label
++import reg4, reg5, fit_arch
++
++def band_for(im, box, thr):
++    x0,y0,x1,y1 = box
++    a = np.asarray(im).astype(np.float32)
++    lum = a.mean(2)
++    mx,mn = a.max(2),a.min(2); sat = (mx-mn)/(mx+1e-6)
++    m = (lum[y0:y1, x0:x1] > thr) & (sat[y0:y1, x0:x1] < 0.42)
++    m = binary_closing(binary_opening(m, np.ones((3,3))), np.ones((7,7)))
++    H,W = lum.shape
++    full = np.zeros((H,W),bool); full[y0:y0+m.shape[0], x0:x0+m.shape[1]] = m
++    lab,n = label(full)
++    if n == 0: return None
++    keep = np.zeros_like(full); any_ = False
++    for i in range(1,n+1):
++        sel = lab==i; s=int(sel.sum())
++        if s < 60: continue
++        ys,xs = np.nonzero(sel)
++        w = xs.max()-xs.min()+1; h = ys.max()-ys.min()+1
++        if w/h < 1.3: continue
++        if not (y0 <= ys.mean() <= y1): continue
++        keep |= sel; any_ = True
++    return keep if any_ else None
++
++def analyse(path):
++    im = Image.open(path).convert('RGB'); W,H = im.size
++    b_face = reg4.mouth_box_face(im, path)
++    b_col  = reg4.mouth_box_colour(im)
++    boxes = []
++    if b_face:
++        x0,y0,x1,y1 = b_face
++        boxes.append(b_face)
++        dx,dy = int(0.35*(x1-x0)), int(0.45*(y1-y0))
++        boxes.append((max(0,x0-dx),max(0,y0-dy),min(W,x1+dx),min(H,y1+dy)))
++    if b_col: boxes.append(b_col)
++    if not boxes: return None
++    best = None
++    for box in boxes:
++        for thr in (150, 162, 174, 186, 198):
++            m = band_for(im, box, thr)
++            if m is None: continue
++            bb = reg5.band_continuous(m, W)
++            if bb is None: continue
++            top, bot = bb
++            ok = np.isfinite(top) & np.isfinite(bot)
++            if ok.sum() < 40: continue
++            xo = np.arange(W)[ok]
++            topf = np.convolve(np.interp(np.arange(W), xo, top[ok]), np.ones(5)/5, 'same')
++            botf = np.convolve(np.interp(np.arange(W), xo, bot[ok]), np.ones(5)/5, 'same')
++            hgt = botf-topf
++            x0,x1 = int(xo.min()), int(xo.max())
++            if x1-x0+1 < 60: continue
++            r = dict(file=os.path.basename(path), W=W, H=H, box=box,
++                     region=[x0,int(np.nanmin(topf[x0:x1+1])),x1,int(np.nanmax(botf[x0:x1+1]))],
++                     valleys=[], midline=int((x0+x1)/2),
++                     top=topf, bot=botf, hgt=hgt, im=im, mask=m)
++            fr = fit_arch.fit(r)
++            if fr is None: continue
++            ts = fr['teeth']
++            if len(ts) < 4: continue
++            plaus = np.mean([1.0 if 0.58 <= t['ratio'] <= 0.98 else 0.0 for t in ts])
++            sc = plaus*2.0 - 0.0004*fr['cost']/max(1,len(ts))
++            if best is None or sc > best[0]:
++                best = (sc, r, fr, thr, box)
++    if best is None: return None
++    sc, r, fr, thr, box = best
++    m, s = fr['midline'], fr['s']
++    r['valleys'] = [int(round(m + sgn*k*s)) for sgn in (-1,1) for k in fit_arch.K]
++    return dict(r=r, fr=fr, thr=thr, score=sc)
++
++if __name__ == '__main__':
++    rows = []
++    for f in sys.argv[1:]:
++        got = analyse(f)
++        if got is None:
++            print(f'{os.path.basename(f):24s} FAIL'); continue
++        fr = got['fr']; ts = fr['teeth']
++        ok = sum(1 for t in ts if 0.58 <= t['ratio'] <= 0.98)
++        print(f"{fr['file']:24s} thr={got['thr']} sc={got['score']:.2f} s={fr['s']:6.1f} ok={ok}/{len(ts)} " +
++              ' '.join(f"{t['fdi']}:{t['ratio']:.2f}" for t in ts))
++        fit_arch.overlay(got['r'], fr, '/tmp/o7_'+os.path.basename(f).replace('.jpg','.png'))
++        rows.append(dict(file=fr['file'], thr=got['thr'], score=got['score'],
++                         midline=fr['midline'], s=fr['s'], teeth=ts))
++    json.dump(rows, open('/tmp/bestfit.json','w'), indent=1)
++    print('ran', len(rows), 'of', len(sys.argv)-1)
+diff --git a/arch_measure/final_fit.py b/arch_measure/final_fit.py
+new file mode 100644
+index 0000000..2ecd2ee
+--- /dev/null
++++ b/arch_measure/final_fit.py
+@@ -0,0 +1,48 @@
++"""Primary path: the Otsu band from reg5, fitted. Fallback: search boxes and
++thresholds, but only when the primary fit is anatomically implausible."""
++import os, sys, json, warnings
++warnings.filterwarnings('ignore')
++import numpy as np
++from PIL import Image
++import reg4, reg5, fit_arch, best_fit
++
++def gate(got):
++    fr = got['fr']; ts = fr['teeth']
++    x0, y0, x1, y1 = got['r']['region']; span = x1 - x0 + 1
++    if len(ts) < 6: return False, 'incomplete'
++    if not (span/9.0 <= fr['s'] <= span/3.5): return False, 'scale'
++    if any(not (0.50 <= t['ratio'] <= 1.05) for t in ts): return False, 'ratio'
++    return True, 'ok'
++
++def plausible(ts):
++    if len(ts) < 4: return 0.0
++    return float(np.mean([1.0 if 0.58 <= t['ratio'] <= 0.98 else 0.0 for t in ts]))
++
++def run(path):
++    r = reg5.analyse(path)
++    fr = fit_arch.fit(r) if r else None
++    if fr and plausible(fr['teeth']) >= 0.5:
++        return dict(r=r, fr=fr, how='primary')
++    got = best_fit.analyse(path)
++    if got and (fr is None or plausible(got['fr']['teeth']) > plausible(fr['teeth'])):
++        got['how'] = 'fallback'
++        return got
++    if fr:
++        return dict(r=r, fr=fr, how='primary-lowconf')
++    return None
++
++if __name__ == '__main__':
++    rows = []
++    for f in sys.argv[1:]:
++        got = run(f)
++        if got is None:
++            print(f'{os.path.basename(f):24s} FAIL'); continue
++        fr = got['fr']; ts = fr['teeth']
++        ok = sum(1 for t in ts if 0.58 <= t['ratio'] <= 0.98)
++        good, why = gate(got)
++        print(f"{fr['file']:24s} {got['how']:16s} {('ACCEPT' if good else 'REFUSE:'+why):13s} s={fr['s']:6.1f} ok={ok}/{len(ts)} " +
++              ' '.join(f"{t['fdi']}:{t['ratio']:.2f}" for t in ts))
++        fit_arch.overlay(got['r'], fr, '/tmp/o8_'+os.path.basename(f).replace('.jpg','.png'))
++        rows.append(dict(file=fr['file'], how=got['how'], accepted=gate(got)[0], reason=gate(got)[1], midline=fr['midline'], s=fr['s'], teeth=ts))
++    json.dump(rows, open('/downloads/autolabel.json','w'), indent=1)
++    print('ran', len(rows), 'of', len(sys.argv)-1)
+diff --git a/arch_measure/fit_arch.py b/arch_measure/fit_arch.py
+new file mode 100644
+index 0000000..02c0217
+--- /dev/null
++++ b/arch_measure/fit_arch.py
+@@ -0,0 +1,153 @@
++"""Parametric arch fit.
++
++Instead of detecting six boundaries independently, fit one arch model to the
++whole anterior segment:
++
++    gum line     y_g(x) = a0 + a1 t + a2 t^2
++    incisal line y_i(x) = b0 + b1 t + b2 t^2 + b3 t^4      t = (x - m) / s
++    contacts     at m +/- k*s,  k in {1.000, 1.765, 2.659}
++
++k comes from Preston's maxillary proportions (central 8.5, lateral 6.5,
++canine 7.6 mm), normalised to the central width. So the only free geometry is
++the midline m, the central width s, and the two curves. Everything else is
++constrained by anatomy, which is why the numbers cannot come out impossible.
++
++Millimetres need one external anchor. Ratios do not.
++"""
++import os, sys, json, warnings
++warnings.filterwarnings('ignore')
++import numpy as np
++from PIL import Image, ImageDraw
++from scipy.optimize import least_squares
++from scipy.ndimage import gaussian_filter1d
++
++import reg5
++
++K = np.array([1.000, 1.765, 2.659])          # central, lateral, canine cumulative
++PROP = np.array([1.000, 0.765, 0.894])        # relative widths 8.5 : 6.5 : 7.6
++
++def curves(p, t):
++    m, s, a0, a1, a2, a3, b0, b1, b2, b3 = p
++    yg = a0 + a1*t + a2*t*t + a3*t**4
++    yi = b0 + b1*t + b2*t*t + b3*t**4
++    return yg, yi
++
++def fit(r, s_lo=None, s_hi=None):
++    x0, y0, x1, y1 = r['region']
++    xs = np.arange(x0, x1+1)
++    tv = r['top'][xs]; bv = r['bot'][xs]
++    keep = np.isfinite(tv) & np.isfinite(bv) & (bv > tv+3)
++    xs, tv, bv = xs[keep], tv[keep], bv[keep]
++    if xs.size < 40: return None
++    span = x1 - x0 + 1
++    hgt = bv - tv
++
++    m0 = float(xs[int(np.argmin(hgt))] + 0)          # start at the thinnest column? no
++    m0 = float((x0 + x1) / 2.0)
++    s0 = span / (2*K[-1])
++    p0 = [m0, s0,
++          float(np.median(tv)), 0.0, 0.0, 0.0,
++          float(np.median(bv)), 0.0, 0.0, 0.0]
++
++    valleys = np.array(r['valleys'], float)
++
++    def resid(p):
++        m, s = p[0], max(p[1], 6.0)
++        t = (xs - m) / s
++        yg, yi = curves(p, t)
++        rr = [np.clip(yg - tv, -400, 400), np.clip(yi - bv, -400, 400)]
++        # contacts should sit on observed valleys
++        for sgn in (-1, 1):
++            for k in K:
++                c = m + sgn*k*s
++                if x0 - 0.1*span <= c <= x1 + 0.1*span:
++                    d = np.min(np.abs(valleys - c)) if valleys.size else 30.0
++                    rr.append(np.array([min(d, 40.0) * 0.9]))
++        hc = []
++        for sgn in (-1, 1):
++            hs = []
++            for i in range(3):
++                mid = m + sgn*(K[i] + (0 if i == 0 else K[i-1]))/2.0*s
++                t = np.array([(mid - m)/s])
++                yg, yi = curves(p, t)
++                hs.append(float(yi[0] - yg[0]))
++            if hs[0] > 5:
++                hc.append(max(0.0, 0.95*hs[0] - hs[2]) * 3.0)
++                hc.append(max(0.0, 0.85*hs[0] - hs[1]) * 3.0)
++        if hc: rr.append(np.array(hc))
++        return np.concatenate(rr)
++
++    sl = s_lo if s_lo is not None else span/12.0
++    sh = s_hi if s_hi is not None else span/2.2
++    lo = [x0 - 0.25*span, sl, y0 - 60, -400, -900, -6000, y0 - 40, -400, -900, -6000]
++    hi = [x1 + 0.25*span, sh, y1 + 60, 400, 900, 6000, y1 + 60, 400, 900, 6000]
++    try:
++        sol = least_squares(resid, p0, bounds=(lo, hi), loss='soft_l1', f_scale=15.0, max_nfev=600)
++    except Exception:
++        return None
++    p = sol.x
++    m, s = float(p[0]), float(max(p[1], 6.0))
++
++    teeth = []
++    for sgn, base in ((-1, 11), (1, 21)):
++        edges = [m + sgn*k*s for k in [0.0] + list(K)]
++        hs = []
++        for i in range(3):
++            a, b = sorted([edges[i], edges[i+1]])
++            mid = 0.5*(a+b)
++            t = np.array([(mid - m)/s])
++            yg, yi = curves(p, t)
++            hs.append(float(yi[0] - yg[0]))
++        if hs[0] > 5:
++            hs[2] = max(hs[2], 0.95*hs[0])
++            hs[1] = max(hs[1], 0.85*hs[0])
++        for i in range(3):
++            a, b = sorted([edges[i], edges[i+1]])
++            h = hs[i]
++            w = float(abs(b-a))
++            if h < 5: continue
++            teeth.append(dict(fdi=base + (0 if i == 0 else (1 if i == 1 else 2)),
++                              x0=round(a, 1), x1=round(b, 1),
++                              w=round(w, 1), h=round(h, 1), ratio=round(w/h, 3)))
++    return dict(file=r['file'], p=[float(v) for v in p], midline=m, s=s,
++                teeth=sorted(teeth, key=lambda d: d['fdi']), cost=float(sol.cost))
++
++def overlay(r, fitres, out):
++    im = r['im'].copy(); d = ImageDraw.Draw(im)
++    x0, y0, x1, y1 = r['region']
++    xs = np.arange(x0, x1+1)
++    p = fitres['p']; m, s = p[0], p[1]
++    t = (xs - m)/s
++    yg, yi = curves(p, t)
++    for x, a, b in zip(xs, yg, yi):
++        d.point((int(x), int(a)), fill=(0, 220, 255))
++        d.point((int(x), int(b)), fill=(255, 210, 0))
++    for v in r['valleys']:
++        d.line([(v, r['top'][v]), (v, r['bot'][v])], fill=(0, 120, 0), width=1)
++    for sgn in (-1, 1):
++        for k in K:
++            c = m + sgn*k*s
++            d.line([(c, y0-6), (c, y1+6)], fill=(0, 255, 90), width=2)
++    d.line([(m, y0-14), (m, y1+14)], fill=(255, 0, 120), width=2)
++    for t_ in fitres['teeth']:
++        cx = int((t_['x0']+t_['x1'])/2)
++        tt = (cx - m)/s
++        g, i2 = curves(p, np.array([tt]))
++        d.text((cx-8, int((g[0]+i2[0])/2)-7), str(t_['fdi']), fill=(255, 0, 120))
++    im.save(out)
++
++if __name__ == '__main__':
++    out = []
++    for f in sys.argv[1:]:
++        r = reg5.analyse(f)
++        if r is None:
++            print(f'{os.path.basename(f):24s} no band'); continue
++        fr = fit(r)
++        if fr is None:
++            print(f'{os.path.basename(f):24s} no fit'); continue
++        ok = sum(1 for t in fr['teeth'] if 0.60 <= t['ratio'] <= 0.95)
++        print(f"{fr['file']:24s} s={fr['s']:6.1f} teeth={len(fr['teeth'])} plausible={ok}/{len(fr['teeth'])} " +
++              ' '.join(f"{t['fdi']}:{t['ratio']:.2f}" for t in fr['teeth']))
++        overlay(r, fr, '/tmp/o6_'+os.path.basename(f).replace('.jpg','.png'))
++        out.append(fr)
++    json.dump(out, open('/tmp/archfit.json','w'), indent=1)
+diff --git a/arch_measure/photos.txt b/arch_measure/photos.txt
+new file mode 100644
+index 0000000..c6e1364
+--- /dev/null
++++ b/arch_measure/photos.txt
+@@ -0,0 +1,21 @@
++image-6a3328bb.jpg
++image-14eff3d3.jpg
++image-1a8e39e2.jpg
++image-00560a02.jpg
++image-31e720d3.jpg
++image-850dd432.jpg
++image-27fdc893.jpg
++image-3b8772ff.jpg
++image-9a2fbdb8.jpg
++image-5facbbc0.jpg
++image-f0805b96.jpg
++image-7fc01d61.jpg
++image-b98f174d.jpg
++image-602b9264.jpg
++image-718f3f89.jpg
++image-9caf55af.jpg
++image-d3d843e5.jpg
++image-be3c1457.jpg
++image-f6b2c85a.jpg
++image-a343b3ae.jpg
++image-aff97db1.jpg
+diff --git a/arch_measure/reg4.py b/arch_measure/reg4.py
+new file mode 100644
+index 0000000..b9a7d89
+--- /dev/null
++++ b/arch_measure/reg4.py
+@@ -0,0 +1,226 @@
++"""Registration v4.
++Mouth located by mediapipe FaceLandmarker when a face is present, else by
++colour. Teeth segmented by Otsu on luminance inside the mouth box with a
++saturation ceiling. Contacts fused from three signals. FDI numbered outward
++from the midline. Ratio geometry is scale free; millimetres need an anchor.
++"""
++import os, sys, json, warnings
++warnings.filterwarnings('ignore')
++
++import numpy as np
++from PIL import Image, ImageDraw
++from scipy.ndimage import (binary_opening, binary_closing,
++                           label, gaussian_filter1d, maximum_filter1d, sobel)
++
++_LM = None
++def face_landmarker():
++    global _LM
++    if _LM is not None: return _LM
++    from mediapipe.tasks import python as pyml
++    from mediapipe.tasks.python import vision
++    base = pyml.BaseOptions(model_asset_path='/tmp/flm.task')
++    opts = vision.FaceLandmarkerOptions(base_options=base, num_faces=1,
++                                        output_face_blendshapes=False)
++    _LM = vision.FaceLandmarker.create_from_options(opts)
++    return _LM
++
++LIP = dict(upper=[61,185,40,39,37,0,267,269,270,409,291,78,80,81,82,13,312,311,310,308],
++           lower=[61,146,91,181,84,17,314,405,321,375,291,95,88,178,87,14,317,402,318,324])
++
++def mouth_box_face(im, path):
++    import mediapipe as mp
++    try:
++        img = mp.Image.create_from_file(path)
++    except Exception:
++        return None
++    r = face_landmarker().detect(img)
++    if not r.face_landmarks: return None
++    pts = r.face_landmarks[0]
++    W, H = im.size
++    xs, ys = [], []
++    for i in LIP['upper'] + LIP['lower']:
++        xs.append(pts[i].x * W); ys.append(pts[i].y * H)
++    x0, x1 = min(xs), max(xs); y0, y1 = min(ys), max(ys)
++    dx = 0.55*(x1-x0); dy = 0.85*(y1-y0)
++    return (int(max(0,x0-dx)), int(max(0,y0-dy)), int(min(W,x1+dx)), int(min(H,y1+dy)))
++
++def mouth_box_colour(im):
++    a = np.asarray(im).astype(np.float32)
++    R,G,B = a[:,:,0],a[:,:,1],a[:,:,2]
++    mx,mn = a.max(2),a.min(2); sat = (mx-mn)/(mx+1e-6); lum = a.mean(2)
++    cand = (lum > 135) & (sat < 0.40) & ((B - R) < 25)
++    H,W = cand.shape
++    m = binary_closing(binary_opening(cand, np.ones((3,3))), np.ones((9,9)))
++    lab,n = label(m)
++    best, sc = None, 0
++    for i in range(1,n+1):
++        sel = lab==i; s=int(sel.sum())
++        if s < 200: continue
++        ys,xs = np.nonzero(sel)
++        w = xs.max()-xs.min()+1; h = ys.max()-ys.min()+1
++        if w/h < 1.4: continue
++        if ys.mean() < H*0.25 or ys.mean() > H*0.92: continue
++        v = s*(w/W)
++        if v > sc: best, sc = (int(xs.min()),int(ys.min()),int(xs.max()),int(ys.max())), v
++    return best
++
++def otsu(v):
++    h,_ = np.histogram(v, bins=64, range=(0,255))
++    p = h/h.sum(); w = np.cumsum(p); mu = np.cumsum(p*np.arange(64))
++    mt = mu[-1]
++    sb = (mt*w - mu)**2/(w*(1-w)+1e-9)
++    return int(np.argmax(sb)*(255/63))
++
++def teeth_in_box(im, box):
++    x0,y0,x1,y1 = box
++    a = np.asarray(im).astype(np.float32)
++    lum = a.mean(2)
++    mx,mn = a.max(2),a.min(2); sat = (mx-mn)/(mx+1e-6)
++    sub = lum[y0:y1, x0:x1]
++    t = max(otsu(sub), 150)
++    m = (sub > t) & (sat[y0:y1,x0:x1] < 0.42)
++    m = binary_closing(binary_opening(m, np.ones((3,3))), np.ones((7,7)))
++    lab,n = label(m)
++    if n==0: return None
++    best, sc, bb = None, 0, None
++    for i in range(1,n+1):
++        sel = lab==i; s=int(sel.sum())
++        if s < 80: continue
++        ys,xs = np.nonzero(sel)
++        w = xs.max()-xs.min()+1
++        v = s*(w/max(1,sub.shape[1]))
++        if v > sc: best, sc, bb = sel, v, (xs.min(),xs.max())
++    if best is None: return None
++    ax0,ax1 = bb
++    out = best.copy()
++    for i in range(1,n+1):
++        sel = lab==i
++        if sel.sum() < 80: continue
++        ys,xs = np.nonzero(sel)
++        ov = max(0, min(ax1,xs.max()) - max(ax0,xs.min()) + 1)
++        if ov > 0.5*(xs.max()-xs.min()+1):
++            out |= sel
++            ax0 = min(ax0, xs.min()); ax1 = max(ax1, xs.max())
++    return out, t
++
++def pick_upper_band(m):
++    rows = m.sum(1)
++    on = rows > max(4, 0.02*rows.max())
++    runs = []; s = None
++    for i,v in enumerate(on):
++        if v and s is None: s = i
++        if not v and s is not None: runs.append((s,i)); s = None
++    if s is not None: runs.append((s,len(on)))
++    runs = [r for r in runs if r[1]-r[0] > 4]
++    if len(runs) <= 1: return m
++    # keep the band carrying the most tooth pixels, not the topmost sliver
++    a,b = max(runs, key=lambda r: int(m[r[0]:r[1]].sum()))
++    keep = np.zeros_like(m); keep[max(0,a-1):min(m.shape[0],b+2)] = True
++    return m & keep
++
++def zs(v):
++    v=np.asarray(v,float); s=v.std()
++    return (v-v.mean())/(s if s>1e-6 else 1.0)
++
++def analyse(path):
++    im = Image.open(path).convert('RGB')
++    W,H = im.size
++    box = mouth_box_face(im, path) or mouth_box_colour(im)
++    if box is None: return None
++    got = teeth_in_box(im, box)
++    if got is None: return None
++    m0,t = got
++    bx0,by0 = box[0],box[1]
++    full = np.zeros((H,W),bool); full[by0:by0+m0.shape[0], bx0:bx0+m0.shape[1]] = m0
++    full = pick_upper_band(full)
++    ys,xs = np.nonzero(full)
++    if xs.size < 100: return None
++    x0,x1,y0,y1 = int(xs.min()),int(xs.max()),int(ys.min()),int(ys.max())
++
++    top=np.full(W,np.nan); bot=np.full(W,np.nan)
++    for x in range(x0,x1+1):
++        col=np.nonzero(full[:,x])[0]
++        if col.size<5: continue
++        runs=np.split(col,np.nonzero(np.diff(col)>4)[0]+1)
++        r=max(runs,key=len)
++        if len(r)<5: continue
++        top[x],bot[x]=r[0],r[-1]
++    ok=np.isfinite(top)&np.isfinite(bot)
++    if ok.sum()<25: return None
++    xo=np.arange(W)[ok]
++    topf=gaussian_filter1d(np.interp(np.arange(W),xo,top[ok]),3)
++    botf=gaussian_filter1d(np.interp(np.arange(W),xo,bot[ok]),3)
++    hgt=botf-topf
++
++    lum=np.asarray(im.convert('L')).astype(np.float32)
++    gx=np.abs(sobel(lum,axis=1))
++    prof=np.zeros(W); edge=np.zeros(W)
++    for x in range(x0,x1+1):
++        a,b=int(topf[x])+4,int(botf[x])-4
++        if b-a>=8:
++            prof[x]=lum[a:b,x].mean(); edge[x]=gx[a:b,x].mean()
++    valid=np.zeros(W,bool); valid[x0:x1+1]=True; valid&=prof>0
++    if valid.sum()<25: return None
++    prof=np.where(valid,prof,np.median(prof[valid]))
++    edge=np.where(valid,edge,np.median(edge[valid]))
++    prof=gaussian_filter1d(prof,2); edge=gaussian_filter1d(edge,2); hgt=gaussian_filter1d(hgt,2)
++
++    score=0.9*zs(-prof)+0.8*zs(edge)+0.9*zs(-hgt)
++    score[~valid]=-9
++    span=x1-x0+1
++    win=max(7,int(span*0.014))
++    peaks=(score==maximum_filter1d(score,win))&(score>0.30)&valid
++    exp_w=span/6.5
++    merged=[]
++    for x in sorted(np.nonzero(peaks)[0],key=lambda v:-score[v]):
++        if all(abs(x-y)>0.45*exp_w for y in merged): merged.append(int(x))
++    vx=np.array(sorted(merged))
++    return dict(file=os.path.basename(path), W=W,H=H, box=box, otsu=t,
++                region=[x0,y0,x1,y1], valleys=[int(v) for v in vx],
++                top=topf,bot=botf,score=score,im=im,mask=full,span=span)
++
++def fdi_of(r):
++    vx = np.array(r['valleys']); x0,y0,x1,y1 = r['region']
++    if vx.size < 3: return []
++    cx=(x0+x1)/2.0
++    mid=int(vx[np.argmin(np.abs(vx-cx))])
++    L=vx[vx<mid]; R=vx[vx>mid]
++    if L.size==0 or R.size==0: return []
++    out=[(11,int(L[-1]),mid),(21,mid,int(R[0]))]
++    for i,(a,b) in enumerate(zip(L[::-1][1:],L[::-1][:-1])): out.append((12+i,int(b),int(a)))
++    for i,(a,b) in enumerate(zip(R[:-1],R[1:])): out.append((22+i,int(a),int(b)))
++    res=[]
++    for k,a,b in out:
++        if b-a<4: continue
++        ya=np.median(r['top'][a:b+1]); yb=np.median(r['bot'][a:b+1])
++        if not(np.isfinite(ya) and np.isfinite(yb)): continue
++        res.append(dict(fdi=k,x0=a,x1=b,w=round(b-a,1),h=round(float(yb-ya),1),
++                        ratio=round((b-a)/max(1.0,float(yb-ya)),3)))
++    return sorted(res,key=lambda d:d['fdi'])
++
++def overlay(r,out):
++    im=r['im'].copy(); d=ImageDraw.Draw(im)
++    x0,y0,x1,y1=r['region']
++    for x in range(x0,x1+1):
++        d.point((x,int(r['top'][x])),fill=(0,220,255))
++        d.point((x,int(r['bot'][x])),fill=(255,210,0))
++    for v in r['valleys']:
++        d.line([(v,r['top'][v]),(v,r['bot'][v])],fill=(0,255,90),width=2)
++    for t in fdi_of(r):
++        cx=(t['x0']+t['x1'])//2; cy=int((r['top'][cx]+r['bot'][cx])/2)
++        d.text((cx-7,cy-6),str(t['fdi']),fill=(255,0,120))
++    im.save(out)
++
++if __name__=='__main__':
++    rows=[]
++    for f in sys.argv[1:]:
++        r=analyse(f)
++        if r is None:
++            print(f'{os.path.basename(f):24s} FAIL'); continue
++        ts=fdi_of(r)
++        print(f"{r['file']:24s} contacts={len(r['valleys']):2d} teeth={len(ts):2d} span={r['span']:4d} " +
++              ' '.join(f"{t['fdi']}:{t['ratio']:.2f}" for t in ts))
++        overlay(r,'/tmp/o4_'+os.path.basename(f).replace('.jpg','.png'))
++        rows.append(dict(file=r['file'], teeth=ts, valleys=r['valleys'], region=r['region']))
++    json.dump(rows,open('/tmp/reg4.json','w'),indent=1)
++    print('ok',len(rows),'of',len(sys.argv)-1)
+diff --git a/arch_measure/reg5.py b/arch_measure/reg5.py
+new file mode 100644
+index 0000000..06ea21e
+--- /dev/null
++++ b/arch_measure/reg5.py
+@@ -0,0 +1,149 @@
++"""Registration v5.
++Fixes the two failure modes found in v4:
++  A. per-column run chosen by continuity with the band's median top,
++     not by size, so a leak onto lip or chin cannot become the band;
++  B. midline chosen by symmetry of the crown-height profile, not by the
++     middle of the mask;
++  C. crown height from the middle 60% of each tooth's columns.
++"""
++import os, sys, json, warnings
++warnings.filterwarnings('ignore')
++import numpy as np
++from PIL import Image, ImageDraw
++from scipy.ndimage import (binary_opening, binary_closing, label,
++                           gaussian_filter1d, maximum_filter1d, sobel,
++                           median_filter)
++import reg4
++
++def band_continuous(m, W):
++    """Per column, take the run whose start is closest to the band median."""
++    runs = [[] for _ in range(W)]
++    tops = []
++    for x in range(W):
++        col = np.nonzero(m[:, x])[0]
++        if col.size < 4: continue
++        rs = np.split(col, np.nonzero(np.diff(col) > 4)[0] + 1)
++        rs = [r for r in rs if len(r) >= 4]
++        if not rs: continue
++        runs[x] = rs
++        tops.append(min(r[0] for r in rs))
++    if not tops: return None
++    ref = float(np.median(tops))
++    top = np.full(W, np.nan); bot = np.full(W, np.nan)
++    for x in range(W):
++        if not runs[x]: continue
++        r = min(runs[x], key=lambda r: abs(r[0] - ref))
++        top[x], bot[x] = r[0], r[-1]
++        ref = 0.9*ref + 0.1*float(r[0])
++    return top, bot
++
++def analyse(path):
++    im = Image.open(path).convert('RGB'); W, H = im.size
++    box = reg4.mouth_box_face(im, path) or reg4.mouth_box_colour(im)
++    if box is None: return None
++    got = reg4.teeth_in_box(im, box)
++    if got is None: return None
++    m0, t = got
++    bx0, by0 = box[0], box[1]
++    full = np.zeros((H, W), bool)
++    full[by0:by0+m0.shape[0], bx0:bx0+m0.shape[1]] = m0
++    b = band_continuous(full, W)
++    if b is None: return None
++    top, bot = b
++    ok = np.isfinite(top) & np.isfinite(bot)
++    if ok.sum() < 25: return None
++    xo = np.arange(W)[ok]
++    topf = gaussian_filter1d(np.interp(np.arange(W), xo, top[ok]), 3)
++    botf = gaussian_filter1d(np.interp(np.arange(W), xo, bot[ok]), 3)
++    x0, x1 = int(xo.min()), int(xo.max())
++
++    hgt = gaussian_filter1d(botf - topf, 3)
++    valid = np.zeros(W, bool); valid[x0:x1+1] = True
++    valid &= hgt > 0.15*np.nanmax(hgt[x0:x1+1])
++
++    lum = np.asarray(im.convert('L')).astype(np.float32)
++    gx = np.abs(sobel(lum, axis=1))
++    prof = np.zeros(W); edge = np.zeros(W)
++    for x in range(x0, x1+1):
++        a, bb = int(topf[x])+4, int(botf[x])-4
++        if bb-a >= 8:
++            prof[x] = lum[a:bb, x].mean(); edge[x] = gx[a:bb, x].mean()
++    prof = np.where(valid, prof, np.median(prof[valid]))
++    edge = np.where(valid, edge, np.median(edge[valid]))
++    prof = gaussian_filter1d(prof, 2); edge = gaussian_filter1d(edge, 2)
++
++    score = reg4.zs(-prof) + 0.8*reg4.zs(edge) + 0.9*reg4.zs(-hgt)
++    score[~valid] = -9
++    span = x1-x0+1
++    win = max(7, int(span*0.014))
++    peaks = (score == maximum_filter1d(score, win)) & (score > 0.30) & valid
++    exp_w = span/6.5
++    merged = []
++    for x in sorted(np.nonzero(peaks)[0], key=lambda v: -score[v]):
++        if all(abs(x-y) > 0.45*exp_w for y in merged): merged.append(int(x))
++    vx = np.array(sorted(merged))
++
++    # midline by height-profile symmetry
++    mid = None; best = 1e18
++    lo, hi = x0+0.18*span, x0+0.82*span
++    for c in vx:
++        if not (lo <= c <= hi): continue
++        d = np.arange(1, int(0.30*span))
++        L = hgt[np.clip(c-d, 0, W-1)]; R = hgt[np.clip(c+d, 0, W-1)]
++        s = np.nanmean(np.abs(L-R))/max(1e-6, np.nanmean(hgt[x0:x1+1]))
++        if s < best: best, mid = s, int(c)
++    if mid is None: return None
++
++    return dict(file=os.path.basename(path), W=W, H=H, box=box,
++                region=[x0, int(np.nanmin(topf[x0:x1+1])), x1, int(np.nanmax(botf[x0:x1+1]))],
++                valleys=[int(v) for v in vx], midline=mid, sym=round(best,3),
++                top=topf, bot=botf, hgt=hgt, im=im, mask=full)
++
++def fdi_of(r):
++    vx = np.array(r['valleys']); x0, y0, x1, y1 = r['region']; mid = r['midline']
++    L = vx[vx < mid]; R = vx[vx > mid]
++    if L.size == 0 or R.size == 0: return []
++    out = [(11, int(L[-1]), mid), (21, mid, int(R[0]))]
++    for i, (a, b) in enumerate(zip(L[::-1][1:], L[::-1][:-1])): out.append((12+i, int(b), int(a)))
++    for i, (a, b) in enumerate(zip(R[:-1], R[1:])): out.append((22+i, int(a), int(b)))
++    res = []
++    for k, a, b in out:
++        if b-a < 4: continue
++        m0 = a + int(0.2*(b-a)); m1 = b - int(0.2*(b-a))
++        if m1 <= m0: m0, m1 = a, b
++        ya = np.median(r['top'][m0:m1+1]); yb = np.median(r['bot'][m0:m1+1])
++        if not (np.isfinite(ya) and np.isfinite(yb)): continue
++        h = float(yb-ya)
++        if h < 4: continue
++        res.append(dict(fdi=k, x0=a, x1=b, w=round(b-a, 1), h=round(h, 1),
++                        ratio=round((b-a)/h, 3)))
++    return sorted(res, key=lambda d: d['fdi'])
++
++def overlay(r, out):
++    im = r['im'].copy(); d = ImageDraw.Draw(im)
++    x0, y0, x1, y1 = r['region']
++    for x in range(x0, x1+1):
++        d.point((x, int(r['top'][x])), fill=(0, 220, 255))
++        d.point((x, int(r['bot'][x])), fill=(255, 210, 0))
++    for v in r['valleys']:
++        d.line([(v, r['top'][v]), (v, r['bot'][v])], fill=(0, 255, 90), width=2)
++    d.line([(r['midline'], y0-8), (r['midline'], y1+8)], fill=(255, 0, 120), width=2)
++    for t in fdi_of(r):
++        cx = (t['x0']+t['x1'])//2; cy = int((r['top'][cx]+r['bot'][cx])/2)
++        d.text((cx-8, cy-7), str(t['fdi']), fill=(255, 0, 120))
++    im.save(out)
++
++if __name__ == '__main__':
++    rows = []
++    for f in sys.argv[1:]:
++        r = analyse(f)
++        if r is None:
++            print(f'{os.path.basename(f):24s} FAIL'); continue
++        ts = fdi_of(r)
++        ok = sum(1 for t in ts if 0.60 <= t['ratio'] <= 0.95)
++        print(f"{r['file']:24s} c={len(r['valleys']):2d} teeth={len(ts):2d} sym={r['sym']:.2f} plausible={ok}/{len(ts)} " +
++              ' '.join(f"{t['fdi']}:{t['ratio']:.2f}" for t in ts))
++        overlay(r, '/tmp/o5_'+os.path.basename(f).replace('.jpg','.png'))
++        rows.append(dict(file=r['file'], midline=r['midline'], teeth=ts))
++    json.dump(rows, open('/tmp/reg5.json', 'w'), indent=1)
++    print('ran', len(rows), 'of', len(sys.argv)-1)
+diff --git a/arch_measure/reg8.py b/arch_measure/reg8.py
+new file mode 100644
+index 0000000..66dc6e6
+--- /dev/null
++++ b/arch_measure/reg8.py
+@@ -0,0 +1,166 @@
++"""Band clipped to the inner lip ring.
++
++Everything before this leaked because nothing forbade a bright bib, wall or
++cheek from becoming the tooth band. The face mesh gives the inner lip polygon,
++and teeth cannot be outside it. That is a hard geometric constraint, and it
++also bounds the band height to the mouth opening, which is what stops the band
++spanning both arches.
++
++Photos with no detectable face (retracted shots, tight crops) fall back to the
++colour path that already worked.
++"""
++import os, sys, warnings
++warnings.filterwarnings('ignore')
++import numpy as np
++from PIL import Image, ImageDraw, ImageOps
++from scipy.ndimage import binary_opening, binary_closing, median_filter, binary_fill_holes, label
++import reg4, fit_arch, final_fit
++
++INNER_LIP = [78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95]
++
++def lip_polygon(im, path=None):
++    # build the mediapipe image from the SAME array the mask uses, so the
++    # polygon can never be in a different orientation or scale, and so an
++    # unusual JPEG container cannot silently produce "no face".
++    import mediapipe as mp
++    try:
++        arr = np.ascontiguousarray(np.asarray(im))
++        img = mp.Image(image_format=mp.ImageFormat.SRGB, data=arr)
++    except Exception:
++        return None
++    try:
++        r = reg4.face_landmarker().detect(img)
++    except Exception:
++        return None
++    if not r.face_landmarks: return None
++    pts = r.face_landmarks[0]; W, H = im.size
++    poly = [(pts[i].x*W, pts[i].y*H) for i in INNER_LIP]
++    xs = [p[0] for p in poly]; ys = [p[1] for p in poly]
++    if max(xs)-min(xs) < 0.05*W or max(ys)-min(ys) < 0.01*H: return None
++    return poly
++
++def polygon_mask(shape, poly):
++    H, W = shape
++    img = Image.new('L', (W, H), 0)
++    ImageDraw.Draw(img).polygon([(float(x), float(y)) for x, y in poly], fill=255)
++    return np.asarray(img) > 127
++
++def band_from_mask(m, W):
++    top = np.full(W, np.nan); bot = np.full(W, np.nan)
++    for x in range(W):
++        col = np.nonzero(m[:, x])[0]
++        if col.size < 4: continue
++        rr = [r for r in np.split(col, np.nonzero(np.diff(col) > 3)[0]+1) if len(r) >= 4]
++        if not rr: continue
++        r0 = min(rr, key=lambda r: r[0])
++        top[x], bot[x] = r0[0], r0[-1]
++    return top, bot
++
++def analyse(path, thr=None, pct=None):
++    # EXIF orientation matters: mediapipe reads the file and applies it, PIL does
++    # not. Without this the landmark polygon lands on a rotated frame and every
++    # coordinate is wrong. Portrait phone photos fail for exactly this reason.
++    im = ImageOps.exif_transpose(Image.open(path)).convert('RGB'); W, H = im.size
++    a = np.asarray(im).astype(np.float32)
++    lum = a.mean(2); mx, mn = a.max(2), a.min(2); sat = (mx-mn)/(mx+1e-6)
++
++    poly = lip_polygon(im, path)
++    if poly is not None:
++        inside = polygon_mask((H, W), poly)
++        ys, xs = np.nonzero(inside)
++        if xs.size < 200: poly = None
++    if poly is not None:
++        # teeth inside the mouth opening only
++        sub = lum[inside]
++        t = thr if thr is not None else max(140, float(np.percentile(sub, pct if pct else 55)))
++        m = (lum > t) & (sat < 0.45) & inside
++        m = binary_closing(binary_opening(m, np.ones((3,3))), np.ones((7,7)))
++    else:
++        box = reg4.mouth_box_colour(im)
++        if box is None: return None
++        x0,y0,x1,y1 = box
++        t = thr if thr is not None else max(150, float(np.percentile(lum[y0:y1,x0:x1], pct if pct else 55)))
++        m = np.zeros((H,W), bool)
++        m[y0:y1, x0:x1] = (lum[y0:y1,x0:x1] > t) & (sat[y0:y1,x0:x1] < 0.42)
++        m = binary_closing(binary_opening(m, np.ones((3,3))), np.ones((7,7)))
++
++    # brackets and orthodontic hardware are excluded by the colour test and punch
++    # holes through the band. Fill holes smaller than a tooth so the arch is
++    # continuous; a real interproximal gap is narrow, a bracket is small.
++    top, bot = band_from_mask(m, W)
++    ok = np.isfinite(top) & np.isfinite(bot)
++    if ok.sum() < 60: return None
++    xo = np.arange(W)[ok]
++    if np.diff(xo).size and np.diff(xo).max() > 0.30*(xo[-1]-xo[0]): return None
++    x0, x1 = int(xo.min()), int(xo.max())
++    t0 = np.interp(np.arange(W), xo, top[ok])
++    b0 = np.interp(np.arange(W), xo, bot[ok])
++    mw = max(9, int(0.10*(x1-x0)) | 1)
++    topf = median_filter(t0, size=mw, mode='nearest')
++    botf = median_filter(b0, size=mw, mode='nearest')
++    topf = np.convolve(topf, np.ones(5)/5, 'same')
++    botf = np.convolve(botf, np.ones(5)/5, 'same')
++    return dict(file=os.path.basename(path), W=W, H=H, box=(0,0,W,H), lip=poly is not None,
++                region=[x0, int(np.nanmin(topf[x0:x1+1])), x1, int(np.nanmax(botf[x0:x1+1]))],
++                valleys=[], midline=int((x0+x1)//2),
++                top=topf, bot=botf, hgt=botf-topf, im=im, mask=m)
++
++def valleys_of(r):
++    x0, y0, x1, y1 = r['region']
++    h = r['hgt'][x0:x1+1]
++    if h.size < 40: return []
++    from scipy.ndimage import minimum_filter1d, maximum_filter1d
++    w = max(7, int(0.06*h.size) | 1)
++    low = (h == minimum_filter1d(h, w)) & (h < 0.92*maximum_filter1d(h, int(0.35*h.size)|1))
++    cand = list(np.nonzero(low)[0] + x0)
++    out = []
++    for c in cand:
++        if all(abs(c - o) > 0.05*h.size for o in out): out.append(int(c))
++    return out
++
++def run(path):
++    best_all = None
++    for pct in (None, 35.0, 45.0, 65.0):
++        got = _run_one(path, pct)
++        if got is None: continue
++        fr = got['fr']
++        pl = sum(1 for t in fr['teeth'] if 0.55 <= t['ratio'] <= 1.0)
++        sc = pl - 0.0004*fr['cost']/6.0
++        if best_all is None or sc > best_all[0]:
++            best_all = (sc, got)
++    return None if best_all is None else best_all[1]
++
++def _run_one(path, pct):
++    r = analyse(path, pct=pct)
++    if r is None: return None
++    r['valleys'] = valleys_of(r)
++    x0, y0, x1, y1 = r['region']; span = x1 - x0 + 1
++    best = None
++    cand = [(span/lo_k, span/hi_k) for lo_k, hi_k in
++            ((9.0, 2.5), (7.5, 3.0), (6.0, 3.2), (11.0, 4.0), (5.0, 2.8))]
++    vs = sorted(r['valleys'])
++    if len(vs) >= 4:
++        gaps = np.diff(vs)
++        gaps = gaps[(gaps > 0.03*span) & (gaps < 0.35*span)]
++        if gaps.size >= 3:
++            s0 = 1.13*float(np.median(gaps))
++            cand.insert(0, (0.72*s0, 1.35*s0))
++    for s_lo, s_hi in cand:
++        fr = fit_arch.fit(r, s_lo=s_lo, s_hi=s_hi)
++        if fr is None or len(fr['teeth']) < 6: continue
++        pl = sum(1 for t in fr['teeth'] if 0.55 <= t['ratio'] <= 1.0)
++        sc = pl - 0.0004*fr['cost']/6.0
++        if best is None or sc > best[0]:
++            best = (sc, fr)
++    return None if best is None else dict(r=r, fr=best[1], how='lip' if r['lip'] else 'colour')
++
++if __name__ == '__main__':
++    acc = 0; tot = 0
++    for f in [l.strip() for l in open('/downloads/photos.txt') if l.strip()]:
++        got = run('/downloads/' + f); tot += 1
++        if got is None:
++            print(f'{f:24s} no band'); continue
++        good, why = final_fit.gate(got); acc += good
++        print(f"{f:24s} {got['how']:6s} {('PASS' if good else 'fail:'+why):12s} " +
++              ' '.join(f"{t['fdi']}:{t['ratio']:.2f}" for t in got['fr']['teeth']))
++    print(f'\nSCORE {acc} / {tot}')
+diff --git a/arch_measure/score_band.py b/arch_measure/score_band.py
+new file mode 100644
+index 0000000..037eaac
+--- /dev/null
++++ b/arch_measure/score_band.py
+@@ -0,0 +1,88 @@
++"""Score a tooth-band extractor against the 21 photos.
++
++YOU WRITE ONE FUNCTION. Put it in myband.py:
++
++    import numpy as np
++    def band(img_path):
++        '''Return (top, bot) arrays of length W, NaN where there is no tooth.
++
++        top[x] = y of the gingival margin at column x
++        bot[x] = y of the incisal edge at column x
++        Both in pixel coords of the original image, top < bot.
++        NaN outside the tooth span. The span must be one contiguous run.
++        '''
++        ...
++
++Then: python3 score_band.py
++
++It fits the arch model to your band, applies the anatomical gate, and prints
++how many photos pass. Reference implementation scores 2 of 21.
++"""
++import sys, glob, importlib, warnings, os
++warnings.filterwarnings('ignore')
++import numpy as np
++from PIL import Image
++import fit_arch, final_fit
++
++PHOTOS = [ '/downloads/' + l.strip() for l in open('/downloads/photos.txt') if l.strip() ]
++
++def build(path, top, bot):
++    im = Image.open(path).convert('RGB'); W, H = im.size
++    top = np.asarray(top, float); bot = np.asarray(bot, float)
++    if top.shape[0] != W: raise ValueError('top must have length W = %d' % W)
++    ok = np.isfinite(top) & np.isfinite(bot) & (bot > top + 2)
++    if ok.sum() < 60: return None
++    xo = np.arange(W)[ok]
++    if np.diff(xo).size and np.diff(xo).max() > 0.25*(xo[-1]-xo[0]): return None
++    x0, x1 = int(xo.min()), int(xo.max())
++    topf = np.convolve(np.interp(np.arange(W), xo, top[ok]), np.ones(5)/5, 'same')
++    botf = np.convolve(np.interp(np.arange(W), xo, bot[ok]), np.ones(5)/5, 'same')
++    return dict(file=os.path.basename(path), W=W, H=H, box=(0,0,W,H),
++                region=[x0, int(np.nanmin(topf[x0:x1+1])), x1, int(np.nanmax(botf[x0:x1+1]))],
++                valleys=[], midline=int((x0+x1)//2),
++                top=topf, bot=botf, hgt=botf-topf, im=im, mask=None)
++
++def main():
++    try:
++        mod = importlib.import_module('myband')
++    except ImportError:
++        print('no myband.py yet, so this is the reference implementation.')
++        acc = 0; lines = []
++        for p in PHOTOS:
++            got = final_fit.run(p)
++            if got is None:
++                lines.append(f'{os.path.basename(p):24s} no band'); continue
++            good, why = final_fit.gate(got)
++            acc += good
++            lines.append(f"{os.path.basename(p):24s} {('PASS' if good else 'fail:'+why):12s} " +
++                         ' '.join(f"{t['fdi']}:{t['ratio']:.2f}" for t in got['fr']['teeth']))
++        print('\n'.join(lines))
++        print(f'\nSCORE {acc} / {len(PHOTOS)}')
++        return acc
++    else:
++        get = mod.band
++
++    acc = 0; lines = []
++    for p in PHOTOS:
++        try:
++            top, bot = get(p)
++        except Exception as e:
++            lines.append(f'{os.path.basename(p):24s} ERROR {e}'); continue
++        if top is None:
++            lines.append(f'{os.path.basename(p):24s} no band'); continue
++        r = build(p, top, bot)
++        if r is None:
++            lines.append(f'{os.path.basename(p):24s} bad band'); continue
++        fr = fit_arch.fit(r)
++        if fr is None:
++            lines.append(f'{os.path.basename(p):24s} no fit'); continue
++        good, why = final_fit.gate(dict(r=r, fr=fr))
++        acc += good
++        lines.append(f"{os.path.basename(p):24s} {('PASS' if good else 'fail:'+why):12s} " +
++                     ' '.join(f"{t['fdi']}:{t['ratio']:.2f}" for t in fr['teeth']))
++    print('\n'.join(lines))
++    print(f'\nSCORE {acc} / {len(PHOTOS)}')
++    return acc
++
++if __name__ == '__main__':
++    main()
+-- 
+2.34.1
+

@@ -1,0 +1,85 @@
+--- src.adopted/dsdRules.ts	2026-12-11 06:39:07.104675061 +0200
++++ src/dsdRules.ts	2026-12-11 06:40:08.486294242 +0200
+@@ -125,6 +125,14 @@
+     tier: "A" as Tier,
+     source: "Standard DSD reference-line protocol (Coachman) [VERIFY]",
+   },
++  /** What is actually applied when the photograph has no eye line: a horizontal plane, declared. */
++  incisalPlaneHorizontalAssumed: {
++    id: "incisalPlaneHorizontalAssumed",
++    tier: "C" as Tier,
++    source:
++      "DECLARED assumption, not a reference line: no eye line in this photograph, so the incisal plane is " +
++      "drawn horizontal. The proposal prints what the assumption is worth in width/length.",
++  },
+   centralsLevel: {
+     id: "centralsLevel",
+     tier: "A" as Tier,
+@@ -195,7 +203,11 @@
+   typeof v === "number" && Number.isFinite(v) ? v : undefined;
+ 
+ export function proposeDsd(obs: Observation, gates: Gates = DEFAULT_GATES): DsdProposal {
+-  const { teeth, face, scale, landmarkNoisePx: noise } = obs;
++  const { teeth, face, scale } = obs;
++  // A non-finite noise cannot make any difference "below noise". With NaN it compared false, so the
++  // proposal claimed the central edge difference was inside the precision when nothing had measured it.
++  const noisePx = num(obs.landmarkNoisePx);
++  const noise = noisePx ?? NaN;
+   const findings: Finding[] = [];
+   const out: ToothProposal[] = [];
+   const assumptions: string[] = [];
+@@ -259,7 +271,19 @@
+       continue;
+     }
+ 
+-    const edgeDiffers = differsBeyondNoise(t11!.incisalY, t21!.incisalY, noise, RULES.minMarginSignalToNoise);
++    // An input whose gingival zenith is not above its incisal edge has no length to divide by; the
++    // proportion that comes out of it is finite and meaningless (a 1.91 was reaching the summary).
++    if (!(t.lengthPx > 0) || !(t.incisalY > t.zenithY)) {
++      out.push({
++        tooth: id,
++        status: "INSUFFICIENT_VISUAL_EVIDENCE",
++        reason: "this tooth's own landmarks are inconsistent in the input (the gingival zenith is not above the incisal edge), so no proportion is computed for it",
++        rulesApplied: [],
++      });
++      continue;
++    }
++
++    const edgeDiffers = noisePx !== undefined && differsBeyondNoise(t11!.incisalY, t21!.incisalY, noise, RULES.minMarginSignalToNoise);
+     const finalEdgeY = yOnPlane(t.centerX);
+     const currentWL = t.widthPx / t.lengthPx;
+     const resultingWL = t.widthPx / (finalEdgeY - t.zenithY);
+@@ -274,8 +298,13 @@
+       });
+       continue;
+     }
+-    rules.push(RULES.centralsLevel.id, RULES.incisalPlaneParallelToEyeLine.id, RULES.centralWL.id);
+-    if (!edgeDiffers) rules.push("edgeDifferenceBelowNoise");
++    // The rule actually applied: the eye line when there is one, the declared horizontal when there is not.
++    rules.push(
++      RULES.centralsLevel.id,
++      planeDeclared ? RULES.incisalPlaneHorizontalAssumed.id : RULES.incisalPlaneParallelToEyeLine.id,
++      RULES.centralWL.id
++    );
++    if (noisePx !== undefined && !edgeDiffers) rules.push("edgeDifferenceBelowNoise");
+ 
+     const missed = Math.abs(resultingWL - RULES.centralWL.target) > 0.01;
+     out.push({
+@@ -400,6 +429,8 @@
+     );
+   }
+   if (scale.provenance !== "MEASURED") assumptions.push(`Scale: ${scale.anchorNote}`);
++  if (noisePx === undefined)
++    assumptions.push("Noise: landmark noise is not measurable in this input, so no difference is called below noise and every noise-based threshold on this proposal is unavailable.");
+ 
+   return {
+     kind: "PROPOSAL",
+@@ -407,7 +438,7 @@
+     findings,
+     citations: [
+       RULES.centralWL.source,
+-      RULES.incisalPlaneParallelToEyeLine.source,
++      planeDeclared ? RULES.incisalPlaneHorizontalAssumed.source : RULES.incisalPlaneParallelToEyeLine.source,
+       RULES.centralsLevel.source,
+       RULES.lateralShorterThanCentralMm.source,
+       RULES.gingivalZenith.source,

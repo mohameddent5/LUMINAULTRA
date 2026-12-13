@@ -1,0 +1,214 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smile Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:12px;background:#101214;color:#e8e8e8;font:14px system-ui}
+button,select,input{font:inherit}button{padding:6px 10px;margin:2px;background:#23272d;color:#eee;border:1px solid #555;border-radius:6px}
+button.on{background:#2563a8}.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+#wrap{overflow:auto;max-height:75vh;border:1px solid #333}#paint{display:block;touch-action:none;cursor:crosshair}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:800px){.views{grid-template-columns:1fr}}
+.view{height:55vh;background:#000;border-radius:8px;overflow:hidden}.status{color:#ffcf66;margin:6px 0;white-space:pre-wrap}
+</style></head><body>
+<div class="bar"><button id="tabL" class="on">1. Label photos</button><button id="tabF">2. Fit design to scan</button></div>
+
+<section id="label">
+<div class="bar">
+<input type="file" id="photos" accept="image/*" multiple>
+<button id="prev">Prev</button><button id="next">Next</button>
+<button data-tool="1" class="on">Tooth</button><button data-tool="2">Gum</button><button data-tool="0">Erase</button><button data-tool="m">Outline mouth</button>
+<label>Brush <input type="range" id="brush" min="1" max="60" value="10"></label>
+<label>Zoom <input type="range" id="zoom" min="50" max="600" value="100"></label>
+<label>Overlay <input type="range" id="alpha" min="0" max="90" value="45"></label>
+<button id="auto">Auto guess</button><label>Model <input type="file" id="model" accept=".onnx"></label>
+<button id="undo">Undo</button><button id="done">Mark reviewed</button><button id="zip">Download dataset (.zip)</button>
+</div>
+<div class="status" id="ls">Load consented, de-identified smile or retracted photos.</div>
+<div id="wrap"><canvas id="paint" width="800" height="300"></canvas></div>
+</section>
+
+<section id="fit" hidden>
+<div class="bar"><label>Patient scan (.stl) <input type="file" id="scan" accept=".stl"></label>
+<label>Design (.stl) <input type="file" id="design" accept=".stl"></label>
+<button id="unpick">Undo point</button><button id="clear">Clear points</button><button id="align">Align</button>
+<button id="export">Export aligned design</button></div>
+<div class="status" id="fs">Load both files (scan in mm). Then click the same landmark on the scan and on the design, at least 3 times, spread out: canine tips, incisal midline, molar cusps.</div>
+<div class="views"><div class="view" id="v1"></div><div class="view" id="v2"></div></div>
+<div class="view" id="v3" style="margin-top:8px"></div>
+<p>Overlay colours on the design's front surfaces: <b style="color:#48f">blue</b> sits outside the scan (add material), <b style="color:#f55">red</b> sits inside it (tooth reduction), green within 0.2 mm. Approximate (nearest vertex); verify in CAD.</p>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+const $=id=>document.getElementById(id);
+const save=(name,blob)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()};
+
+/* ================= LABELLING ================= */
+const C=$('paint'),g=C.getContext('2d');
+const items=[];let cur=-1,tool='1',poly=[],stroke=null,model=null,mesh=null;
+const say=t=>$('ls').textContent=t;
+const COL=[null,[0,170,255],[255,60,160]];
+function fit(file){return new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(file);i.onload=()=>{URL.revokeObjectURL(u);
+ const k=Math.min(1,1600/i.width),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);
+ c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c)};i.onerror=no;i.src=u})}
+const over=document.createElement('canvas');
+function paintOverlay(){const it=items[cur];over.width=it.img.width;over.height=it.img.height;const o=over.getContext('2d'),d=o.createImageData(over.width,over.height);
+ for(let i=0;i<it.mask.length;i++){const c=COL[it.mask[i]];if(c){d.data.set(c,i*4);d.data[i*4+3]=255}}o.putImageData(d,0,0)}
+function render(){const it=items[cur];if(!it)return;C.width=it.img.width;C.height=it.img.height;C.style.width=it.img.width*$('zoom').value/100+'px';
+ g.drawImage(it.img,0,0);g.globalAlpha=$('alpha').value/100;g.drawImage(over,0,0);g.globalAlpha=1;
+ if(poly.length){g.strokeStyle='#ff0';g.lineWidth=2;g.beginPath();poly.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.stroke()}}
+const info=()=>{const it=items[cur];say(`${cur+1}/${items.length}  ${it.name}  ${it.reviewed?'REVIEWED':'not reviewed'}  (${items.filter(x=>x.reviewed).length} reviewed; only reviewed photos are exported)`)};
+function show(i){if(!items.length)return;cur=(i+items.length)%items.length;poly=[];paintOverlay();render();info()}
+$('photos').onchange=async e=>{for(const f of e.target.files){const img=await fit(f);
+ items.push({name:`case_${String(items.length+1).padStart(4,'0')}`,img,mask:new Uint8Array(img.width*img.height),history:[],reviewed:false})}show(cur<0?0:cur)};
+const push=()=>{const it=items[cur];it.history.push(it.mask.slice());if(it.history.length>15)it.history.shift();it.reviewed=false};
+$('undo').onclick=()=>{const it=items[cur];if(!it?.history.length)return;it.mask=it.history.pop();it.reviewed=false;paintOverlay();render();info()};
+
+const INNER=[78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95];
+async function mouthPoly(img){
+ if(!mesh){mesh=new FaceMesh({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/'+f});
+  mesh.setOptions({maxNumFaces:1,refineLandmarks:true,staticImageMode:true,minDetectionConfidence:.4});mesh.onResults(r=>mesh.last=r);await mesh.initialize()}
+ mesh.last=null;await mesh.send({image:img});const l=mesh.last?.multiFaceLandmarks?.[0];
+ return l&&INNER.map(i=>[l[i].x*img.width,l[i].y*img.height]);
+}
+function polyMask(p,w,h){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.beginPath();p.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.fill();
+ const d=x.getImageData(0,0,w,h).data;return i=>d[i*4+3]>127}
+/* guess inside the mouth: your model if loaded, else colour */
+async function guess(p){
+ const it=items[cur],{width:w,height:h}=it.img,d=it.img.getContext('2d').getImageData(0,0,w,h).data,inside=polyMask(p,w,h);
+ push();it.mask.fill(0);
+ if(model){const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]),pad=(Math.max(...xs)-Math.min(...xs))*.1;
+  const x0=Math.max(0,Math.floor(Math.min(...xs)-pad)),y0=Math.max(0,Math.floor(Math.min(...ys)-pad)),
+   cw=Math.min(w,Math.ceil(Math.max(...xs)+pad))-x0,ch=Math.min(h,Math.ceil(Math.max(...ys)+pad))-y0,N=256;
+  const c=document.createElement('canvas');c.width=c.height=N;c.getContext('2d').drawImage(it.img,x0,y0,cw,ch,0,0,N,N);
+  const s=c.getContext('2d').getImageData(0,0,N,N).data,t=new Float32Array(3*N*N);
+  for(let i=0;i<N*N;i++)for(let k=0;k<3;k++)t[k*N*N+i]=s[i*4+k]/255;
+  const o=(await model.run({image:new ort.Tensor('float32',t,[1,3,N,N])})).logits.data;
+  for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const j=(y*N/ch|0)*N+(x*N/cw|0);let b=0;for(let k=1;k<3;k++)if(o[k*N*N+j]>o[b*N*N+j])b=k;it.mask[(y+y0)*w+x+x0]=b}
+ }else{const lum=[];for(let i=0;i<w*h;i++)if(inside(i))lum.push(.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2]);
+  lum.sort((a,b)=>a-b);const hi=lum[Math.floor(lum.length*.95)]||255;
+  for(let i=0;i<w*h;i++){if(!inside(i))continue;const r=d[i*4],gg=d[i*4+1],b=d[i*4+2],l=.299*r+.587*gg+.114*b,red=(r-gg)/(r+1),sat=(Math.max(r,gg,b)-Math.min(r,gg,b))/(Math.max(r,gg,b)+1);
+   it.mask[i]=l>hi*.45&&red<.22&&sat<.5?1:red>=.22&&r>70?2:0}}
+ paintOverlay();render();
+}
+$('auto').onclick=async()=>{if(cur<0)return;say('Guessing...');const p=poly.length>2?poly:await mouthPoly(items[cur].img);
+ if(!p)return say('No face found. Choose "Outline mouth", click around the opening, then Auto guess.');
+ await guess(p);poly=[];render();say('Guess ready. Correct it with the brush, then Mark reviewed.')};
+$('model').onchange=async e=>{try{ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/';
+ model=await ort.InferenceSession.create(new Uint8Array(await e.target.files[0].arrayBuffer()));say('Model loaded: Auto guess now uses it, so you only fix its mistakes.')}catch(x){say('Model failed: '+x.message)}};
+$('done').onclick=()=>{if(cur<0)return;if(!items[cur].mask.some(v=>v===1))return say('No tooth pixels painted yet.');items[cur].reviewed=true;info()};
+
+const at=e=>{const r=C.getBoundingClientRect();return [(e.clientX-r.left)*C.width/r.width,(e.clientY-r.top)*C.height/r.height]};
+function dab([x,y]){const it=items[cur],r=+$('brush').value,w=C.width,h=C.height;
+ for(let j=Math.max(0,y-r|0);j<=Math.min(h-1,y+r);j++)for(let i=Math.max(0,x-r|0);i<=Math.min(w-1,x+r);i++)if((i-x)**2+(j-y)**2<=r*r)it.mask[j*w+i]=+tool;
+ const o=over.getContext('2d');o.save();o.beginPath();o.arc(x,y,r,0,7);
+ if(tool==='0'){o.clip();o.clearRect(0,0,w,h)}else{o.fillStyle=`rgb(${COL[tool]})`;o.fill()}o.restore()}
+C.onpointerdown=e=>{if(cur<0)return;const p=at(e);if(tool==='m'){poly.push(p);render();return}push();stroke=p;dab(p);render();C.setPointerCapture(e.pointerId)};
+C.onpointermove=e=>{if(!stroke)return;const p=at(e),n=Math.ceil(Math.hypot(p[0]-stroke[0],p[1]-stroke[1])/(+$('brush').value/2))||1;
+ for(let k=1;k<=n;k++)dab([stroke[0]+(p[0]-stroke[0])*k/n,stroke[1]+(p[1]-stroke[1])*k/n]);stroke=p;render()};
+C.onpointerup=C.onpointercancel=()=>{if(stroke){stroke=null;info()}};
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;if(tool==='m')poly=[];document.querySelectorAll('[data-tool]').forEach(x=>x.classList.toggle('on',x===b))});
+$('zoom').oninput=$('alpha').oninput=render;$('prev').onclick=()=>show(cur-1);$('next').onclick=()=>show(cur+1);
+
+/* 8-bit greyscale PNG, so mask values stay exactly 0, 1, 2 */
+const CRC=new Uint32Array(256).map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+const crc=b=>{let c=~0;for(const v of b)c=CRC[(c^v)&255]^(c>>>8);return ~c>>>0};
+const bytes=(...parts)=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out};
+const be=n=>new Uint8Array([n>>>24,n>>>16,n>>>8,n]),le=(n,s=4)=>new Uint8Array(s).map((_,i)=>n>>>(8*i)),txt=s=>new TextEncoder().encode(s);
+async function greyPNG(mask,w,h){
+ const raw=new Uint8Array((w+1)*h);for(let y=0;y<h;y++)raw.set(mask.subarray(y*w,(y+1)*w),y*(w+1)+1);
+ const z=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+ const chunk=(t,d)=>{const body=bytes(txt(t),d);return bytes(be(d.length),body,be(crc(body)))};
+ return bytes(new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',bytes(be(w),be(h),new Uint8Array([8,0,0,0,0]))),chunk('IDAT',z),chunk('IEND',new Uint8Array(0)));
+}
+function zip(files){const local=[],central=[];let off=0;
+ for(const [name,data] of files){const n=txt(name),c=crc(data),meta=bytes(le(20,2),le(0,2),le(0,2),le(0),le(c),le(data.length),le(data.length),le(n.length,2),le(0,2));
+  const head=bytes(le(0x04034b50),meta,n);local.push(head,data);
+  central.push(bytes(le(0x02014b50),le(20,2),meta,le(0,2),le(0,2),le(0,2),le(0),le(off),n));off+=head.length+data.length}
+ const cd=bytes(...central);return new Blob([...local,cd,bytes(le(0x06054b50),le(0),le(files.length,2),le(files.length,2),le(cd.length),le(off),le(0,2))])}
+$('zip').onclick=async()=>{const ok=items.filter(x=>x.reviewed);if(!ok.length)return say('Mark at least one photo as reviewed first.');
+ const files=[];for(const it of ok){const jpg=await new Promise(r=>it.img.toBlob(r,'image/jpeg',.95));
+  files.push([`data/images/${it.name}.jpg`,new Uint8Array(await jpg.arrayBuffer())],[`data/masks/${it.name}.png`,await greyPNG(it.mask,it.img.width,it.img.height)])}
+ save('dataset.zip',zip(files));say(`Exported ${ok.length} cases. Unzip, then: python train_segmentation.py --data data`)};
+
+/* ================= SCAN FIT ================= */
+const fsay=t=>$('fs').textContent=t;
+let views=null;
+function view(el){const r=new THREE.WebGLRenderer({antialias:true}),s=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,1,1,2000),c=new OrbitControls(cam,r.domElement);
+ el.appendChild(r.domElement);r.domElement.style.cssText='width:100%;height:100%';cam.position.set(0,0,150);
+ const light=new THREE.DirectionalLight(0xffffff,1.6);light.position.set(0,0,1);cam.add(light);s.add(cam,new THREE.HemisphereLight(0xffffff,0x222233,1));
+ const group=new THREE.Group();s.add(group);return {el,r,s,cam,c,group}}
+function init(){if(views)return;views=[view($('v1')),view($('v2')),view($('v3'))];
+ (function loop(){for(const v of views){const w=v.el.clientWidth,h=v.el.clientHeight;if(!w)continue;if(v.w!==w||v.h!==h){v.w=w;v.h=h;v.r.setSize(w,h,false);v.cam.aspect=w/h;v.cam.updateProjectionMatrix()}v.r.render(v.s,v.cam)}requestAnimationFrame(loop)})();
+ views.slice(0,2).forEach((v,side)=>{let down;v.r.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+  v.r.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4||!meshes[side])return;
+   const b=v.r.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();
+   ray.setFromCamera(new THREE.Vector2((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1),v.cam);
+   const hit=ray.intersectObject(meshes[side])[0];if(hit)addPoint(side,hit.point)})})}
+const meshes=[null,null],points=[[],[]];let fitted=null;
+function frame(v,obj){const b=new THREE.Box3().setFromObject(obj),c=b.getCenter(new THREE.Vector3()),r=b.getSize(new THREE.Vector3()).length();
+ v.c.target.copy(c);v.cam.position.set(c.x,c.y,c.z+r*2);v.c.update()}
+function setMesh(side,geo){geo.computeVertexNormals();if(meshes[side])views[side].group.remove(meshes[side]);
+ meshes[side]=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:side?0xeeeadd:0xc9b59a,side:THREE.DoubleSide}));
+ views[side].group.add(meshes[side]);frame(views[side],meshes[side]);clearPoints()}
+['scan','design'].forEach((id,side)=>$(id).onchange=async e=>{const f=e.target.files[0];if(!f)return;init();setMesh(side,new STLLoader().parse(await f.arrayBuffer()));e.target.value=''});
+const HUE=[0xff3030,0x30ff30,0x3080ff,0xffff30,0xff30ff,0x30ffff];
+function drawPoints(){for(const side of [0,1]){const v=views[side];v.group.children.filter(o=>o.userData.dot).forEach(o=>v.group.remove(o));
+ points[side].forEach((p,i)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.7),new THREE.MeshBasicMaterial({color:HUE[i%6]}));m.position.copy(p);m.userData.dot=true;v.group.add(m)})}}
+function addPoint(side,p){points[side].push(p.clone());drawPoints();fsay(`Scan points: ${points[0].length}. Design points: ${points[1].length}. Pair them in the same order.`)}
+function clearPoints(){points[0]=[];points[1]=[];fitted=null;if(views){views[2].group.clear();drawPoints()}}
+$('clear').onclick=clearPoints;
+$('unpick').onclick=()=>{const s=points[1].length>=points[0].length?1:0;points[s].pop();drawPoints()};
+
+/* Horn's quaternion method: best rigid move of `from` onto `to`, no scaling */
+function eigenTop(A){const n=4,M=A.map(r=>r.slice()),V=A.map((r,i)=>r.map((_,j)=>+(i===j)));
+ for(let it=0;it<100;it++){let p=0,q=1;for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)if(Math.abs(M[i][j])>Math.abs(M[p][q])){p=i;q=j}
+  if(Math.abs(M[p][q])<1e-12)break;const th=.5*Math.atan2(2*M[p][q],M[q][q]-M[p][p]),c=Math.cos(th),s=Math.sin(th);
+  for(let k=0;k<n;k++){const a=M[k][p],b=M[k][q];M[k][p]=c*a-s*b;M[k][q]=s*a+c*b}
+  for(let k=0;k<n;k++){const a=M[p][k],b=M[q][k];M[p][k]=c*a-s*b;M[q][k]=s*a+c*b}
+  for(let k=0;k<n;k++){const a=V[k][p],b=V[k][q];V[k][p]=c*a-s*b;V[k][q]=s*a+c*b}}
+ let best=0;for(let i=1;i<n;i++)if(M[i][i]>M[best][best])best=i;return V.map(r=>r[best])}
+function rigid(from,to){
+ const mean=a=>a.reduce((s,p)=>s.add(p),new THREE.Vector3()).divideScalar(a.length),cf=mean(from),ct=mean(to),S=[[0,0,0],[0,0,0],[0,0,0]];
+ from.forEach((p,i)=>{const a=p.clone().sub(cf).toArray(),b=to[i].clone().sub(ct).toArray();for(let r=0;r<3;r++)for(let c=0;c<3;c++)S[r][c]+=a[r]*b[c]});
+ const [[xx,xy,xz],[yx,yy,yz],[zx,zy,zz]]=S;
+ const [w,x,y,z]=eigenTop([[xx+yy+zz,yz-zy,zx-xz,xy-yx],[yz-zy,xx-yy-zz,xy+yx,zx+xz],[zx-xz,xy+yx,-xx+yy-zz,yz+zy],[xy-yx,zx+xz,yz+zy,-xx-yy+zz]]);
+ const q=new THREE.Quaternion(x,y,z,w).normalize(),t=ct.clone().sub(cf.clone().applyQuaternion(q));
+ const m=new THREE.Matrix4().compose(t,q,new THREE.Vector3(1,1,1));
+ const rms=Math.sqrt(from.reduce((s,p,i)=>s+p.clone().applyMatrix4(m).distanceToSquared(to[i]),0)/from.length);
+ return {m,rms};
+}
+/* nearest scan vertex, through a 3 mm grid */
+function nearestFinder(geo){const P=geo.attributes.position,N=geo.attributes.normal,G=new Map(),CELL=3,key=(a,b,c)=>a+','+b+','+c;
+ for(let i=0;i<P.count;i++){const k=key(Math.floor(P.getX(i)/CELL),Math.floor(P.getY(i)/CELL),Math.floor(P.getZ(i)/CELL));(G.get(k)||G.set(k,[]).get(k)).push(i)}
+ return (p,dir)=>{const c=p.toArray().map(v=>Math.floor(v/CELL));let best=-1,bd=9;
+  for(let a=-1;a<2;a++)for(let b=-1;b<2;b++)for(let d=-1;d<2;d++)for(const i of G.get(key(c[0]+a,c[1]+b,c[2]+d))||[]){
+   const q=(P.getX(i)-p.x)**2+(P.getY(i)-p.y)**2+(P.getZ(i)-p.z)**2;if(q<bd&&N.getX(i)*dir.x+N.getY(i)*dir.y+N.getZ(i)*dir.z>.3){bd=q;best=i}}
+  return best<0?null:{point:new THREE.Vector3().fromBufferAttribute(P,best),normal:new THREE.Vector3().fromBufferAttribute(N,best)}}}
+function align(){
+ const [scanP,desP]=points;
+ if(!meshes[0]||!meshes[1])return fsay('Load both files first.');
+ if(scanP.length<3||scanP.length!==desP.length)return fsay('Need the same number of points on each, at least 3.');
+ const area=Math.max(...scanP.slice(2).map(p=>scanP[1].clone().sub(scanP[0]).cross(p.clone().sub(scanP[0])).length()/2));
+ if(area<10)return fsay('Points are nearly in a line. Add one well off that line.');
+ const {m,rms}=rigid(desP,scanP),geo=meshes[1].geometry.clone(),front=meshes[1].geometry.attributes.normal;
+ geo.applyMatrix4(m);
+ const find=nearestFinder(meshes[0].geometry),P=geo.attributes.position,col=new Float32Array(P.count*3).fill(.75);let add=0,cut=0,seen=0,nAdd=0,nCut=0;
+ for(let i=0;i<P.count;i++){if(front.getZ(i)<.3)continue;const p=new THREE.Vector3().fromBufferAttribute(P,i),h=find(p,new THREE.Vector3().fromBufferAttribute(geo.attributes.normal,i));if(!h)continue;
+  const d=p.sub(h.point),s=d.dot(h.normal),c=Math.abs(s)<.2?[.2,.8,.3]:s>0?[.2,.45,1]:[1,.3,.25];col.set(c,i*3);seen++;if(s>=.2)nAdd++;if(s<=-.2)nCut++;add=Math.max(add,s);cut=Math.max(cut,-s)}
+ geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+ views[2].group.clear();views[2].group.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})),
+  new THREE.Mesh(meshes[0].geometry,new THREE.MeshStandardMaterial({color:0xc9b59a,transparent:true,opacity:.35,side:THREE.DoubleSide,depthWrite:false})));
+ frame(views[2],views[2].group);fitted=geo;
+ fsay(`Landmark error (RMS): ${rms.toFixed(2)} mm${rms>.5?'  - too high, pick the points again':''}\n`+(seen?`Largest addition ${add.toFixed(1)} mm, largest reduction ${cut.toFixed(1)} mm (front surfaces within 3 mm of the scan). Area adding: ${(100*nAdd/seen).toFixed(0)}%, reducing: ${(100*nCut/seen).toFixed(0)}%.`:'No scan surface within 3 mm of the design.'));
+}
+$('align').onclick=align;
+$('export').onclick=()=>{if(!fitted)return fsay('Align first.');const P=fitted.attributes.position,I=fitted.index,n=I?I.count:P.count;let out='solid aligned\n';
+ for(let f=0;f<n;f+=3){out+='facet normal 0 0 0\nouter loop\n';for(let k=0;k<3;k++){const i=I?I.getX(f+k):f+k;out+=`vertex ${P.getX(i).toFixed(4)} ${P.getY(i).toFixed(4)} ${P.getZ(i).toFixed(4)}\n`}out+='endloop\nendfacet\n'}
+ save('design_aligned.stl',new Blob([out+'endsolid aligned\n']))};
+['tabL','tabF'].forEach((id,i)=>$(id).onclick=()=>{$('label').hidden=!!i;$('fit').hidden=!i;$('tabL').classList.toggle('on',!i);$('tabF').classList.toggle('on',!!i);if(i)init()});
+window.__lab={THREE,points,addPoint,rigid,meshes,items};
+</script></body></html>

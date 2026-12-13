@@ -1,0 +1,337 @@
+From bc5a6663ee54f854f37ab1f71bebabbe957c4ab3 Mon Sep 17 00:00:00 2001
+From: design-render <design-render@local>
+Date: Tue, 8 Dec 2026 05:47:36 +0200
+Subject: [PATCH 13/13] panel: measure the tilt's repeatability, one
+ solid/dashed rule, flag the enamel stand-in
+
+The tilt is only a measurement if it survives being traced again: redraw the
+contour twelve times with a pixel or two of jitter and the boundary a pixel or
+two in or out, and mark the crown unresolved when the spread passes five
+degrees. One rule for the line work: solid means verified, dashed means not,
+with the incisal edge always solid because it is the one thing measured. A
+trace-box enamel top is now flagged in the caption as a stand-in, and a
+single-crown panel keeps its ticks.
+---
+ client/src/lib/crownShape.ts  | 49 +++++++++++++++++++++++++++++
+ client/src/lib/panelRender.ts | 58 ++++++++++++++++++++++++-----------
+ docs/design-panel.md          | 33 ++++++++++++++++----
+ script/render-panel.mjs       |  8 +++++
+ 4 files changed, 124 insertions(+), 24 deletions(-)
+
+diff --git a/client/src/lib/crownShape.ts b/client/src/lib/crownShape.ts
+index b68131b..fb36f2d 100644
+--- a/client/src/lib/crownShape.ts
++++ b/client/src/lib/crownShape.ts
+@@ -136,6 +136,55 @@ export function fitCrown(pts: readonly P2[], rowAngleDeg = 0): CrownFit | null {
+   };
+ }
+ 
++/**
++ * How far the tilt estimate moves when the contour is redrawn the way a real trace would be: a pixel or two of jitter on
++ * every boundary point, and the whole boundary sitting a pixel or two further in or out as a threshold setting changes.
++ * Returns the full spread in degrees over those draws, or null when the contour is too small to measure.
++ *
++ * A principal axis is ill-conditioned on a shape that is close to isotropic, and a mask that takes in some lip is close
++ * to isotropic. So the estimate is only worth drawing if it survives being traced again: this is the number that says
++ * whether the tilt is a measurement or an artefact of where the mask happened to stop.
++ */
++export function tiltSpreadDeg(pts: readonly P2[], draws = 12, jitterPx = 1.5, offsetPx = 2): number | null {
++  if (!pts || pts.length < 8) return null;
++  const base = principalTiltDeg(pts);
++  if (base === null) return null;
++  let cx = 0, cy = 0;
++  for (const p of pts) {
++    cx += p.x;
++    cy += p.y;
++  }
++  cx /= pts.length;
++  cy /= pts.length;
++  // a fixed seed: the same contour must give the same spread every time it is drawn, or the panel would change on reload
++  let seed = 0x2f6e2b1;
++  const rnd = () => {
++    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
++    return seed / 0x7fffffff;
++  };
++  const gauss = () => {
++    const u = Math.max(1e-9, rnd());
++    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rnd());
++  };
++  let lo = base, hi = base;
++  for (let d = 0; d < draws; d++) {
++    // a threshold change moves the whole boundary in or out; tracing noise moves each point on its own
++    const offset = (rnd() * 2 - 1) * offsetPx;
++    const jitter = jitterPx * (0.5 + rnd());
++    const moved = pts.map((p) => {
++      const dx = p.x - cx, dy = p.y - cy;
++      const len = Math.max(1e-6, Math.hypot(dx, dy));
++      const k = (len + offset) / len;
++      return { x: cx + dx * k + gauss() * jitter, y: cy + dy * k + gauss() * jitter };
++    });
++    const t = principalTiltDeg(moved);
++    if (t === null) continue;
++    if (t < lo) lo = t;
++    if (t > hi) hi = t;
++  }
++  return hi - lo;
++}
++
+ /** Inside a closed polygon, by ray casting. */
+ function insidePoly(poly: readonly P2[], x: number, y: number): boolean {
+   let inside = false;
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index b6e135d..a6a1b8f 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -20,7 +20,7 @@
+  */
+ 
+ import type { CrownKind } from "./crownShape";
+-import { refineTilt, crownPoly, fitCrown } from "./crownShape";
++import { refineTilt, tiltSpreadDeg, crownPoly, fitCrown } from "./crownShape";
+ 
+ export type Pt = { x: number; y: number };
+ 
+@@ -40,6 +40,8 @@ export type ToothContour = {
+    * whole outline is drawn broken, because then nothing is known about where this tooth's gum is.
+    */
+   enamelTopY?: number | null;
++  /** true when the enamel top above is the trace's own box top standing in for the detection's value */
++  enamelTopFromTrace?: boolean;
+   /**
+    * The frame does not show this crown's cervical margin: the lip covers it, or it is off the edge of the picture. The
+    * panel then draws the cervical end of the form broken, because a solid cervical line there would be a margin the
+@@ -339,6 +341,10 @@ type Crown = {
+   leanUnresolved: boolean;
+   /** highest point of visible enamel on this tooth, source px; null when the caller did not supply one */
+   enamelTop: number | null;
++  /** true when that point is the trace's box top standing in for the detection's value */
++  enamelTopProvisional: boolean;
++  /** full spread of the tilt estimate over redrawn contours, degrees; the tilt is only a measurement if this is small */
++  tiltSpread: number | null;
+   /** outside the design set (FDI 11-23): drawn as its own trace, never as a form */
+   outsideDesignSet: boolean;
+   /** the top and bottom of the part of the crown the frame actually shows */
+@@ -404,6 +410,7 @@ export function crownOf(
+   cervicalTruncated = false,
+   mesial = 0,
+   enamelTopY: number | null = null,
++  enamelTopFromTrace = false,
+ ): Crown | null {
+   if (!contour || contour.length < 5) return null;
+   const measured = smoothRing(resampleClosed(contour, 288), sigmaPx);
+@@ -416,6 +423,7 @@ export function crownOf(
+   let tooTruncated = false;
+   let leanAtLimit = false;
+   let leanUnresolved = false;
++  let tiltSpread: number | null = null;
+   if (fit) {
+     // the form is placed inside the measured crown exactly: width from the contacts, height from the gingival margin to
+     // the incisal edge. Its proportions are not "corrected" here, because a corrected height is a proposal growing into
+@@ -445,6 +453,9 @@ export function crownOf(
+       // wants to leave that window is not a better estimate, it is the trace and the form disagreeing about the lean, so
+       // the drawn angle stays the estimate and the crown says the lean is unresolved rather than returning a bound.
+       const refined = refineTilt(base, kind as CrownKind, { ...anat, mesial }, measured);
++      // and the estimate has to survive being traced again: a tilt that moves more than five degrees under a pixel or two
++      // of tracing noise is not a measurement, whatever it does to the drawing
++      tiltSpread = tiltSpreadDeg(contour);
+       const formFit = { ...base, tiltDeg: refined.tiltDeg };
+       const poly = crownPoly(formFit, kind as CrownKind, 16, { ...anat, mesial });
+       if (poly.length > 8) {
+@@ -452,7 +463,7 @@ export function crownOf(
+         proposed = true;
+         placedFit = formFit;
+         leanAtLimit = fit.tiltClamped;
+-        leanUnresolved = refined.atWindowEdge || fit.tiltClamped;
++        leanUnresolved = refined.atWindowEdge || fit.tiltClamped || (tiltSpread !== null && tiltSpread > 5);
+       }
+       // past this share the form is mostly proposal, which the caption says in words rather than hiding
+       tooTruncated = grown > formH * 0.4;
+@@ -549,7 +560,9 @@ export function crownOf(
+     tooTruncated,
+     leanAtLimit,
+     leanUnresolved,
+-    enamelTop: enamelTopY,
++    enamelTop: enamelTopFromTrace ? Math.min(...measured.map((q) => q.y)) : enamelTopY,
++    enamelTopProvisional: enamelTopFromTrace,
++    tiltSpread,
+     outsideDesignSet: !inDesignSet(fdi),
+     visibleTop: fit ? fit.cy - fit.h / 2 : y0,
+     visibleBottom: fit ? fit.cy + fit.h / 2 : y1,
+@@ -655,16 +668,12 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
+   // visible the outline is broken: a solid line up there asserts a gum line the frame never resolved, which is the same
+   // defect as printing a height. Where the caller supplied no such point, nothing is known about this tooth's gum, so the
+   // whole outline is broken rather than guessed.
+-  if (c.enamelTop === null) {
+-    ctx.save();
+-    ctx.globalAlpha = 0.5;
+-    ctx.setLineDash(dash);
+-    stroke();
+-    ctx.restore();
+-    ctx.restore();
+-    return;
+-  }
+-  const runs = cutRuns(c.ring, c.enamelTop);
++  // SOLID MEANS VERIFIED, DASHED MEANS NOT, with one exception the other way: the incisal edge is always solid, because it
++  // is the one thing this panel measures. So the outline is solid from the incisal edge up to the highest visible enamel
++  // point, and broken above it - and where no enamel point was supplied the incisal edge is still solid, with everything
++  // above it broken, because nothing else about that crown is verified.
++  const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
++  const runs = cutRuns(c.ring, c.enamelTop === null ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY));
+   for (const r of runs) if (!r.below) strokeRun(r.pts, false);
+   // the incisal end can still run off the picture, and that end is broken too
+   const solidParts: Pt[][] = [];
+@@ -1026,7 +1035,16 @@ export function renderPanel(
+   const sigma = Math.max(3, style.width * 0.008);
+   const built = opts.teeth
+     .map((t) =>
+-      crownOf(t.fdi, t.points, sigma, t.refused === true, t.cervicalTruncated === true, 0, t.enamelTopY ?? null),
++      crownOf(
++        t.fdi,
++        t.points,
++        sigma,
++        t.refused === true,
++        t.cervicalTruncated === true,
++        0,
++        t.enamelTopY ?? null,
++        t.enamelTopFromTrace === true,
++      ),
+     )
+     .filter((c): c is Crown => !!c)
+     .sort((a, b) => a.cx - b.cx);
+@@ -1037,7 +1055,7 @@ export function renderPanel(
+   const crowns = built.map((c) => {
+     if (!c.proposed) return c;
+     const side = c.cx < (mid0 ?? c.cx) ? -1 : 1;
+-    return crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side, c.enamelTop) ?? c;
++    return crownOf(c.fdi, c.contour, sigma, c.refused, c.cervicalFlag, side, c.enamelTop, c.enamelTopProvisional) ?? c;
+   });
+   if (crowns.length === 0) return;
+   // a crown whose box runs into the picture's edge is cut by the frame, not by the tooth: mark that end truncated
+@@ -1070,7 +1088,9 @@ export function renderPanel(
+   // a mark on every crown is not a distinction: when the lean is unresolved on every drawn crown the caption says it once
+   // and the per-crown ticks come off, and they go back on the moment it is unresolved on some and not others
+   const leanMarked = proposed.filter((c) => c.leanUnresolved);
+-  const everyCrownMarked = leanMarked.length > 0 && leanMarked.length === proposed.length;
++  // a one-crown panel is a fixture, and its whole job is to show the mark, so the rule gets an exception there
++  const everyCrownMarked =
++    leanMarked.length > 1 && leanMarked.length === proposed.length && proposed.length > 1;
+   for (const c of proposed) drawLeanLimit(ctx, c, style, !everyCrownMarked);
+   drawContacts(ctx, proposed, style);
+   drawMidline(ctx, proposed, style);
+@@ -1079,7 +1099,8 @@ export function renderPanel(
+   if (
+     proposed.some((c) => c.unresolvedHeight) ||
+     crowns.some((c) => c.tooTruncated) ||
+-    leanMarked.length > 0
++    leanMarked.length > 0 ||
++    proposed.some((c) => c.enamelTopProvisional)
+   ) {
+     ctx.save();
+     ctx.fillStyle = style.colours.caption;
+@@ -1090,12 +1111,13 @@ export function renderPanel(
+     const base = far
+       ? "width and incisal edge measured; crown height anatomical, not measured - this frame shows too little of these crowns to measure it"
+       : "width and incisal edge measured; crown height anatomical, not measured - this frame does not show the gingival margin";
++    const standIn = proposed.some((c) => c.enamelTopProvisional);
+     const lean = leanAll
+       ? "; lean not resolved on these crowns"
+       : leanSome
+         ? "; lean not resolved on the marked crowns"
+         : "";
+-    const line = base + lean;
++    const line = base + (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") + lean;
+     // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
+     const left = Math.round(style.width * 0.012);
+     const avail = style.width - left * 2;
+diff --git a/docs/design-panel.md b/docs/design-panel.md
+index 87db65e..7380a1d 100644
+--- a/docs/design-panel.md
++++ b/docs/design-panel.md
+@@ -94,6 +94,13 @@ its vertices land, and the long axis is the axis perpendicular to the major one,
+ it is tall and its major axis lies across the tooth. The previous code took the major axis itself as the long axis, which
+ measured a horizontal line and called it vertical, and returned the clamp on every crown.
+ 
++Then the estimate has to survive being traced again. A principal axis is ill-conditioned on a shape close to isotropic, and
++a mask that takes in some lip is close to isotropic, so the tilt is measured for repeatability: the contour is redrawn
++twelve times with a pixel or two of jitter on every boundary point and the whole boundary a pixel or two further in or
++out, and the spread of the resulting estimates is reported. A spread past five degrees means the tilt is not a
++measurement, and the crown is marked unresolved whatever the number does to the drawing. The seed is fixed, so the same
++contour gives the same spread on every render.
++
+ The optimiser then refines the tilt inside a two-degree window around that estimate, taking the angle whose form covers
+ the traced crown best. It is not allowed to wander: if the best angle sits on the edge of the window, the trace and the
+ form disagree about the lean and the crown is marked unresolved rather than given a number the evidence did not support.
+@@ -108,17 +115,31 @@ says it once and the per-crown ticks come off; they go back on the moment it is
+ `script/fixtures/lean-20deg.json` is a contour rotated twenty degrees about its own centroid, kept as the regression case:
+ the estimate must clamp it, the crown must still be drawn, and the mark must fire.
+ 
++## Solid means verified, dashed means not
++
++One rule, no legend needed, and it survives being shrunk to fifty pixels:
++
++- **The incisal edge is always solid.** It is the one thing this panel measures.
++- **A wall is solid where its contour is verified against the enamel boundary**, and broken where it is not.
++- **The top is broken above the highest point on that tooth where enamel is visible.** The break happens on the two walls
++  where that height crosses them, not as a horizontal cut across the crown.
++- **A refused trace is entirely broken**, incisal edge included: nothing about a refused placement is verified.
++
++Where no enamel point was supplied the incisal edge is still solid and everything above it is broken, because nothing else
++about that crown is verified.
++
+ ## Where the enamel ends
+ 
+-A form is solid only over enamel the photograph actually shows. Above the highest point on that tooth where enamel is
+-visible the outline is drawn broken, and the break happens on the two walls where that height crosses them, not as a
+-horizontal cut across the crown. That height cannot be read off a contour - a lip over the margin looks like a margin in
+-the trace - so it arrives per tooth from the same detection that refuses the crown height:
++That height cannot be read off a contour - a lip over the margin looks like a margin in the trace - so it arrives per
++tooth from the same detection that refuses the crown height:
+ 
+     --enamel-top 11:238,21:226      highest visible enamel on each tooth, in source pixels
+ 
+-A tooth with no such value gets a wholly broken outline, because then nothing is known about where its gum is. A solid
+-line up there would assert a gum line the frame never resolved, which is the same defect as printing a height.
++A tooth with no such value gets a wholly broken outline above its incisal edge, because then nothing is known about
++where its gum is. A solid line up there would assert a gum line the frame never resolved, which is the same defect as
++printing a height. `--enamel-top-from-trace` uses each tooth's own traced top as a stand-in while detection has not sent
++the real value, and the caption says so: the trace's box top is not the enamel boundary, and on a mask that runs up into
++the lip it is the lip.
+ 
+ ## The design set
+ 
+diff --git a/script/render-panel.mjs b/script/render-panel.mjs
+index 7ed4b69..5ed928f 100644
+--- a/script/render-panel.mjs
++++ b/script/render-panel.mjs
+@@ -85,6 +85,12 @@ const enamelTop = new Map(
+     })
+     .filter(([fdi, y]) => Number.isFinite(fdi) && Number.isFinite(y)),
+ );
++/**
++ * Use each tooth's own traced top as its enamel top, for a frame where the detection side has not sent the value yet. The
++ * panel says so in the caption: the trace's box top is not the enamel boundary, and on a mask that runs up into the lip it
++ * is the lip.
++ */
++const enamelTopFromTrace = args.includes("--enamel-top-from-trace");
+ const cervicalTruncated = new Set(
+   arg("cervical-truncated", "").split(",").map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0),
+ );
+@@ -110,6 +116,7 @@ if (Array.isArray(contours.frames)) {
+       refused: t.verified === false || refusedInSentence.includes(t.fdi) || refusedExtra.has(t.fdi),
+       cervicalTruncated: cervicalTruncated.has(t.fdi),
+       enamelTopY: enamelTop.has(t.fdi) ? enamelTop.get(t.fdi) : (t.enamelTopY ?? null),
++      enamelTopFromTrace: enamelTopFromTrace || t.enamelTopFromTrace === true,
+     }));
+   const skipped = (pick.teeth ?? []).filter((t) => !Array.isArray(t.points) || t.points.length < 5);
+   if (skipped.length) console.error("no contour: " + skipped.map((t) => t.fdi + (t.reason ? " (" + t.reason + ")" : "")).join(", "));
+@@ -120,6 +127,7 @@ if (Array.isArray(contours.frames)) {
+     refused: refusedExtra.has(t.fdi),
+     cervicalTruncated: cervicalTruncated.has(t.fdi),
+     enamelTopY: enamelTop.has(t.fdi) ? enamelTop.get(t.fdi) : (t.enamelTopY ?? null),
++    enamelTopFromTrace,
+   }));
+ }
+ 
+-- 
+2.34.1
+

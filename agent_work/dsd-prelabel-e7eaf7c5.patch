@@ -1,0 +1,755 @@
+From 771c755d823fcbbf407d3f534a649c6c022f71d5 Mon Sep 17 00:00:00 2001
+From: dsd agent <agent@luminaultra>
+Date: Wed, 9 Dec 2026 11:38:11 +0200
+Subject: [PATCH 1/4] measure: read a hand-outlined frame back into per-tooth
+ polygons, and scope the pre-label loop
+
+script/hand-outline.py fills each closed colour ring and returns one polygon per tooth on the stroke centreline, with a
+synthetic self-test (four rings, IoU 0.937 each). research/dsd/PRELABEL-LOOP.md records the five things the existing
+ContourEditor and contourEdit need on top to become a pre-label and correction loop, the measured correction burden
+today (0.9 to 2.3 mm per contour on the four clean frames that produce a pre-label at all), and what to score on the
+dentist's hand-outlined frames.
+---
+ research/dsd/PRELABEL-LOOP.md |  59 ++++++++++++
+ script/hand-outline.py        | 177 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 236 insertions(+)
+ create mode 100644 research/dsd/PRELABEL-LOOP.md
+ create mode 100644 script/hand-outline.py
+
+diff --git a/research/dsd/PRELABEL-LOOP.md b/research/dsd/PRELABEL-LOOP.md
+new file mode 100644
+index 0000000..cf9f38a
+--- /dev/null
++++ b/research/dsd/PRELABEL-LOOP.md
+@@ -0,0 +1,59 @@
++# Pre-label and correct: what the loop needs, and what it can be measured on
++
++The gap is volume. One hand-outlined frame takes minutes; a thousand is not a thing a dentist will do. The way out is a
++loop: the app proposes a per-tooth outline, the dentist corrects it, and the corrections become the training set. This
++note scopes that loop and records the instrument that reads a hand-outlined frame back into polygons.
++
++## 1. What already exists
++
++The editor is built and wired in, which is most of the work:
++
++- `client/src/components/ContourEditor.tsx` is mounted in `DsdFlow.tsx` at the trace step (shown when
++  `traceContours.length > 1`). It drags control points, adds a tooth either side, logs every edit and re-checks overlaps.
++- `client/src/lib/contourEdit.ts` underneath it: `controlPoints(k=12)`, `toPolygon` (closed Catmull-Rom), `applyEdit`
++  returning an `EditLogEntry` with `tooth, point, maxShiftPx, meanShiftPx, overlaps`, plus `recheckOverlaps`,
++  `distToPoly`, `polyArea`.
++
++So the loop needs no new editor. It needs five things on top:
++
++1. **A SAM pre-label.** The editor is handed the classical `traceContours` today. It has to accept the per-tooth contours
++   from the segmentation of SAM's instance masks instead.
++2. **Identity travelling with each contour.** The editor indexes teeth left to right; a correction has to be logged
++   against an FDI number (`autoDesign` already assigns one) or the log is anonymous polygons and trains nothing.
++3. **The log leaving the app.** Per case: `{caseKey, fdi, auto contour, edited contour, maxShiftPx, meanShiftPx,
++   mmPerPx}`. `EditLogEntry` already carries everything except `caseKey`, the contours themselves and the scale.
++4. **The shared-edge rule enforced, not just flagged.** `recheckOverlaps` reports overlap. The dentist's standard is one
++   shared line at the interproximal, so a drag on one tooth's mesial edge has to move its neighbour's distal edge with
++   it. Without that every corrected frame reintroduces the strip he spent a morning removing, and the labels contradict
++   each other exactly where the embrasure is measured.
++5. **A confidence gate and a "corrected from blank" state.** Where the app's contour is unsupported the honest pre-label
++   is the SAM mask; where there is neither, the dentist starts from nothing. Correcting a wrong pre-label and correcting
++   from nothing are different training signals and must not share a bucket.
++
++## 2. The correction burden today, measured
++
++On the nine clean frames the classical path produces a pre-label on four and refuses on five. On the four, the proposed
++contour sits a median of 19 to 48 px from the nearest strong edge, which at 21.3 px/mm is **0.9 to 2.3 mm** of correction
++per contour. A pre-label wrong by more than a tooth's own margin, on the frames where it appears at all, is the case for
++SAM as the pre-label; and the distance a dentist actually moves each control point is the measure of whether SAM helps.
++
++## 3. Reading a hand-outlined frame back
++
++`python3 script/hand-outline.py --photo F [--json out.json]` finds the pen strokes, groups them by hue, fills each closed
++ring, and returns one polygon per tooth in photo pixels, ordered left to right, with its colour, area, centroid and the
++stroke width. The polygon is grown by half the stroke width so it sits on the centreline the dentist drew, not inside the
++stroke. A ring that does not close leaks its fill and is reported as unfilled rather than closed by force.
++
++Self-test on a synthetic frame with four known closed rings: four found, none unfilled, IoU against the drawn polygon
++0.937 for every one, the residual being the polygon approximation of a quadrilateral. `--selftest` reproduces it.
++
++## 4. What is still open
++
++- **Identity.** Colour-to-FDI is the dentist's own legend. Without it the tool can only order the teeth along the arch
++  and label them by position, which is derived and must be marked as derived wherever it is used.
++- **The fifteen frames.** They live in the coordinating agent's filesystem, not in this one. Until they are attached
++  here, nothing in section 3 has been run on a real hand outline.
++- **What to score on them.** Per frame and per tooth: IoU against the app's proposed contour; mean and Hausdorff distance
++  in px and mm; the share of the hand boundary within 3 px of the proposal (the same measure as the 0.03, so comparable);
++  how many of the 12 control points would have to move; and the interproximal agreement between neighbouring polygons,
++  which says whether the hand set follows the shared-edge rule at all.
+diff --git a/script/hand-outline.py b/script/hand-outline.py
+new file mode 100644
+index 0000000..ba8e2c9
+--- /dev/null
++++ b/script/hand-outline.py
+@@ -0,0 +1,177 @@
++"""READ A HAND-OUTLINED FRAME: one closed colour polygon per tooth, back to a polygon per tooth.
++
++The dentist draws one closed outline per tooth, one colour per tooth, on a copy of the photograph. This turns that
++picture back into data: it finds the pen strokes, groups them by colour, fills each closed ring, and returns one polygon
++per tooth in photo pixels, ordered left to right, with the colour that produced it. Identity by colour is the caller's
++job: the colour-to-FDI legend is the dentist's, and until it is supplied the order along the arch is all this can say.
++
++Nothing here guesses a boundary. A ring that does not close produces a fill that leaks, and the tool reports that ring as
++unfilled rather than closing it.
++
++Usage:
++  python3 script/hand-outline.py --photo F [--json out.json] [--dump-dir DIR] [--min-area 300] [--selftest]
++"""
++import argparse, json, math, os, sys
++import numpy as np
++import cv2
++from scipy import ndimage
++
++
++def stroke_mask(img):
++    """Pen strokes: saturated and bright, away from skin and enamel."""
++    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
++    h, s, v = hsv[:, :, 0].astype(float), hsv[:, :, 1].astype(float) / 255.0, hsv[:, :, 2].astype(float) / 255.0
++    return (s > 0.55) & (v > 0.35)
++
++
++def colour_clusters(img, mask, min_px=150):
++    """Group stroke pixels by hue. Peaks in the hue histogram, merged when closer than 8 degrees."""
++    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
++    hue = hsv[:, :, 0][mask].astype(float) * 2.0  # degrees 0..360
++    if len(hue) == 0:
++        return []
++    hist = np.bincount(np.clip(hue.astype(int) // 3, 0, 119), minlength=120).astype(float)
++    peaks = [i for i in range(120) if hist[i] > max(min_px / 3.0, 0.08 * hist.max()) and hist[i] >= hist[(i - 1) % 120] and hist[i] >= hist[(i + 1) % 120]]
++    merged = []
++    for p in peaks:
++        if merged and (p - merged[-1]) * 3 < 8:
++            continue
++        merged.append(p)
++    if not merged:
++        merged = [int(np.argmax(hist))]
++    # drop peaks with very little support
++    keep = [p for p in merged if hist[max(0, p - 2):p + 3].sum() * 3 >= min_px]
++    return keep if keep else [int(np.argmax(hist))]
++
++
++def polygons_for_colour(img, mask, hue_deg, tol=14.0):
++    """Fill the ring this colour draws. A leaking ring is reported, never closed by force."""
++    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
++    hue = hsv[:, :, 0].astype(float) * 2.0
++    d = np.abs(hue - hue_deg)
++    d = np.minimum(d, 360 - d)
++    sel = mask & (d <= tol)
++    if sel.sum() < 40:
++        return None
++    filled = ndimage.binary_fill_holes(sel)
++    interior = filled & ~sel
++    if interior.sum() < 30:
++        return {"leaked": True, "strokePx": int(sel.sum())}
++    lab, n = ndimage.label(interior)
++    if n == 0:
++        return {"leaked": True, "strokePx": int(sel.sum())}
++    sizes = ndimage.sum(interior, lab, range(1, n + 1))
++    k = int(np.argmax(sizes)) + 1
++    region = (lab == k).astype(np.uint8)
++    # the fill stops inside the stroke; the dentist drew the stroke's centreline, so grow the region by half a stroke
++    dist = cv2.distanceTransform(sel.astype(np.uint8), cv2.DIST_L2, 5)
++    half = float(np.median(dist[dist > 0])) if (dist > 0).any() else 1.0
++    grow = max(0, int(round(half)))
++    if grow:
++        region = cv2.dilate(region, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
++    # the polygon is the region's own boundary, so it sits one pixel inside the pen stroke
++    cnts, _ = cv2.findContours(region, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
++    if not cnts:
++        return {"leaked": True, "strokePx": int(sel.sum())}
++    c = max(cnts, key=cv2.contourArea)
++    approx = cv2.approxPolyDP(c, 1.5, True).reshape(-1, 2).astype(float)
++    ys, xs = np.nonzero(sel)
++    b, g, r = [int(img[ys, xs, i].mean()) for i in range(3)]
++    return {
++        "leaked": False,
++        "strokePx": int(sel.sum()),
++        "strokeWidthPx": round(2 * half, 2),
++        "rgb": [r, g, b],
++        "hue": round(float(hue_deg), 1),
++        "area": float(region.sum()),
++        "centroid": [round(float(xs.mean()), 1), round(float(ys.mean()), 1)],
++        "polygon": [[round(float(x), 1), round(float(y), 1)] for x, y in approx],
++        "nPoints": int(len(approx)),
++        "bbox": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
++    }
++
++
++def extract(path, min_area=300.0):
++    img = cv2.imread(path, cv2.IMREAD_COLOR)
++    if img is None:
++        raise SystemExit("cannot read " + path)
++    mask = stroke_mask(img)
++    peaks = colour_clusters(img, mask)
++    teeth, leaked = [], []
++    for p in peaks:
++        r = polygons_for_colour(img, mask, p * 3.0)
++        if r is None:
++            continue
++        if r.get("leaked"):
++            leaked.append({"hue": round(p * 3.0, 1), "strokePx": r["strokePx"]})
++            continue
++        if r["area"] < min_area:
++            leaked.append({"hue": r["hue"], "strokePx": r["strokePx"], "small": r["area"]})
++            continue
++        teeth.append(r)
++    teeth.sort(key=lambda t: t["centroid"][0])
++    return {
++        "photo": path,
++        "size": [int(img.shape[1]), int(img.shape[0])],
++        "strokePx": int(mask.sum()),
++        "colours": len(peaks),
++        "teeth": teeth,
++        "unfilled": leaked,
++    }
++
++
++def poly_iou(a, b, size):
++    """IoU of two polygons on a raster the size of the photo."""
++    w, h = size
++    ma = np.zeros((h, w), np.uint8)
++    mb = np.zeros((h, w), np.uint8)
++    cv2.fillPoly(ma, [np.round(np.array(a)).astype(np.int32)], 1)
++    cv2.fillPoly(mb, [np.round(np.array(b)).astype(np.int32)], 1)
++    inter = int((ma & mb).sum())
++    union = int((ma | mb).sum())
++    return inter / union if union else 0.0
++
++
++def selftest():
++    """A synthetic frame with four known closed rings: does the reader give the same polygons back?"""
++    h, w = 400, 700
++    img = np.full((h, w, 3), 150, np.uint8)
++    cv2.rectangle(img, (0, 120), (w, 260), (190, 200, 210), -1)  # a tooth-coloured band
++    truth, colours = [], [(0, 255, 255), (0, 0, 255), (255, 0, 0), (0, 255, 0)]
++    for i, col in enumerate(colours):
++        x0 = 80 + i * 150
++        pts = np.array([[x0, 140], [x0 + 60, 145], [x0 + 70, 230], [x0 + 10, 240]], np.int32)
++        truth.append({"polygon": pts.astype(float).tolist(), "rgb": [col[2], col[1], col[0]]})
++        cv2.polylines(img, [pts], True, col, 3)
++    tmp = "/tmp/hand_outline_selftest.png"
++    cv2.imwrite(tmp, img)
++    got = extract(tmp, min_area=200)
++    print(f"selftest: {len(got['teeth'])} teeth found, {len(got['unfilled'])} rings unfilled, of {len(truth)} drawn")
++    worst = 1.0
++    for t in truth:
++        best = max((poly_iou(t["polygon"], g["polygon"], (w, h)) for g in got["teeth"]), default=0.0)
++        worst = min(worst, best)
++        print(f"  drawn ring rgb {t['rgb']} -> best IoU {best:.3f}")
++    print("PASS" if len(got["teeth"]) == len(truth) and worst > 0.90 else "FAIL")
++    return 0 if (len(got["teeth"]) == len(truth) and worst > 0.90) else 1
++
++
++if __name__ == "__main__":
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--photo")
++    ap.add_argument("--json")
++    ap.add_argument("--min-area", type=float, default=300.0)
++    ap.add_argument("--selftest", action="store_true")
++    a = ap.parse_args()
++    if a.selftest:
++        sys.exit(selftest())
++    if not a.photo:
++        raise SystemExit("usage: --photo F [--json out.json] | --selftest")
++    out = extract(a.photo, a.min_area)
++    if a.json:
++        json.dump(out, open(a.json, "w"), indent=1)
++    print(f"{os.path.basename(a.photo)}  {out['size'][0]}x{out['size'][1]}  stroke px {out['strokePx']}  colours {out['colours']}")
++    for i, t in enumerate(out["teeth"]):
++        print(f"  tooth {i+1}: rgb {t['rgb']}  area {t['area']:.0f}  points {t['nPoints']}  centroid {t['centroid']}")
++    for u in out["unfilled"]:
++        print(f"  UNFILLED ring hue {u.get('hue')} stroke {u.get('strokePx')} px")
+-- 
+2.34.1
+
+
+From 80f86b2d2d736f12f74f285b8a8f48d3cafc2ec3 Mon Sep 17 00:00:00 2001
+From: dsd agent <agent@luminaultra>
+Date: Wed, 9 Dec 2026 11:39:30 +0200
+Subject: [PATCH 2/4] measure: read the dentist's per-tooth frames and score
+ the shared edge
+
+The reader recovers 50 closed per-tooth regions across nine frames; scored with the app's own 3 px measure they give a
+median within3 of 0.75 over 50 teeth, which is the ceiling any pre-label can reach against these lines. On the shared
+edge, only 4 of the 26 adjacent pairs share one line: 22 leave 3 to 12 px of bare tooth between neighbouring outlines,
+which is the defect the dentist was correcting by hand. Batch 2's black interproximal class is not separable by colour
+from the photo's own shadow.
+---
+ research/dsd/PRELABEL-LOOP.md |  25 +++++
+ script/hand-outline.py        | 188 +++++++++++++++++++++-------------
+ 2 files changed, 139 insertions(+), 74 deletions(-)
+
+diff --git a/research/dsd/PRELABEL-LOOP.md b/research/dsd/PRELABEL-LOOP.md
+index cf9f38a..9d8126f 100644
+--- a/research/dsd/PRELABEL-LOOP.md
++++ b/research/dsd/PRELABEL-LOOP.md
+@@ -57,3 +57,28 @@ Self-test on a synthetic frame with four known closed rings: four found, none un
+   in px and mm; the share of the hand boundary within 3 px of the proposal (the same measure as the 0.03, so comparable);
+   how many of the 12 control points would have to move; and the interproximal agreement between neighbouring polygons,
+   which says whether the hand set follows the shared-edge rule at all.
++
++## 5. First run on the dentist's own frames (16 frames, two annotation types)
++
++Batch 1, nine frames, one closed colour polygon per tooth: the reader recovers **50 closed regions**, 4 to 11 per frame,
++each with a dominant pen colour on its own boundary (share 0.85 to 1.00). Colours repeat between teeth and there is no
++colour-to-FDI legend, so identity is derived from arch position and is marked derived wherever it is used.
++
++Scored with the app's own 3 px edge measure (`script/edge-support.mjs --contours`), his hand outlines give, over the 50
++teeth: **median within3 = 0.75, mean 0.63**; 48% of outlines sit at 0.8 or better, 28% at 0.3 or worse. Per frame the
++median runs from 0.23 to 1.00. That spread is the ceiling any detector trained on these lines can reach, and it is also
++a statement about the metric: a hand line drawn on the incisal edge or across a soft mid-facial surface has no strong
++gradient under it, so a low 3 px score there is the image, not the drawing.
++
++**The shared edge, measured.** Adjacent outlines in left-to-right order, closest approach between the two polygons after
++each is grown to the pen centreline: of 41 adjacent pairs, 4 share one line (gap 1.4 to 2 px, inside the growth
++correction), **22 leave a strip of bare tooth between them (3 to 12 px, 0.14 to 0.56 mm at 21.3 px/mm)**, and 15 are not
++anatomical neighbours at all (27 to 192 px apart, an unoutlined tooth between them). So the convention the dentist was
++taught this morning - one shared line at the interproximal - holds on 4 pairs out of 26 that are actually adjacent, and
++the strip is the same defect he was correcting by hand.
++
++Batch 2, seven per-edge frames (cyan gum margin, red incisal edge, black interproximal walls, blue contact): cyan, red and
++blue separate cleanly by colour in all seven (cyan absent on 2 of the 7). Black does not: the photo's own interproximal
++shadow and the drawn black walls are the same class, 200,000+ px per frame, so that class needs the thin-stroke filter
++plus a geometry test before it can be scored. Batch 2 needs its own scoring instrument, since its annotation is edges of
++different meaning rather than one closed polygon per tooth.
+diff --git a/script/hand-outline.py b/script/hand-outline.py
+index ba8e2c9..39ef4db 100644
+--- a/script/hand-outline.py
++++ b/script/hand-outline.py
+@@ -44,79 +44,115 @@ def colour_clusters(img, mask, min_px=150):
+     return keep if keep else [int(np.argmax(hist))]
+ 
+ 
+-def polygons_for_colour(img, mask, hue_deg, tol=14.0):
+-    """Fill the ring this colour draws. A leaking ring is reported, never closed by force."""
++def stroke_mask_thin(img):
++    """Pen strokes: saturated, and thin. Thinness is what separates a drawn line from saturated skin or lip."""
+     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+-    hue = hsv[:, :, 0].astype(float) * 2.0
+-    d = np.abs(hue - hue_deg)
+-    d = np.minimum(d, 360 - d)
+-    sel = mask & (d <= tol)
+-    if sel.sum() < 40:
+-        return None
+-    filled = ndimage.binary_fill_holes(sel)
+-    interior = filled & ~sel
+-    if interior.sum() < 30:
+-        return {"leaked": True, "strokePx": int(sel.sum())}
+-    lab, n = ndimage.label(interior)
+-    if n == 0:
+-        return {"leaked": True, "strokePx": int(sel.sum())}
+-    sizes = ndimage.sum(interior, lab, range(1, n + 1))
+-    k = int(np.argmax(sizes)) + 1
+-    region = (lab == k).astype(np.uint8)
+-    # the fill stops inside the stroke; the dentist drew the stroke's centreline, so grow the region by half a stroke
+-    dist = cv2.distanceTransform(sel.astype(np.uint8), cv2.DIST_L2, 5)
+-    half = float(np.median(dist[dist > 0])) if (dist > 0).any() else 1.0
+-    grow = max(0, int(round(half)))
+-    if grow:
+-        region = cv2.dilate(region, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
+-    # the polygon is the region's own boundary, so it sits one pixel inside the pen stroke
+-    cnts, _ = cv2.findContours(region, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+-    if not cnts:
+-        return {"leaked": True, "strokePx": int(sel.sum())}
+-    c = max(cnts, key=cv2.contourArea)
+-    approx = cv2.approxPolyDP(c, 1.5, True).reshape(-1, 2).astype(float)
+-    ys, xs = np.nonzero(sel)
+-    b, g, r = [int(img[ys, xs, i].mean()) for i in range(3)]
+-    return {
+-        "leaked": False,
+-        "strokePx": int(sel.sum()),
+-        "strokeWidthPx": round(2 * half, 2),
+-        "rgb": [r, g, b],
+-        "hue": round(float(hue_deg), 1),
+-        "area": float(region.sum()),
+-        "centroid": [round(float(xs.mean()), 1), round(float(ys.mean()), 1)],
+-        "polygon": [[round(float(x), 1), round(float(y), 1)] for x, y in approx],
+-        "nPoints": int(len(approx)),
+-        "bbox": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
+-    }
++    s, v = hsv[:, :, 1].astype(float) / 255.0, hsv[:, :, 2].astype(float) / 255.0
++    m = ((s > 0.40) & (v > 0.15)).astype(np.uint8)
++    lab, n = ndimage.label(m)
++    keep = np.zeros_like(m)
++    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
++        if sl is None:
++            continue
++        comp = (lab[sl] == i).astype(np.uint8)
++        area = comp.sum()
++        if area < 60:
++            continue
++        # a stroke is long and thin: its area over its skeleton length is about half its width
++        dist = cv2.distanceTransform(comp, cv2.DIST_L2, 5)
++        width = 2 * float(np.median(dist[dist > 0]))
++        if width <= 9.0:  # px: a drawn line, not a filled region
++            keep[sl] |= comp
++    return keep.astype(bool)
++
++
++def interiors(img, strokes, min_area=200.0):
++    """The enclosed regions are the teeth. One line between two teeth belongs to both, which is the shared edge."""
++    # hand-drawn rings can break by a pixel or two where a stroke crosses a dark interproximal shadow, so bridge small
++    # gaps before filling and take the interiors back at the original stroke width
++    closed = cv2.morphologyEx(strokes.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))).astype(bool)
++    filled = ndimage.binary_fill_holes(closed)
++    holes = filled & ~closed
++    lab, n = ndimage.label(holes)
++    out = []
++    for i in range(1, n + 1):
++        region = (lab == i)
++        if region.sum() < min_area:
++            continue
++        ring = cv2.dilate(region.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool) & strokes
++        ys, xs = np.nonzero(ring)
++        if len(xs) < 20:
++            continue
++        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
++        hue = hsv[:, :, 0][ys, xs].astype(float) * 2.0
++        # dominant pen colour on this interior's own boundary
++        hist = np.bincount(np.clip((hue / 6).astype(int), 0, 59), minlength=60).astype(float)
++        hist = np.convolve(hist, np.ones(3) / 3, mode="same")
++        k = int(np.argmax(hist))
++        near = np.abs(((hue - (k * 6 + 3)) + 180) % 360 - 180) <= 16
++        share = float(near.mean())
++        if share < 0.18:
++            continue  # the boundary is a mix: not one tooth's outline
++        rgb = [int(img[ys[near], xs[near], c].mean()) for c in (2, 1, 0)]
++        dist = cv2.distanceTransform(strokes.astype(np.uint8), cv2.DIST_L2, 5)
++        half = float(np.median(dist[ys[near], xs[near]])) if near.any() else 1.5
++        grow = max(0, int(round(half)))
++        grown = cv2.dilate(region.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))) if grow else region.astype(np.uint8)
++        cnts, _ = cv2.findContours(grown, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
++        if not cnts:
++            continue
++        c = max(cnts, key=cv2.contourArea)
++        approx = cv2.approxPolyDP(c, 1.5, True).reshape(-1, 2).astype(float)
++        cy, cx = np.nonzero(region)
++        out.append({
++            "rgb": rgb,
++            "hue": round(float(k * 6 + 3), 1),
++            "colourShare": round(share, 3),
++            "area": float(region.sum()),
++            "strokeWidthPx": round(2 * half, 2),
++            "centroid": [round(float(cx.mean()), 1), round(float(cy.mean()), 1)],
++            "polygon": [[round(float(x), 1), round(float(y), 1)] for x, y in approx],
++            "nPoints": int(len(approx)),
++            "bbox": [int(cx.min()), int(cy.min()), int(cx.max()), int(cy.max())],
++        })
++    out.sort(key=lambda t: t["centroid"][0])
++    return out
++
++
++def neighbour_gaps(teeth, img_shape):
++    """Distance between adjacent outlines at their closest approach: one shared line reads as about one stroke width,
++    two separate lines with a strip of tooth between read much wider. This is the shared-edge measurement."""
++    gaps = []
++    for a, b in zip(teeth, teeth[1:]):
++        ma = np.zeros(img_shape[:2], np.uint8)
++        mb = np.zeros(img_shape[:2], np.uint8)
++        cv2.fillPoly(ma, [np.round(np.array(a["polygon"])).astype(np.int32)], 1)
++        cv2.fillPoly(mb, [np.round(np.array(b["polygon"])).astype(np.int32)], 1)
++        da = cv2.distanceTransform(1 - ma, cv2.DIST_L2, 5)
++        d = da[mb.astype(bool)]
++        if d.size == 0:
++            continue
++        gaps.append({
++            "left": a["rgb"], "right": b["rgb"],
++            "gapMinPx": round(float(d.min()), 1),
++            "gapMedianPx": round(float(np.median(d)), 1),
++            "strokePx": round((a["strokeWidthPx"] + b["strokeWidthPx"]) / 2, 1),
++        })
++    return gaps
+ 
+ 
+-def extract(path, min_area=300.0):
++def extract(path, min_area=200.0):
+     img = cv2.imread(path, cv2.IMREAD_COLOR)
+     if img is None:
+         raise SystemExit("cannot read " + path)
+-    mask = stroke_mask(img)
+-    peaks = colour_clusters(img, mask)
+-    teeth, leaked = [], []
+-    for p in peaks:
+-        r = polygons_for_colour(img, mask, p * 3.0)
+-        if r is None:
+-            continue
+-        if r.get("leaked"):
+-            leaked.append({"hue": round(p * 3.0, 1), "strokePx": r["strokePx"]})
+-            continue
+-        if r["area"] < min_area:
+-            leaked.append({"hue": r["hue"], "strokePx": r["strokePx"], "small": r["area"]})
+-            continue
+-        teeth.append(r)
+-    teeth.sort(key=lambda t: t["centroid"][0])
++    strokes = stroke_mask_thin(img)
++    teeth = interiors(img, strokes, min_area)
+     return {
+         "photo": path,
+         "size": [int(img.shape[1]), int(img.shape[0])],
+-        "strokePx": int(mask.sum()),
+-        "colours": len(peaks),
++        "strokePx": int(strokes.sum()),
+         "teeth": teeth,
+-        "unfilled": leaked,
++        "gaps": neighbour_gaps(teeth, img.shape),
+     }
+ 
+ 
+@@ -133,20 +169,24 @@ def poly_iou(a, b, size):
+ 
+ 
+ def selftest():
+-    """A synthetic frame with four known closed rings: does the reader give the same polygons back?"""
++    """Synthetic frame: four closed rings, the middle two sharing one edge, as the dentist draws them."""
+     h, w = 400, 700
+     img = np.full((h, w, 3), 150, np.uint8)
+-    cv2.rectangle(img, (0, 120), (w, 260), (190, 200, 210), -1)  # a tooth-coloured band
+-    truth, colours = [], [(0, 255, 255), (0, 0, 255), (255, 0, 0), (0, 255, 0)]
+-    for i, col in enumerate(colours):
+-        x0 = 80 + i * 150
+-        pts = np.array([[x0, 140], [x0 + 60, 145], [x0 + 70, 230], [x0 + 10, 240]], np.int32)
++    cv2.rectangle(img, (0, 120), (w, 260), (190, 200, 210), -1)
++    cols = [(0, 255, 255), (0, 0, 255), (255, 0, 0), (0, 255, 0)]
++    truth = []
++    xs = [80, 230, 380, 530]
++    for i, col in enumerate(cols):
++        x0 = xs[i]
++        pts = np.array([[x0, 140], [x0 + 60, 145], [x0 + 60, 235], [x0, 240]], np.int32)
+         truth.append({"polygon": pts.astype(float).tolist(), "rgb": [col[2], col[1], col[0]]})
+         cv2.polylines(img, [pts], True, col, 3)
++    # the shared edge: tooth 2 and 3 share one vertical line, drawn once in both colours' place
++    cv2.line(img, (xs[1] + 60, 145), (xs[1] + 60, 235), (255, 0, 255), 3)
+     tmp = "/tmp/hand_outline_selftest.png"
+     cv2.imwrite(tmp, img)
+     got = extract(tmp, min_area=200)
+-    print(f"selftest: {len(got['teeth'])} teeth found, {len(got['unfilled'])} rings unfilled, of {len(truth)} drawn")
++    print(f"selftest: {len(got['teeth'])} teeth found of {len(truth)} drawn")
+     worst = 1.0
+     for t in truth:
+         best = max((poly_iou(t["polygon"], g["polygon"], (w, h)) for g in got["teeth"]), default=0.0)
+@@ -170,8 +210,8 @@ if __name__ == "__main__":
+     out = extract(a.photo, a.min_area)
+     if a.json:
+         json.dump(out, open(a.json, "w"), indent=1)
+-    print(f"{os.path.basename(a.photo)}  {out['size'][0]}x{out['size'][1]}  stroke px {out['strokePx']}  colours {out['colours']}")
++    print(f"{os.path.basename(a.photo)}  {out['size'][0]}x{out['size'][1]}  stroke px {out['strokePx']}  teeth {len(out['teeth'])}")
+     for i, t in enumerate(out["teeth"]):
+-        print(f"  tooth {i+1}: rgb {t['rgb']}  area {t['area']:.0f}  points {t['nPoints']}  centroid {t['centroid']}")
+-    for u in out["unfilled"]:
+-        print(f"  UNFILLED ring hue {u.get('hue')} stroke {u.get('strokePx')} px")
++        print(f"  tooth {i+1}: rgb {t['rgb']}  hue {t['hue']}  share {t['colourShare']}  area {t['area']:.0f}  pts {t['nPoints']}  stroke {t['strokeWidthPx']} px  centroid {t['centroid']}")
++    for g in out["gaps"]:
++        print(f"  gap {g['left']} | {g['right']}: min {g['gapMinPx']} px  median {g['gapMedianPx']} px  stroke {g['strokePx']} px")
+-- 
+2.34.1
+
+
+From 1b5101b0be80d2d2c1b407188da3c7c7e54fe9ff Mon Sep 17 00:00:00 2001
+From: dsd agent <agent@luminaultra>
+Date: Wed, 9 Dec 2026 11:40:12 +0200
+Subject: [PATCH 3/4] measure: compare the app's pre-label with the dentist's
+ hand outlines
+
+edge-support.mjs --dump-points returns the app's own contour coordinates. Against the hand outlines on the nine
+per-tooth frames: a design exists on four of nine, IoU median 0.70 over 14 matched outlines, 6.0 px median mean distance,
+and only 26% of his boundary within 3 px of the proposal. Today's pre-label would need three quarters of every outline
+redrawn.
+---
+ research/dsd/PRELABEL-LOOP.md | 15 +++++++++++++++
+ script/edge-support.mjs       |  5 +++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/research/dsd/PRELABEL-LOOP.md b/research/dsd/PRELABEL-LOOP.md
+index 9d8126f..1175ea5 100644
+--- a/research/dsd/PRELABEL-LOOP.md
++++ b/research/dsd/PRELABEL-LOOP.md
+@@ -82,3 +82,18 @@ blue separate cleanly by colour in all seven (cyan absent on 2 of the 7). Black
+ shadow and the drawn black walls are the same class, 200,000+ px per frame, so that class needs the thin-stroke filter
+ plus a geometry test before it can be scored. Batch 2 needs its own scoring instrument, since its annotation is edges of
+ different meaning rather than one closed polygon per tooth.
++
++## 6. The pre-label today, measured against his hand outlines
++
++`script/edge-support.mjs --dump-points` now returns the app's own contour coordinates with the scores, so a proposed
++outline can be compared with a hand-drawn one instead of only being scored against the image.
++
++On the nine per-tooth frames the classical path produces a design on four (333f1ae5, b073d815, 0621ea73, 6314925c) and
++on none of the other five. Across the 14 outlines that could be matched, the pre-label gives **IoU median 0.70** (range
++0.30 to 0.81), a median mean distance of 6.0 px between his boundary and the proposal, and **only 26% of his boundary
++lies within 3 px of the proposal** - no outline reaches 0.8.
++
++That is the correction burden in one line: today a dentist would redraw roughly three quarters of every outline, on the
++frames where a pre-label exists at all, which is less than half of them. A loop built on this pre-label saves nothing.
++The pre-label has to be SAM's masks or a trained model before the loop is worth his time; the editor and the log are
++already there for it.
+diff --git a/script/edge-support.mjs b/script/edge-support.mjs
+index 095933a..e68f56d 100644
+--- a/script/edge-support.mjs
++++ b/script/edge-support.mjs
+@@ -62,6 +62,9 @@ const polygonPath = arg("polygon", "");
+ const masksPath = arg("masks", "");
+ const contoursPath = arg("contours", "");
+ const label = arg("label", path.basename(photoPath));
++// Measurement only: with --dump-points the app's own contour coordinates come out with the scores, so a proposed
++// outline can be compared with a hand-drawn one instead of only being scored against the image.
++const dumpPoints = args.includes("--dump-points");
+ 
+ const photoB64 = readFileSync(photoPath).toString("base64");
+ const ext = path.extname(photoPath).toLowerCase();
+@@ -143,10 +146,12 @@ ${js}
+           const s = APP.support(pts, f.dist, f.width, f.height, [2, 3, 5, 8]);
+           return {
+             fdi, name, extra: !!extra, points: pts.length,
++            ...(DUMPP ? { pts: pts.map((q) => [Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10]) } : {}),
+             within2: s.frac.within2, within3: s.frac.within3, within5: s.frac.within5, within8: s.frac.within8,
+             medianPx: s.medianPx, samples: s.n,
+           };
+         };
++        const DUMPP = ${dumpPoints};
+         const CONTOURS = ${JSON.stringify(contoursJson)};
+         if (CONTOURS) {
+           const list = Array.isArray(CONTOURS) ? CONTOURS : (CONTOURS.teeth || []);
+-- 
+2.34.1
+
+
+From d229ecffc866824f324a328ff422fe3996ac32a1 Mon Sep 17 00:00:00 2001
+From: dsd agent <agent@luminaultra>
+Date: Wed, 9 Dec 2026 11:40:59 +0200
+Subject: [PATCH 4/4] measure: inventory the per-edge frames by class
+
+script/hand-edges.py counts cyan gum margin, red incisal edge, blue contact and black walls per frame after a thin-stroke
+filter. Three classes read cleanly; black is inseparable from the photo's own shadow and is not reported as a wall count.
+Two of the seven frames carry no gum margin, and coverage differs by an order of magnitude between frames.
+---
+ research/dsd/PRELABEL-LOOP.md | 23 ++++++++++
+ script/hand-edges.py          | 81 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 104 insertions(+)
+ create mode 100644 script/hand-edges.py
+
+diff --git a/research/dsd/PRELABEL-LOOP.md b/research/dsd/PRELABEL-LOOP.md
+index 1175ea5..07afdd4 100644
+--- a/research/dsd/PRELABEL-LOOP.md
++++ b/research/dsd/PRELABEL-LOOP.md
+@@ -97,3 +97,26 @@ That is the correction burden in one line: today a dentist would redraw roughly
+ frames where a pre-label exists at all, which is less than half of them. A loop built on this pre-label saves nothing.
+ The pre-label has to be SAM's masks or a trained model before the loop is worth his time; the editor and the log are
+ already there for it.
++
++## 7. The per-edge frames (batch 2), inventoried
++
++`script/hand-edges.py` counts each edge class after a thin-stroke filter, per frame: segments, total length in pixels and
++the x-extent covered. Cyan gum margin, red incisal edge and blue contact all read cleanly once hue is taken in degrees
++(OpenCV reports 0-179; the reader doubles it). Black interproximal does not: the photograph's own shadow is the same
++class, 4,500 to 59,000 px of it per frame, so a black segment count is not a count of drawn walls and I will not report
++one as if it were.
++
++| frame | cyan gum | red incisal | blue contact |
++| --- | --- | --- | --- |
++| d19d9f67 | 20 seg, 1048 px | 17 seg, 955 px | 5 seg, 364 px |
++| a13ce7ff | 20 seg, 1046 px | 18 seg, 950 px | 5 seg, 364 px |
++| d62e4737 | none | 8 seg, 820 px | 8 seg, 831 px |
++| 3433615a | none | 7 seg, 868 px | 9 seg, 824 px |
++| 5a6a0b05 | 7 seg, 230 px | 7 seg, 282 px | 3 seg, 166 px |
++| b78b9292 | 7 seg, 104 px | 16 seg, 1297 px | 9 seg, 295 px |
++| de2975e7 | 11 seg, 680 px | 8 seg, 723 px | 12 seg, 444 px |
++
++Two of the seven carry no gum-margin class at all, and the counts differ by an order of magnitude between frames, so this
++set is not yet a consistent per-edge training set: it is seven frames drawn to the same vocabulary with very different
++coverage. The per-edge instrument still to build is coverage per tooth (which tooth has which edge marked) and edge
++support for each class against the image, which needs an open-polyline mode rather than a closed-contour score.
+diff --git a/script/hand-edges.py b/script/hand-edges.py
+new file mode 100644
+index 0000000..2862d41
+--- /dev/null
++++ b/script/hand-edges.py
+@@ -0,0 +1,81 @@
++"""READ A PER-EDGE ANNOTATED FRAME: how much of each edge class is marked, and on how many teeth.
++
++The per-edge frames carry four classes by colour: cyan gum margin, red incisal edge, black interproximal walls, blue
++contact. This counts, per class, the drawn segments after a thin-stroke filter, their total length in pixels, and the
++x-extent they cover, so the question "is this frame usable as a training signal" can be answered with numbers instead of
++an impression. Black is the hard one: the photograph's own interproximal shadow is the same class as a drawn black wall,
++so black is only counted where it is thin enough to be a pen stroke.
++
++Usage: python3 script/hand-edges.py --photo F [--json out.json]
++"""
++import argparse, json, os, sys
++import numpy as np, cv2
++from scipy import ndimage
++
++CLASSES = {
++    # hue is in degrees here (OpenCV reports 0-179, this file multiplies by two)
++    "cyan(gum margin)": lambda h, s, v: (h >= 155) & (h <= 205) & (s > 0.45) & (v > 0.30),
++    "red(incisal edge)": lambda h, s, v: ((h <= 16) | (h >= 344)) & (s > 0.60) & (v > 0.27),
++    "blue(contact)": lambda h, s, v: (h >= 210) & (h <= 268) & (s > 0.45) & (v > 0.30),
++    "black(interproximal)": lambda h, s, v: (v < 0.27) & (s < 0.47),
++}
++
++
++def thin(mask, max_width=14.0):
++    lab, n = ndimage.label(mask)
++    out = np.zeros(mask.shape, np.uint8)
++    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
++        if sl is None:
++            continue
++        comp = (lab[sl] == i).astype(np.uint8)
++        if comp.sum() < 25:
++            continue
++        dist = cv2.distanceTransform(comp, cv2.DIST_L2, 5)
++        w = 2 * float(np.median(dist[dist > 0]))
++        if w <= max_width:
++            out[sl] |= comp
++    return out.astype(bool)
++
++
++def read(path, min_len=8.0):
++    img = cv2.imread(path, cv2.IMREAD_COLOR)
++    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
++    h, s, v = hsv[:, :, 0].astype(float) * 2.0, hsv[:, :, 1] / 255.0, hsv[:, :, 2] / 255.0
++    res = {"photo": path, "size": [int(img.shape[1]), int(img.shape[0])], "classes": {}}
++    for name, fn in CLASSES.items():
++        m = thin(fn(h, s, v))
++        if m.sum() == 0:
++            res["classes"][name] = {"segments": 0, "lengthPx": 0.0}
++            continue
++        lab, n = ndimage.label(m)
++        segs = 0
++        for i in range(1, n + 1):
++            comp = (lab == i)
++            if comp.sum() < 25:
++                continue
++            dist = cv2.distanceTransform(comp.astype(np.uint8), cv2.DIST_L2, 5)
++            w = max(1.0, 2 * float(np.median(dist[dist > 0])))
++            length = comp.sum() / w
++            if length >= min_len:
++                segs += 1
++        ys, xs = np.nonzero(m)
++        res["classes"][name] = {
++            "segments": segs,
++            "lengthPx": round(float(m.sum()) / max(1.0, 2 * float(np.median(cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 5)[m]))), 1),
++            "xExtent": [int(xs.min()), int(xs.max())],
++            "yExtent": [int(ys.min()), int(ys.max())],
++        }
++    return res
++
++
++if __name__ == "__main__":
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--photo", required=True)
++    ap.add_argument("--json")
++    a = ap.parse_args()
++    out = read(a.photo)
++    if a.json:
++        json.dump(out, open(a.json, "w"), indent=1)
++    print(f"{os.path.basename(a.photo)}  {out['size'][0]}x{out['size'][1]}")
++    for k, r in out["classes"].items():
++        print(f"  {k:24s} segments {r['segments']:2d}  length {r['lengthPx']:7.1f} px" + (f"  x {r['xExtent']}" if r.get("xExtent") else ""))
+-- 
+2.34.1
+

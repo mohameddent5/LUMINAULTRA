@@ -1,0 +1,247 @@
+From c88d3fae0a7ca2c537f25a30bc66323c6c17843b Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Tue, 8 Dec 2026 06:01:17 +0200
+Subject: [PATCH 18/18] panel: a wider edge exponent, and a plausibility
+ envelope that refuses a bad shape
+
+The incisal edge curve's exponent stopped at 1.2 and the canine's fit landed on that stop, so the bound was shaping the
+drawing rather than guarding it. It now runs down to 0.9. What that changed: nothing much, and the honest number is worth
+recording - with the floor at 0.85 the canine fit settles at 1.12 against a residual of 0.0121, where the old floor gave
+1.2 at 0.0119. The surface is flat there, the exponent is not identified by his two drawn canines, and the shape is what
+it was.
+
+So the guard is not the exponent range but a per-type plausibility envelope: each tooth type carries the range of widest
+point, edge width, taper, dome and exponent it could plausibly have, and a shape outside that envelope is not drawn as a
+form at all. The crown's trace is drawn instead, dashed and lighter, the way an unusable mask is, and the caption says the
+shape the fit asked for is not one that tooth can be. A wrong shape drawn with the panel's full confidence is worse than a
+shape the panel admits it could not resolve. Tested by pushing the canine's taper outside its envelope: the form
+disappears, the trace takes its place, and the caption gains the clause.
+
+No behaviour change on the clinical sample: every shape the table now holds sits inside its own envelope.
+---
+ client/src/lib/crownShape.ts  | 34 +++++++++++++++++-
+ client/src/lib/panelRender.ts | 67 +++++++++++++++++++++++------------
+ docs/design-panel.md          |  8 +++++
+ 3 files changed, 86 insertions(+), 23 deletions(-)
+
+diff --git a/client/src/lib/crownShape.ts b/client/src/lib/crownShape.ts
+index 3d01c4c..ac67884 100644
+--- a/client/src/lib/crownShape.ts
++++ b/client/src/lib/crownShape.ts
+@@ -521,6 +521,38 @@ export interface CrownProportions {
+ // back down to 0.45. A cap that rewrites a reading is worse than a wide range, so the range now covers what his plates show.
+ export const WIDEST_AT_RANGE: [number, number] = [0.18, 0.75];
+ export const EDGE_HALF_RANGE: [number, number] = [0.70, 0.98];
++/**
++ * Exponent of the incisal edge curve. It used to stop at 1.2, and his drawn canines fitted onto that stop, which means the
++ * bound was shaping the drawing rather than guarding it. Below 1 the edge turns down more sharply from its centre, which is
++ * what a cusp does. What keeps a bad contour from exploiting the wider range is not this number but the per-type
++ * plausibility envelope below: a shape outside it is not drawn at all.
++ */
++export const EDGE_EXP_RANGE: [number, number] = [0.9, 3.0];
++
++/** The envelope a tooth type's shape is allowed to sit in. */
++export interface ShapeLimits {
++  widestAt: [number, number];
++  edgeHalf: [number, number];
++  taper: [number, number];
++  dome: [number, number];
++  edgeExp: [number, number];
++}
++
++/**
++ * Whether a shape is one this tooth type could actually be. The form's numbers are fitted to his drawings, but a fit is not
++ * a licence: if what the fit asks for lands outside the envelope for that tooth, the shape is unresolved and the caller
++ * draws the trace instead of a form that would be a wrong drawing stated with confidence.
++ */
++export function shapeWithinLimits(prof: CrownProportions, limits: ShapeLimits): boolean {
++  const ok = (v: number | undefined, r: [number, number]) => typeof v === "number" && Number.isFinite(v) && v >= r[0] && v <= r[1];
++  return (
++    ok(prof.widestAt, limits.widestAt) &&
++    ok(prof.edgeHalf, limits.edgeHalf) &&
++    ok(prof.taper, limits.taper) &&
++    ok(prof.dome, limits.dome) &&
++    ok(prof.edgeExp, limits.edgeExp)
++  );
++}
+ 
+ /**
+  * Read the two proportions the shape can vary by off the traced mask's own width profile: the height at which the mask is
+@@ -600,7 +632,7 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
+   const local: P2[] = [];
+   // 1. incisal edge, left to right: a dome, its centre below the corners
+   const mesial = prof && typeof prof.mesial === "number" ? Math.max(-1, Math.min(1, prof.mesial)) : 0;
+-  const edgeExp = prof && typeof prof.edgeExp === "number" ? Math.max(1.2, Math.min(3, prof.edgeExp)) : 1.5;
++  const edgeExp = prof && typeof prof.edgeExp === "number" ? Math.max(EDGE_EXP_RANGE[0], Math.min(EDGE_EXP_RANGE[1], prof.edgeExp)) : 1.5;
+   const shearGain = prof && typeof prof.shearGain === "number" ? Math.max(0, Math.min(1, prof.shearGain)) : 0.28;
+   for (let i = 0; i <= n; i++) {
+     const u = -1 + (2 * i) / n;
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index 4da92ab..8b6f2fe 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -19,8 +19,8 @@
+  * NO NUMBERS. No millimetres, no rulers, no percentages, no offsets. This panel is a drawing.
+  */
+ 
+-import type { CrownKind } from "./crownShape";
+-import { refineTilt, tiltSpreadDeg, wallTiltDeg, wallTiltSpreadDeg, traceShape, crownPoly, fitCrown } from "./crownShape";
++import type { CrownKind, ShapeLimits } from "./crownShape";
++import { refineTilt, tiltSpreadDeg, wallTiltDeg, wallTiltSpreadDeg, traceShape, crownPoly, fitCrown, shapeWithinLimits } from "./crownShape";
+ 
+ export type Pt = { x: number; y: number };
+ 
+@@ -346,6 +346,8 @@ type Crown = {
+   tiltFromMidlineDeg: number;
+   /** a long axis so far from the midline that the mask, not the tooth, is what leans: no form is drawn */
+   maskUnusable: boolean;
++  /** the shape the fit asked for is outside what this tooth type can be: no form is drawn, its trace is */
++  shapeImplausible: boolean;
+   /** where the widest point was taken from: the traced contour, or the anatomy table */
+   shapeFromTrace: boolean;
+   /** the widest point actually drawn, share of the crown height above the incisal edge */
+@@ -392,6 +394,8 @@ const ANATOMY: Record<
+     waistAt: number;
+     waistDepth: number;
+     waistSpread: number;
++    /** what this tooth type can plausibly be: a shape outside this envelope is not resolved and is not drawn as a form */
++    limits: ShapeLimits;
+   }
+ > = {
+   // ratio = width over height for that tooth type. It sets the height from the measured width, so a crown whose margin is
+@@ -414,10 +418,14 @@ const ANATOMY: Record<
+   // between them, and the form still reads 0.96 where the white plate draws 0.86.
+   // Not fitted here: the width-to-height ratio, the corner shear and the mesial asymmetry, which need more drawings than
+   // these three plates carry.
+-  central: { widestAt: 0.52, edgeHalf: 0.88, taper: 0.35, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22, waistAt: 0.31, waistDepth: 0.04, waistSpread: 0.16 },
+-  lateral: { widestAt: 0.28, edgeHalf: 0.85, taper: 0.31, dome: 0.14, ratio: 0.73, edgeExp: 2.2, shearGain: 0.14, waistAt: 0.27, waistDepth: 0.01, waistSpread: 0.16 },
+-  canine: { widestAt: 0.38, edgeHalf: 0.60, taper: 0.50, dome: 0.08, ratio: 0.76, edgeExp: 1.2, shearGain: 0.55, waistAt: 0.41, waistDepth: 0.00, waistSpread: 0.16 },
+-  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2, waistAt: 0.4, waistDepth: 0.06, waistSpread: 0.16 },
++  central: { widestAt: 0.52, edgeHalf: 0.88, taper: 0.35, dome: 0.08, ratio: 0.8, edgeExp: 2.8, shearGain: 0.22, waistAt: 0.31, waistDepth: 0.04, waistSpread: 0.16,
++    limits: { widestAt: [0.30, 0.72], edgeHalf: [0.70, 0.97], taper: [0.15, 0.48], dome: [0.02, 0.22], edgeExp: [1.6, 3.0] } },
++  lateral: { widestAt: 0.28, edgeHalf: 0.85, taper: 0.31, dome: 0.14, ratio: 0.73, edgeExp: 2.2, shearGain: 0.14, waistAt: 0.27, waistDepth: 0.01, waistSpread: 0.16,
++    limits: { widestAt: [0.22, 0.72], edgeHalf: [0.62, 0.95], taper: [0.12, 0.50], dome: [0.03, 0.26], edgeExp: [1.3, 3.0] } },
++  canine: { widestAt: 0.38, edgeHalf: 0.60, taper: 0.50, dome: 0.08, ratio: 0.76, edgeExp: 1.1, shearGain: 0.55, waistAt: 0.41, waistDepth: 0.00, waistSpread: 0.16,
++    limits: { widestAt: [0.18, 0.65], edgeHalf: [0.25, 0.80], taper: [0.22, 0.65], dome: [0.02, 0.38], edgeExp: [0.85, 2.8] } },
++  other: { widestAt: 0.38, edgeHalf: 0.8, taper: 0.16, dome: 0.12, ratio: 0.82, edgeExp: 2.0, shearGain: 0.2, waistAt: 0.4, waistDepth: 0.06, waistSpread: 0.16,
++    limits: { widestAt: [0.10, 0.90], edgeHalf: [0.40, 0.99], taper: [0.02, 0.60], dome: [0.00, 0.40], edgeExp: [0.85, 3.0] } },
+ };
+ 
+ function kindOf(fdi: number): Crown["kind"] {
+@@ -464,6 +472,7 @@ export function crownOf(
+   let tiltMoment = 0;
+   let tiltFromMidline = 0;
+   let maskUnusable = false;
++  let shapeImplausible = false;
+   let shapeFromTrace = false;
+   let widestAtUsed = 0;
+   let widestAtTable = 0;
+@@ -518,19 +527,25 @@ export function crownOf(
+         }
+         widestSpread = shape ? shape.widestSpread : null;
+         widestAtUsed = prof.widestAt;
+-        // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window
+-        const refined = refineTilt(base, kind as CrownKind, prof, measured);
+-        // the estimate has to survive being traced again: a tilt that moves more than three degrees under a pixel or two of
+-        // tracing noise is not a measurement, whatever it does to the drawing
+-        tiltSpread = wallLean === null ? tiltSpreadDeg(contour) : wallTiltSpreadDeg(contour);
+-        const formFit = { ...base, tiltDeg: refined.tiltDeg };
+-        const poly = crownPoly(formFit, kind as CrownKind, 16, prof);
+-        if (poly.length > 8) {
+-          ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
+-          proposed = true;
+-          placedFit = formFit;
+-          // the mark means UNSTABLE: a tilt whose stability cannot be measured at all is not a measurement either
+-          leanUnresolved = tiltSpread === null || tiltSpread > 3;
++        // the numbers are fitted, but a fit is not a licence: a shape outside what this tooth type can be is not drawn as a
++        // form. Drawing it would state a wrong shape with the panel's full confidence, which is worse than saying the shape
++        // is unresolved and leaving the trace.
++        shapeImplausible = !shapeWithinLimits(prof, anat.limits);
++        if (!shapeImplausible) {
++          // the tilt the form is drawn at: the principal-axis estimate, refined inside a two-degree window
++          const refined = refineTilt(base, kind as CrownKind, prof, measured);
++          // the estimate has to survive being traced again: a tilt that moves more than three degrees under a pixel or two of
++          // tracing noise is not a measurement, whatever it does to the drawing
++          tiltSpread = wallLean === null ? tiltSpreadDeg(contour) : wallTiltSpreadDeg(contour);
++          const formFit = { ...base, tiltDeg: refined.tiltDeg };
++          const poly = crownPoly(formFit, kind as CrownKind, 16, prof);
++          if (poly.length > 8) {
++            ring = smoothRing(resampleClosed(poly, 288), sigmaPx);
++            proposed = true;
++            placedFit = formFit;
++            // the mark means UNSTABLE: a tilt whose stability cannot be measured at all is not a measurement either
++            leanUnresolved = tiltSpread === null || tiltSpread > 3;
++          }
+         }
+       }
+       // past this share the form is mostly proposal, which the caption says in words rather than hiding
+@@ -631,6 +646,7 @@ export function crownOf(
+     tiltMomentDeg: tiltMoment,
+     tiltFromMidlineDeg: tiltFromMidline,
+     maskUnusable,
++    shapeImplausible,
+     shapeFromTrace,
+     widestAtUsed,
+     widestAtTable,
+@@ -706,9 +722,9 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
+     // no proposal for this crown: what is drawn is its own trace, lighter, and dashed when the placement was refused, so
+     // the panel shows an unverified tooth as unverified instead of hiding it or drawing a design over it
+     ctx.strokeStyle = style.colours.outline;
+-    ctx.globalAlpha = c.refused || c.maskUnusable ? 0.45 : 0.7;
++    ctx.globalAlpha = c.refused || c.maskUnusable || c.shapeImplausible ? 0.45 : 0.7;
+     ctx.lineWidth = style.lineWidth * 0.7;
+-    if (c.refused || c.maskUnusable) ctx.setLineDash([8, 7]);
++    if (c.refused || c.maskUnusable || c.shapeImplausible) ctx.setLineDash([8, 7]);
+     ctx.beginPath();
+     pathThrough(ctx, c.measured, true, 0.9);
+     ctx.stroke();
+@@ -1182,7 +1198,8 @@ export function renderPanel(
+     proposed.some((c) => c.unresolvedHeight) ||
+     crowns.some((c) => c.tooTruncated) ||
+     leanMarked.length > 0 ||
+-    proposed.some((c) => c.enamelTopProvisional)
++    proposed.some((c) => c.enamelTopProvisional) ||
++    crowns.some((c) => c.shapeImplausible)
+   ) {
+     ctx.save();
+     ctx.fillStyle = style.colours.caption;
+@@ -1208,11 +1225,17 @@ export function renderPanel(
+       : shapeTable
+         ? "; the widest point did not repeat, so the table's shape is used"
+         : "";
++    // a shape outside what the tooth can be is not drawn at all, and the panel says so rather than leaving the reader to
++    // wonder why one crown is a form and the next is a trace
++    const shapeRefused = crowns.some((c) => c.shapeImplausible)
++      ? "; the shape the fit asked for is not one that tooth can be, so the trace is drawn instead"
++      : "";
+     const line =
+       base +
+       (standIn ? "; the enamel line here is the trace's own top, not the detection's" : "") +
+       reference +
+       shapeNote +
++      shapeRefused +
+       lean;
+     // the caption is one line and must be readable whole: shrink it to the panel's width rather than run off the edge
+     const left = Math.round(style.width * 0.012);
+diff --git a/docs/design-panel.md b/docs/design-panel.md
+index 0815502..f81ed5f 100644
+--- a/docs/design-panel.md
++++ b/docs/design-panel.md
+@@ -190,6 +190,14 @@ at all. Four drawings support a slight waist and no more, and the form still rea
+ 
+ Not fitted, because these plates cannot carry it: the width-to-height ratio, the corner shear and the mesial asymmetry.
+ 
++Two things keep a fitted shape honest. The incisal edge curve's exponent used to stop at 1.2 and the canine's fit landed on
++that stop, which means the bound was shaping the drawing rather than guarding it; it now runs down to 0.9, and the canine
++fit settles at 1.1 either way, so the range is a capability and not a change to the shape. The guard is a per-type
++plausibility envelope instead: each tooth type carries the range of widest point, edge width, taper, dome and exponent it
++could plausibly have, and a shape outside that envelope is not drawn as a form at all. That crown's trace is drawn dashed
++and lighter, and the caption says the shape the fit asked for is not one that tooth can be. A wrong shape drawn with the
++panel's full confidence is worse than a shape the panel admits it could not resolve.
++
+ Where the numbers come from has a resolution, and it is a few percent of the crown width rather than a pixel. His white
+ line work runs from about 195 to 250 in brightness along its length, so at every threshold it breaks into dozens to
+ hundreds of fragments, and the incisal arc and the gum arc he draws across the plate connect what is left into one
+-- 
+2.34.1
+

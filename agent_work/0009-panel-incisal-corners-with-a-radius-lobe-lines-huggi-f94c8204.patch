@@ -1,0 +1,51 @@
+From 59105b6685c48a3a62a1ab21005b487d8de881d6 Mon Sep 17 00:00:00 2001
+From: design-render <design-render@local>
+Date: Tue, 8 Dec 2026 05:41:13 +0200
+Subject: [PATCH 9/9] panel: incisal corners with a radius, lobe lines hugging
+ the walls
+
+The incisal edge is a superellipse rather than a parabola, so it stays flatter across the middle and turns down steeply at
+its ends: each corner now reads as a corner with a radius instead of a wall meeting a flat edge. The outer lobe lines run
+close to the mesial and distal walls the whole way up instead of converging on the middle of the crown.
+---
+ client/src/lib/crownShape.ts  | 5 ++++-
+ client/src/lib/panelRender.ts | 6 ++++--
+ 2 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/client/src/lib/crownShape.ts b/client/src/lib/crownShape.ts
+index 3ebb2f9..a0f9f87 100644
+--- a/client/src/lib/crownShape.ts
++++ b/client/src/lib/crownShape.ts
+@@ -195,7 +195,10 @@ export function crownPoly(f: CrownFit, kind: CrownKind = "central", n = 10, prof
+     const u = -1 + (2 * i) / n;
+     // the dome, sheared so the corner on the mesial side sits sharper (lower) and the distal corner higher and rounder
+     const shear = mesial * 0.28 * u;
+-    local.push({ x: u * edgeHalf * hw, y: dip * (1 - u * u) * (1 - shear) - mesial * 0.035 * h * u });
++    // the edge is a flatter curve that turns down more steeply at its ends (a superellipse, exponent 1.5) instead of a
++    // parabola, so each incisal corner reads as a corner with a radius rather than as a wall meeting a flat edge
++    const dome = dip * (1 - Math.pow(Math.abs(u), 1.5));
++    local.push({ x: u * edgeHalf * hw, y: dome * (1 - shear) - mesial * 0.035 * h * u });
+   }
+   // 2. up the right side: out to the widest point, then in to the cervical neck
+   for (let i = 1; i <= n * 2; i++) { const t = i / (n * 2); local.push({ x: halfAt(t) * hw, y: -h * t }); }
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index d06b9ea..079f416 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -651,9 +651,11 @@ export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
+   if (c.kind === "central" || c.kind === "lateral") {
+     // the two labial lobes: apexes just above the middle, the legs splaying down and out to the incisal corners
+     // each lobe is one arch: up its outer edge to its own apex, back down its inner edge. Two arches, not one V.
++    // the outer leg runs close to the wall all the way up, so the lobe line reads as following the outline rather than
++    // converging on the middle of the crown
+     const arch: [number, number][] = [
+-      [0.97, 0.09], [0.86, 0.15], [0.7, 0.24], [0.53, 0.33], [0.4, 0.42],
+-      [0.53, 0.45], [0.7, 0.4], [0.86, 0.35], [0.97, 0.31],
++      [0.97, 0.1], [0.86, 0.13], [0.7, 0.18], [0.55, 0.25], [0.42, 0.33],
++      [0.55, 0.34], [0.7, 0.3], [0.86, 0.27], [0.97, 0.25],
+     ];
+     fineLine(ctx, poly(arch), style, alpha);
+     fineLine(ctx, poly(arch.map(([f, u]) => [f, 1 - u] as [number, number])), style, alpha);
+-- 
+2.34.1
+

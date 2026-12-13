@@ -1,0 +1,235 @@
+From aced1d93a931ec5c8fd1239fd6624a5cac019caf Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Tue, 8 Dec 2026 06:12:06 +0200
+Subject: [PATCH] panel: one colour per mark, the margin and the scale in the
+ sentence
+
+---
+ client/src/lib/panelRender.ts | 61 ++++++++++++++++++++++++++++-------
+ docs/design-panel.md          | 23 ++++++++++---
+ script/render-panel.mjs       | 13 ++++----
+ 3 files changed, 75 insertions(+), 22 deletions(-)
+
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index 2a08707..00240bb 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -79,6 +79,8 @@ export type PanelStyle = {
+     anatomy: string;
+     mark: string;
+     zenith: string;
++    /** the width mark: this crown's width is traced but not verified against the enamel boundary */
++    verify: string;
+     caption: string;
+   };
+ };
+@@ -96,6 +98,7 @@ export const DEFAULT_STYLE: PanelStyle = {
+     anatomy: "#ffffff",
+     mark: "#d9503f",
+     zenith: "#2f3a86",
++    verify: "#eda63a",
+     caption: "#e8e2d8",
+   },
+ };
+@@ -1055,8 +1058,8 @@ export function drawWidthLimit(ctx: CanvasRenderingContext2D, c: Crown, style: P
+   const span = spanAtT(c, f);
+   if (!span) return;
+   ctx.save();
+-  ctx.strokeStyle = style.colours.zenith;
+-  ctx.globalAlpha = 0.85;
++  ctx.strokeStyle = style.colours.verify;
++  ctx.globalAlpha = 0.95;
+   ctx.lineWidth = style.lineWidth * 1.2;
+   ctx.lineCap = "round";
+   const at = (u: number): Pt => {
+@@ -1222,7 +1225,7 @@ export interface PanelCaveat {
+  * against a scale. Saying measured here would spend a word the panel will need later.
+  */
+ export const CANVAS_SENTENCE =
+-  "An anatomical proposal at the width traced from this frame, not a measurement of this patient; the marks name the crowns the frame did not resolve, and the gingival margin from detection is what would make it one.";
++  "An anatomical proposal at the width traced from this frame, not a measurement of this patient; the marks name the crowns the frame did not resolve, and a detected gingival margin and a scale in the frame are what would make it one.";
+ 
+ /** What the canvas says when the frame supported no form at all: the sentence above would be a claim about a drawing that
+  * is not there. */
+@@ -1346,6 +1349,34 @@ export function crownsFromPanel(input: PanelCrownInput[]): Crown[] {
+   });
+ }
+ 
++export type PanelMarks = {
++  /** crowns carrying the width bar, by FDI, ascending */
++  width: number[];
++  /** crowns carrying the lean ticks, by FDI, ascending */
++  lean: number[];
++  /** crowns drawn with a form, which is what carries the incisal mark, by FDI, ascending */
++  form: number[];
++};
++
++/**
++ * What the panel puts on its crowns, by FDI, from the same rules the drawing uses: renderPanel draws from this, so the
++ * drawing and this list cannot disagree. A harness checks the PNG's pixels against it, and a screen can show it without
++ * reading pixels. The density rule is applied here - a mark that would land on every crown comes off the crowns, and the
++ * canvas sentence carries the line instead.
++ */
++export function panelMarks(crowns: Crown[]): PanelMarks {
++  const proposed = crowns.filter((c) => c.proposed);
++  const fdis = (cs: Crown[]) =>
++    cs
++      .map((c) => c.fdi)
++      .sort((a, b) => a - b);
++  const width = everyCrownWidthMarked(crowns)
++    ? []
++    : fdis(crowns.filter((c) => !c.outsideDesignSet && c.widthVerification !== "verified"));
++  const lean = everyCrownLeanMarked(proposed) ? [] : fdis(proposed.filter((c) => c.leanUnresolved));
++  return { width, lean, form: fdis(proposed) };
++}
++
+ /**
+  * The expansion: every sentence the panel can say about itself, each with its tier, so nothing true about the drawing is
+  * lost by keeping the canvas to one sentence. A line appears only when it is true of a crown on this panel.
+@@ -1368,7 +1399,7 @@ export function panelCaveats(crowns: Crown[]): PanelCaveat[] {
+     {
+       id: "what-would-make-it-a-measurement",
+       tier: "proposal",
+-      text: "What would make it a measurement: the gingival margin from detection. A width in millimetres also needs a scale in the frame, which this one does not carry.",
++      text: "What would make it a measurement: a detected gingival margin and a scale in the frame. Nothing else about the design is missing.",
+       fdi: [],
+     },
+   ];
+@@ -1533,7 +1564,13 @@ export function drawCanvasSentence(
+ 
+ export function renderPanel(
+   ctx: CanvasRenderingContext2D,
+-  opts: { image: CanvasImageSource; teeth: ToothContour[]; style?: Partial<PanelStyle> },
++  opts: {
++    image: CanvasImageSource;
++    teeth: ToothContour[];
++    style?: Partial<PanelStyle>;
++    /** called with the crowns the panel placed, once they are drawn: for a harness that checks the pixels against them */
++    onCrowns?: (crowns: Crown[]) => void;
++  },
+ ): PanelCaveat[] {
+   const style: PanelStyle = { ...DEFAULT_STYLE, ...(opts.style ?? {}) };
+   ctx.clearRect(0, 0, style.width, style.height);
+@@ -1613,17 +1650,19 @@ export function renderPanel(
+   // a mark on every crown is not a distinction: when the lean is unresolved on every drawn crown the per-crown ticks come
+   // off, and they go back on the moment it is unresolved on some and not others. A one-crown panel keeps them, because
+   // that is a fixture and its whole job is to show the mark.
+-  const everyCrownMarked = everyCrownLeanMarked(proposed);
+-  for (const c of proposed) drawLeanLimit(ctx, c, style, !everyCrownMarked);
+-  // the width mark: this crown's width is traced but not verified against the enamel boundary. One rule for both marks, so
+-  // the same density rule applies, and the canvas sentence carries the line when the bars come off.
+-  const everyWidthMarked = everyCrownWidthMarked(crowns);
+-  for (const c of crowns) drawWidthLimit(ctx, c, style, !everyWidthMarked);
++  // one rule for both marks, computed once: panelMarks is the same function a harness checks the pixels against, so the
++  // drawing and the reported marks cannot disagree
++  const marks = panelMarks(crowns);
++  const leanSet = new Set(marks.lean);
++  const barSet = new Set(marks.width);
++  for (const c of proposed) drawLeanLimit(ctx, c, style, leanSet.has(c.fdi));
++  for (const c of crowns) drawWidthLimit(ctx, c, style, barSet.has(c.fdi));
+   drawContacts(ctx, proposed, style);
+   drawMidline(ctx, proposed, style);
+   // the canvas carries one sentence - what kind of number this is, what the marks mean, and the one thing that would
+   // make it a measurement - and nothing else. Every per-crown caveat is a mark on that crown, and every reason behind a
+   // mark is in the expansion, so a reader is not handed a paragraph to decode at the foot of the drawing.
+   drawCanvasSentence(ctx, style, canvasSentence(crowns));
++  opts.onCrowns?.(crowns);
+   return panelCaveats(crowns);
+ }
+diff --git a/docs/design-panel.md b/docs/design-panel.md
+index 20121cd..482dade 100644
+--- a/docs/design-panel.md
++++ b/docs/design-panel.md
+@@ -29,7 +29,7 @@ The canvas carries one sentence. It says what kind of number this is, what the m
+ turn the drawing into a measurement:
+ 
+ > An anatomical proposal at the width traced from this frame, not a measurement of this patient; the marks name the
+-> crowns the frame did not resolve, and the gingival margin from detection is what would make it one.
++> crowns the frame did not resolve, and a detected gingival margin and a scale in the frame are what would make it one.
+ 
+ "Traced", not "measured": a width off this frame is read in the frame's own pixels, and measured is kept for millimetres
+ against a scale. Saying measured here would spend a word the panel needs the day a scale arrives.
+@@ -38,16 +38,20 @@ Everything per-tooth is a mark on that crown, and every reason behind a mark is
+ at the foot of the drawing was a paragraph nobody reads past the third line, and each of them was there because it was
+ true. The same facts, one per crown as a mark and one per line in the expansion, are read.
+ 
+-The marks, all in the panel's own dark blue except the incisal stroke:
++The marks, one colour each, because one colour cannot carry two meanings:
+ 
+ | mark | what it says |
+ | --- | --- |
+ | a short red stroke along the incisal edge | the edge is traced on this frame |
+-| a short dark dash above the cervical margin | the margin is where the frame shows it, not the lip |
+-| two short ticks along the axis, at each wall, in the incisal third | the lean did not repeat; the angle drawn is the most the fit will believe |
+-| one short bar across the crown at its widest band | this crown's width is traced but not verified against the enamel boundary |
++| a short dark navy dash above the cervical margin | the margin is where the frame shows it, not the lip |
++| two short navy ticks along the axis, at each wall, in the incisal third | the lean did not repeat; the angle drawn is the most the fit will believe |
++| one short amber bar across the crown at its widest band | this crown's width is traced but not verified against the enamel boundary |
+ | a lighter, dashed outline | no form is drawn here: refused, an unusable axis, outside the design set, or a shape the fit asked for that this tooth cannot be |
+ 
++Navy and amber are the two marks that sit on a crown together, and they say different things: a crown can carry both a
++lean that did not repeat and a width that was not verified. Sharing one colour made them indistinguishable in the pixels
++and a reader had no way to tell which was which.
++
+ The width bar is the mark that matters most, and it is not about the tooth type. A contour can follow the enamel edge
+ closely enough to be evidence for a width, follow it in places, or not be evidence of it at all, and the panel does not
+ decide which: the verdict arrives with the contour, as `widthVerification` on each `ToothContour`, and the bar marks
+@@ -82,6 +86,7 @@ Two ways in, for a screen that holds the panel rather than the renderer:
+     renderPanel(ctx, { image, teeth, style })   -> PanelCaveat[]   // draws, and returns its own expansion
+     crownsFromPanel(facts: PanelCrownInput[])   -> Crown[]         // no canvas; feed the result to panelCaveats
+     panelCaveats(crowns: Crown[])               -> PanelCaveat[]
++    panelMarks(crowns: Crown[])                 -> { width, lean, form }   // which crowns carry which mark
+ 
+ `PanelCrownInput` is the per-tooth facts a panel already holds: `fdi`, `contour`, `proposed`, `refused`,
+ `widthVerification`, `leanUnresolved`, `unresolvedHeight`, `tooTruncated`, `shapeImplausible`, `shapeFromTrace`,
+@@ -92,6 +97,14 @@ caller does not state takes the conservative default, so a forgotten fact adds a
+ The two paths were compared on the clinical sample: the list from `renderPanel` and the list from `crownsFromPanel` fed
+ the same facts came out identical, line for line, thirteen of them.
+ 
++Every render also checks itself against its own pixels, because a claim about where a mark lands is not something a
++person should be confirming by eye. `checkMarks` decodes the PNG, finds each mark as a blob of its own colour, assigns it
++to the crown whose box holds it and whose centre is nearest - so a tilted bar and two touching crowns both land on the
++right tooth - and compares the result with `panelMarks`. A bar on a crown that should not carry one, a missing bar, a
++crown with an incisal mark and no form, or the wrong number of lean ticks fails the run with the FDI and the coordinates.
++`--marks-debug` prints the crowns and the blobs it found, which is how the guard defect below was settled: on the guard
++frame the canine has no incisal mark and no lean ticks and keeps its bar, so no form was drawn for it.
++
+ `--caveats` prints that list from the same render the PNG came from, as `tier | FDI | id | text`.
+ 
+ A line appears only when it is true of a crown on the panel. On the clinical sample, seven crowns with four proposed, the
+diff --git a/script/render-panel.mjs b/script/render-panel.mjs
+index 604aa79..41b48e3 100644
+--- a/script/render-panel.mjs
++++ b/script/render-panel.mjs
+@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+ import { stripTypeScriptTypes } from "node:module";
+ import { tmpdir } from "node:os";
+ import path from "node:path";
++import { inflateSync } from "node:zlib";
+ 
+ const args = process.argv.slice(2);
+ const arg = (name, fallback) => {
+@@ -242,14 +243,14 @@ execFileSync(
+ console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMeta.frame : ""), teeth.length + " crowns");
+ 
+ /**
+- * Print the expansion: every caveat the panel carries, with its tier and the crowns it is about. It comes out of the same
+- * renderPanel the screenshot runs - the same code, driven by a context that draws nothing - so this is the panel's own
+- * list and not a second copy kept in the harness.
++ * The renderer's own facts, without a canvas: the same renderPanel the screenshot runs, driven by a context that draws
++ * nothing, plus the crowns it placed. This is what the expansion is printed from and what the pixel check is checked
++ * against, so neither can drift from the drawing.
+  */
+-if (args.includes("--caveats")) {
++async function geometryRun() {
+   const geoPath = path.join(tmpdir(), "panel-geo.mjs");
+-  writeFileSync(geoPath, jsSource + "\nexport { renderPanel };\n");
+-  const { renderPanel: geometry } = await import(geoPath);
++  writeFileSync(geoPath, jsSource + "\nexport { renderPanel, panelMarks, DEFAULT_STYLE };\n");
++  const mod = await import(geoPath);
+   const noop = () => {};
+   const stub = new Proxy(
+     {},
+-- 
+2.34.1
+

@@ -1,0 +1,1235 @@
+From a619a537dc3f4d5c9d9f6286839a63ac21c830c8 Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Tue, 8 Dec 2026 05:29:37 +0200
+Subject: [PATCH 1/2] design panel: one smooth outline per crown, the arc,
+ contacts, midline, axes, surface anatomy, dimmed photo
+
+The renderer takes (photograph, per-tooth contours) and draws the panel the references show, in draw order: photo dimmed
+and desaturated; the crown's own surface anatomy inside each outline (labial lobes with their apex in the cervical third,
+the inner lobe edges, the incisal mamelons, the mesial ridge, per tooth kind); one smooth closed outline per crown at a
+single weight; each tooth's long axis inside the crown; a vertical contact line per interproximal; one incisal arc through
+the actual incisal edges; the midline.
+
+The contour arrives as a polyline through sampled points and is never drawn raw: it is resampled by arc length, smoothed
+with a Gaussian whose sigma is in pixels of the frame, and stroked as one closed cubic, so a coarse or lumpy trace reads
+as a curve instead of a polygon.
+
+The long axis is the line through the crown's own width midpoints height by height. A principal-component direction is
+wrong on an anterior tooth: the crown is wider than it is tall, so the major axis is horizontal and the axis would be
+drawn across the tooth.
+
+script/render-panel.mjs renders it headlessly with no bundler and no npm install: Node strips the module's type
+annotations, the photo goes in as a data URL, and headless Chrome draws the canvas and screenshots it at the panel's own
+pixel size. It reads either a plain fixture or the tracer's handset dump, in the frame's own source pixels, and assumes
+no canvas shape, so the portrait frames render as readily as the landscape one.
+
+No numbers anywhere: the measurement plates' rulers, widths, percentages and offsets are deferred and absent.
+---
+ client/src/lib/panelRender.ts              | 551 +++++++++++++++++++++
+ docs/design-panel.md                       |  55 ++
+ package.json                               |   1 +
+ script/fit-fixture-contours.py             | 105 ++++
+ script/fixtures/panel-clinical-sample.json | 306 ++++++++++++
+ script/render-panel.mjs                    | 132 +++++
+ 6 files changed, 1150 insertions(+)
+ create mode 100644 client/src/lib/panelRender.ts
+ create mode 100644 docs/design-panel.md
+ create mode 100644 script/fit-fixture-contours.py
+ create mode 100644 script/fixtures/panel-clinical-sample.json
+ create mode 100644 script/render-panel.mjs
+
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+new file mode 100644
+index 0000000..2889be9
+--- /dev/null
++++ b/client/src/lib/panelRender.ts
+@@ -0,0 +1,551 @@
++/**
++ * THE DESIGN PANEL: per-tooth contours plus a clinical photograph, drawn at the level of the reference plates.
++ *
++ * Input is what the tracer hands over: for each tooth, a closed polyline through sampled points on the crown. Drawn
++ * raw, that polyline reads as a polygon with visible straight segments, which is the defect this module exists to
++ * remove. Everything below is in the drawing, not in the trace: the contour is resampled by arc length, smoothed in
++ * arc-length space with a kernel measured in pixels, and stroked as one smooth closed cubic. Nothing moves a contour to
++ * a place the trace did not put it; the smoothing is local and it removes the sampling, not the anatomy.
++ *
++ * What the panel carries, in draw order:
++ *   1. the photograph, dimmed and slightly desaturated, so the line work reads over enamel;
++ *   2. the crown's own surface anatomy inside each outline, as fine lines (lobes, the incisal mamelons, the mesial ridge);
++ *   3. one smooth closed outline per crown, constant weight;
++ *   4. each tooth's long axis, inside the crown;
++ *   5. a vertical contact line in each interproximal, between the two outlines;
++ *   6. one smooth incisal arc through the actual incisal edges, in its own colour;
++ *   7. the midline.
++ *
++ * NO NUMBERS. No millimetres, no rulers, no percentages, no offsets. This panel is a drawing.
++ */
++
++export type Pt = { x: number; y: number };
++
++export type ToothContour = { fdi: number; points: Pt[] };
++
++export type PanelStyle = {
++  /** Output width in px. The frame keeps the photograph's own aspect. */
++  width: number;
++  height: number;
++  /** One line weight for every outline, in px, at the output width. */
++  lineWidth: number;
++  photo: { saturate: number; brightness: number; contrast: number };
++  colours: { outline: string; arc: string; contact: string; midline: string; axis: string; anatomy: string };
++};
++
++export const DEFAULT_STYLE: PanelStyle = {
++  width: 1572,
++  height: 735,
++  lineWidth: 2.4,
++  photo: { saturate: 0.3, brightness: 0.74, contrast: 0.98 },
++  colours: {
++    outline: "#ffffff",
++    arc: "#b6e39a",
++    contact: "#ffffff",
++    midline: "#cfeff3",
++    axis: "#ffffff",
++    anatomy: "#ffffff",
++  },
++};
++
++const TAU = Math.PI * 2;
++
++/** Resample a closed polyline to n points, evenly spaced by arc length. */
++export function resampleClosed(pts: Pt[], n: number): Pt[] {
++  if (pts.length < 3) return pts.slice();
++  const seg: number[] = [];
++  let total = 0;
++  for (let i = 0; i < pts.length; i++) {
++    const a = pts[i];
++    const b = pts[(i + 1) % pts.length];
++    const l = Math.hypot(b.x - a.x, b.y - a.y);
++    seg.push(l);
++    total += l;
++  }
++  if (total === 0) return pts.slice();
++  const out: Pt[] = [];
++  let j = 0;
++  let acc = seg[0];
++  for (let k = 0; k < n; k++) {
++    const target = (total * k) / n;
++    while (acc < target && j < pts.length - 1) {
++      j += 1;
++      acc += seg[j];
++    }
++    const a = pts[j];
++    const b = pts[(j + 1) % pts.length];
++    const l = seg[j];
++    const t = l === 0 ? 0 : 1 - (acc - target) / l;
++    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
++  }
++  return out;
++}
++
++/** Circular Gaussian smoothing of a closed ring, with sigma given in pixels of the frame. */
++export function smoothRing(ring: Pt[], sigmaPx: number): Pt[] {
++  const n = ring.length;
++  if (n < 8 || sigmaPx <= 0) return ring.slice();
++  let perim = 0;
++  for (let i = 0; i < n; i++) {
++    const a = ring[i];
++    const b = ring[(i + 1) % n];
++    perim += Math.hypot(b.x - a.x, b.y - a.y);
++  }
++  const ds = perim / n;
++  const sigma = Math.max(0.6, sigmaPx / ds);
++  const radius = Math.max(1, Math.ceil(sigma * 2.5));
++  const kernel: number[] = [];
++  let sum = 0;
++  for (let k = -radius; k <= radius; k++) {
++    const w = Math.exp(-(k * k) / (2 * sigma * sigma));
++    kernel.push(w);
++    sum += w;
++  }
++  const out: Pt[] = new Array(n);
++  for (let i = 0; i < n; i++) {
++    let x = 0;
++    let y = 0;
++    for (let k = -radius; k <= radius; k++) {
++      const p = ring[(i + k + n * 4) % n];
++      const w = kernel[k + radius] / sum;
++      x += p.x * w;
++      y += p.y * w;
++    }
++    out[i] = { x, y };
++  }
++  return out;
++}
++
++/** One smooth cubic through the points (Catmull-Rom to bezier handles). No straight segments. */
++export function pathThrough(ctx: CanvasRenderingContext2D, pts: Pt[], closed: boolean, tension = 1) {
++  const n = pts.length;
++  if (n < 3) return;
++  const at = (i: number) => (closed ? pts[(i + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
++  ctx.moveTo(pts[0].x, pts[0].y);
++  const last = closed ? n : n - 1;
++  for (let i = 0; i < last; i++) {
++    const p0 = at(i - 1);
++    const p1 = at(i);
++    const p2 = at(i + 1);
++    const p3 = at(i + 2);
++    const c1 = { x: p1.x + ((p2.x - p0.x) / 6) * tension, y: p1.y + ((p2.y - p0.y) / 6) * tension };
++    const c2 = { x: p2.x - ((p3.x - p1.x) / 6) * tension, y: p2.y - ((p3.y - p1.y) / 6) * tension };
++    ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y);
++  }
++  if (closed) ctx.closePath();
++}
++
++/** The horizontal span of a closed ring at height y: the crown's own width there, or null. */
++export function spanAtY(ring: Pt[], y: number): { x0: number; x1: number } | null {
++  let lo = Infinity;
++  let hi = -Infinity;
++  const n = ring.length;
++  for (let i = 0; i < n; i++) {
++    const a = ring[i];
++    const b = ring[(i + 1) % n];
++    if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
++      const t = (y - a.y) / (b.y - a.y);
++      const x = a.x + (b.x - a.x) * t;
++      if (x < lo) lo = x;
++      if (x > hi) hi = x;
++    }
++  }
++  return lo < hi ? { x0: lo, x1: hi } : null;
++}
++
++type Crown = {
++  fdi: number;
++  ring: Pt[];
++  /** unit vector along the tooth's own long axis, pointing to the incisal edge */
++  normal: Pt;
++  x0: number;
++  x1: number;
++  y0: number;
++  y1: number;
++  cx: number;
++  cy: number;
++  axis: Pt;
++  incisal: Pt;
++  cervical: Pt;
++  height: number;
++  width: number;
++  axisLength: number;
++  kind: "central" | "lateral" | "canine" | "other";
++};
++
++function kindOf(fdi: number): Crown["kind"] {
++  const t = fdi % 10;
++  if (t === 1) return "central";
++  if (t === 2) return "lateral";
++  if (t === 3) return "canine";
++  return "other";
++}
++
++/** The crown as the drawing needs it: its smoothed ring, its box, its own long axis and the two ends of that axis. */
++export function crownOf(fdi: number, contour: Pt[], sigmaPx: number): Crown | null {
++  if (!contour || contour.length < 5) return null;
++  const dense = resampleClosed(contour, 288);
++  const ring = smoothRing(dense, sigmaPx);
++  let x0 = Infinity;
++  let x1 = -Infinity;
++  let y0 = Infinity;
++  let y1 = -Infinity;
++  let sx = 0;
++  let sy = 0;
++  for (const p of ring) {
++    if (p.x < x0) x0 = p.x;
++    if (p.x > x1) x1 = p.x;
++    if (p.y < y0) y0 = p.y;
++    if (p.y > y1) y1 = p.y;
++    sx += p.x;
++    sy += p.y;
++  }
++  const cx = sx / ring.length;
++  const cy = sy / ring.length;
++  // the tooth's own long axis: the line through the crown's own width midpoints, height by height. A principal-component
++  // direction is wrong on an incisor, because an anterior crown is wider than it is tall, so the major axis of the shape
++  // is horizontal and the "long axis" would be drawn across the tooth.
++  const mids: { y: number; x: number }[] = [];
++  for (let y = y0 + 2; y <= y1 - 2; y += 2) {
++    const sp = spanAtY(ring, y);
++    if (sp) mids.push({ y, x: (sp.x0 + sp.x1) / 2 });
++  }
++  let axis = { x: 0, y: 1 };
++  if (mids.length >= 4) {
++    const my = mids.reduce((a, m) => a + m.y, 0) / mids.length;
++    const mx = mids.reduce((a, m) => a + m.x, 0) / mids.length;
++    let num = 0;
++    let den = 0;
++    for (const m of mids) {
++      num += (m.y - my) * (m.x - mx);
++      den += (m.y - my) * (m.y - my);
++    }
++    const slope = den > 0 ? num / den : 0;
++    const len = Math.hypot(slope, 1);
++    axis = { x: slope / len, y: 1 / len };
++  }
++  if (axis.y < 0) axis = { x: -axis.x, y: -axis.y };
++  // the two ends of the crown along that axis: the means of the points nearest each end, so a single stray point or a
++  // cusp tip does not drag the arc
++  let pmin = Infinity;
++  let pmax = -Infinity;
++  for (const p of ring) {
++    const t = (p.x - cx) * axis.x + (p.y - cy) * axis.y;
++    if (t < pmin) pmin = t;
++    if (t > pmax) pmax = t;
++  }
++  const span = pmax - pmin;
++  const near = (target: number) => {
++    let mx = 0;
++    let my = 0;
++    let c = 0;
++    for (const p of ring) {
++      const t = (p.x - cx) * axis.x + (p.y - cy) * axis.y;
++      if (Math.abs(t - target) < span * 0.1) {
++        mx += p.x;
++        my += p.y;
++        c += 1;
++      }
++    }
++    return c ? { x: mx / c, y: my / c } : { x: cx + axis.x * target, y: cy + axis.y * target };
++  };
++  return {
++    fdi,
++    ring,
++    normal: { x: -axis.y, y: axis.x },
++    x0,
++    x1,
++    y0,
++    y1,
++    cx,
++    cy,
++    axis,
++    incisal: near(pmax),
++    cervical: near(pmin),
++    height: y1 - y0,
++    width: x1 - x0,
++    axisLength: span,
++    kind: kindOf(fdi),
++  };
++}
++
++/** The photograph, dimmed and slightly desaturated, so white line work reads over enamel without competing with it. */
++export function drawPhoto(ctx: CanvasRenderingContext2D, img: CanvasImageSource, style: PanelStyle) {
++  const p = style.photo;
++  ctx.save();
++  ctx.filter = `saturate(${p.saturate}) brightness(${p.brightness}) contrast(${p.contrast})`;
++  ctx.drawImage(img, 0, 0, style.width, style.height);
++  ctx.restore();
++}
++
++/** One crown's outline: a single smooth closed curve at constant weight, with a faint dark edge so it holds on enamel. */
++export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle) {
++  ctx.save();
++  ctx.strokeStyle = style.colours.outline;
++  ctx.lineWidth = style.lineWidth;
++  ctx.lineJoin = "round";
++  ctx.lineCap = "round";
++  ctx.shadowColor = "rgba(0,0,0,0.45)";
++  ctx.shadowBlur = style.lineWidth * 0.8;
++  ctx.beginPath();
++  pathThrough(ctx, c.ring, true, 0.9);
++  ctx.stroke();
++  ctx.restore();
++}
++
++/** A fine line inside the crown, used for every piece of surface anatomy. */
++function fineLine(ctx: CanvasRenderingContext2D, pts: Pt[], style: PanelStyle, alpha: number) {
++  ctx.save();
++  ctx.strokeStyle = style.colours.anatomy;
++  ctx.globalAlpha = alpha;
++  ctx.lineWidth = Math.max(0.8, style.lineWidth * 0.55);
++  ctx.lineJoin = "round";
++  ctx.lineCap = "round";
++  ctx.beginPath();
++  if (pts.length === 2) {
++    ctx.moveTo(pts[0].x, pts[0].y);
++    ctx.lineTo(pts[1].x, pts[1].y);
++  } else {
++    pathThrough(ctx, pts, false);
++  }
++  ctx.stroke();
++  ctx.restore();
++}
++
++/**
++ * The crown's surface anatomy, drawn inside the outline and scaled to the crown's own width at each height: the two
++ * labial lobes with their rounded apex, the incisal mamelons, and the mesial marginal ridge. A central carries the full
++ * set; a lateral carries its single long labial line with the short fork at the cervical third; a canine carries the
++ * labial ridge that runs to its cusp. Nothing is drawn outside the contour.
++ */
++export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: PanelStyle, midline: number) {
++  // in the tooth's own frame: f runs from the cervical end to the incisal end along the long axis, u across the crown
++  // between its two walls at that height, so the anatomy follows a tilted tooth and never leaves the outline
++  const at = (f: number) => spanAtT(c, f);
++  const alpha = 0.5;
++  ctx.save();
++  ctx.beginPath();
++  pathThrough(ctx, c.ring, true);
++  ctx.clip();
++
++  // the crown's widest point: the lobes are placed against it, not against the (narrower) width at the incisal third,
++  // which is what keeps them wide and reading as lobes instead of pinching into a leaf
++  let halfMax = 0;
++  for (let f = 0.1; f <= 0.9; f += 0.1) {
++    const s = at(f);
++    if (s) halfMax = Math.max(halfMax, (s.v1 - s.v0) / 2);
++  }
++  const mid = (f: number) => {
++    const s = at(f);
++    return s ? { c: (s.v0 + s.v1) / 2, half: (s.v1 - s.v0) / 2 } : null;
++  };
++  const lobe = (f: number, u: number): Pt | null => {
++    const m = mid(f);
++    if (!m) return null;
++    const v = m.c + (u - 0.5) * 2 * halfMax;
++    return {
++      x: c.cervical.x + c.axis.x * (f * c.axisLength) + c.normal.x * v,
++      y: c.cervical.y + c.axis.y * (f * c.axisLength) + c.normal.y * v,
++    };
++  };
++  const poly = (spec: [number, number][]): Pt[] => {
++    const out: Pt[] = [];
++    for (const [f, u] of spec) {
++      const p = lobe(f, u);
++      if (p) out.push(p);
++    }
++    return out;
++  };
++
++  if (c.kind === "central" || c.kind === "lateral") {
++    // the outer lobes: one apex in the cervical third, the legs running down and splaying to the incisal third
++    fineLine(ctx, poly([[0.13, 0.5], [0.28, 0.42], [0.5, 0.34], [0.72, 0.3], [0.9, 0.28]]), style, alpha);
++    fineLine(ctx, poly([[0.13, 0.5], [0.28, 0.58], [0.5, 0.66], [0.72, 0.7], [0.9, 0.72]]), style, alpha);
++    // the inner pair: the mesial and distal lobes' own edges, narrower and lower, as the reference draws them
++    fineLine(ctx, poly([[0.34, 0.5], [0.52, 0.45], [0.72, 0.42], [0.88, 0.4]]), style, alpha * 0.85);
++    fineLine(ctx, poly([[0.34, 0.5], [0.52, 0.55], [0.72, 0.58], [0.88, 0.6]]), style, alpha * 0.85);
++  }
++  if (c.kind === "central") {
++    // the incisal mamelons: the band and the strokes across it, in the incisal third
++    fineLine(ctx, poly([[0.56, 0.38], [0.56, 0.62]]), style, alpha * 0.9);
++    fineLine(ctx, poly([[0.5, 0.38], [0.5, 0.62]]), style, alpha * 0.9);
++    for (const u of [0.44, 0.5, 0.56]) fineLine(ctx, poly([[0.46, u], [0.72, u]]), style, alpha * 0.9);
++    // the mesial marginal ridge, on the side facing the midline
++    const mesial = c.cx < midline ? 0.1 : 0.9;
++    fineLine(ctx, poly([[0.3, mesial], [0.55, mesial]]), style, alpha * 0.8);
++  }
++  if (c.kind === "lateral") {
++    // one long labial line with the short fork at the cervical third, as the reference draws a lateral
++    fineLine(ctx, poly([[0.18, 0.5], [0.4, 0.48], [0.62, 0.45], [0.85, 0.43]]), style, alpha);
++    fineLine(ctx, poly([[0.34, 0.5], [0.42, 0.4], [0.52, 0.35]]), style, alpha * 0.8);
++  }
++  if (c.kind === "canine") {
++    // the labial ridge running from the cervical third to the cusp, and the two short strokes either side of it
++    fineLine(ctx, poly([[0.14, 0.5], [0.4, 0.5], [0.66, 0.5], [0.88, 0.5]]), style, alpha);
++    fineLine(ctx, poly([[0.42, 0.34], [0.6, 0.3], [0.74, 0.3]]), style, alpha * 0.7);
++    fineLine(ctx, poly([[0.42, 0.66], [0.6, 0.7], [0.74, 0.7]]), style, alpha * 0.7);
++  }
++  ctx.restore();
++}
++
++/** The crown's width at fraction f of its long axis: the span between its two walls in the tooth's own frame. */
++export function spanAtT(c: Crown, f: number): { v0: number; v1: number } | null {
++  const u = f * c.axisLength;
++  let lo = Infinity;
++  let hi = -Infinity;
++  const n = c.ring.length;
++  const proj = (p: Pt) => ({
++    u: (p.x - c.cervical.x) * c.axis.x + (p.y - c.cervical.y) * c.axis.y,
++    v: (p.x - c.cervical.x) * c.normal.x + (p.y - c.cervical.y) * c.normal.y,
++  });
++  for (let i = 0; i < n; i++) {
++    const a = proj(c.ring[i]);
++    const b = proj(c.ring[(i + 1) % n]);
++    if ((a.u <= u && b.u > u) || (b.u <= u && a.u > u)) {
++      const t = (u - a.u) / (b.u - a.u);
++      const v = a.v + (b.v - a.v) * t;
++      if (v < lo) lo = v;
++      if (v > hi) hi = v;
++    }
++  }
++  return lo < hi ? { v0: lo, v1: hi } : null;
++}
++
++/** Each tooth's long axis, drawn inside the crown from the cervical margin to just past the incisal edge. */
++export function drawAxes(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
++  ctx.save();
++  ctx.beginPath();
++  for (const c of crowns) pathThrough(ctx, c.ring, true);
++  ctx.clip();
++  ctx.strokeStyle = style.colours.axis;
++  ctx.globalAlpha = 0.4;
++  ctx.lineWidth = Math.max(0.8, style.lineWidth * 0.5);
++  ctx.setLineDash([6, 6]);
++  for (const c of crowns) {
++    const from = { x: c.cervical.x, y: c.cervical.y };
++    const to = { x: c.cervical.x + c.axis.x * c.axisLength, y: c.cervical.y + c.axis.y * c.axisLength };
++    ctx.beginPath();
++    ctx.moveTo(from.x, from.y);
++    ctx.lineTo(to.x, to.y);
++    ctx.stroke();
++  }
++  ctx.setLineDash([]);
++  ctx.restore();
++}
++
++/** A vertical contact line in each interproximal: between the two outlines, never across them. */
++export function drawContacts(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
++  const ordered = [...crowns].sort((a, b) => a.cx - b.cx);
++  ctx.save();
++  ctx.strokeStyle = style.colours.contact;
++  ctx.globalAlpha = 0.85;
++  ctx.lineWidth = Math.max(0.9, style.lineWidth * 0.6);
++  ctx.lineCap = "round";
++  for (let i = 0; i < ordered.length - 1; i++) {
++    const a = ordered[i];
++    const b = ordered[i + 1];
++    // the contact is where the two outlines come closest
++    let best = Infinity;
++    let bx = (a.x1 + b.x0) / 2;
++    let by = (a.y0 + a.y1) / 2;
++    for (const p of a.ring) {
++      for (const q of b.ring) {
++        const d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
++        if (d < best) {
++          best = d;
++          bx = (p.x + q.x) / 2;
++          by = (p.y + q.y) / 2;
++        }
++      }
++    }
++    const incisal = Math.min(a.incisal.y, b.incisal.y);
++    const top = by + (incisal - by) * 0.08;
++    const bot = incisal - (incisal - by) * 0.1;
++    if (bot - top < 6) continue;
++    ctx.beginPath();
++    ctx.moveTo(bx, top);
++    ctx.lineTo(bx, bot);
++    ctx.stroke();
++  }
++  ctx.restore();
++}
++
++/** One smooth incisal arc through the actual incisal edges, in its own colour. */
++export function drawIncisalArc(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
++  const pts = [...crowns].sort((a, b) => a.cx - b.cx).map((c) => c.incisal);
++  if (pts.length < 3) return;
++  ctx.save();
++  ctx.strokeStyle = style.colours.arc;
++  ctx.lineWidth = Math.max(1.4, style.lineWidth * 0.85);
++  ctx.lineJoin = "round";
++  ctx.lineCap = "round";
++  ctx.globalAlpha = 0.95;
++  ctx.beginPath();
++  pathThrough(ctx, pts, false, 0.65);
++  ctx.stroke();
++  ctx.restore();
++}
++
++/** The x of the dental midline: the contact between the two centrals, or null when the frame does not carry both. */
++export function midlineX(crowns: Crown[]): number | null {
++  const centrals = crowns.filter((c) => c.fdi === 11 || c.fdi === 21);
++  if (centrals.length < 2) return null;
++  const a = centrals[0];
++  const b = centrals[1];
++  let best = Infinity;
++  let bx = (a.cx + b.cx) / 2;
++  for (const p of a.ring) {
++    for (const q of b.ring) {
++      const d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
++      if (d < best) {
++        best = d;
++        bx = (p.x + q.x) / 2;
++      }
++    }
++  }
++  return bx;
++}
++
++/** The midline: one vertical line at the dental midline. */
++export function drawMidline(ctx: CanvasRenderingContext2D, crowns: Crown[], style: PanelStyle) {
++  const bx = midlineX(crowns);
++  if (bx === null) return;
++  ctx.save();
++  ctx.strokeStyle = style.colours.midline;
++  ctx.globalAlpha = 0.45;
++  ctx.lineWidth = Math.max(1, style.lineWidth * 0.5);
++  ctx.beginPath();
++  ctx.moveTo(bx, 0);
++  ctx.lineTo(bx, style.height);
++  ctx.stroke();
++  ctx.restore();
++}
++
++/** The whole panel: photograph, then every piece of line work, in the order a dentist reads it. */
++export function renderPanel(
++  ctx: CanvasRenderingContext2D,
++  opts: { image: CanvasImageSource; teeth: ToothContour[]; style?: Partial<PanelStyle> },
++) {
++  const style: PanelStyle = { ...DEFAULT_STYLE, ...(opts.style ?? {}) };
++  ctx.clearRect(0, 0, style.width, style.height);
++  drawPhoto(ctx, opts.image, style);
++  const sigma = Math.max(3, style.width * 0.008);
++  const crowns = opts.teeth
++    .map((t) => crownOf(t.fdi, t.points, sigma))
++    .filter((c): c is Crown => !!c)
++    .sort((a, b) => a.cx - b.cx);
++  if (crowns.length === 0) return;
++  // one weight for every outline, set against the crowns themselves: the reference draws a line about 1% of crown height
++  const heights = crowns.map((c) => c.height).sort((a, b) => a - b);
++  const medianHeight = heights[Math.floor(heights.length / 2)];
++  style.lineWidth = Math.min(3, Math.max(1.2, medianHeight * 0.0105));
++  // the midline is needed by the anatomy (which side the mesial ridge sits on), so it is resolved before drawing and
++  // drawn last, over the outlines
++  const midline = midlineX(crowns);
++  drawIncisalArc(ctx, crowns, style);
++  for (const c of crowns) drawAnatomy(ctx, c, style, midline ?? c.cx);
++  for (const c of crowns) drawOutline(ctx, c, style);
++  drawAxes(ctx, crowns, style);
++  drawContacts(ctx, crowns, style);
++  drawMidline(ctx, crowns, style);
++}
+diff --git a/docs/design-panel.md b/docs/design-panel.md
+new file mode 100644
+index 0000000..4235413
+--- /dev/null
++++ b/docs/design-panel.md
+@@ -0,0 +1,55 @@
++# The design panel
++
++The renderer that turns per-tooth contours plus a clinical photograph into the drawing a dentist reads. One module,
++`client/src/lib/panelRender.ts`, and one headless harness, `script/render-panel.mjs`.
++
++The standard is the two reference plates (`image-a1d5f3d9.jpg`, `image-d4acdf68.jpg`, kept out of git like every
++reference). This panel is the line work only: the measurement plates' numbers, rulers and offsets are deferred and are
++deliberately absent.
++
++## What it draws, in draw order
++
++1. **The photograph**, dimmed and desaturated, so white line work reads over enamel without competing with it.
++2. **The crown's surface anatomy**, inside each outline: the two labial lobes with their apex in the cervical third, the
++   inner lobe edges, the incisal mamelons as a band with strokes across it, and the mesial marginal ridge. A lateral
++   carries its single long labial line with the short fork; a canine carries the labial ridge to its cusp. Every piece is
++   placed in the tooth's own frame (its long axis and its width at each height) and clipped to its outline.
++3. **One smooth closed outline per crown**, at one constant weight. The contour arrives as a polyline through sampled
++   points; it is resampled by arc length, smoothed with a Gaussian whose sigma is in pixels of the frame, and stroked as
++   one closed cubic. Nothing is drawn from the raw sampled points.
++4. **Each tooth's long axis**, inside the crown, dashed. The axis is the line through the crown's own width midpoints
++   height by height, not a principal component: an anterior crown is wider than it is tall, so the major axis of the
++   shape is horizontal and a PCA "long axis" would be drawn across the tooth.
++5. **A vertical contact line** in each interproximal, between the two outlines.
++6. **One smooth incisal arc** through the crowns' actual incisal edges, in its own colour.
++7. **The midline**, one vertical line at the contact between the two centrals.
++
++No numbers. No millimetres, no rulers, no percentages, no offsets.
++
++## Rendering one
++
++```
++node script/render-panel.mjs \
++  --photo /downloads/clinical-sample-source-082d25af.png \
++  --contours /downloads/contours-handset-f6706aaf.json --frame clinical-sample \
++  --out /downloads/panel.png
++```
++
++No bundler and no npm install on that path: Node strips the module's type annotations, the photo goes in as a data URL,
++and headless Chrome draws the canvas and screenshots it at exactly the panel's pixel size. The output is the same code
++the app runs.
++
++`--contours` takes either a plain `{teeth:[{fdi, points:[[x,y],...]}]}` fixture or the tracer's handset dump
++(`{frames:[{frame, sourceWidth, sourceHeight, teeth:[...]}]}`). Contours in the dump are already in source pixels, so
++nothing is rescaled: the renderer draws in the frame's own coordinate system, and the panel's width follows the frame
++unless `--width` says otherwise. Frames differ in aspect and orientation (the landscape clinical frame and the portrait
++portrait frames), so no canvas shape is assumed anywhere.
++
++A tooth with no contour is listed by the dump with a reason and is skipped, never invented.
++
++## What the renderer does not do
++
++It does not decide whether a contour is right, and it does not move one. A contour on the gum is drawn on the gum, at
++the same weight as any other, and the panel makes no claim about it: that verdict belongs to the detection side, which
++states it per tooth. The drawing's shape is therefore exactly as good as the contour it is given, and the report for each
++increment says which crowns are limited by their contour rather than by the drawing.
+diff --git a/package.json b/package.json
+index 45c69d4..d73d2d5 100644
+--- a/package.json
++++ b/package.json
+@@ -9,6 +9,7 @@
+     "build": "tsx script/build.ts",
+     "start": "NODE_ENV=production node dist/index.cjs",
+     "check": "tsc",
++    "panel:render": "node script/render-panel.mjs",
+     "test:models": "node script/test-model-hashes.mjs",
+     "test:hashcheck": "tsx script/test-model-hash-check.ts",
+     "visual:ref": "node script/render-regression.mjs",
+diff --git a/script/fit-fixture-contours.py b/script/fit-fixture-contours.py
+new file mode 100644
+index 0000000..bfebb9b
+--- /dev/null
++++ b/script/fit-fixture-contours.py
+@@ -0,0 +1,105 @@
++"""RENDERER INPUT ONLY. Not detection, and it makes no detection claim.
++
++The design renderer takes (clinical photograph, per-tooth closed contours) and draws the panel. To judge the drawing
++without waiting on the detector, this script fits a coarse per-tooth contour to a frame inside hand-given spans:
++
++  top     walking up from a seed point inside the crown, the first row that reads as gingiva (red excess above 95) or
++          as shadow, which is the cervical margin;
++  bottom  walking down from the same seed, the first row where the enamel's brightness falls away or the red excess
++          rises, which is the incisal edge - not the lower arch, because the scan stops at the first shadow;
++  walls   the span edges, which are the interproximal contacts.
++
++Both curves are then fitted with a smoothing spline and the whole contour is downsampled to about 30 points, so the input
++is as coarse and lumpy as a traced contour really is. The point of the fixture is to prove the renderer smooths coarse
++input without moving it.
++
++Usage: python3 script/fit-fixture-contours.py <photo> <spans.json> <out.json>
++  spans.json: [{"fdi": 11, "x0": 520, "x1": 746, "seed": 330}, ...]   seed = a y inside the crown
++"""
++import json
++import sys
++
++import numpy as np
++from PIL import Image
++from scipy.interpolate import UnivariateSpline
++
++
++def fields(im):
++    a = np.asarray(im.convert("RGB")).astype(float)
++    R, G, B = a[..., 0], a[..., 1], a[..., 2]
++    ex = R - (G + B) / 2.0
++    v = a.max(axis=2)
++    return ex, v
++
++
++def margin_up(ex, v, x, seed, stop):
++    for y in range(seed, stop, -1):
++        if ex[y, x] > 95 or v[y, x] < 150:
++            return y + 1
++    return None
++
++
++def margin_down(ex, v, x, seed, stop, vref):
++    for y in range(seed, stop):
++        if ex[y, x] > 95 or v[y, x] < vref * 0.86:
++            return y - 1
++    return None
++
++
++def resample_closed(pts, n):
++    pts = np.asarray(pts, dtype=float)
++    d = np.diff(np.vstack([pts, pts[:1]]), axis=0)
++    seg = np.hypot(d[:, 0], d[:, 1])
++    total = seg.sum()
++    if total <= 0:
++        return pts
++    cum = np.concatenate([[0], np.cumsum(seg)])
++    out = []
++    for k in range(n):
++        t = total * k / n
++        i = min(int(np.searchsorted(cum, t, side="right") - 1), len(seg) - 1)
++        f = (t - cum[i]) / seg[i] if seg[i] else 0
++        out.append(pts[i] + (pts[(i + 1) % len(pts)] - pts[i]) * f)
++    return np.asarray(out)
++
++
++def main():
++    photo, spans_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
++    im = Image.open(photo).convert("RGB")
++    ex, v = fields(im)
++    H, W = v.shape
++    spans = json.load(open(spans_path))
++    teeth = []
++    for s in spans:
++        xs, tops, bots = [], [], []
++        seed = s["seed"]
++        for x in range(s["x0"], s["x1"] + 1):
++            vref = float(np.median(v[seed - 6:seed + 6, max(0, x - 3):x + 4]))
++            t = margin_up(ex, v, x, seed, max(0, s.get("ytop", seed - 160)))
++            b = margin_down(ex, v, x, seed, min(H - 1, s.get("ybot", seed + 220)), vref)
++            if t is None or b is None or b - t < 25:
++                continue
++            xs.append(x)
++            tops.append(t)
++            bots.append(b)
++        if len(xs) < 0.6 * (s["x1"] - s["x0"] + 1):
++            print("withheld", s["fdi"], "margins found on", len(xs), "columns")
++            continue
++        xs_k = np.array(xs, dtype=float)
++        top_s = UnivariateSpline(xs_k, np.array(tops, dtype=float), s=len(xs_k) * 1.6 ** 2)
++        bot_s = UnivariateSpline(xs_k, np.array(bots, dtype=float), s=len(xs_k) * 1.6 ** 2)
++        tops = top_s(xs_k)
++        bots = bot_s(xs_k)
++        poly = [(x, tops[i]) for i, x in enumerate(xs)] + [(x, bots[i]) for i, x in reversed(list(enumerate(xs)))]
++        pts = resample_closed(poly, s.get("n", 30))
++        teeth.append({"fdi": s["fdi"], "points": [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in pts]})
++    json.dump(
++        {"photo": photo.split("/")[-1], "note": "renderer input fixture, not a detection result", "teeth": teeth},
++        open(out_path, "w"),
++        indent=1,
++    )
++    print("wrote", out_path, len(teeth), "teeth")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/script/fixtures/panel-clinical-sample.json b/script/fixtures/panel-clinical-sample.json
+new file mode 100644
+index 0000000..de45bec
+--- /dev/null
++++ b/script/fixtures/panel-clinical-sample.json
+@@ -0,0 +1,306 @@
++{
++ "photo": "clinical-sample-source-082d25af.png",
++ "note": "renderer input fixture: hand-fitted contours, not a detection result",
++ "teeth": [
++  {
++   "fdi": 11,
++   "points": [
++    [
++     522.0,
++     266.0
++    ],
++    [
++     560.0,
++     252.0
++    ],
++    [
++     600.0,
++     249.0
++    ],
++    [
++     635.0,
++     248.0
++    ],
++    [
++     680.0,
++     250.0
++    ],
++    [
++     720.0,
++     255.0
++    ],
++    [
++     744.0,
++     262.0
++    ],
++    [
++     746.0,
++     300.0
++    ],
++    [
++     744.0,
++     340.0
++    ],
++    [
++     738.0,
++     372.0
++    ],
++    [
++     726.0,
++     386.0
++    ],
++    [
++     700.0,
++     393.0
++    ],
++    [
++     660.0,
++     397.0
++    ],
++    [
++     620.0,
++     397.0
++    ],
++    [
++     580.0,
++     394.0
++    ],
++    [
++     552.0,
++     388.0
++    ],
++    [
++     540.0,
++     378.0
++    ],
++    [
++     532.0,
++     350.0
++    ],
++    [
++     526.0,
++     310.0
++    ]
++   ]
++  },
++  {
++   "fdi": 12,
++   "points": [
++    [
++     410.0,
++     262.0
++    ],
++    [
++     440.0,
++     252.0
++    ],
++    [
++     470.0,
++     250.0
++    ],
++    [
++     495.0,
++     254.0
++    ],
++    [
++     510.0,
++     262.0
++    ],
++    [
++     512.0,
++     300.0
++    ],
++    [
++     510.0,
++     340.0
++    ],
++    [
++     504.0,
++     368.0
++    ],
++    [
++     494.0,
++     378.0
++    ],
++    [
++     470.0,
++     382.0
++    ],
++    [
++     448.0,
++     380.0
++    ],
++    [
++     430.0,
++     374.0
++    ],
++    [
++     420.0,
++     362.0
++    ],
++    [
++     414.0,
++     330.0
++    ],
++    [
++     411.0,
++     295.0
++    ]
++   ]
++  },
++  {
++   "fdi": 13,
++   "points": [
++    [
++     282.0,
++     300.0
++    ],
++    [
++     290.0,
++     275.0
++    ],
++    [
++     305.0,
++     258.0
++    ],
++    [
++     330.0,
++     250.0
++    ],
++    [
++     355.0,
++     252.0
++    ],
++    [
++     380.0,
++     258.0
++    ],
++    [
++     400.0,
++     270.0
++    ],
++    [
++     404.0,
++     300.0
++    ],
++    [
++     398.0,
++     325.0
++    ],
++    [
++     388.0,
++     348.0
++    ],
++    [
++     372.0,
++     365.0
++    ],
++    [
++     352.0,
++     375.0
++    ],
++    [
++     336.0,
++     380.0
++    ],
++    [
++     322.0,
++     376.0
++    ],
++    [
++     310.0,
++     364.0
++    ],
++    [
++     300.0,
++     345.0
++    ],
++    [
++     292.0,
++     322.0
++    ]
++   ]
++  },
++  {
++   "fdi": 21,
++   "points": [
++    [
++     754.0,
++     262.0
++    ],
++    [
++     780.0,
++     255.0
++    ],
++    [
++     820.0,
++     250.0
++    ],
++    [
++     860.0,
++     249.0
++    ],
++    [
++     900.0,
++     252.0
++    ],
++    [
++     940.0,
++     258.0
++    ],
++    [
++     962.0,
++     266.0
++    ],
++    [
++     966.0,
++     300.0
++    ],
++    [
++     962.0,
++     340.0
++    ],
++    [
++     956.0,
++     372.0
++    ],
++    [
++     944.0,
++     386.0
++    ],
++    [
++     918.0,
++     394.0
++    ],
++    [
++     880.0,
++     398.0
++    ],
++    [
++     840.0,
++     398.0
++    ],
++    [
++     800.0,
++     394.0
++    ],
++    [
++     772.0,
++     386.0
++    ],
++    [
++     760.0,
++     374.0
++    ],
++    [
++     754.0,
++     340.0
++    ],
++    [
++     752.0,
++     300.0
++    ]
++   ]
++  }
++ ]
++}
+\ No newline at end of file
+diff --git a/script/render-panel.mjs b/script/render-panel.mjs
+new file mode 100644
+index 0000000..443bde4
+--- /dev/null
++++ b/script/render-panel.mjs
+@@ -0,0 +1,132 @@
++/**
++ * Render the design panel headlessly: (clinical photograph, per-tooth contours) in, one PNG out.
++ *
++ * There is no bundler and no npm install on this path. The renderer is the repository's own
++ * client/src/lib/panelRender.ts; Node strips its type annotations with the built-in
++ * module.stripTypeScriptTypes, the photo goes in as a data URL, and headless Chrome draws the canvas and screenshots it
++ * at exactly the panel's pixel size. What comes out is the same drawing code the app runs, not a second implementation.
++ *
++ * Usage:
++ *   node script/render-panel.mjs --photo /downloads/frame.png --contours fixture.json --out /downloads/panel.png
++ *        [--width 1572] [--style '{"lineWidth":2.4}']
++ */
++import { execFileSync } from "node:child_process";
++import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
++import { stripTypeScriptTypes } from "node:module";
++import { tmpdir } from "node:os";
++import path from "node:path";
++
++const args = process.argv.slice(2);
++const arg = (name, fallback) => {
++  const i = args.indexOf(`--${name}`);
++  return i >= 0 ? args[i + 1] : fallback;
++};
++
++const photoPath = arg("photo");
++const contoursPath = arg("contours");
++const outPath = arg("out");
++if (!photoPath || !contoursPath || !outPath) {
++  console.error("usage: node script/render-panel.mjs --photo P --contours J --out O [--width 1572] [--style JSON]");
++  process.exit(2);
++}
++const widthArg = arg("width", "");
++const width = Number(widthArg || 0);
++const styleOverride = arg("style", "{}");
++
++const mime = photoPath.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
++
++/** Width and height of a PNG or JPEG from its header, so the screenshot is exactly the canvas. */
++function imageSize(buf) {
++  if (buf.slice(1, 4).toString() === "PNG") return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
++  let i = 2;
++  while (i < buf.length) {
++    if (buf[i] !== 0xff) { i += 1; continue; }
++    const marker = buf[i + 1];
++    const len = buf.readUInt16BE(i + 2);
++    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
++      return { w: buf.readUInt16BE(i + 7), h: buf.readUInt16BE(i + 5) };
++    }
++    i += 2 + len;
++  }
++  throw new Error("cannot read image size");
++}
++const src = imageSize(readFileSync(photoPath));
++const outWidth = width || src.w;
++const height = Math.round((outWidth * src.h) / src.w);
++const photoB64 = readFileSync(photoPath).toString("base64");
++const contours = JSON.parse(readFileSync(contoursPath, "utf8"));
++const frameSelector = arg("frame", "");
++/**
++ * Two input shapes: a plain {teeth:[{fdi, points}]} fixture, or the tracer's handset dump
++ * {frames:[{frame, sourceWidth, sourceHeight, teeth:[{fdi, points|null, reason}]}]}. Contours in the dump are already in
++ * source pixels, so nothing is rescaled here; the frame's own size sets the panel width.
++ */
++let teeth;
++let frameMeta = null;
++if (Array.isArray(contours.frames)) {
++  const pick =
++    contours.frames.find((f) => frameSelector && String(f.frame).includes(frameSelector)) ?? contours.frames[0];
++  if (!pick) throw new Error("no frames in the contours file");
++  frameMeta = pick;
++  teeth = (pick.teeth ?? [])
++    .filter((t) => Array.isArray(t.points) && t.points.length >= 5)
++    .map((t) => ({
++      fdi: t.fdi,
++      points: t.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
++    }));
++  const skipped = (pick.teeth ?? []).filter((t) => !Array.isArray(t.points) || t.points.length < 5);
++  if (skipped.length) console.error("no contour: " + skipped.map((t) => t.fdi + (t.reason ? " (" + t.reason + ")" : "")).join(", "));
++} else {
++  teeth = (contours.teeth ?? []).map((t) => ({
++    fdi: t.fdi,
++    points: t.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
++  }));
++}
++
++const tsSource = readFileSync(path.join(process.cwd(), "client/src/lib/panelRender.ts"), "utf8");
++const jsSource = stripTypeScriptTypes(tsSource, { mode: "strip" });
++// fail loudly on a broken module instead of screenshotting a blank canvas
++const checkPath = path.join(tmpdir(), "panel-check.mjs");
++writeFileSync(checkPath, jsSource);
++execFileSync("node", ["--check", checkPath], { stdio: "inherit" });
++
++const dir = mkdtempSync(path.join(tmpdir(), "panel-"));
++const htmlPath = path.join(dir, "panel.html");
++const html = `<!doctype html>
++<html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#000}canvas{display:block}</style></head>
++<body><canvas id="panel"></canvas>
++<script type="module">
++${jsSource}
++const img = new Image();
++img.onload = () => {
++  const c = document.getElementById("panel");
++  c.width = ${outWidth}; c.height = ${height};
++  const ctx = c.getContext("2d");
++  renderPanel(ctx, {
++    image: img,
++    teeth: ${JSON.stringify(teeth)},
++    style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleOverride}),
++  });
++  document.title = "done";
++};
++img.onerror = () => { document.title = "error"; };
++img.src = "data:${mime};base64,${photoB64}";
++</script></body></html>`;
++writeFileSync(htmlPath, html);
++
++execFileSync(
++  "google-chrome",
++  [
++    "--headless=new",
++    "--disable-gpu",
++    "--no-sandbox",
++    "--hide-scrollbars",
++    "--force-device-scale-factor=1",
++    "--window-size=" + outWidth + "," + height,
++    "--virtual-time-budget=8000",
++    "--screenshot=" + outPath,
++    "file://" + htmlPath,
++  ],
++  { stdio: ["ignore", "ignore", "pipe"] },
++);
++console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMeta.frame : ""), teeth.length + " crowns");
+-- 
+2.34.1
+

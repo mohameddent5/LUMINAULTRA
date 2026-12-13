@@ -1,0 +1,69 @@
+From 62abbf844af8af6240e65d5bd2cf636188b283ec Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Wed, 9 Dec 2026 01:40:21 +0200
+Subject: [PATCH] anchors: absent fixtures exit non-zero and say nothing was
+ measured, instead of exiting 0 on a skip; FINDINGS: the guard that was never
+ run, and that no green gate covers the anchors
+
+---
+ research/dsd/FINDINGS.md   |  8 ++++++++
+ script/test-dsd-anchors.ts | 18 +++++++++++++++---
+ 2 files changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/research/dsd/FINDINGS.md b/research/dsd/FINDINGS.md
+index d123eb0..4c3350f 100644
+--- a/research/dsd/FINDINGS.md
++++ b/research/dsd/FINDINGS.md
+@@ -184,10 +184,18 @@ of something about the check rather than about the detector.
+    in the lip. It now fails closed: an anchor with no crown extent to place it in is a failure.
+ 3. **The guard whose result nothing read.** The same test printed its FAIL lines and then exited 0,
+    so a runner saw a pass. It exits 1 on any failure now.
++4. **The guard that was never run.** `test-dsd-anchors` is not in the gates list, from f8efed8 to
++   082f590, and run by hand on a machine without the fixed frames it printed "skipping cleanly,
++   nothing measured" and exited 0. Everywhere but the machine holding the frames it was a silent
++   pass. Absent fixtures now exit 1 and say nothing was measured.
+ 
+ The rule for the next one: before trusting a green, ask what the bound is made of, whether it can be
+ evaluated on this input at all, and whether anything reads the answer.
+ 
++One consequence to keep in view: the anchor guard is verified only on a machine that holds the two
++fixed frames (`~/lumina-fixtures/fixed`, or `$DSD_FIXTURES`), and those are deliberately outside the
++repository. So no green gate covers the anchors, and a green `npm test` must never be read as one.
++
+ ## Owed
+ 
+ - Enamel finder for the lip-down frame: the band lands on the lower lip (y724-899) and the
+diff --git a/script/test-dsd-anchors.ts b/script/test-dsd-anchors.ts
+index 26a79e7..7860b8b 100644
+--- a/script/test-dsd-anchors.ts
++++ b/script/test-dsd-anchors.ts
+@@ -122,11 +122,23 @@ for (const f of frames) {
+   });
+ }
+ 
++// Absent fixtures are not a pass. This test needs his patient photographs, which live outside the
++// repository by design and must never be committed, pushed or uploaded, so on any other machine it
++// cannot run. Exiting 0 there turned the guard into a silent green that only a person running it by
++// hand could tell apart from a real pass, so absence now exits non-zero and says it measured nothing.
+ if (skip.length === frames.length) {
+-  console.log(`fixtures absent at ${dir}: skipping cleanly, nothing measured.`);
+-  process.exit(0);
++  console.error(
++    `fixtures absent at ${dir}: NOTHING MEASURED. This is not a pass. The anchor guard can only be verified on a machine` +
++      ` that holds the two fixed frames, which are outside the repository on purpose; set DSD_FIXTURES to that directory to run it.`,
++  );
++  process.exit(1);
++}
++if (skip.length) {
++  console.error(
++    `${skip.length} of ${frames.length} frames absent at ${dir}: ${skip.join(", ")}. The guard covered only what was present, so this is not a pass for the absent frames.`,
++  );
++  process.exit(1);
+ }
+-if (skip.length) console.log(`skipped, not present: ${skip.join(", ")}`);
+ console.log(`\n${checked} anchor(s) checked, ${failures} could not be placed inside their own crown.`);
+ // A guard whose result nothing reads is not a guard: the FAIL lines above were printed while this
+ // script exited 0, which is how the last version passed in a runner for as long as it did.
+-- 
+2.34.1
+

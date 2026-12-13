@@ -1,0 +1,263 @@
+From 7fbfd6994d7164449eece72f59f046e67f20d085 Mon Sep 17 00:00:00 2001
+From: Instinct Agent <agent@instinct.com>
+Date: Tue, 8 Dec 2026 06:14:36 +0200
+Subject: [PATCH] panel: the form stops at the enamel line, and the harness
+ fails the render if anything is drawn above it
+
+---
+ client/src/lib/panelRender.ts | 42 +++++++++++++--
+ docs/design-panel.md          |  9 ++--
+ script/render-panel.mjs       | 97 ++++++++++++++++++++++++++++++++---
+ 3 files changed, 133 insertions(+), 15 deletions(-)
+
+diff --git a/client/src/lib/panelRender.ts b/client/src/lib/panelRender.ts
+index 00240bb..896ff20 100644
+--- a/client/src/lib/panelRender.ts
++++ b/client/src/lib/panelRender.ts
+@@ -767,8 +767,13 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
+     ctx.stroke();
+   };
+   const dash = [style.lineWidth * 3.4, style.lineWidth * 2.8];
+-  const strokeRun = (pts: Pt[], solid: boolean) => {
++  const strokeRun = (pts: Pt[], solid: boolean, clip?: [number, number, number, number]) => {
+     ctx.save();
++    if (clip) {
++      ctx.beginPath();
++      ctx.rect(clip[0], clip[1], clip[2], clip[3]);
++      ctx.clip();
++    }
+     ctx.globalAlpha = solid ? 1 : 0.5;
+     ctx.setLineDash(solid ? [] : dash);
+     ctx.beginPath();
+@@ -785,8 +790,30 @@ export function drawOutline(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
+   // point, and broken above it - and where no enamel point was supplied the incisal edge is still solid, with everything
+   // above it broken, because nothing else about that crown is verified.
+   const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
+-  const runs = cutRuns(c.ring, c.enamelTop === null ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY));
+-  for (const r of runs) if (!r.below) strokeRun(r.pts, false);
++  const topY = c.enamelTop === null ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
++  // the part of the form above the highest visible enamel is a proposal standing in for a margin the frame does not show,
++  // and it is drawn as a short broken stub a few pixels above that point, never as the rest of the arc. The form is built
++  // to the tooth type's height at the measured width, which on a frame where the lip covers the margin can be most of a
++  // crown taller than the part the photograph shows; drawing all of it put an outline on the upper lip and doubled the
++  // apparent height of those crowns, and a reader who calls that wrong is right.
++  const capY = topY - Math.max(5, c.height * 0.03);
++  // and it is short across the crown as well as tall. The form's widest point can sit above the highest visible enamel, so
++  // the band just over that point ran the full width of the crown and read as a ruled line drawn on the tooth, with the
++  // walls turning a corner into it. The stub is the middle of the band only: the walls stop where the enamel stops, a gap
++  // follows, and a few dashes in the middle say the form continues.
++  let ringX0 = Infinity;
++  let ringX1 = -Infinity;
++  for (const p of c.ring) {
++    if (p.x < ringX0) ringX0 = p.x;
++    if (p.x > ringX1) ringX1 = p.x;
++  }
++  const stubCx = (ringX0 + ringX1) / 2;
++  const stubHalf = Math.max(8, (ringX1 - ringX0) * 0.3);
++  const runs = cutRuns(c.ring, topY);
++  for (const r of runs)
++    if (!r.below)
++      for (const q of cutRuns(r.pts, capY))
++        if (q.below) strokeRun(q.pts, false, [stubCx - stubHalf, 0, stubHalf * 2, style.height]);
+   // the incisal end can still run off the picture, and that end is broken too
+   const solidParts: Pt[][] = [];
+   for (const r of runs) {
+@@ -832,6 +859,13 @@ export function drawAnatomy(ctx: CanvasRenderingContext2D, c: Crown, style: Pane
+   ctx.beginPath();
+   pathThrough(ctx, c.ring, true);
+   ctx.clip();
++  // the anatomy is laid out in the crown's own frame, which runs the whole proposed height, and only the part the frame
++  // shows may be drawn: the same line the outline goes broken at stops the anatomy too
++  const shownTop =
++    c.enamelTop === null ? c.y1 - Math.max(2, c.height * 0.1) : Math.min(c.enamelTop, c.y1 - Math.max(2, c.height * 0.1));
++  ctx.beginPath();
++  ctx.rect(0, shownTop, style.width, style.height - shownTop);
++  ctx.clip();
+ 
+   // the crown's widest point: the lobes are placed against it, not against the (narrower) width at the incisal third,
+   // which is what keeps them wide and reading as lobes instead of pinching into a leaf
+@@ -1438,7 +1472,7 @@ export function panelCaveats(crowns: Crown[]): PanelCaveat[] {
+     out.push({
+       id: "height-anatomical",
+       tier: "anatomical",
+-      text: "Crown height on these crowns is the tooth type's, not the photograph's: the frame does not show their gingival margin, and the part above the visible crown is drawn as not resolved.",
++      text: "Crown height on these crowns is the tooth type's, not the photograph's: the frame does not show their gingival margin, and the part of the form above the visible enamel is the type's, not this tooth's.",
+       fdi: height,
+     });
+   const far = fdiOf((c) => c.tooTruncated);
+diff --git a/docs/design-panel.md b/docs/design-panel.md
+index 482dade..9b2816d 100644
+--- a/docs/design-panel.md
++++ b/docs/design-panel.md
+@@ -164,9 +164,12 @@ the refused set arrives as a list.
+ 
+ On these frames the tracer reports no crown height. What it traces is the part of the crown the picture shows, and the top
+ of that trace is the lip, not the gingival margin. So the panel takes the width as measured, takes the height from the
+-tooth type's own width-over-height ratio, and anchors the form on the incisal edge. Everything above the visible crown is
+-drawn broken, and the expansion records that the height is anatomical rather than measured. Where too little of a crown is
+-in the frame for that to be anything but a tall tooth drawn into the lip, the panel refuses the form and leaves the trace.
++tooth type's own width-over-height ratio, and anchors the form on the incisal edge. The part of the form above the visible
++enamel is the type's, not this tooth's, and the expansion says it in those words: on a frame whose lip covers the margin
++that part can be most of a crown's height, so it is a proportion and not an observation. It is drawn as a short broken stub
++a few pixels above the enamel line, never as the rest of the arc, and nothing else is drawn above that line. Where too
++little of a crown is in the frame for that to be anything but a tall tooth drawn into the lip, the panel refuses the form
++and leaves the trace.
+ 
+ The anatomy, the red incisal mark and the incisal arc are all positioned off the form's own ring, so they move with it and
+ never sit outside their crown.
+diff --git a/script/render-panel.mjs b/script/render-panel.mjs
+index 4745629..c8bd3b8 100644
+--- a/script/render-panel.mjs
++++ b/script/render-panel.mjs
+@@ -10,8 +10,8 @@
+  *   node script/render-panel.mjs --photo /downloads/frame.png --contours fixture.json --out /downloads/panel.png
+  *        [--width 1572] [--style '{"lineWidth":2.4}']
+  */
+-import { execFileSync } from "node:child_process";
+-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
++import { execFileSync, spawnSync } from "node:child_process";
++import { readFileSync, writeFileSync, mkdtempSync, existsSync } from "node:fs";
+ import { stripTypeScriptTypes } from "node:module";
+ import { tmpdir } from "node:os";
+ import path from "node:path";
+@@ -196,7 +196,8 @@ writeFileSync(checkPath, jsSource);
+ execFileSync("node", ["--check", checkPath], { stdio: "inherit" });
+ 
+ const dir = mkdtempSync(path.join(tmpdir(), "panel-"));
+-const htmlPath = path.join(dir, "panel.html");
++function renderShot(shotPath, styleJson) {
++const htmlPath = path.join(dir, "panel-" + path.basename(shotPath) + ".html");
+ const html = `<!doctype html>
+ <html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#000}canvas{display:block}</style></head>
+ <body><canvas id="panel"></canvas>
+@@ -212,7 +213,7 @@ img.onload = () => {
+     summary = renderPanel(ctx, {
+       image: img,
+       teeth: ${JSON.stringify(teeth)},
+-      style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleOverride}),
++      style: Object.assign({ width: ${outWidth}, height: ${height} }, ${styleJson}),
+     });
+     document.title = "done";
+   } catch (e) {
+@@ -224,7 +225,7 @@ img.src = "data:${mime};base64,${photoB64}";
+ </script></body></html>`;
+ writeFileSync(htmlPath, html);
+ 
+-execFileSync(
++const chrome = spawnSync(
+   "google-chrome",
+   [
+     "--headless=new",
+@@ -232,14 +233,22 @@ execFileSync(
+     "--no-sandbox",
+     "--hide-scrollbars",
+     "--force-device-scale-factor=1",
++    "--user-data-dir=" + path.join(dir, "chrome-" + path.basename(shotPath)),
+     "--window-size=" + outWidth + "," + height,
+     "--virtual-time-budget=8000",
+     "--enable-logging=stderr",
+-    "--screenshot=" + outPath,
++    "--screenshot=" + shotPath,
+     "file://" + htmlPath,
+   ],
+-  { stdio: ["ignore", "ignore", "pipe"] },
++  { stdio: ["ignore", "pipe", "pipe"] },
+ );
++if (!existsSync(shotPath))
++  throw new Error(
++    "chrome wrote no screenshot for " + shotPath + " (status " + chrome.status + ")\nstdout: " +
++      String(chrome.stdout || "").slice(0, 400) + "\nstderr: " + String(chrome.stderr || "").split("\n").filter((l) => !l.includes("dbus")).join("\n").slice(0, 900),
++  );
++}
++renderShot(outPath, styleOverride);
+ console.log(outPath, outWidth + "x" + height + (frameMeta ? " frame=" + frameMeta.frame : ""), teeth.length + " crowns");
+ 
+ /**
+@@ -443,6 +452,75 @@ function mergeTicks(blobs) {
+  * box holds it and whose centre is nearest, so a tilted bar and two touching crowns both land on the right tooth. Any
+  * mismatch fails the run with the FDI and the coordinates.
+  */
++/**
++ * Nothing is drawn above the enamel line on any crown. The form is built to the tooth type's height, so on a frame whose
++ * lip covers the margin most of the shape can sit above the enamel the photograph shows; drawing all of it put an outline
++ * and its anatomy on the upper lip. This renders the panel a second time with the outline and the anatomy in sentinel
++ * colours, so a bright enamel highlight cannot be counted as a line, and fails with the FDI and the coordinates of the
++ * highest offending pixel.
++ */
++function checkAboveEnamel(facts) {
++  const sentinel = { outline: "#ff00ff", anatomy: "#00ff00" };
++  const shot = path.join(dir, "above-enamel.png");
++  const base = JSON.parse(styleOverride || "{}");
++  renderShot(shot, JSON.stringify(Object.assign({}, base, { colours: Object.assign({}, facts.colours, sentinel) })));
++  const img = decodePng(readFileSync(shot));
++  // the broken stub is drawn at half alpha, so its pixels are a blend of the sentinel and the photograph and an exact
++  // colour match would miss exactly the marks this check exists for. Anything strongly magenta or strongly green is the
++  // drawing: the panel's own photograph is dimmed and desaturated, so the photograph cannot produce either.
++  const ink = new Uint8Array(img.width * img.height);
++  let total = 0;
++  for (let i = 0; i < ink.length; i++) {
++    const p = i * img.channels;
++    const r = img.data[p];
++    const g = img.data[p + 1];
++    const b = img.data[p + 2];
++    const magenta = r > 80 && b > 80 && g * 2 < Math.min(r, b);
++    const green = g > 80 && r * 2 < g && b * 2 < g;
++    if (magenta || green) {
++      ink[i] = 1;
++      total += 1;
++    }
++  }
++  const problems = [];
++  if (total < 200) problems.push("the sentinel pass drew " + total + " outline and anatomy pixels: there was nothing to check");
++  // the line nothing may cross: the highest point on this crown where enamel is visible, less the stub's own band
++  const capOf = (c) => {
++    const incisalSolidY = c.y1 - Math.max(2, c.height * 0.1);
++    const topY = c.enamelTop === null || c.enamelTop === undefined ? incisalSolidY : Math.min(c.enamelTop, incisalSolidY);
++    return { topY, capY: topY - Math.max(5, c.height * 0.03) };
++  };
++  // crowns overlap on a frame like this one, so a pixel belongs to a crown only if that crown's box holds it, and it is
++  // only a violation when NO crown whose box holds it may draw that high. Attributing by nearest centre flagged 23's wall
++  // top as 22's, which is the check being wrong rather than the drawing.
++  const boxes = facts.crowns.map((c) => ({ c, cap: capOf(c) }));
++  const highest = new Map();
++  for (let y = 0; y < img.height; y++) {
++    for (let x = 0; x < img.width; x++) {
++      if (!ink[y * img.width + x]) continue;
++      const held = boxes.filter((b) => x >= b.c.x0 - 4 && x <= b.c.x1 + 4 && y >= b.c.y0 - 6 && y <= b.c.y1 + 16);
++      if (!held.length) continue;
++      if (held.some((b) => y >= b.cap.capY - 6)) continue; // the stub is a stroke of finite width, not a mathematical line
++      for (const b of held) {
++        const at = highest.get(b.c.fdi);
++        if (!at || y < at.y) highest.set(b.c.fdi, { x, y, capY: b.cap.capY, topY: b.cap.topY });
++      }
++    }
++  }
++  for (const [fdi, at] of highest)
++    problems.push(
++      "FDI " + fdi + ": outline or anatomy at " + at.x + "," + at.y + ", above the enamel line (visible enamel at y=" +
++        Math.round(at.topY) + ", nothing may be drawn above y=" + Math.round(at.capY) + ")",
++    );
++  if (problems.length) {
++    console.error("above the enamel line: FAILED");
++    for (const p of problems) console.error("  " + p);
++    process.exitCode = 1;
++    return;
++  }
++  console.log("above the enamel line: nothing drawn above it on any of " + facts.crowns.length + " crowns");
++}
++
+ function checkMarks(pngPath, facts) {
+   const img = decodePng(readFileSync(pngPath));
+   const bars = markMask(img, facts.colours.verify);
+@@ -538,4 +616,7 @@ if (args.includes("--caveats")) {
+ }
+ 
+ // every render is checked against the pixels unless the caller says otherwise
+-if (!args.includes("--no-check-marks")) checkMarks(outPath, facts);
++if (!args.includes("--no-check-marks")) {
++  checkMarks(outPath, facts);
++  checkAboveEnamel(facts);
++}
+-- 
+2.34.1
+
