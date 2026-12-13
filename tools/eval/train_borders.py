@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 from scipy.signal import find_peaks
+from band import keep_tooth_components, estimate_band
 
 TOL = 14
 
@@ -32,11 +33,7 @@ def tooth_mask(im):
     m = (lum > np.percentile(lum, 55)) & (red < np.percentile(red, 60))
     m = ndi.binary_opening(m, iterations=2)
     m = ndi.binary_closing(m, iterations=3)
-    lab, n = ndi.label(m)
-    if n:
-        sizes = ndi.sum(m, lab, range(1, n + 1))
-        m = lab == (1 + int(np.argmax(sizes)))
-        m = ndi.binary_fill_holes(m)
+    m = keep_tooth_components(m)
     return m, lum
 
 
@@ -45,11 +42,14 @@ def profiles(im):
     ys, xs = np.where(m)
     if len(xs) < 500:
         return None
-    rows = m.sum(1)
-    ymid = np.where(rows > 0.35 * rows.max())[0]
-    y0, y1 = ymid.min(), ymid.max()
     # use the upper 70% of the band: incisal edges and lower teeth blur the gaps
-    y1 = int(y0 + 0.7 * (y1 - y0))
+    bd = estimate_band(m, keep=0.7)
+    if not bd.ok:
+        print('  band rejected:', '; '.join(bd.notes))
+        return None
+    for note in bd.notes:
+        print('  band note:', note)
+    y0, y1 = bd.y0, bd.y1
     x0, x1 = int(np.percentile(xs, 0.5)), int(np.percentile(xs, 99.5))
     lb = ndi.gaussian_filter(lum, 1.2)
     gx = np.abs(ndi.sobel(lb, axis=1))
