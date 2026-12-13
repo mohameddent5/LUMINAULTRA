@@ -64,6 +64,7 @@ import { SessionPanel } from "@/components/SessionPanel";
 import type { ShotReading } from "@/lib/sessionReport";
 import type { GuideShot } from "@/components/LiveCam";
 import { evaluateCapture, type CaptureQuality } from "@/lib/captureQuality";
+import { checkUploadedPhoto, MIN_FACE_POINTS } from "@/lib/uploadFaceGate";
 
 /* ------------------------------------------------------------------ text */
 
@@ -414,7 +415,7 @@ export async function findSmile(canvas: HTMLCanvasElement): Promise<Analysis> {
     ]);
     const res = lm.detect(canvas);
     const f = res?.faceLandmarks?.[0];
-    if (f && f.length > 400) {
+    if (f && f.length > MIN_FACE_POINTS) {
       const polygon = INNER_LIP.map((i) => ({ x: f[i].x * w, y: f[i].y * h }));
       const a = f[33];
       const b = f[263];
@@ -1417,7 +1418,27 @@ export default function Studio() {
     const url = URL.createObjectURL(f);
     try {
       const im = await loadImage(url);
-      await process(toCanvas(im, im.naturalWidth, im.naturalHeight, 1280));
+      const c = toCanvas(im, im.naturalWidth, im.naturalHeight, 1280);
+      // An imported photo with no face is refused here, before any tooth reading runs. Without this the reading
+      // falls back to a whole-image tooth-colour ROI, which seeds the mouth from a locator measured about 10% of
+      // the frame width off on real close-ups. The camera path is gated separately (captureGuide / liveFace) and
+      // this check does not run on it.
+      const faceCheckMs = 20000; // the same start limit findSmile allows the face engine
+      const face = await checkUploadedPhoto(async () => {
+        const L = await Promise.race([
+          getLandmarker(),
+          new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`the face engine did not answer within ${faceCheckMs / 1000} s`)), faceCheckMs)),
+        ]);
+        const f0 = L.detect(c)?.faceLandmarks?.[0] ?? null;
+        return { facePoints: f0 ? f0.length : null };
+      });
+      if (!face.accepted) {
+        perfLog("refused: imported photo, no face to place the mouth from");
+        setMsg([...face.reasons, face.retakeCue].filter(Boolean).join(" "));
+        setStep(1);
+        return;
+      }
+      await process(c);
     } catch {
       setMsg("This file could not be opened as a photo. Choose a JPG or PNG photo, or use the camera.");
       setBusy(false);
