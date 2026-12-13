@@ -88,6 +88,40 @@ export function tightMask(t: { bx: number; by: number; bw: number; bh: number; f
   return b > 0 && a / b >= 0.9 ? t.own : ex;
 }
 
+/** Map a bbox-local alpha mask into a full-photo binary mask. Coordinates are in the source photo's pixel grid. */
+export function bboxMaskToPhotoMask(
+  bbox: { data: ArrayLike<number>; width: number; height: number },
+  bx: number, by: number, regionX: number, regionY: number,
+  photoWidth: number, photoHeight: number,
+): Uint8Array {
+  const out = new Uint8Array(photoWidth * photoHeight);
+  const ox = Math.round(regionX + bx), oy = Math.round(regionY + by);
+  for (let y = 0; y < bbox.height; y++) for (let x = 0; x < bbox.width; x++) {
+    const X = ox + x, Y = oy + y;
+    if (X >= 0 && Y >= 0 && X < photoWidth && Y < photoHeight && bbox.data[(y * bbox.width + x) * 4 + 3] > 127) out[Y * photoWidth + X] = 1;
+  }
+  return out;
+}
+
+/** Put a full-photo outline into the crop/scale transform used by the renderer. */
+export function photoToRenderedTransform(crop: { sx: number; sy: number; sw: number; sh: number }, scale: number): [number, number, number, number, number, number] {
+  return [scale, 0, 0, scale, -crop.sx * scale, -crop.sy * scale];
+}
+
+export function photoPointToRendered(
+  p: P2, crop: { sx: number; sy: number; sw: number; sh: number }, scale: number,
+): P2 {
+  const [a, b, c, d, e, f] = photoToRenderedTransform(crop, scale);
+  return { x: a * p.x + c * p.y + e, y: b * p.x + d * p.y + f };
+}
+
+/** Inverse transform from rendered crop pixels to the source photo pixel grid. */
+export function renderedPointToPhoto(
+  p: P2, crop: { sx: number; sy: number; sw: number; sh: number }, scale: number,
+): P2 {
+  return { x: p.x / scale + crop.sx, y: p.y / scale + crop.sy };
+}
+
 /**
  * Outline of one detected tooth from its mask: farthest mask pixel along 48 rays from the centroid, smoothed over 3 neighbours.
  * Star-shaped, so a ragged mask gives a clean closed contour that still follows the real incisal edge and the real side borders.
@@ -817,12 +851,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (det && traceImage) {
         const bbox = tightMask(det as never, inp.teeth as never);
         if (bbox) {
-          const mask = new Uint8Array(photo!.width * photo!.height);
-          const ox = Math.round(x0 + det.bx), oy = Math.round(y0 + det.by);
-          for (let yy = 0; yy < bbox.height; yy++) for (let xx = 0; xx < bbox.width; xx++) {
-            const X = ox + xx, Y = oy + yy;
-            if (X >= 0 && Y >= 0 && X < photo!.width && Y < photo!.height && bbox.data[(yy * bbox.width + xx) * 4 + 3] > 127) mask[Y * photo!.width + X] = 1;
-          }
+          const mask = bboxMaskToPhotoMask(bbox, det.bx, det.by, x0, y0, photo!.width, photo!.height);
           toothTrace = traceTooth(traceImage, { fdi, mask }, traceLips, ang);
           if (toothTrace.ok) realPoly = toothTrace.outline;
         }
