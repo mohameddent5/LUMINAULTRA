@@ -678,7 +678,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // is also the shape that used to throw "TypeError: reading 'fdi' of undefined" in the loop below.
   const nRight = sel.filter((t) => x0 + t.cx < midX).length;
   if (nRight !== 3 || sel.length - nRight !== 3) {
-    lastRefusal = `The six identified teeth do not sit three and three about the detected midline (${nRight} on the patient's right, ${sel.length - nRight} on the left), so a design would put a labelled crown on the wrong tooth. No design is drawn.`;
+    lastRefusal = `The six teeth found do not sit three on each side of the detected midline (${nRight} on the patient's right, ${sel.length - nRight} on the left), so a design would draw a crown outline on the wrong tooth. No design is drawn.`;
     return null;
   }
   const span = sel[sel.length - 1].bx + sel[sel.length - 1].bw - sel[0].bx;
