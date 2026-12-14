@@ -524,8 +524,16 @@ export function segmentTeeth(region: RegionLike, instanceLabels?: Int32Array): T
   const bhs = teeth.map((t) => t.bh).sort((a, b) => a - b);
   let gapAt = -1, gapV = 0;
   for (let i = 0; i < cys.length - 1; i++) if (cys[i + 1] - cys[i] > gapV) { gapV = cys[i + 1] - cys[i]; gapAt = i; }
-  const twoRows = spreadY >= h * 0.18 && gapAt >= 0 && gapV >= 0.6 * bhs[Math.floor(bhs.length / 2)];
-  const split = gapAt >= 0 ? (cys[gapAt] + cys[gapAt + 1]) / 2 : meanY;
+  // A height gap alone is not evidence of a second row. The old test needed only a spread and a gap, so on a steep smile
+  // arc or a photo where the canines sit high it could call one row two and mark half the anteriors as lower teeth, which
+  // deletes them: autoDesign only offers incisalDown teeth to the identity gate, so a tooth dropped here never reaches it
+  // and the gate is then blamed for the width signature. Two rows now also need at least three teeth in EACH group, which
+  // a stray mask cannot satisfy.
+  const split0 = gapAt >= 0 ? (cys[gapAt] + cys[gapAt + 1]) / 2 : meanY;
+  const groupAbove = teeth.filter((t) => t.cy <= split0).length;
+  const groupBelow = teeth.length - groupAbove;
+  const twoRows = spreadY >= h * 0.18 && gapAt >= 0 && gapV >= 0.6 * bhs[Math.floor(bhs.length / 2)] && groupAbove >= 3 && groupBelow >= 3;
+  const split = split0;
   for (const t of teeth) t.incisalDown = twoRows ? t.cy <= split : true;
   return {
     w,

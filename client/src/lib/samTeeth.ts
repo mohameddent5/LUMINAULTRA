@@ -419,7 +419,9 @@ export async function samTeeth(
   {
     const top = big.y0 + 0.45 * bigH;
     const up = teeth.filter((t) => t.y0 <= top);
-    if (up.length >= 3 && up.length < teeth.length) {
+    // Same rule as segmentTeeth's two-row test: a minority of masks is not a second arch. Moving one or two teeth out of
+    // the row here deletes them from the reading, and the identity gate then refuses a row it was never shown.
+    if (up.length >= 3 && teeth.length - up.length >= 3) {
       for (const t of teeth) if (t.y0 > top) rowLow.push(t);
       teeth = up;
     }
