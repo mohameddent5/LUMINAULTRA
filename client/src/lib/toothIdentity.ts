@@ -23,7 +23,24 @@ const ratio = (a: number, b: number) => Math.min(a, b) / Math.max(a, b);
  * the canine to be the narrowest refused rows a dentist would call correct. Extra detections
  * beyond either canine are excluded.
  */
+// TEMP DIAGNOSTIC (branch diag/canine-order-log): logs the row the gate is handed and the
+// verdict it returns. Instrumentation only - no rule, sort or input change. Not for merge.
 export function identifyAnterior<T extends ToothCandidate>(
+  candidates: T[], options: { canineTracesUsable?: boolean } = {},
+): AnteriorIdentity<T> {
+  try {
+    const w = candidates.filter(t => Number.isFinite(t.cx) && Number.isFinite(t.bw) && t.bw > 0).sort((a, b) => a.cx - b.cx).map(t => t.bw);
+    const mx = w.length ? Math.max(...w) : 1;
+    console.log(`[gate-row] in=${candidates.length} n=${w.length} widths=[${w.map(x => x.toFixed(1)).join(",")}] norm=[${w.map(x => (x / mx).toFixed(3)).join(",")}]`);
+  } catch (e) { console.log("[gate-row] log failed", e); }
+  const out = identifyAnteriorCore(candidates, options);
+  try {
+    console.log(`[gate-verdict] status=${out.status} reason="${out.reason}" selected=${out.selected.length} selectedWidths=[${out.selected.map(q => q.tooth.bw.toFixed(1)).join(",")}] excluded=${out.excluded.length}`);
+  } catch (e) { console.log("[gate-verdict] log failed", e); }
+  return out;
+}
+
+function identifyAnteriorCore<T extends ToothCandidate>(
   candidates: T[], options: { canineTracesUsable?: boolean } = {},
 ): AnteriorIdentity<T> {
   const sorted = candidates.filter(t => Number.isFinite(t.cx) && Number.isFinite(t.bw) && t.bw > 0).sort((a, b) => a.cx - b.cx);
