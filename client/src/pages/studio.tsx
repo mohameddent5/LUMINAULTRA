@@ -1262,6 +1262,8 @@ export default function Studio() {
   const [showGuides, setShowGuides] = useState(false);
   const [showDetect, setShowDetect] = useState(false); // detected structure lines: advanced, off by default
   const [designNote, setDesignNote] = useState<{ ok: boolean; text: string } | null>(null);
+  /** True only when the last redraw actually drew a design. The grade may not claim reliability otherwise. */
+  const [designDrawn, setDesignDrawn] = useState(false);
   // a photo with no face is read from a colour seed on the tooth row; the dentist can move that seed with one tap
   const [noFaceSeed, setNoFaceSeed] = useState(false);
   const [seedPt, setSeedPt] = useState<Pt | null>(null);
@@ -1671,6 +1673,7 @@ useEffect(() => {
     } else if (engine && region && (engine as { rowSuspect?: boolean }).rowSuspect) design = { ok: false, reason: "The tool may have picked up the lower front teeth instead of the upper ones, because another tooth-sized shape sits above the teeth it found. No design is drawn. Retake with the upper front teeth fully visible and in focus, or check the upper teeth by eye." };
     else if (engine && region) design = { ok: false, reason: "The photo checks did not pass, so no design is drawn." };
     const dn = design ? (design.ok ? { ok: true, text: design.notes.join(" ") } : { ok: false, text: design.reason }) : null;
+    setDesignDrawn(!!(design && design.ok));
     setDesignNote((p) => (p && dn && p.ok === dn.ok && p.text === dn.text ? p : dn));
     if (guideRef.current) drawGuides(guideRef.current, o, region, engine, showDetect, sel, showFace ? analysis?.face : null, lowerBoxes, analysis && !analysis.close && analysis.outerLip ? { inner: analysis.polygon, outer: analysis.outerLip } : null, design);
     if (guideRef.current && engine && region && design && design.ok && checkMode(quality, engine)) {
@@ -1777,7 +1780,9 @@ useEffect(() => {
 
   // A refused reading is never grade A: the badge and the report must not say "all checks passed" about a
   // photo the app declined to draw on.
-  const tier = designNote && !designNote.ok ? "C" : tierOf(quality, engine, !!analysis?.close);
+  // No design drawn means no reliable reading, whatever the photo checks said: the grade is capped at C
+  // here and every place that renders `tier` (badge, tracing, report) inherits it.
+  const tier = designDrawn && !(designNote && !designNote.ok) ? tierOf(quality, engine, !!analysis?.close) : "C";
 
   /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */
   const applySeed = useCallback((pt: Pt) => {
