@@ -38,7 +38,7 @@ const CERVICAL_BIAS = 0.085; // pooled value, kept for reference
 // central median 0.051 (n=11, IQR .03-.08), lateral 0.096 (n=10, IQR .08-.12), canine 0.14 (n=10, IQR .11-.16). Used: 0.05 / 0.095 / 0.14.
 // Per-photo median abs error uniform 0.085 -> per-position: ex18 .035>.025, ex20 .025>.020, ex21 .040>.025, ex26 .035>.015, ex27 .055>.020,
 // ex19 .035 -> .065 (WORSE, braces photo that is refused anyway, one 0.71 mask outlier). Dev data, no held-out photo left for this change.
-const CERVICAL_BIAS_POS = [0.05, 0.095, 0.14];
+export const CERVICAL_BIAS_POS = [0.05, 0.095, 0.14];
 // Zenith distal offset as a share of tooth width, central / lateral / canine. Follows the literature per Mohamed's decision (Telegram 26050818).
 // Chu 2009 (PMID 19368601): central 1 mm of a typical 8.6 mm central = 0.116; lateral 0.4 mm of 6.45 mm = 0.062; canine 97.5% centralized = 0.
 // His own labels put the zenith at the centre (about 0.00 to 0.03, n=14, ex26/ex27); recorded as a disagreement in docs/priors-and-methods.md.
