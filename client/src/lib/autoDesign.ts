@@ -1,6 +1,7 @@
 import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
-import { gingivalTop } from "./gingival";
+import { gingivalTop, cervicalLine } from "./gingival";
 import { identifyAnterior, type IdentityStatus, type ToothPosition } from "./toothIdentity";
+import { gumLineCheck } from "./gumLine";
 import { PHYSIO_BOUNDS } from "./physioBounds";
 import { traceTooth, type Image as TraceImage, type Pt as TracePt } from "./toothtrace/toothTrace";
 import { CERVICAL_BIAS_POS } from "./proposedOutline";
@@ -783,6 +784,25 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // A SAM mask can clip one tooth short: on image-6a3328bb the two centrals are 164 and 169 px wide but 106 and 198 px tall, so one
   // mask lost half its crown. Drawn from that mask the crown would be two thirds the height of its mirror neighbour, on the tooth
   // that matters most. A mask whose height is far below its mirror partner's is treated as clipped and never sets a crown top.
+  // Cervical margin per detected tooth, from the photo's own gum colour (gingival.ts cervicalLine). Precomputed so a margin that
+  // disagrees with the teeth beside it can be refused before anything is drawn: the columns inside a tooth have to agree with
+  // each other (that is cervicalLine's own refusal) AND the tooth has to agree with the line the row's margins form.
+  const cervical = new Map<object, number | null>();
+  if (photo) {
+    const raw = up.map((t) => ({ t, m: cervicalLine(photo, x0 + t.bx, t.bw, y0 + t.by, t.bh) }));
+    const found = raw.filter((q) => q.m !== null);
+    const row = gumLineCheck(found.map((q) => ({ cx: x0 + q.t.cx, yTop: q.m as number, bh: q.t.bh })));
+    for (const q of raw) {
+      if (q.m === null) { cervical.set(q.t, null); continue; }
+      if (row && !row.ok) {
+        // the row's margins do not form a line: keep only the teeth whose margin sits near the row's own fitted line
+        const near = found.map((z) => z.m as number).sort((a, b) => a - b);
+        const med = near[Math.floor(near.length / 2)];
+        if (Math.abs((q.m as number) - med) > 0.25 * q.t.bh) { cervical.set(q.t, null); continue; }
+      }
+      cervical.set(q.t, q.m as number);
+    }
+  }
   const clippedTooths = new Set<object>();
   for (const a of up) {
     const mirror = 2 * midX - (x0 + a.cx);
@@ -1126,7 +1146,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       // lip and designDraw fits the visible part instead.
       let polyMarginFrom: "measured" | "estimated" | null = null, polyMarginShift = 0;
       if (toothTrace?.gingival?.length || fitGum) {
-        const mv = placeCervicalEdge(poly, toothTrace?.gingival ?? null, i, realGum ? realGum.p.y : null);
+        const mv = placeCervicalEdge(poly, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null);
         for (let k = 0; k < poly.length; k++) poly[k] = mv.draw[k];
         polyMarginFrom = mv.from; polyMarginShift = mv.shiftPx;
       }
@@ -1136,7 +1156,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const eo = edgeOutline(realPoly, det ? det.bw : w, det ? det.bh : h, x0 + (det ? det.cx : m), y0 + (det ? det.by + det.bh / 2 : edgeB));
         draw = eo.draw; drawWhy = eo.why;
         // put the cervical edge on the gum margin the photo shows, or on the measured bias when it shows none
-        if (draw) { const mv = placeCervicalEdge(draw, toothTrace?.gingival ?? null, i, realGum ? realGum.p.y : null); draw = mv.draw; marginFrom = mv.from; marginShiftPx = mv.shiftPx; }
+        if (draw) { const mv = placeCervicalEdge(draw, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null); draw = mv.draw; marginFrom = mv.from; marginShiftPx = mv.shiftPx; }
       } else drawWhy = toothTrace ? `no traced outline (${toothTrace.reasons.join(", ") || toothTrace.state})` : "no traced outline";
       if (draw) nEdgeDrawn++;
       const outlineState: ToothOutlineState = realPoly ? { status: "traced", outline: realPoly } : approximate ? { status: "approximate", ...approximate } : { status: "unresolved", reason: toothTrace?.reasons.join(", ") || "no supported photo outline" };

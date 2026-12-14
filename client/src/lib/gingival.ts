@@ -35,3 +35,45 @@ export function gingivalTop(cv: HTMLCanvasElement, bx: number, bw: number, by: n
   }
   return null;
 }
+
+/** Gum colour, the same test the tooth tracer uses: a warm red well above its green and blue. */
+const isGum = (r: number, g: number, b: number) => r > 80 && r > g * 1.3 && r > b * 1.15;
+
+export const CERVICAL_MIN_COLUMNS = 0.6; // share of the box's middle columns that must find the step
+export const CERVICAL_MAX_SPREAD = 0.12; // p10 to p90 of the step, as a share of the box height
+
+/**
+ * The cervical margin as a colour step, per column: down the middle of a tooth box, find the row where the gum ends and the
+ * tooth begins, then take the median across columns. This replaces the a* profile above as the margin for the design layer:
+ * on image-6a3328bb the a* profile returned a level close to the mask top, and the drawn crowns sat a median 17 px above the
+ * gum-to-tooth step the eye sees.
+ *
+ * It is still a colour test, so it refuses rather than guesses: if fewer than CERVICAL_MIN_COLUMNS of the columns find a step,
+ * or the steps spread more than CERVICAL_MAX_SPREAD of the box height, it returns null and the caller falls back to the
+ * per-position bias. A margin that jumps is worse than one that is consistently high, because a dentist can correct a
+ * consistent bias and cannot correct a random one.
+ */
+export function cervicalLine(cv: HTMLCanvasElement, bx: number, bw: number, by: number, bh: number): number | null {
+  const x0 = Math.max(0, Math.round(bx + bw * 0.2)), x1 = Math.min(cv.width, Math.round(bx + bw * 0.8));
+  const yTop = Math.max(0, Math.round(by - 0.2 * bh)), yBot = Math.min(cv.height, Math.round(by + 0.6 * bh));
+  const w = x1 - x0, h = yBot - yTop;
+  if (w < 4 || h < 8) return null;
+  const d = cv.getContext("2d")!.getImageData(x0, yTop, w, h).data;
+  const ys: number[] = [];
+  for (let x = 0; x < w; x++) {
+    let run = 0;
+    for (let y = 0; y < h; y++) {
+      const i = (y * w + x) * 4;
+      if (isGum(d[i], d[i + 1], d[i + 2])) run++;
+      else {
+        if (run >= 3) { ys.push(yTop + y); break; } // the gum ended here: the tooth starts
+        run = 0;
+      }
+    }
+  }
+  if (ys.length < CERVICAL_MIN_COLUMNS * w) return null;
+  ys.sort((a, b) => a - b);
+  const at = (q: number) => ys[Math.min(ys.length - 1, Math.max(0, Math.round(q * (ys.length - 1))))];
+  if (at(0.9) - at(0.1) > CERVICAL_MAX_SPREAD * bh) return null;
+  return at(0.5);
+}
