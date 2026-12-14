@@ -60,5 +60,18 @@ export class MemStorage implements IStorage {
   async deleteData(uid: string, key: string) { this.d.get(uid)?.delete(key); }
 }
 
-export const storage: IStorage = process.env.DATABASE_URL ? new PgStorage(process.env.DATABASE_URL) : new MemStorage();
+/**
+ * Production must never run on the in-memory fallback: it looks healthy and then
+ * loses every record on restart. Fail at module load instead, so a missing
+ * DATABASE_URL is a loud startup error rather than silent data loss.
+ */
+function createStorage(): IStorage {
+  if (process.env.DATABASE_URL) return new PgStorage(process.env.DATABASE_URL);
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("DATABASE_URL must be set in production: refusing to start with in-memory storage");
+  }
+  return new MemStorage();
+}
+
+export const storage: IStorage = createStorage();
 export const usingDatabase = databaseConfigured();
