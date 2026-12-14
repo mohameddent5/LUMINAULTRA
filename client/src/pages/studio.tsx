@@ -148,6 +148,8 @@ const T = {
     tierB: "Usable with care. Some checks are borderline.",
     tierC: "Rough idea only. Check every tooth by eye.",
     seedPrompt: "No face in this photo, so the mouth was found by tooth colour instead. If the outline does not start on the teeth, tap the middle of the tooth row to move it.",
+    seedPromptPartial: "Only part of a face is in this photo, so the mouth was found by tooth colour instead. If the outline does not start on the teeth, tap the middle of the tooth row to move it.",
+    seedPromptEngine: "The face check could not run on this device, so the mouth was found by tooth colour instead. If the outline does not start on the teeth, tap the middle of the tooth row to move it. Reload the page to try the face check again.",
     seedPromptDone: "Seed moved. The reading now starts from the tooth row you tapped.",
     clinician: "Clinician details",
     chipOk: "passed",
@@ -276,6 +278,8 @@ const T = {
     tierB: "ثقة المعاينة B: صالحة مع الحذر. بعض الفحوص حدّية.",
     tierC: "ثقة المعاينة C: فكرة تقريبية فقط. لا تعتمد على أدوات الشكل.",
     seedPrompt: "لا يوجد وجه في هذه الصورة، لذلك حُدِّد الفم بلون الأسنان. إذا لم يبدأ التحديد على الأسنان، اضغط على منتصف صف الأسنان لنقله.",
+    seedPromptPartial: "جزء من الوجه فقط ظاهر في هذه الصورة، لذلك حُدِّد الفم بلون الأسنان. إذا لم يبدأ التحديد على الأسنان، اضغط على منتصف صف الأسنان لنقله.",
+    seedPromptEngine: "تعذّر تشغيل فحص الوجه على هذا الجهاز، لذلك حُدِّد الفم بلون الأسنان. إذا لم يبدأ التحديد على الأسنان، اضغط على منتصف صف الأسنان لنقله. أعد تحميل الصفحة لمحاولة فحص الوجه مرة أخرى.",
     seedPromptDone: "تم نقل نقطة البداية. تبدأ القراءة الآن من صف الأسنان الذي حددته.",
     clinician: "تفاصيل للطبيب",
     chipOk: "نجح",
@@ -1285,6 +1289,8 @@ export default function Studio() {
   const [designNote, setDesignNote] = useState<{ ok: boolean; text: string } | null>(null);
   // a photo with no face is read from a colour seed on the tooth row; the dentist can move that seed with one tap
   const [noFaceSeed, setNoFaceSeed] = useState(false);
+  /** the sentence for the seed fallback: which one depends on why the face check did not give a face */
+  const [seedNote, setSeedNote] = useState("");
   const [seedPt, setSeedPt] = useState<Pt | null>(null);
   const [showFace, setShowFace] = useState(true);
   const [preset, setPreset] = useState<PresetKey | null>(null);
@@ -1491,9 +1497,12 @@ export default function Studio() {
         // A close-up or a retracted view has no face to place the mouth from. It is read anyway: findSmile
         // falls back to close:true, gradeFrame seeds a colour region on the tooth row (autoSeed) and the
         // dentist can move that seed with one tap. The message says so instead of stopping the read.
-        perfLog("imported photo, no face: reading from a colour seed on the tooth row");
+        // Three different facts, three different sentences. The face check throwing (no WebGL, a model that did not
+        // load, a check that timed out) is not "there is no face in this photo": the dentist's next action differs.
+        perfLog(`imported photo, face check: ${face.state}${face.state === "engine" ? ` (${face.reasons[0] ?? ""})` : ""}; reading from a colour seed on the tooth row`);
         setNoFaceSeed(true);
-        setMsg(t.seedPrompt);
+        setSeedNote(face.state === "engine" ? t.seedPromptEngine : face.state === "partial" ? t.seedPromptPartial : t.seedPrompt);
+        setMsg(face.state === "engine" ? t.seedPromptEngine : face.state === "partial" ? t.seedPromptPartial : t.seedPrompt);
       }
       await process(c);
     } catch {
@@ -2376,14 +2385,14 @@ useEffect(() => {
                 </p>
                 {noFaceSeed && originalRef.current && (
                   <section className={`${card} p-3`} data-testid="seed-tap">
-                    <p className="text-sm">{t.seedPrompt}</p>
+                    <p className="text-sm">{seedNote || t.seedPrompt}</p>
                     <canvas
                       ref={(el) => {
                         seedRef.current = el;
                         if (el) paintSeed(el, originalRef.current, seedPt);
                       }}
                       className="mt-2 w-full h-auto rounded-xl cursor-crosshair touch-manipulation"
-                      aria-label={t.seedPrompt}
+                      aria-label={seedNote || t.seedPrompt}
                       onPointerDown={(e) => {
                         const cv = seedRef.current;
                         const o = originalRef.current;

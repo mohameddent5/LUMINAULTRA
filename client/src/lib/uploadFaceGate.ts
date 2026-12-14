@@ -33,6 +33,11 @@ export interface UploadFaceInput {
 
 export interface UploadFaceVerdict {
   accepted: boolean;
+  /**
+   * Which of the four things happened. The sentence a dentist reads is chosen from this, so "the check could not
+   * run" can never be shown as "there is no face": they call for different next actions.
+   */
+  state: "face" | "partial" | "none" | "engine";
   /** Reuses the frame refusal grade from `fusion.ts`; null when the photo is accepted. */
   grade: Extract<FrameGrade, "refused"> | null;
   /** What is wrong with the photo. Empty when accepted. */
@@ -45,8 +50,8 @@ export interface UploadFaceVerdict {
 const RETAKE_CUE =
   "Retake it with the whole face in the picture: forehead, eyes, nose and mouth all inside the frame. A close-up of the teeth, or a retracted view with no face, is not read by this app.";
 
-function refuse(reason: string): UploadFaceVerdict {
-  return { accepted: false, grade: "refused", reasons: [reason], retakeCue: RETAKE_CUE };
+function refuse(reason: string, state: Extract<UploadFaceVerdict["state"], "partial" | "none">): UploadFaceVerdict {
+  return { accepted: false, state, grade: "refused", reasons: [reason], retakeCue: RETAKE_CUE };
 }
 
 export function judgeUploadedFace(input: UploadFaceInput): UploadFaceVerdict {
@@ -54,6 +59,7 @@ export function judgeUploadedFace(input: UploadFaceInput): UploadFaceVerdict {
   if (err) {
     return {
       accepted: false,
+      state: "engine",
       grade: "refused",
       reasons: [`The face check could not run on this device (${String(err).slice(0, 120)}), so this photo was not read and no design is drawn.`],
       retakeCue: "Reload the page and choose the photo again. If it keeps happening, use the camera.",
@@ -61,11 +67,11 @@ export function judgeUploadedFace(input: UploadFaceInput): UploadFaceVerdict {
   }
   const pts = input.facePoints;
   const known = pts !== null && Number.isFinite(pts);
-  if (known && pts > MIN_FACE_POINTS) return { accepted: true, grade: null, reasons: [], retakeCue: "" };
+  if (known && pts > MIN_FACE_POINTS) return { accepted: true, state: "face", grade: null, reasons: [], retakeCue: "" };
   if (known && pts > 0) {
-    return refuse("Only part of a face is in this photo, so the app cannot tell where the mouth is. This photo was not read and no design is drawn.");
+    return refuse("Only part of a face is in this photo, so the app cannot tell where the mouth is. This photo was not read and no design is drawn.", "partial");
   }
-  return refuse("No face was found in this photo, so the app cannot tell where the mouth is. This photo was not read and no design is drawn.");
+  return refuse("No face was found in this photo, so the app cannot tell where the mouth is. This photo was not read and no design is drawn.", "none");
 }
 
 /**
