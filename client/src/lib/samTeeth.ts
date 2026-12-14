@@ -12,6 +12,7 @@
  * Measured (private test): see docs/ and the project report. Not a clinical accuracy claim.
  */
 import { upperRowSuspect as upperRowSuspectFn, lowerArchEdges, incisalEdgeFacesUp } from "./rowGuard";
+import { identifyAnterior } from "./toothIdentity";
 import { findEndCandidates, columnLuma } from "./endTeeth";
 
 /** End teeth by brightness profile: measured on his photos, wired but held off until the worker path shows the same gain. */
@@ -108,6 +109,10 @@ export interface SamTeeth {
   lowerBoxes: { x0: number; x1: number; y0: number; y1: number }[];
   /** a tooth-sized bright mask sits above the found row: the finder may have locked onto the LOWER arch (broken or dark upper teeth missed). NEITHER-sourced; fitted on 1 positive (aa3fa16b), 0 false triggers on 20 other photos. */
   upperRowSuspect: boolean;
+  /** the arch could not be decided: a second candidate row was found and the width signature accepted both or neither */
+  archUndetermined?: boolean;
+  /** every row the arbitration considered, left to right crown widths, and whether the width signature accepted it */
+  rowsConsidered?: { widths: number[]; accepted: boolean; count: number }[];
   ms: number;
 }
 
@@ -966,6 +971,40 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
       if (up && !up.upperRowSuspect && up.count >= MIN_FALLBACK_TEETH) return up;
       perfLog(`row guard: no upper row found above the suspect row (${up ? `${up.count} teeth, still suspect=${up.upperRowSuspect}` : "no row"})`);
     } catch { /* keep the first result */ }
+  }
+  // Two-row arbitration. A photograph with both arches in frame can give the finder one row and hide the other, and the
+  // width signature will happily accept whichever it was handed: on a retracted view it accepted the LOWER incisors as the
+  // upper anteriors. So when there is room above the row, read that band too, run the same gate on both rows, and take the
+  // row the gate accepts. When both fit or neither fits the arch is not determined and the caller must refuse: no
+  // tiebreak by height, position or width, because if the signature cannot separate them nothing simpler will.
+  if (first && first.boxes.length && underBudget()) {
+    const top = Math.min(...first.boxes.map((b) => b.y0));
+    if (top > 0.15 * canvas.height) {
+      const rowW = Math.max(...first.boxes.map((b) => b.x1)) - Math.min(...first.boxes.map((b) => b.x0));
+      const bx0 = Math.max(0, Math.round(Math.min(...first.boxes.map((b) => b.x0)) - 0.15 * rowW));
+      const bx1 = Math.min(canvas.width, Math.round(Math.max(...first.boxes.map((b) => b.x1)) + 0.15 * rowW));
+      const roiUp = { x: bx0, y: 0, w: Math.max(32, bx1 - bx0), h: Math.max(32, Math.round(top * 0.98)) };
+      try {
+        const up = await samTeeth(canvas, roiUp, undefined, mouth);
+        if (up && up.count >= 3) {
+          const asRow = (t: SamTeeth) => {
+            const order = t.boxes.map((b, i) => ({ b, i })).sort((p, q) => (p.b.x0 + p.b.x1) - (q.b.x0 + q.b.x1));
+            const widths = order.map((o) => Math.round(o.b.x1 - o.b.x0 + 1));
+            const ids = order.map((o) => o.i + 1);
+            const cand = widths.map((w, k) => ({ cx: k, bw: w, id: ids[k] }));
+            const ident = identifyAnterior(cand as { cx: number; bw: number }[]);
+            return { widths, accepted: ident.status === "established", count: widths.length };
+          };
+          const a = asRow(first), b = asRow(up);
+          perfLog(`arch arbitration: current row ${a.widths.join(" ")} accepted=${a.accepted}; row above ${b.widths.join(" ")} accepted=${b.accepted}`);
+          if (a.accepted !== b.accepted) {
+            const win = a.accepted ? first : up;
+            return { ...win, rowsConsidered: [a, b] };
+          }
+          return { ...first, archUndetermined: true, rowsConsidered: [a, b] };
+        }
+      } catch { /* keep the first result */ }
+    }
   }
   if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
     const g = globalThis as { __enh?: number }; g.__enh = 1;

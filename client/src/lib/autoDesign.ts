@@ -651,6 +651,11 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // The row guard's doubt, stated as what it is: the reading found the lower arch, so there is no upper central pair to
   // identify and no honest design to draw. Said here, because the width signature would refuse this row with a message
   // about widths, which names a symptom and hides the cause.
+  if (inp.archUndetermined) {
+    const rows = (inp.rowsConsidered ?? []).map((r) => `${r.count} crowns at ${r.widths.join(" ")} (${r.accepted ? "signature fits" : "signature does not fit"})`).join("; ");
+    lastRefusal = `The arch could not be determined in this photograph: the reading found two candidate tooth rows and the width signature cannot tell which is the upper anteriors${rows ? ` (${rows})` : ""}. No design is drawn: choosing one of them would be a guess, and a design on the lower arch is worse than a refusal.`;
+    return null;
+  }
   if (inp.rowSuspect) { lastRefusal = "The upper teeth were not found in this photograph: the only tooth row the reading found is the lower arch. Per-tooth FDI rows are withheld, and no design is drawn rather than a design on the wrong teeth."; return null; }
   const identity = identifyAnterior(rawUp);
   if (identity.status !== "established") { lastRefusal = `Tooth identity failed: ${identity.reason}. Per-tooth FDI rows are withheld.`; return null; }
