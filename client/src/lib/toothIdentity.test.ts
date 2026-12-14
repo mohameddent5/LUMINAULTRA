@@ -23,4 +23,15 @@ const impossible=identifyAnterior([make(10,40),make(50,40),make(100,40),make(150
 assert.equal(impossible.status,"failed");
 const ambiguous=identifyAnterior([...six,make(770,56),make(800,91),make(850,116),make(900,116),make(950,91),make(1000,56)]);
 assert.equal(ambiguous.status,"failed");
+// A canine wider than its lateral is normal anatomy, not a bad mask: the domain guide gives the
+// canine 7.0-8.0 mm against a lateral of 6.0-7.0 mm. This row is the owner's photograph 00560a02:
+// seven detections, the six anteriors in order plus one premolar, with the UR canine (37) wider
+// than the UR lateral (31) and the UL canine (28) equal to the UL lateral (28). The two-deep
+// width ordering refused it; the anterior six are correct.
+const canineNotNarrowest=[make(100,37),make(200,31),make(300,39),make(400,38),make(500,28),make(600,28),make(700,19)];
+const canineWider=identifyAnterior(canineNotNarrowest);
+assert.equal(canineWider.status,"established");
+assert.deepEqual(canineWider.selected.map(q=>q.tooth.bw),[37,31,39,38,28,28]);
+assert.deepEqual(canineWider.selected.map(q=>q.fdi),[13,12,11,21,22,23]);
+assert.deepEqual(canineWider.excluded.map(q=>q.bw),[19]);
 console.log("identity width-signature fixtures passed");
