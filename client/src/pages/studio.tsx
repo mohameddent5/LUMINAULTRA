@@ -551,6 +551,25 @@ function autoSeed(src: HTMLCanvasElement): Pt {
   return best;
 }
 
+/** Paint the photo into the tap canvas with the current seed marked. Called from the ref so it also runs
+ *  on the render where the canvas first appears (an effect keyed on state alone can miss that render). */
+function paintSeed(cv: HTMLCanvasElement, src: HTMLCanvasElement | null, pt: Pt | null) {
+  if (!src) return;
+  const k = Math.min(1, 720 / Math.max(src.width, src.height));
+  cv.width = Math.max(1, Math.round(src.width * k));
+  cv.height = Math.max(1, Math.round(src.height * k));
+  const g = cv.getContext("2d");
+  if (!g) return;
+  g.drawImage(src, 0, 0, cv.width, cv.height);
+  if (pt) {
+    g.strokeStyle = "#22d3ee";
+    g.lineWidth = Math.max(2, cv.width / 220);
+    g.beginPath();
+    g.arc(pt.x * k, pt.y * k, Math.max(12, cv.width / 34), 0, Math.PI * 2);
+    g.stroke();
+  }
+}
+
 function buildSeeded(src: HTMLCanvasElement, seed: Pt): Region | null {
   const w0 = src.width;
   const h0 = src.height;
@@ -1625,24 +1644,9 @@ export default function Studio() {
     // no template overlay on the quick view: a fitted template can look like a wrong trace of the teeth, so show the clean photo and the stage
   }, [refining, step]);
 
-  /* seed tap preview: the photo with the current seed marked, so the dentist can see where the reading starts */
+  /* seed tap preview: repaint when the seed or the photo changes */
 useEffect(() => {
-  const cv = seedRef.current;
-  const o = originalRef.current;
-  if (!cv || !o || !noFaceSeed) return;
-  const k = Math.min(1, 720 / Math.max(o.width, o.height));
-  cv.width = Math.max(1, Math.round(o.width * k));
-  cv.height = Math.max(1, Math.round(o.height * k));
-  const g = cv.getContext("2d");
-  if (!g) return;
-  g.drawImage(o, 0, 0, cv.width, cv.height);
-  if (seedPt) {
-    g.strokeStyle = "#22d3ee";
-    g.lineWidth = Math.max(2, cv.width / 220);
-    g.beginPath();
-    g.arc(seedPt.x * k, seedPt.y * k, Math.max(12, cv.width / 34), 0, Math.PI * 2);
-    g.stroke();
-  }
+  if (seedRef.current) paintSeed(seedRef.current, originalRef.current, seedPt);
 }, [noFaceSeed, seedPt, step, hasPhoto]);
 
 /* redraw */
@@ -2333,7 +2337,10 @@ useEffect(() => {
                   <section className={`${card} p-3`} data-testid="seed-tap">
                     <p className="text-sm">{t.seedPrompt}</p>
                     <canvas
-                      ref={seedRef}
+                      ref={(el) => {
+                        seedRef.current = el;
+                        if (el) paintSeed(el, originalRef.current, seedPt);
+                      }}
                       className="mt-2 w-full h-auto rounded-xl cursor-crosshair touch-manipulation"
                       aria-label={t.seedPrompt}
                       onPointerDown={(e) => {
