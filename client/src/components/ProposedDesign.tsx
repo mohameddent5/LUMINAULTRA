@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getCleanFullness, setCleanFullness, getCleanIdeal, setCleanIdeal, getCleanCrown, setCleanCrown } from "@/lib/designDraw";
-import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, type RatioSetId } from "@/lib/autoDesign";
+import { autoDesign, getDesignRefusal, getDesignFit, setDesignFit, RATIO_SETS, outlineSentence, type RatioSetId } from "@/lib/autoDesign";
 import type { ScreenInput } from "@/lib/screening";
 import { drawDesignOverlay, designExport } from "@/lib/designDraw";
 import { designSvg } from "@/lib/designExport";
@@ -115,6 +115,12 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
           {flags.map((f) => <li key={f}>Flag: {f}</li>)}
         </ul>
       </details>
+      <div className={`${muted} text-sm`} data-testid="outline-sentences">
+        <p className="font-semibold">What each outline is</p>
+        <ul className="list-disc pl-5 space-y-0.5">
+          {d.teeth.filter((t) => !t.extra).map((t) => <li key={t.fdi} data-testid={`sentence-${t.fdi}`}>{t.name}: {outlineSentence(t)}</li>)}
+        </ul>
+      </div>
       <div className="flex gap-2">
         <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-png" onClick={() => { const c = b.current; if (!c) return; const l = document.createElement("a"); l.download = "dsd-proposed.png"; l.href = c.toDataURL("image/png"); l.click(); }}>Save image</button>
         <button type="button" className="px-3 py-2 rounded-full border border-white/25 text-sm" data-testid="export-svg" onClick={() => { const l = document.createElement("a"); l.download = "dsd-outline.svg"; l.href = URL.createObjectURL(new Blob([designSvg(d, d.scaleTag === "calibrated" ? d.mmPerPx : null, d.scaleTag)], { type: "image/svg+xml" })); l.click(); }}>Save outline (SVG)</button>

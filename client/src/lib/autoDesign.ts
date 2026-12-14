@@ -698,8 +698,7 @@ function simplifyClosed(pts: P2[], tol: number): P2[] {
  * down by the measured share for that position. The scale is vertical about the incisal edge, so the outline keeps its own shape
  * and the biting edge does not move. slot: 0 canine, 1 lateral, 2 central.
  */
-export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, slot: number): { draw: P2[]; from: "traced" | "estimated"; shiftPx: number } {
-  const slotBias = [CERVICAL_BIAS_POS[2], CERVICAL_BIAS_POS[1], CERVICAL_BIAS_POS[0]];
+export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, slot: number): { draw: P2[]; from: "traced" | "estimated"; shiftPx: number } {  const slotBias = [CERVICAL_BIAS_POS[2], CERVICAL_BIAS_POS[1], CERVICAL_BIAS_POS[0]];
   const bias = slotBias[Math.max(0, Math.min(2, slot))] ?? 0.095;
   if (draw.length < 8) return { draw, from: "estimated", shiftPx: 0 };
   const yInc = Math.max(...draw.map((p) => p.y));
@@ -718,6 +717,21 @@ export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, sl
   const k = Math.max(0.55, Math.min(1.2, (yInc - yMargin) / crownH));
   if (Math.abs(1 - k) < 0.005) return { draw, from, shiftPx: 0 };
   return { draw: draw.map((p) => ({ x: p.x, y: yInc - (yInc - p.y) * k })), from, shiftPx: Math.round(crownH * (1 - k) * 10) / 10 };
+}
+
+/**
+ * One plain sentence for the dentist, per tooth: what the outline is, and where its gum edge came from. The sentence is the
+ * point of the change - an outline the dentist cannot account for is not trustworthy even when it is right.
+ */
+export function outlineSentence(t: Pick<DesignTooth, "draw" | "marginFrom" | "marginShiftPx">): string {
+  const base = t.draw ? "outline from this tooth in the photo" : "outline from the proportions, not this tooth";
+  if (t.marginFrom === "traced") return `${base}; gum margin taken from the photo`;
+  if (t.marginFrom === "estimated") {
+    const px = t.marginShiftPx ?? 0;
+    if (Math.abs(px) >= 1) return `${base}; gum margin estimated, edge moved ${Math.round(Math.abs(px))} px ${px > 0 ? "down" : "up"}`;
+    return `${base}; gum margin estimated`;
+  }
+  return `${base}; gum margin not adjusted`;
 }
 
 function edgeOutline(outline: P2[], detectedW: number, detectedH: number, detCx: number, detCy: number): { draw?: P2[]; why?: string } {

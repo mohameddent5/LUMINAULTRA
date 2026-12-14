@@ -8,7 +8,7 @@
  *
  * Run with `npm run test:design-margin`.
  */
-import { placeCervicalEdge } from "../client/src/lib/autoDesign";
+import { placeCervicalEdge, outlineSentence } from "../client/src/lib/autoDesign";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` (${extra})` : ""}`); if (!ok) failed++; };
@@ -62,6 +62,18 @@ const bottom = (p: { x: number; y: number }[]) => Math.max(...p.map((q) => q.y))
   const tiny = crown().map((p) => ({ x: p.x * 0.05, y: p.y * 0.02 }));
   const r = placeCervicalEdge(tiny, null, 2);
   check("tiny crown is left alone", r.shiftPx === 0);
+}
+
+// 6. the sentence says what the outline is and where its gum edge came from
+{
+  const traced = outlineSentence({ draw: [{ x: 0, y: 0 }], marginFrom: "traced" });
+  check("traced sentence names the photo", /this tooth in the photo/.test(traced) && /margin taken from the photo/.test(traced), traced);
+  const est = outlineSentence({ draw: [{ x: 0, y: 0 }], marginFrom: "estimated", marginShiftPx: 24 });
+  check("estimated sentence gives the px and direction", /margin estimated/.test(est) && /24 px down/.test(est), est);
+  const templ = outlineSentence({ marginFrom: "estimated", marginShiftPx: 0 });
+  check("template sentence says proportions", /proportions, not this tooth/.test(templ), templ);
+  const none = outlineSentence({ draw: [{ x: 0, y: 0 }] });
+  check("unadjusted sentence is plain", /margin not adjusted/.test(none), none);
 }
 
 console.log(failed === 0 ? "\ndesign margin: all checks passed" : `\ndesign margin: ${failed} FAILED`);
