@@ -20,6 +20,19 @@ import { findEndCandidates, columnLuma } from "./endTeeth";
 // clinical view the profile puts teeth on the bright plastic retractor (ex13), and neither brightness, saturation nor a
 // vertical gradient separates the two. On a no-face crop the caller leaves this at 0, so those photos read exactly as before.
 const END_PROFILE_ON = (): boolean => (globalThis as { __samEndProfile?: number }).__samEndProfile !== 0;
+/**
+ * b, NOT DONE, and here is why rather than a hopeful switch. The plan was to turn this probe on for the no-face crop,
+ * where it is off today (refineWithSam sets __samEndProfile = 0 whenever there is no face, and fifteen of his seventeen
+ * photographs take that path), and to make it safe with the mouth-contour veto. That veto cannot do the job there: the
+ * contour comes from the face mesh's inner lip ring, and on the no-face path there is no face and therefore no contour,
+ * so inMouth() returns false for every point and the veto is not a veto at all. Without it the probe's only guards are
+ * its own structural ones (a dark interproximal gap, no brighter tissue above and below, a redness ceiling), and those
+ * are exactly the guards that let it put teeth on retractor plastic on the retracted view. Turning it on would trade a
+ * refusal for a tooth that is not a tooth, which is the one trade this work is not allowed to make.
+ * What would make it safe: a mouth-opening contour that does not need a face, for example one traced from the seeded
+ * tooth colour region's own convex hull, or from the retractor edges on a retracted view. That is a new piece of work,
+ * not a switch.
+ */
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 import { cachedBytes, SAM_FILES } from "./modelStore";
