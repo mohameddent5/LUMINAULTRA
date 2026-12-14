@@ -11,7 +11,7 @@
  *
  * Measured (private test): see docs/ and the project report. Not a clinical accuracy claim.
  */
-import { upperRowSuspect as upperRowSuspectFn, lowerArchEdges } from "./rowGuard";
+import { upperRowSuspect as upperRowSuspectFn, lowerArchEdges, incisalEdgeFacesUp } from "./rowGuard";
 import { findEndCandidates, columnLuma } from "./endTeeth";
 
 /** End teeth by brightness profile: measured on his photos, wired but held off until the worker path shows the same gain. */
@@ -439,7 +439,13 @@ export async function samTeeth(
   // retracted view where the finder only finds the lower incisors.
   const edges = lowerArchEdges(teeth, lum, ow, oh);
   if (edges.lower) perfLog(`row guard: the found row reads like the lower arch (luma above ${edges.above.toFixed(0)} vs below ${edges.below.toFixed(0)}, ratio ${edges.ratio.toFixed(2)})`);
-  const upperRowSuspect = upperRowSuspectFn(teeth, keep.filter((k) => !teeth.includes(k)), big, bigH, lt, ow, oh) || edges.lower;
+  // NOT WIRED AS A VETO. Both of these were measured on the two photographs I had at 1280 and neither separates the
+  // arches: the crown band above/below ratio reads 0.60 on the retracted view whose row is the lower arch and 0.78 on a
+  // close-up whose row is the upper arch, and the incisal-step side did not fire on the lower-arch row at all. They are
+  // kept as log lines so the next attempt starts from measurements instead of from the same two guesses.
+  const faces = incisalEdgeFacesUp(teeth, lum, ow, oh);
+  perfLog(`row guard (diagnostic only): crown band above/below ${edges.ratio.toFixed(2)} (${edges.above.toFixed(0)} vs ${edges.below.toFixed(0)}), incisal step at the top on ${faces.up} of ${faces.up + faces.down} crowns`);
+  const upperRowSuspect = upperRowSuspectFn(teeth, keep.filter((k) => !teeth.includes(k)), big, bigH, lt, ow, oh);
   // Angled smiles tilt the row: fit the row height as a line through the centres found so far (slope clamped to about 24 degrees), so a tooth far along a sloped row is not rejected for sitting off the mean height. Level photos get a near-zero slope, so they behave as before.
   const rowAt = (x: number): number => {
     const ts = teeth;
