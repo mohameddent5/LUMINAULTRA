@@ -1262,8 +1262,6 @@ export default function Studio() {
   const [showGuides, setShowGuides] = useState(false);
   const [showDetect, setShowDetect] = useState(false); // detected structure lines: advanced, off by default
   const [designNote, setDesignNote] = useState<{ ok: boolean; text: string } | null>(null);
-  /** True only when the last redraw actually drew a design. The grade may not claim reliability otherwise. */
-  const [designDrawn, setDesignDrawn] = useState(false);
   // a photo with no face is read from a colour seed on the tooth row; the dentist can move that seed with one tap
   const [noFaceSeed, setNoFaceSeed] = useState(false);
   const [seedPt, setSeedPt] = useState<Pt | null>(null);
@@ -1673,7 +1671,6 @@ useEffect(() => {
     } else if (engine && region && (engine as { rowSuspect?: boolean }).rowSuspect) design = { ok: false, reason: "The tool may have picked up the lower front teeth instead of the upper ones, because another tooth-sized shape sits above the teeth it found. No design is drawn. Retake with the upper front teeth fully visible and in focus, or check the upper teeth by eye." };
     else if (engine && region) design = { ok: false, reason: "The photo checks did not pass, so no design is drawn." };
     const dn = design ? (design.ok ? { ok: true, text: design.notes.join(" ") } : { ok: false, text: design.reason }) : null;
-    setDesignDrawn(!!(design && design.ok));
     setDesignNote((p) => (p && dn && p.ok === dn.ok && p.text === dn.text ? p : dn));
     if (guideRef.current) drawGuides(guideRef.current, o, region, engine, showDetect, sel, showFace ? analysis?.face : null, lowerBoxes, analysis && !analysis.close && analysis.outerLip ? { inner: analysis.polygon, outer: analysis.outerLip } : null, design);
     if (guideRef.current && engine && region && design && design.ok && checkMode(quality, engine)) {
@@ -1780,9 +1777,15 @@ useEffect(() => {
 
   // A refused reading is never grade A: the badge and the report must not say "all checks passed" about a
   // photo the app declined to draw on.
-  // No design drawn means no reliable reading, whatever the photo checks said: the grade is capped at C
-  // here and every place that renders `tier` (badge, tracing, report) inherits it.
-  const tier = designDrawn && !(designNote && !designNote.ok) ? tierOf(quality, engine, !!analysis?.close) : "C";
+  // One source of truth, evaluated here where the badge renders: the design object the Design tab draws, from the same
+  // call and the same state the tab gets. Empty state means no design on screen, so the grade is C and the badge says
+  // "No design is drawn", whatever any note says. Keying this off a flag set earlier let the badge read A while the
+  // Design tab refused on the arch-fit gate.
+  const designTab = useMemo(() => {
+    if (!engine || !region || !hasPhoto) return null;
+    try { return autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, originalRef.current); } catch { return null; }
+  }, [engine, region, analysis, hasPhoto, photoVersion]);
+  const tier = designTab ? tierOf(quality, engine, !!analysis?.close) : "C";
 
   /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */
   const applySeed = useCallback((pt: Pt) => {
@@ -2382,8 +2385,8 @@ useEffect(() => {
                       >
                         {tier}
                       </span>
-                      <span className="font-semibold">{tier !== "C" ? t.relGood : t.relLow}</span>
-                      <span className={`text-sm ${muted}`}>{tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
+                      <span className="font-semibold">{!designTab ? "No design is drawn" : tier !== "C" ? t.relGood : t.relLow}</span>
+                      <span className={`text-sm ${muted}`}>{!designTab ? "The Design tab above says why. Nothing is previewed on a photo with no design, so there is nothing here to grade as reliable." : tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
                     </p>
                     <details className="mt-1" open={!quality.acceptable} data-testid="photo-notes"><summary className="cursor-pointer min-h-[44px] flex items-center text-sm underline">Photo notes</summary>
                     <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted} onResult={setStability}
