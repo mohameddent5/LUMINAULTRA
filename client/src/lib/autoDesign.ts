@@ -221,6 +221,9 @@ export const RATIO_SETS: Record<RatioSetId, { label: string; r: [number, number,
   photo70: { label: "Photo-measured about 0.70 / 0.75", r: [0.525, 0.7, 1], basis: "Perceived frontal widths: lateral to central 0.67 in men and 0.70 in women, canine to lateral 0.74 and 0.71 (South Indian, n=240, https://pmc.ncbi.nlm.nih.gov/articles/PMC4589712/); lateral to central 0.72 and canine to lateral 0.80 (Thai, n=140, PMC6797460). Our own rounding: lateral 0.70, canine 0.75 of the lateral, so 0.525 of the central. Populations differ; Egyptian norms not found." },
 };
 const NAMES = ["Canine", "Lateral", "Central"];
+/** The FDI and the identity position of each slot the drawing loop places, indexed by slot 0 = central, 1 = lateral, 2 = canine. Used only where a slot has no detection behind it, so no identity assignment exists to read. */
+const SLOT_FDI: Record<"R" | "L", [number, number, number]> = { R: [11, 12, 13], L: [21, 22, 23] };
+const SLOT_POSITION: Record<"R" | "L", ToothPosition[]> = { R: ["UR central", "UR lateral", "UR canine"], L: ["UL central", "UL lateral", "UL canine"] };
 
 let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit") === "own" ? "own" : "ideal"; } catch { return "ideal"; } })();
 /** Design mode: "own" draws each tooth at its own detected width and position (shape still idealized); "ideal" uses the ratio ladder (papers) with a pull toward the real tooth. */
@@ -668,6 +671,16 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   } else if (lines.dmid) { midX = lines.dmid[0].x; midBasis = "detected dental midline (no face in frame)"; }
   else { midX = x0 + cxAll; midBasis = "centre of the detected teeth (no face, row not symmetric)"; }
   const sel = up;
+  // The drawing loop places one canine, one lateral and one central on each side of the midline, so the six
+  // identified teeth have to sit three and three about it. When they do not - a facial midline that lands inside
+  // the row away from the central contact - the ladder would draw a tooth where nothing was found and label a real
+  // central as the other side's central: a labelled crown on the wrong tooth. Refuse instead of drawing that. This
+  // is also the shape that used to throw "TypeError: reading 'fdi' of undefined" in the loop below.
+  const nRight = sel.filter((t) => x0 + t.cx < midX).length;
+  if (nRight !== 3 || sel.length - nRight !== 3) {
+    lastRefusal = `The six identified teeth do not sit three and three about the detected midline (${nRight} on the patient's right, ${sel.length - nRight} on the left), so a design would put a labelled crown on the wrong tooth. No design is drawn.`;
+    return null;
+  }
   const span = sel[sel.length - 1].bx + sel[sel.length - 1].bw - sel[0].bx;
   const S = sel.length >= 6 ? span : (span * 6) / sel.length;
   const spanBasis = sel.length >= 6 ? "width of the 6 detected front teeth" : `estimated from ${sel.length} detected teeth, scaled to 6`;
@@ -879,9 +892,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         for (let k = 0; k < poly.length; k++) poly[k] = rot(poly[k]);
         zenithPt = rot(zenithPt);
       }
-      const item=identity.selected.find(q=>q.tooth===det)!;
-      const fdi = item.fdi!;
-      const position = item.position;
+      // det is undefined when this slot has no detection behind it. That is the only case where the identity has no
+      // assignment for the tooth, so the lookup is never dereferenced: the slot's own FDI and position stand in for
+      // it, which is the tooth the ladder draws there. (Dereferencing it was the live TypeError on image-f0805b96.)
+      const item = det ? identity.selected.find((q) => q.tooth === det) : undefined;
+      const fdi = item?.fdi ?? SLOT_FDI[side][slot];
+      const position = item?.position ?? SLOT_POSITION[side][slot];
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       let realPoly: P2[] | null = null;
       let approximate: { outline: P2[]; reason: string } | undefined;
@@ -988,7 +1004,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
-      const tr: AutoDesign["traced"][number] = { fdi, position:item.position, outlineStatus:outlineState.status, outlineReason:outlineState.status === "approximate" ? outlineState.reason : outlineState.status === "unresolved" ? outlineState.reason : undefined, traceOk:!!toothTrace?.ok, traceReasons:toothTrace?.reasons??["no trace"], name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
+      const tr: AutoDesign["traced"][number] = { fdi, position, outlineStatus:outlineState.status, outlineReason:outlineState.status === "approximate" ? outlineState.reason : outlineState.status === "unresolved" ? outlineState.reason : undefined, traceOk:!!toothTrace?.ok, traceReasons:toothTrace?.reasons??["no trace"], name: NAMES[i], wMm: dw, hMm: null, wh: null, axisDeg, axisSpreadDeg, axisHow };
       traced.push(tr);
       const nm = `${NAMES[i].toLowerCase()} ${fdi}`;
       if (identity.status === "established" && Math.abs(dw - W[i] * mmPerPx) >= tolMm) corrections.push(calibMm ? `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(dw - W[i] * mmPerPx).toFixed(1)} mm (traced ${dw.toFixed(1)} mm, ideal ${(W[i] * mmPerPx).toFixed(1)} mm)` : `${dw > W[i] * mmPerPx ? "Narrow" : "Widen"} ${nm} by about ${Math.abs(det.bw - W[i]).toFixed(0)} px (traced ${det.bw.toFixed(0)} px, ideal ${W[i].toFixed(0)} px)`);
