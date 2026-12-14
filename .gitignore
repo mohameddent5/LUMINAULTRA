@@ -24,3 +24,4 @@ dist-eval/
 client/dist-eval2/
 dist-eval2/
 dist-static/
+api/index.mjs

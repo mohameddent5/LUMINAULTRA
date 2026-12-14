@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { createApp } from "../server/app";
+import { createApp } from "./app";
 
 type NodeHandler = (req: IncomingMessage, res: ServerResponse) => void;
 
