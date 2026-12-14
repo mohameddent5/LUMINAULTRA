@@ -48,6 +48,7 @@ import type { SamTeeth } from "@/lib/samTeeth";
 import { DesignGuard } from "@/components/DesignGuard";
 import { perfLog, getPerf } from "@/lib/samTeeth";
 import { getSamMode, setSamMode, samRead, preloadSam, resetSam, samReportText, samReport } from "@/lib/samClient";
+import { TECHNICAL_LABEL, READING_TOO_LONG, READING_ENGINE_FAILED, PHOTO_UNREADABLE, REPORT_BUILD_FAILED, readingNotSeparated, technicalTrace } from "@/lib/readingNotice";
 import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
 import { designExport } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
@@ -1266,6 +1267,8 @@ export default function Studio() {
   const [split, setSplit] = useState(50);
   const [saved, setSaved] = useState(false);
   const [msg, setMsg] = useState("");
+  /** the reading's own trace, behind the Technical details expander: never in the sentence a dentist reads */
+  const [techDetail, setTechDetail] = useState("");
   const [engineDown, setEngineDown] = useState(false);
   const [hasPhoto, setHasPhoto] = useState(false);
   const [engine, setEngine] = useState<TeethEngine | null>(null);
@@ -1402,6 +1405,7 @@ export default function Studio() {
       setBusy(false);
       setSaved(false);
       setMsg("");
+      setTechDetail("");
       const myRun = ++runRef.current;
       // show the photo with the live-style overlay at once; the real tooth reading refines it in the background
       originalRef.current = c;
@@ -1436,7 +1440,7 @@ export default function Studio() {
           live = false;
           resetSam();
           g = { ...g, sam: null };
-          if (dlErr) note = `The tooth models could not be downloaded: ${dlErr}. Nothing is wrong with your photo. No design is drawn. Check the connection and tap "Try the tooth reading again".`; else note = `The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.${samReportText() ? "\n" + samReportText() : ""}`;
+          if (dlErr) { note = `The tooth models could not be downloaded. Nothing is wrong with your photo. No design is drawn. Check the connection and tap "Try the tooth reading again".`; setTechDetail(technicalTrace([dlErr])); } else { note = READING_TOO_LONG; setTechDetail(technicalTrace([samReportText()])); }
         }
         if (runRef.current !== myRun) return; // user went Back or started another photo: drop this result
         setEngineDown(samEngineFailed);
@@ -1445,15 +1449,16 @@ export default function Studio() {
           const pg = g.analysis.polygon, pxs = pg.map((q) => q.x), pys = pg.map((q) => q.y), mw = Math.max(...pxs) - Math.min(...pxs), mh = Math.max(...pys) - Math.min(...pys);
           if (mw / g.c.width < 0.16 || mh / Math.max(1, mw) < 0.09) { note = "Smile too narrow to read. Only a thin strip of teeth shows. Try a wider smile with the lips apart, closer to the camera, and tap to try again. No design is drawn."; perfLog("refused: mouth too small or too thin"); }
         }
-        if (!g.sam && !note && !samEngineFailed) note = `The reading finished (${((performance.now() - tB) / 1000).toFixed(0)} s) but no design is drawn.${getSamMode() === "fast" ? " You are in Fast mode: scroll down, tap Accurate and re-run." : ""} Reason: ${[...samReport.perf, ...getPerf()].filter((x) => /refused|reading ended|region|rejected|exception/.test(x)).join("; ") || "unknown"}.\nDetail: ${[...samReport.perf, ...getPerf()].join("; ")}`;
-        if (samEngineFailed) note = `The tooth-reading engine failed on this device. This is not a problem with your photo, and no design is drawn. All three tries failed (worker, smaller input, page):\n${samReportText()}`;
+        if (!g.sam && !note && !samEngineFailed) { note = readingNotSeparated(getSamMode() === "fast"); setTechDetail(technicalTrace([...samReport.perf, ...getPerf()])); }
+        if (samEngineFailed) { note = READING_ENGINE_FAILED; setTechDetail(technicalTrace([samReportText()])); }
         apply(g);
         setMsg(note);
         setRefining(null);
       } catch (e) {
         if (runRef.current !== myRun) return;
         setRefining(null);
-        setMsg(`This photo could not be read (${String((e as Error)?.message ?? e).slice(0, 160)}). Retake it, or choose a different photo. If it keeps happening, reload the page.`);
+        setMsg(PHOTO_UNREADABLE);
+        setTechDetail(technicalTrace([String((e as Error)?.message ?? e).slice(0, 400)]));
         setStep(1);
       }
     },
@@ -1535,6 +1540,7 @@ export default function Studio() {
     setBurstMsg("");
     setSaved(false);
     setMsg("");
+    setTechDetail("");
     setMsg("Reading each tooth...");
     let live = true;
     let bestSam: Graded = best;
@@ -1544,7 +1550,8 @@ export default function Studio() {
     } catch {
       live = false;
       bestSam = { ...best, sam: null };
-      note = `The detailed tooth reading took too long, so only a quick estimate is shown and no design is drawn. Retake the photo closer and in better light, or try again.${samReportText() ? "\n" + samReportText() : ""}`;
+      note = READING_TOO_LONG;
+      setTechDetail(technicalTrace([samReportText()]));
     }
     setMsg(note);
     apply(bestSam);
@@ -1979,7 +1986,8 @@ useEffect(() => {
       setRepBusy("");
     } catch (e) {
       setRepBusy("");
-      setMsg(`Report failed at the build step: ${String((e as Error)?.message ?? e)}. Tap Report to try again.`);
+      setMsg(REPORT_BUILD_FAILED);
+      setTechDetail(technicalTrace([String((e as Error)?.message ?? e)]));
     }
   };
   const downloadReport = (full = false) => {
@@ -2133,6 +2141,7 @@ useEffect(() => {
     setRegion(null);
     setSaved(false);
     setMsg("");
+    setTechDetail("");
   };
 
   /* look and feel */
@@ -2206,6 +2215,12 @@ useEffect(() => {
         {/* STEP 1 */}
         {!busy && msg && (step === 1 || step === 2) && (
           <p role="alert" data-testid="notice" className="text-base text-amber-200 border border-amber-300/40 rounded-xl p-3 mb-3 whitespace-pre-wrap break-words">{msg}</p>
+        )}
+        {techDetail && (
+          <details data-testid="technical-details" className="text-sm text-slate-300 border border-white/15 rounded-xl p-3 mb-3">
+            <summary className="cursor-pointer underline min-h-[44px] flex items-center">{TECHNICAL_LABEL}</summary>
+            <pre className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed select-text">{techDetail}</pre>
+          </details>
         )}
         {step === 0 && (
           <section className="space-y-5">
@@ -2549,6 +2564,12 @@ useEffect(() => {
                 <p role="status" className="min-h-[1.5rem] text-emerald-300">
                   {msg}
                 </p>
+        {techDetail && (
+          <details data-testid="technical-details" className="text-sm text-slate-300 border border-white/15 rounded-xl p-3 mb-3">
+            <summary className="cursor-pointer underline min-h-[44px] flex items-center">{TECHNICAL_LABEL}</summary>
+            <pre className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed select-text">{techDetail}</pre>
+          </details>
+        )}
                 {rulerOpen && (
                     <div className="fixed inset-0 z-50 bg-black/90 overflow-auto p-3" data-testid="ruler-modal">
                       <div className="mx-auto max-w-3xl space-y-3 text-white">

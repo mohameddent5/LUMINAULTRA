@@ -575,13 +575,13 @@ export function archRatioGate(teeth: readonly ArchFitTooth[]): { ok: boolean; re
   const oneFactor = bad.length === teeth.length && spread < 1.4;
   const list = bad.map((t) => `${t.fdi} at ${t.ratio.toFixed(2)}`).join(", ");
   const cause = oneFactor
-    ? "All six read the same fraction, which is the signature of a band that spans both arches or of a lip covering the cervical third, not of six crowns on one arch."
-    : "The six ratios are scattered rather than off by one factor, so the band is not six crowns on one arch either.";
+    ? "All six came out at the same fraction, which is what a crop that spans both arches, or a lip covering the neck of every tooth, looks like - not six crowns on one arch."
+    : "The readings are scattered rather than all wrong by the same factor, so this is not one arch measured at the wrong scale.";
   return {
     ok: false,
     reason:
-      `The arch fit measured the six crowns at ${list}, outside the physiological range for a crown's width/height ` +
-      `(${ARCH_RATIO_MIN.toFixed(2)} to ${ARCH_RATIO_MAX.toFixed(2)}, the bound this repo already asserts in physioBounds.ts central_wl_ratio). ` +
+      `The crown outlines measured in this photo are outside the physiological range for a crown's width against height ` +
+      `(${ARCH_RATIO_MIN.toFixed(2)} to ${ARCH_RATIO_MAX.toFixed(2)}): ${list}. ` +
       `${cause} No design is drawn: the nearest template would be a guess presented as a proposal.`,
   };
 }
