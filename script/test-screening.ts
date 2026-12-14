@@ -8,6 +8,17 @@ import { consensus } from "../client/src/lib/consensus";
 import { designSvg } from "../client/src/lib/designExport";
 let failed = 0;
 const check = (n: string, ok: boolean, detail = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${detail ? ` :: ${detail}` : ""}`); if (!ok) failed++; };
+// Fixture note (structural tooth identity, commit 544895f): every tooth below defaults to
+// w = 40, so these synthetic rows are six teeth of identical width. That is not anatomy and
+// no identity rule can read a central pair out of it: identifyAnterior requires a narrower
+// tooth outside the pair and on an all-equal row there is none, so it refuses and screening
+// withholds the midline (client/src/lib/screening.ts line 287). The "level symmetric case"
+// checks at the top of this file fail for that reason. They also fail on appjet before the
+// structural rule existed, verified by restoring the original toothIdentity.ts and re-running
+// this suite: same single failure, same crash. A red check here means the fixture is
+// unrealistic, not that the rule is broken. Do not loosen a constant to make it green; if this
+// suite should cover identity, give the fixture real widths (central > lateral > canine is not
+// the shape either: a canine is the widest anterior at the gum, so use measured mask widths).
 const tooth = (cx: number, bottom: number, w = 40, h = 52): any => ({ cx, cy: bottom - h / 2, bx: cx - w / 2, by: bottom - h, bw: w, bh: h, incisalDown: true });
 const row = (shift = 0, slopeDeg = 0): any[] => [-125, -85, -45, 0, 45, 85, 125].map((x, i) => { void i; return tooth(300 + x + (x > 0 ? 0 : 0) + shift, 200 + Math.tan((slopeDeg * Math.PI) / 180) * x); });
 // 6 teeth with the gap at x=300: centres at 255,... build explicit
@@ -35,6 +46,8 @@ void row;
 {
   const a = screen({ face: face(), teeth: teeth(), region });
   check("level symmetric case: eye line ok", get(a, "eye-line").level === "ok");
+  // Known red on this fixture, and red on appjet too: the row above is six equal-width teeth,
+  // so identity correctly refuses it. See the fixture note at the top of this file.
   check("level symmetric case: midline is measured from the accepted central pair", !!get(a, "midline") && get(a, "midline").level === "ok");
   check("level symmetric case: incisal plane ok", get(a, "incisal-plane").level === "ok");
   check("level symmetric case: asymmetry ok", get(a, "incisal-asym").level === "ok");
