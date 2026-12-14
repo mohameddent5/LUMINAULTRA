@@ -34,4 +34,29 @@ assert.equal(canineWider.status,"established");
 assert.deepEqual(canineWider.selected.map(q=>q.tooth.bw),[37,31,39,38,28,28]);
 assert.deepEqual(canineWider.selected.map(q=>q.fdi),[13,12,11,21,22,23]);
 assert.deepEqual(canineWider.excluded.map(q=>q.bw),[19]);
+// Coverage of the central-pair test. These are the width rows the gate was actually handed on two of
+// the owner's photographs, read from the console log of the gate (branch fix/central-pair-coverage).
+// The loop used to start at index 2, so on a six-tooth row it measured only the middle pair.
+const endPairRow=[make(100,48),make(200,78),make(300,71),make(400,49),make(500,33),make(600,31)];
+const endPair=identifyAnterior(endPairRow);
+// Slot 1 holds the widest near-equal pair (78 and 71, 9.0% apart). It is measured now, and it is
+// below the 0.95, so the row still refuses - but for a measured reason, not an unmeasured one.
+assert.equal(endPair.status,"failed");
+assert.match(endPair.reason,/closest adjacent pair with a narrower tooth on each side is 78\.0 and 71\.0 px wide, 9\.0% apart/);
+// A row whose near-equal widest pair really does sit at the end: 78 and 76 (2.6% apart), one tooth
+// to the left of it and five to the right. Measurable, not selectable: the six anteriors need two
+// teeth beyond the pair on each side, so it refuses and says why instead of claiming no pair exists.
+const endPairClose=[make(100,50),make(200,78),make(300,76),make(400,60),make(500,40),make(600,35),make(700,30)];
+const endPairMeasured=identifyAnterior(endPairClose);
+assert.equal(endPairMeasured.status,"failed");
+assert.match(endPairMeasured.reason,/78\.0 and 76\.0 px wide, 2\.6% apart\) sits at the end of the row/);
+// No pair within 5% anywhere in the row: the reason now says that, rather than naming a pair test.
+const noClosePair=identifyAnterior([make(100,7),make(200,23),make(300,31),make(400,34),make(500,37),make(600,28),make(700,25)]);
+assert.equal(noClosePair.status,"failed");
+assert.match(noClosePair.reason,/closest adjacent pair with a narrower tooth on each side/);
+// The middle-slot rows that already drew must still draw, with the same six teeth.
+const middlePairRow=[make(100,48),make(200,60),make(300,78),make(400,76),make(500,60),make(600,48)];
+const middlePair=identifyAnterior(middlePairRow);
+assert.equal(middlePair.status,"established");
+assert.deepEqual(middlePair.selected.map(q=>q.tooth.bw),[48,60,78,76,60,48]);
 console.log("identity width-signature fixtures passed");

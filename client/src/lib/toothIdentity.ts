@@ -18,10 +18,16 @@ const ratio = (a: number, b: number) => Math.min(a, b) / Math.max(a, b);
  * Identify exactly the six anterior detections from the adjacent width signature.
  * No reference-midline distance or brightness rank is used. The central pair must be
  * widest and close in width, and the immediate neighbour of each central must be narrower
- * than the pair. The canines are not compared with the laterals: the canine is the wider
- * of the two (DSD_Dental_Domain_Guide: canine 7.0-8.0 mm, lateral 6.0-7.0 mm), so requiring
- * the canine to be the narrowest refused rows a dentist would call correct. Extra detections
- * beyond either canine are excluded.
+ * than the pair. Every adjacent pair that has a detected tooth on each side is measured: the
+ * loop used to start at index 2 and stop four from the end, so on a six-tooth row it measured
+ * only the middle pair, and a row whose near-equal widest pair sat in slot 1 or slot 3 was
+ * refused as "no unique adjacent widest central pair" without that pair ever being compared.
+ * The end slots are measured now. They cannot be selected as the six anteriors, because there
+ * is no room for two teeth beyond them on one side, so they refuse with a reason that says so.
+ * The canines are not compared with the laterals: the canine is the wider of the two
+ * (DSD_Dental_Domain_Guide: canine 7.0-8.0 mm, lateral 6.0-7.0 mm), so requiring the canine to
+ * be the narrowest refused rows a dentist would call correct. Extra detections beyond either
+ * canine are excluded.
  */
 export function identifyAnterior<T extends ToothCandidate>(
   candidates: T[], options: { canineTracesUsable?: boolean } = {},
@@ -30,23 +36,40 @@ export function identifyAnterior<T extends ToothCandidate>(
   const fail = (reason: string): AnteriorIdentity<T> => ({ status: "failed", reason, centralPair: null, selected: [], excluded: sorted });
   if (sorted.length < 6) return fail("fewer than six usable upper-tooth detections");
 
-  const candidatesForCentral: { i: number; score: number }[] = [];
-  for (let i = 2; i <= sorted.length - 4; i++) {
+  // i from 1 to length-3: every adjacent pair that has a detected tooth on each side. A pair at
+  // i=1 or i=length-3 can be measured but cannot become the six anteriors (two teeth are needed
+  // beyond the pair on each side), so it refuses below with a reason that says so.
+  const pairs: { i: number; score: number; close: number; selectable: boolean }[] = [];
+  for (let i = 1; i <= sorted.length - 3; i++) {
     const a = sorted[i], b = sorted[i + 1];
     const close = ratio(a.bw, b.bw);
-    if (close < 0.95) continue;
     const mean = (a.bw + b.bw) / 2;
     const left1 = sorted[i - 1].bw, right1 = sorted[i + 2].bw;
     // One tooth deep on each side. The tooth two out is the canine, and the canine is normally
     // wider than its lateral, so ordering the two of them rejects correct rows.
-    const monotone = left1 < mean && right1 < mean;
-    if (!monotone) continue;
-    candidatesForCentral.push({ i, score: mean * close });
+    if (!(left1 < mean && right1 < mean)) continue;
+    pairs.push({ i, score: mean * close, close, selectable: i >= 2 && i + 4 <= sorted.length });
   }
-  if (candidatesForCentral.length !== 1) return fail(candidatesForCentral.length ? "central-pair width signature is ambiguous" : "no unique adjacent widest central pair with a narrower neighbour on each side");
+  const candidatesForCentral = pairs.filter((c) => c.close >= 0.95);
+  const selectable = candidatesForCentral.filter((c) => c.selectable);
+  if (selectable.length > 1) return fail("central-pair width signature is ambiguous");
+  const describe = (c: { i: number }) => {
+    const a = sorted[c.i], b = sorted[c.i + 1];
+    return `${a.bw.toFixed(1)} and ${b.bw.toFixed(1)} px wide, ${((1 - ratio(a.bw, b.bw)) * 100).toFixed(1)}% apart`;
+  };
+  if (selectable.length === 0) {
+    if (candidatesForCentral.length) {
+      const best = candidatesForCentral.slice().sort((a, b) => b.score - a.score)[0];
+      return fail(`the nearest pair close enough in width (${describe(best)}) sits at the end of the row, so there is no tooth beyond it on one side and the six anteriors are not in this row`);
+    }
+    if (pairs.length) {
+      const closest = pairs.slice().sort((a, b) => b.close - a.close)[0];
+      return fail(`the closest adjacent pair with a narrower tooth on each side is ${describe(closest)}, outside the 5% the central pair has to meet`);
+    }
+    return fail("no adjacent pair has a narrower tooth on both sides, so the central pair is not in this row");
+  }
 
-
-  const i = candidatesForCentral[0].i;
+  const i = selectable[0].i;
   const six = sorted.slice(i - 2, i + 4);
   const centralRatio = ratio(six[2].bw, six[3].bw);
   if (centralRatio < 0.95) return fail("the central detections are not close enough in width");
