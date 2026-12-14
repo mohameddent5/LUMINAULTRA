@@ -144,6 +144,8 @@ const T = {
     tierA: "All checks passed.",
     tierB: "Usable with care. Some checks are borderline.",
     tierC: "Rough idea only. Check every tooth by eye.",
+    seedPrompt: "No face in this photo, so the mouth was found by tooth colour instead. If the outline does not start on the teeth, tap the middle of the tooth row to move it.",
+    seedPromptDone: "Seed moved. The reading now starts from the tooth row you tapped.",
     clinician: "Clinician details",
     chipOk: "passed",
     chipNo: "not passed",
@@ -270,6 +272,8 @@ const T = {
     tierA: "ثقة المعاينة A: نجحت كل الفحوص وتم العثور على عدد كافٍ من الأسنان الواضحة.",
     tierB: "ثقة المعاينة B: صالحة مع الحذر. بعض الفحوص حدّية.",
     tierC: "ثقة المعاينة C: فكرة تقريبية فقط. لا تعتمد على أدوات الشكل.",
+    seedPrompt: "لا يوجد وجه في هذه الصورة، لذلك حُدِّد الفم بلون الأسنان. إذا لم يبدأ التحديد على الأسنان، اضغط على منتصف صف الأسنان لنقله.",
+    seedPromptDone: "تم نقل نقطة البداية. تبدأ القراءة الآن من صف الأسنان الذي حددته.",
     clinician: "تفاصيل للطبيب",
     chipOk: "نجح",
     chipNo: "لم ينجح",
@@ -803,7 +807,10 @@ export async function refineWithSam(g: Graded, onProgress?: (f: number) => void)
     lastEndProfileAdded = sam?.endProfileAdded ?? 0;
     const k = k0 * (sam?.scale ?? 1);
     if (!sam) { perfLog("reading ended with no usable tooth row on any pass"); return { ...g, sam: null }; }
-    const region = buildRegion(c, g.analysis.polygon);
+    // Reuse the region the caller built. For a no-face photo that is the colour-seeded region on the tooth
+    // row, not the whole-frame rectangle in analysis.polygon; rebuilding it here threw the seed away and the
+    // refined read then disagreed with the classical one.
+    const region = g.region ?? buildRegion(c, g.analysis.polygon);
     if (!region) { perfLog("smile region could not be built from the face outline"); return { ...g, sam: null }; }
     const inst = new Int32Array(region.w * region.h);
     for (let y = 0; y < region.h; y++) {
@@ -1215,6 +1222,7 @@ export default function Studio() {
   const originalRef = useRef<HTMLCanvasElement | null>(null);
   const afterRef = useRef<HTMLCanvasElement>(null);
   const beforeShow = useRef<HTMLCanvasElement>(null);
+  const seedRef = useRef<HTMLCanvasElement>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [region, setRegion] = useState<Region | null>(null);
   const [level, setLevel] = useState(0); // whitening removed from the product: never applied
@@ -1235,6 +1243,9 @@ export default function Studio() {
   const [showGuides, setShowGuides] = useState(false);
   const [showDetect, setShowDetect] = useState(false); // detected structure lines: advanced, off by default
   const [designNote, setDesignNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // a photo with no face is read from a colour seed on the tooth row; the dentist can move that seed with one tap
+  const [noFaceSeed, setNoFaceSeed] = useState(false);
+  const [seedPt, setSeedPt] = useState<Pt | null>(null);
   const [showFace, setShowFace] = useState(true);
   const [preset, setPreset] = useState<PresetKey | null>(null);
   const [thumbs, setThumbs] = useState<Partial<Record<PresetKey, string>>>({});
@@ -1435,10 +1446,12 @@ export default function Studio() {
         return { facePoints: f0 ? f0.length : null };
       });
       if (!face.accepted) {
-        perfLog("refused: imported photo, no face to place the mouth from");
-        setMsg([...face.reasons, face.retakeCue].filter(Boolean).join(" "));
-        setStep(1);
-        return;
+        // A close-up or a retracted view has no face to place the mouth from. It is read anyway: findSmile
+        // falls back to close:true, gradeFrame seeds a colour region on the tooth row (autoSeed) and the
+        // dentist can move that seed with one tap. The message says so instead of stopping the read.
+        perfLog("imported photo, no face: reading from a colour seed on the tooth row");
+        setNoFaceSeed(true);
+        setMsg(t.seedPrompt);
       }
       await process(c);
     } catch {
@@ -1612,7 +1625,27 @@ export default function Studio() {
     // no template overlay on the quick view: a fitted template can look like a wrong trace of the teeth, so show the clean photo and the stage
   }, [refining, step]);
 
-  /* redraw */
+  /* seed tap preview: the photo with the current seed marked, so the dentist can see where the reading starts */
+useEffect(() => {
+  const cv = seedRef.current;
+  const o = originalRef.current;
+  if (!cv || !o || !noFaceSeed) return;
+  const k = Math.min(1, 720 / Math.max(o.width, o.height));
+  cv.width = Math.max(1, Math.round(o.width * k));
+  cv.height = Math.max(1, Math.round(o.height * k));
+  const g = cv.getContext("2d");
+  if (!g) return;
+  g.drawImage(o, 0, 0, cv.width, cv.height);
+  if (seedPt) {
+    g.strokeStyle = "#22d3ee";
+    g.lineWidth = Math.max(2, cv.width / 220);
+    g.beginPath();
+    g.arc(seedPt.x * k, seedPt.y * k, Math.max(12, cv.width / 34), 0, Math.PI * 2);
+    g.stroke();
+  }
+}, [noFaceSeed, seedPt, step, hasPhoto]);
+
+/* redraw */
   useEffect(() => {
     const o = originalRef.current;
     if (step !== 2 && step !== 3) return;
@@ -1738,7 +1771,23 @@ export default function Studio() {
     return out;
   }, [analysis, region, t]);
 
-  const tier = tierOf(quality, engine, !!analysis?.close);
+  // A refused reading is never grade A: the badge and the report must not say "all checks passed" about a
+  // photo the app declined to draw on.
+  const tier = designNote && !designNote.ok ? "C" : tierOf(quality, engine, !!analysis?.close);
+
+  /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */
+  const applySeed = useCallback((pt: Pt) => {
+    const c = originalRef.current;
+    if (!c || !analysis) return;
+    const next = buildSeeded(c, pt);
+    if (!next) return;
+    const g = regrade(c, analysis, next);
+    setSeedPt(pt);
+    setRegion(g.region);
+    setEngine(g.engine);
+    setQuality(g.quality);
+    setMsg(t.seedPromptDone);
+  }, [analysis, t]);
   const levelWord = t.levelOf[Math.min(4, Math.floor(level * 5))];
 
   /* compare slider */
@@ -2280,6 +2329,27 @@ export default function Studio() {
                     <span>Imported photo, not captured under the guide. Photo conditions are unknown.</span>
                   )}
                 </p>
+                {noFaceSeed && originalRef.current && (
+                  <section className={`${card} p-3`} data-testid="seed-tap">
+                    <p className="text-sm">{t.seedPrompt}</p>
+                    <canvas
+                      ref={seedRef}
+                      className="mt-2 w-full h-auto rounded-xl cursor-crosshair touch-manipulation"
+                      aria-label={t.seedPrompt}
+                      onPointerDown={(e) => {
+                        const cv = seedRef.current;
+                        const o = originalRef.current;
+                        if (!cv || !o || !cv.width) return;
+                        const r = cv.getBoundingClientRect();
+                        if (!r.width || !r.height) return;
+                        applySeed({
+                          x: ((e.clientX - r.left) / r.width) * o.width,
+                          y: ((e.clientY - r.top) / r.height) * o.height,
+                        });
+                      }}
+                    />
+                  </section>
+                )}
                 {samOk && engine && region && originalRef.current && (
                   <>
                   <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
