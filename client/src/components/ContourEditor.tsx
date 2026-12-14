@@ -10,6 +10,9 @@ import { samFit } from "@/lib/samClient";
  * logged with its shift in px. Edits are the dentist's own marks, not findings.
  */
 const K = 12;
+/** An outline that crosses its neighbour. Red is a defect signal on this tab; the Design tab owns orange for "this
+ *  outline is approximated, not measured", so the two never share a colour. */
+export const OVERLAP_RED = "#dc2626";
 const bboxOf = (p: Pt[]) => ({ x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) });
 /** On: measured on ex7 and ex10 with a rough user shape (0.7x, shifted), 4 of 7 teeth accepted and those went from a
  *  20.2 px mean outline error to 3.0 px; the 3 refused ones would each have been worse than the user's own shape. */
@@ -80,8 +83,10 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     auto.forEach((a) => { g.setLineDash([lw * 3, lw * 3]); g.strokeStyle = "rgba(148,163,184,0.7)"; g.lineWidth = lw; g.beginPath(); toPolygon(controlPoints(a, K)).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); });
     g.setLineDash([]);
     polys.forEach((poly, t) => {
-      const hot = flags.some((f) => (f.a === t || f.b === t) && f.fraction > 0.15); // neighbours touching a little at a contact is normal: orange only for a real overlap
-      g.strokeStyle = hot ? "#fb923c" : "#ffffff"; g.lineWidth = lw * 1.4; g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke();
+      const hot = flags.some((f) => (f.a === t || f.b === t) && f.fraction > 0.15); // neighbours touching a little at a contact is normal: red only for a real overlap
+      // Red, not orange: orange is the Design tab's "this outline is approximated, not measured" signal, and an overlap
+      // is a defect rather than a doubt. One colour, one meaning, per tab.
+      g.strokeStyle = hot ? OVERLAP_RED : "#ffffff"; g.lineWidth = lw * 1.4; g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke();
       cps[t].forEach((p) => { g.fillStyle = "#38bdf8"; g.strokeStyle = "#0f172a"; g.lineWidth = 1.5; g.beginPath(); g.arc(p.x, p.y, hr, 0, Math.PI * 2); g.fill(); g.stroke(); });
     });
     c.dataset.state = JSON.stringify({ mouthPts: mouth ? mouth.length : 0, n: cur.length, flags, edits: log.length, busy: busy !== null, fitted, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h }, cps: cur.map((t) => { const cp = cpOf(t); return cp.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })); }) });
@@ -233,7 +238,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
   return (
     <div className={`rounded-2xl p-5 space-y-3 ${card}`} data-testid="contour-editor">
       <h3 className="font-semibold">Tooth outlines</h3>
-      <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. An added tooth is drawn dashed: it is your estimate, not a finding. Drag a blue point to correct an outline. The dashed grey line is the automatic outline. An orange outline overlaps its neighbour; the overlap is reported, not removed.</p>
+      <p className={`${muted} text-sm`}>Missed an end tooth? Add one, then drag its points to fit. An added tooth is drawn dashed: it is your estimate, not a finding. Drag a blue point to correct an outline. The dashed grey line is the automatic outline. Red: this outline crosses its neighbour. The overlap is reported, not removed, so drag the blue points until the two outlines meet at the contact instead of crossing.</p>
       <canvas ref={cv} className="w-full h-auto rounded-xl touch-none" data-testid="contour-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       <div className="flex flex-wrap gap-2 items-center text-sm">
         <button type="button" className="underline min-h-[44px]" onClick={undoOne} data-testid="contour-undo">Undo</button>
