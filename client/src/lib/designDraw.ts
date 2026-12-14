@@ -292,7 +292,21 @@ function drawClean(g: G, d: AutoDesign, lw: number, toothPath: (poly: Pt[]) => (
   // An extra contour is only a usable outline when its own trace is dense enough to be a tooth. On his photo the contour
   // beyond the last front tooth traced 16 points against 36-44 on every real tooth, and drawn as a crown it read as a box
   // on the gum. A coarse trace is not drawn; extras are not measured either way, so no number changes.
-  const tc = tr0.map((t) => ({ pts: t.status === "approximate" ? t.pts : swapManual(t.pts), dash: t === uncertain || t.status === "approximate", approximate: t.status === "approximate", fdi: t.fdi }));
+  // The clean layer draws the traced contour, not the proposal's own outline, so a cervical correction made in autoDesign would
+  // never reach the default view. Each contour is therefore mapped onto the cervical top the design placed (t.cervicalTopY):
+  // a vertical scale about its own incisal edge, which moves the top onto the gum margin and leaves the biting edge where it is.
+  const cervicalTop = new Map(d.teeth.filter((t) => t.cervicalTopY !== undefined).map((t) => [t.fdi, t.cervicalTopY as number]));
+  const placeTop = (pts: Pt[], fdi: number): Pt[] => {
+    const target = cervicalTop.get(fdi);
+    if (target === undefined || pts.length < 8) return pts;
+    const yInc = Math.max(...pts.map((q) => q.y)), yTop = Math.min(...pts.map((q) => q.y));
+    const h = yInc - yTop;
+    if (!(h > 8)) return pts;
+    const k = (yInc - target) / h;
+    if (Math.abs(1 - k) < 0.01 || k < 0.6 || k > 1.25) return pts;
+    return pts.map((q) => ({ x: q.x, y: yInc - (yInc - q.y) * k }));
+  };
+  const tc = tr0.map((t) => { const base = t.status === "approximate" ? t.pts : swapManual(t.pts); return { pts: placeTop(base, t.fdi), dash: t === uncertain || t.status === "approximate", approximate: t.status === "approximate", fdi: t.fdi }; });
   // Optional idealized look: a smooth superellipse per tooth, just outside the crown, neighbours meeting at a shared edge
   const ext = tc.map((t) => { const xs = t.pts.map((q) => q.x), ys = t.pts.map((q) => q.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
   // flat shared contacts (tight mode): neighbours whose gap is under a quarter tooth meet at the middle of the gap
