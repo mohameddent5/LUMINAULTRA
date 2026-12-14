@@ -64,6 +64,8 @@ import { SessionPanel } from "@/components/SessionPanel";
 import type { ShotReading } from "@/lib/sessionReport";
 import type { GuideShot } from "@/components/LiveCam";
 import { evaluateCapture, type CaptureQuality } from "@/lib/captureQuality";
+import { rowEvenness } from "@/lib/rowEvenness";
+import { identifyAnterior } from "@/lib/toothIdentity";
 import { checkUploadedPhoto, MIN_FACE_POINTS } from "@/lib/uploadFaceGate";
 
 /* ------------------------------------------------------------------ text */
@@ -1156,6 +1158,19 @@ function drawGuides(
   }
 }
 
+/**
+ * The six box widths the app actually selected, left to right, as the evenness check wants them.
+ * Must be the row identifyAnterior keeps, not every incisalDown tooth: on production the detector
+ * returns 7, 10 and 11 upper teeth on photos where the design uses six, and passing the raw list
+ * made the check return "not a six-tooth row" on four of the five that draw.
+ */
+function upperRowWidths(e: TeethEngine | null): number[] {
+  const rawUp = (e?.teeth ?? []).filter((t) => t.incisalDown).sort((a, b) => a.cx - b.cx);
+  const id = identifyAnterior(rawUp);
+  if (id.status !== "established") return [];
+  return id.selected.map((q) => q.tooth.bw);
+}
+
 function tierOf(q: CaptureQuality | null, e: TeethEngine | null, closeUp = false): "A" | "B" | "C" {
   if ((e as { rowSuspect?: boolean } | null)?.rowSuspect) return "C";
   if (bracesSuspected(e)) return "C";
@@ -1163,6 +1178,9 @@ function tierOf(q: CaptureQuality | null, e: TeethEngine | null, closeUp = false
   // visible decay or fracture-like dark patches: the shape tools assume sound crowns, so refuse them
   // caries colour prompt is report-only: it no longer changes the tier
   // a mouth-only crop has no face to check viewing angle, midline or age of dentition against: never A
+  // the two canines disagree: the row's two sides do not match, so the preview is usable with care at best.
+  // A B keeps the design drawn and the guides on; only C hides them.
+  if (rowEvenness(upperRowWidths(e)).cap === "B") return "B";
   if (!closeUp && e && e.teeth.length >= 6 && e.medianSolidity >= 0.92) return "A";
   return "B";
 }
@@ -2388,6 +2406,9 @@ useEffect(() => {
                       <span className="font-semibold">{!designTab ? "No design is drawn" : tier !== "C" ? t.relGood : t.relLow}</span>
                       <span className={`text-sm ${muted}`}>{!designTab ? "The Design tab above says why. Nothing is previewed on a photo with no design, so there is nothing here to grade as reliable." : tier === "A" ? t.tierA : tier === "B" ? t.tierB : t.tierC}</span>
                     </p>
+                    {designTab && rowEvenness(upperRowWidths(engine)).cap !== null ? (
+                      <p className={`text-base ${muted}`} data-testid="flag-evenness">{rowEvenness(upperRowWidths(engine)).reason}</p>
+                    ) : null}
                     <details className="mt-1" open={!quality.acceptable} data-testid="photo-notes"><summary className="cursor-pointer min-h-[44px] flex items-center text-sm underline">Photo notes</summary>
                     <StabilityCheck src={originalRef.current} originalCount={(engine?.teeth ?? []).filter((x) => x.incisalDown).length} caseKey={`${caseId}-${photoVersion}`} muted={muted} onResult={setStability}
                       read={async (cv) => { const gg = await refineWithSam(await gradeFrame(cv)); if (!gg.engine) return null; const nn = gg.engine.teeth.filter((x) => x.incisalDown).length; const rr = gg.region ? measureLines(autoLines({ face: gg.analysis.face || null, teeth: gg.engine.teeth, region: gg.region }).lines).find((x) => x.id === "incisal-plane")?.num : undefined; return { n: nn, cant: rr ?? null }; }} originalCant={(() => { try { const rr = measureLines(autoLines({ face: analysis?.face || null, teeth: engine!.teeth, region: region! }).lines).find((x) => x.id === "incisal-plane")?.num; return rr ?? null; } catch { return null; } })()} />
