@@ -648,6 +648,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const traceImage: TraceImage | null = photo ? { width: photo.width, height: photo.height, data: photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height).data } : null;
   const traceLips: TracePt[] = inp.face?.lipRing?.length ? inp.face.lipRing : [{x:0,y:0},{x:photo?.width ?? 1,y:0},{x:photo?.width ?? 1,y:photo?.height ?? 1},{x:0,y:photo?.height ?? 1}];
   const rawUp = inp.teeth.filter((t) => t.incisalDown).sort((a,b)=>a.cx-b.cx);
+  // The row guard's doubt, stated as what it is: the reading found the lower arch, so there is no upper central pair to
+  // identify and no honest design to draw. Said here, because the width signature would refuse this row with a message
+  // about widths, which names a symptom and hides the cause.
+  if (inp.rowSuspect) { lastRefusal = "The upper teeth were not found in this photograph: the only tooth row the reading found is the lower arch. Per-tooth FDI rows are withheld, and no design is drawn rather than a design on the wrong teeth."; return null; }
   const identity = identifyAnterior(rawUp);
   if (identity.status !== "established") { lastRefusal = `Tooth identity failed: ${identity.reason}. Per-tooth FDI rows are withheld.`; return null; }
   const anterior = identity.selected.map(q=>q.tooth);

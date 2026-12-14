@@ -20,6 +20,9 @@ export interface ScreenInput {
   region: { x0: number; y0: number };
   /** M16: how far the SAM refinement moved the classical tooth outlines, when both reads ran */
   refineShift?: import("./refineShift").RefineShift;
+  /** the finder's own row guard says this row is not the upper arch (bright above the crowns, dark below them), so the
+   *  row is the lower teeth. The design step refuses on this instead of failing later on a width signature. */
+  rowSuspect?: boolean;
 }
 export type Level = "ok" | "note" | "check";
 export interface Finding {
