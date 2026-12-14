@@ -815,9 +815,6 @@ export async function refineWithSam(g: Graded, onProgress?: (f: number) => void)
     }
     const r = regrade(c, g.analysis, region, inst);
     if (r.engine && sam.upperRowSuspect) (r.engine as { rowSuspect?: boolean }).rowSuspect = true;
-    // the arbitration's own doubt, kept separate from the lower-arch one so the refusal can say which it is
-    if (r.engine && sam.archUndetermined) (r.engine as { archUndetermined?: boolean; rowsConsidered?: unknown }).archUndetermined = true;
-    if (r.engine && sam.rowsConsidered) (r.engine as { rowsConsidered?: unknown }).rowsConsidered = sam.rowsConsidered;
     // M16: measure how far the refined contours moved from the classical read.
     // Only when both reads share the same region space (same w/h); a seeded
     // close-up region cannot be compared and is skipped instead of guessed.
@@ -1819,7 +1816,7 @@ export default function Studio() {
     if (!o0 || !a0) throw new Error("the design image is not ready yet (the tooth reading has not finished)");
     if (!engine || !region) throw new Error("no tooth reading to report on");
     const { o, a } = cropBoth(o0, a0);
-    const input = { face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift, rowSuspect: !!(engine as { rowSuspect?: boolean }).rowSuspect, archUndetermined: !!(engine as { archUndetermined?: boolean }).archUndetermined, rowsConsidered: (engine as { rowsConsidered?: unknown }).rowsConsidered };
+    const input = { face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift, rowSuspect: !!(engine as { rowSuspect?: boolean }).rowSuspect};
     const rows = reportRows(input, o0, undefined, agree, frameStats);
     let d3: AutoDesign | null = null;
     try { d3 = autoDesign(input, o0, undefined); } catch { d3 = null; }
@@ -2285,7 +2282,7 @@ export default function Studio() {
                 </p>
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift, rowSuspect: !!(engine as { rowSuspect?: boolean }).rowSuspect, archUndetermined: !!(engine as { archUndetermined?: boolean }).archUndetermined, rowsConsidered: (engine as { rowsConsidered?: unknown }).rowsConsidered }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift, rowSuspect: !!(engine as { rowSuspect?: boolean }).rowSuspect}} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),

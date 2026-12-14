@@ -23,10 +23,6 @@ export interface ScreenInput {
   /** the finder's own row guard says this row is not the upper arch (bright above the crowns, dark below them), so the
    *  row is the lower teeth. The design step refuses on this instead of failing later on a width signature. */
   rowSuspect?: boolean;
-  /** the arch could not be decided: two candidate rows were found and the width signature accepted both or neither */
-  archUndetermined?: boolean;
-  /** every row the arbitration considered: crown widths left to right, and whether the width signature accepted it */
-  rowsConsidered?: { widths: number[]; accepted: boolean; count: number }[];
 }
 export type Level = "ok" | "note" | "check";
 export interface Finding {
