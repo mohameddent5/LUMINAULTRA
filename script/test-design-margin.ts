@@ -27,8 +27,8 @@ const bottom = (p: { x: number; y: number }[]) => Math.max(...p.map((q) => q.y))
 
 // 1. a traced gum margin 24 px below the mask top: the drawn top moves onto it, the incisal edge does not move
 {
-  const r = placeCervicalEdge(crown(), [{ x: 20, y: 24 }, { x: 50, y: 22 }, { x: 80, y: 26 }], 2);
-  check("traced margin is used", r.from === "traced");
+  const r = placeCervicalEdge(crown(), [{ x: 20, y: 24 }, { x: 50, y: 22 }, { x: 80, y: 26 }], 2, 24);
+  check("measured margin is used", r.from === "measured");
   check("top lands on the margin", Math.abs(top(r.draw) - 24) < 2.5, `top ${top(r.draw).toFixed(1)}`);
   check("incisal edge does not move", Math.abs(bottom(r.draw) - 200) < 0.01);
   check("shift is reported", Math.abs(r.shiftPx - 24) < 2.5, `${r.shiftPx} px`);
@@ -66,14 +66,25 @@ const bottom = (p: { x: number; y: number }[]) => Math.max(...p.map((q) => q.y))
 
 // 6. the sentence says what the outline is and where its gum edge came from
 {
-  const traced = outlineSentence({ draw: [{ x: 0, y: 0 }], marginFrom: "traced" });
-  check("traced sentence names the photo", /this tooth in the photo/.test(traced) && /margin taken from the photo/.test(traced), traced);
+  const traced = outlineSentence({ draw: [{ x: 0, y: 0 }], marginFrom: "measured" });
+  check("measured sentence names the photo", /this tooth in the photo/.test(traced) && /margin measured on the photo/.test(traced), traced);
   const est = outlineSentence({ draw: [{ x: 0, y: 0 }], marginFrom: "estimated", marginShiftPx: 24 });
   check("estimated sentence gives the px and direction", /margin estimated/.test(est) && /24 px down/.test(est), est);
   const templ = outlineSentence({ marginFrom: "estimated", marginShiftPx: 0 });
   check("template sentence says proportions", /proportions, not this tooth/.test(templ), templ);
   const none = outlineSentence({ draw: [{ x: 0, y: 0 }] });
   check("unadjusted sentence is plain", /margin not adjusted/.test(none), none);
+}
+
+// 7. the traced points are corroboration only: a "margin" that is the mask top is refused, and a measurement that
+//    disagrees with them by more than 12% of the crown falls back to the bias rather than to either
+{
+  const atMaskTop = placeCervicalEdge(crown(), [{ x: 20, y: 1 }, { x: 50, y: 0 }, { x: 80, y: 2 }], 2, null);
+  check("traced points at the mask top fall back to the bias", atMaskTop.from === "estimated" && Math.abs(top(atMaskTop.draw) - 10) < 1, `top ${top(atMaskTop.draw).toFixed(1)}`);
+  const agree = placeCervicalEdge(crown(), [{ x: 20, y: 25 }, { x: 50, y: 24 }, { x: 80, y: 26 }], 2, 24);
+  check("a measurement the trace agrees with is used", agree.from === "measured" && Math.abs(top(agree.draw) - 24) < 2);
+  const disagree = placeCervicalEdge(crown(), [{ x: 20, y: 30 }, { x: 50, y: 30 }, { x: 80, y: 30 }], 2, 70);
+  check("a measurement the trace contradicts falls back to the bias", disagree.from === "estimated" && Math.abs(top(disagree.draw) - 10) < 1, `top ${top(disagree.draw).toFixed(1)}`);
 }
 
 console.log(failed === 0 ? "\ndesign margin: all checks passed" : `\ndesign margin: ${failed} FAILED`);
