@@ -58,7 +58,8 @@
     "test:report-gate": "tsx --test client/src/lib/toothtrace/reportGate.test.ts",
     "test:trace-export": "tsx --test client/src/lib/toothtrace/traceExport.test.ts",
     "test:toothtrace": "tsx --test client/src/lib/toothtrace/toothTrace.test.ts",
-    "test:toothtrace-integration": "tsx script/test-toothtrace-integration.ts"
+    "test:toothtrace-integration": "tsx script/test-toothtrace-integration.ts",
+    "build:function": "esbuild server/vercel.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=api/index.mjs --log-level=warning"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
