@@ -777,6 +777,16 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   } else if (lines.dmid) { midX = lines.dmid[0].x; midBasis = "detected dental midline (no face in frame)"; }
   else { midX = x0 + cxAll; midBasis = "centre of the detected teeth (no face, row not symmetric)"; }
   const sel = up;
+  // A SAM mask can clip one tooth short: on image-6a3328bb the two centrals are 164 and 169 px wide but 106 and 198 px tall, so one
+  // mask lost half its crown. Drawn from that mask the crown would be two thirds the height of its mirror neighbour, on the tooth
+  // that matters most. A mask whose height is far below its mirror partner's is treated as clipped and never sets a crown top.
+  const clippedTooths = new Set<object>();
+  for (const a of up) {
+    const mirror = 2 * midX - (x0 + a.cx);
+    let bestT: (typeof up)[number] | null = null, bestD = Infinity;
+    for (const b of up) { if (b === a) continue; const d = Math.abs(x0 + b.cx - mirror); if (d < bestD) { bestD = d; bestT = b; } }
+    if (bestT && bestD <= 0.4 * a.bw && Math.abs(bestT.bw - a.bw) <= 0.2 * a.bw && a.bh < 0.75 * bestT.bh) clippedTooths.add(a);
+  }
   // The drawing loop places one canine, one lateral and one central on each side of the midline, so the six
   // identified teeth have to sit three and three about it. When they do not - a facial midline that lands inside
   // the row away from the central contact - the ladder would draw a tooth where nothing was found and label a real
@@ -978,7 +988,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       // With no photo there is no evidence the lip covers the neck, so keep the ideal full height (pinned anatomical proportions).
       if (det && photo && !fitGum) {
         const dxv = x0 + det.cx - midX, vTop = -dxv * sn + (y0 + det.by - edgeY) * cs;
-        if (vTop > topB && vTop < edgeB - 0.25 * Hc) topB = vTop;
+        // a clipped mask does not cap the top: the pair has to stay symmetric (see clippedIds)
+        if (!clippedTooths.has(det) && vTop > topB && vTop < edgeB - 0.25 * Hc) topB = vTop;
       }
       if (fitGum) nGumFound++;
       const zen = ((i === 0 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; /* i: 0 canine, 1 lateral, 2 central. Was reversed (central 0, canine 1.1), which hooked the canine apex to its outer corner. */ // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
@@ -1107,6 +1118,15 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       }
       // The drawn outline follows the traced tooth edge where that trace is usable, so the design sits on this crown's
       // own cervical, mesial, distal and incisal borders instead of on the ideal shape scaled into a box.
+      // (d) the cervical edge is never the ideal height: put the drawn top on the gum margin the photo shows, or on the measured
+      // bias when it shows none (placeCervicalEdge). Only where this tooth has margin evidence; with no gum visible the top is the
+      // lip and designDraw fits the visible part instead.
+      let polyMarginFrom: "traced" | "estimated" | null = null, polyMarginShift = 0;
+      if (toothTrace?.gingival?.length || fitGum) {
+        const mv = placeCervicalEdge(poly, toothTrace?.gingival ?? null, i);
+        for (let k = 0; k < poly.length; k++) poly[k] = mv.draw[k];
+        polyMarginFrom = mv.from; polyMarginShift = mv.shiftPx;
+      }
       let draw: P2[] | undefined, drawWhy: string | undefined;
       let marginFrom: "traced" | "estimated" | null = null, marginShiftPx = 0;
       if (realPoly) {
@@ -1117,7 +1137,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       } else drawWhy = toothTrace ? `no traced outline (${toothTrace.reasons.join(", ") || toothTrace.state})` : "no traced outline";
       if (draw) nEdgeDrawn++;
       const outlineState: ToothOutlineState = realPoly ? { status: "traced", outline: realPoly } : approximate ? { status: "approximate", ...approximate } : { status: "unresolved", reason: toothTrace?.reasons.join(", ") || "no supported photo outline" };
-      teeth.push({ real: realPoly ?? undefined, approximate, outlineState, trace: det ? toothTrace : undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, draw, drawWhy, marginFrom: marginFrom ?? undefined, marginShiftPx, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ real: realPoly ?? undefined, approximate, outlineState, trace: det ? toothTrace : undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, draw, drawWhy, marginFrom: marginFrom ?? polyMarginFrom ?? undefined, marginShiftPx: marginFrom ? marginShiftPx : polyMarginShift, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
