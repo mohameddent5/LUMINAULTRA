@@ -11,7 +11,7 @@
  *
  * Measured (private test): see docs/ and the project report. Not a clinical accuracy claim.
  */
-import { upperRowSuspect as upperRowSuspectFn } from "./rowGuard";
+import { upperRowSuspect as upperRowSuspectFn, lowerArchEdges, incisalEdgeFacesUp } from "./rowGuard";
 import { findEndCandidates, columnLuma } from "./endTeeth";
 
 /** End teeth by brightness profile: measured on his photos, wired but held off until the worker path shows the same gain. */
@@ -19,6 +19,19 @@ import { findEndCandidates, columnLuma } from "./endTeeth";
 // clinical view the profile puts teeth on the bright plastic retractor (ex13), and neither brightness, saturation nor a
 // vertical gradient separates the two. On a no-face crop the caller leaves this at 0, so those photos read exactly as before.
 const END_PROFILE_ON = (): boolean => (globalThis as { __samEndProfile?: number }).__samEndProfile !== 0;
+/**
+ * b, NOT DONE, and here is why rather than a hopeful switch. The plan was to turn this probe on for the no-face crop,
+ * where it is off today (refineWithSam sets __samEndProfile = 0 whenever there is no face, and fifteen of his seventeen
+ * photographs take that path), and to make it safe with the mouth-contour veto. That veto cannot do the job there: the
+ * contour comes from the face mesh's inner lip ring, and on the no-face path there is no face and therefore no contour,
+ * so inMouth() returns false for every point and the veto is not a veto at all. Without it the probe's only guards are
+ * its own structural ones (a dark interproximal gap, no brighter tissue above and below, a redness ceiling), and those
+ * are exactly the guards that let it put teeth on retractor plastic on the retracted view. Turning it on would trade a
+ * refusal for a tooth that is not a tooth, which is the one trade this work is not allowed to make.
+ * What would make it safe: a mouth-opening contour that does not need a face, for example one traced from the seeded
+ * tooth colour region's own convex hull, or from the retractor edges on a retracted view. That is a new piece of work,
+ * not a switch.
+ */
 import * as ort from "onnxruntime-web/wasm";
 import { configureOrt } from "./dentalNet";
 import { cachedBytes, SAM_FILES } from "./modelStore";
@@ -108,6 +121,7 @@ export interface SamTeeth {
   lowerBoxes: { x0: number; x1: number; y0: number; y1: number }[];
   /** a tooth-sized bright mask sits above the found row: the finder may have locked onto the LOWER arch (broken or dark upper teeth missed). NEITHER-sourced; fitted on 1 positive (aa3fa16b), 0 false triggers on 20 other photos. */
   upperRowSuspect: boolean;
+
   ms: number;
 }
 
@@ -414,12 +428,39 @@ export async function samTeeth(
   {
     const top = big.y0 + 0.45 * bigH;
     const up = teeth.filter((t) => t.y0 <= top);
-    if (up.length >= 3 && up.length < teeth.length) {
+    // Same rule as segmentTeeth's two-row test: a minority of masks is not a second arch. Moving one or two teeth out of
+    // the row here deletes them from the reading, and the identity gate then refuses a row it was never shown.
+    if (up.length >= 3 && teeth.length - up.length >= 3) {
       for (const t of teeth) if (t.y0 > top) rowLow.push(t);
       teeth = up;
     }
   }
   if (teeth.length < 1) { perfLog(`pass ${sw}x${sh}: refused, no tooth row found`); return null; }
+  // (i) the model's own candidates get the same two vetoes the end-teeth probe already uses: a mask clipped by the crop
+  // edge is not a whole crown, and a centre outside the mouth opening is not a tooth. The edge veto is limited to masks
+  // that are also much wider than the row's median, so a genuinely clipped canine at the frame edge is still kept.
+  {
+    const medW0 = [...teeth.map((t) => t.x1 - t.x0 + 1)].sort((a, b) => a - b)[Math.floor(teeth.length / 2)];
+    const kept2 = teeth.filter((t) => {
+      const clipped = t.x0 <= 1 || t.y0 <= 1 || t.x1 >= ow - 2 || t.y1 >= oh - 2;
+      if (clipped && (t.x1 - t.x0 + 1) > 1.5 * medW0) { perfLog(`hygiene: dropped a ${t.x1 - t.x0 + 1} px mask clipped by the crop edge at x${t.x0}-${t.x1}`); return false; }
+      const cxm = (t.x0 + t.x1) / 2, cym = (t.y0 + t.y1) / 2;
+      if (mouthC && mouthC.length >= 3 && !inMouth(cxm, cym)) { perfLog(`hygiene: dropped a mask centred outside the mouth opening at x${t.x0}-${t.x1}`); return false; }
+      return true;
+    });
+    if (kept2.length) teeth = kept2;
+  }
+  // A second, independent doubt: the row itself reads like the lower arch (bright above the crowns, dark below them).
+  // The mask-above test above cannot fire when the upper teeth were never segmented at all, which is what happens on a
+  // retracted view where the finder only finds the lower incisors.
+  const edges = lowerArchEdges(teeth, lum, ow, oh);
+  if (edges.lower) perfLog(`row guard: the found row reads like the lower arch (luma above ${edges.above.toFixed(0)} vs below ${edges.below.toFixed(0)}, ratio ${edges.ratio.toFixed(2)})`);
+  // NOT WIRED AS A VETO. Both of these were measured on the two photographs I had at 1280 and neither separates the
+  // arches: the crown band above/below ratio reads 0.60 on the retracted view whose row is the lower arch and 0.78 on a
+  // close-up whose row is the upper arch, and the incisal-step side did not fire on the lower-arch row at all. They are
+  // kept as log lines so the next attempt starts from measurements instead of from the same two guesses.
+  const faces = incisalEdgeFacesUp(teeth, lum, ow, oh);
+  perfLog(`row guard (diagnostic only): crown band above/below ${edges.ratio.toFixed(2)} (${edges.above.toFixed(0)} vs ${edges.below.toFixed(0)}), incisal step at the top on ${faces.up} of ${faces.up + faces.down} crowns`);
   const upperRowSuspect = upperRowSuspectFn(teeth, keep.filter((k) => !teeth.includes(k)), big, bigH, lt, ow, oh);
   // Angled smiles tilt the row: fit the row height as a line through the centres found so far (slope clamped to about 24 degrees), so a tooth far along a sloped row is not rejected for sitting off the mean height. Level photos get a near-zero slope, so they behave as before.
   const rowAt = (x: number): number => {
@@ -928,6 +969,20 @@ export async function samTeethRobust(canvas: Cvs, roi?: SamBox | null, onProgres
   // Total budget: a retry starts only while under 40 s, so a slow device or a heavy frame ends in an honest refusal, not a multi-minute wait. NEITHER-sourced.
   const underBudget = () => performance.now() - tStart < 40000;
   const first = await samTeeth(canvas, roi, onProgress, mouth);
+  // The row looks like the lower arch: look again at the band above it before handing it to the design step, because a
+  // lower row offered as an upper one is the failure that ends in a refusal about width signatures.
+  if (first && first.upperRowSuspect && first.boxes.length && underBudget()) {
+    const top = Math.min(...first.boxes.map((b) => b.y0));
+    const bx0 = Math.max(0, Math.min(...first.boxes.map((b) => b.x0)) - Math.round(0.15 * (Math.max(...first.boxes.map((b) => b.x1)) - Math.min(...first.boxes.map((b) => b.x0)))));
+    const bx1 = Math.min(canvas.width, Math.max(...first.boxes.map((b) => b.x1)) + Math.round(0.15 * (Math.max(...first.boxes.map((b) => b.x1)) - Math.min(...first.boxes.map((b) => b.x0)))));
+    const roiUp = { x: bx0, y: 0, w: Math.max(32, bx1 - bx0), h: Math.max(32, Math.round(top * 1.05)) };
+    perfLog(`row guard: looking for the upper row above y${Math.round(top)} (roi ${roiUp.x},${roiUp.y} ${roiUp.w}x${roiUp.h})`);
+    try {
+      const up = await samTeeth(canvas, roiUp, undefined, mouth);
+      if (up && !up.upperRowSuspect && up.count >= MIN_FALLBACK_TEETH) return up;
+      perfLog(`row guard: no upper row found above the suspect row (${up ? `${up.count} teeth, still suspect=${up.upperRowSuspect}` : "no row"})`);
+    } catch { /* keep the first result */ }
+  }
   if (first && first.count < 8 && (globalThis as { __enhMerge?: number }).__enhMerge === 1 && underBudget()) {
     const g = globalThis as { __enh?: number }; g.__enh = 1;
     try { const e = await samTeeth(canvas, roi); if (e) return mergeExtra(first, e); } catch { /* keep the first result */ } finally { g.__enh = 0; }
