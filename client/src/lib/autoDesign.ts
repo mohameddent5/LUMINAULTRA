@@ -13,7 +13,7 @@ import { traceTooth, type Image as TraceImage, type Pt as TracePt } from "./toot
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
 export type ToothOutlineState = { status: "traced"; outline: P2[] } | { status: "approximate"; outline: P2[]; reason: string } | { status: "unresolved"; reason: string };
-export interface DesignTooth { /** reliable toothTrace boundary from the actual tooth mask */ real?: P2[]; /** A bounded mask outline for an identified tooth whose photo trace was refused. Never treated as measured or used to infer contacts. */ approximate?: { outline: P2[]; reason: string }; outlineState?: ToothOutlineState; /** the only source row allowed to treat this outline as measured */ trace?: import("./toothtrace/toothTrace").Trace; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
+export interface DesignTooth { /** reliable toothTrace boundary from the actual tooth mask */ real?: P2[]; /** A bounded mask outline for an identified tooth whose photo trace was refused. Never treated as measured or used to infer contacts. */ approximate?: { outline: P2[]; reason: string }; outlineState?: ToothOutlineState; /** the only source row allowed to treat this outline as measured */ trace?: import("./toothtrace/toothTrace").Trace; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; /** the outline actually drawn: the traced tooth edge when it is usable, else the parametric shape */ draw?: P2[]; /** why this tooth is drawn from the parametric shape instead of its traced edge */ drawWhy?: string; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
 import { endSides } from "./spacingGeometry";
 export interface AutoDesign {
   teeth: DesignTooth[];
@@ -57,6 +57,8 @@ export interface AutoDesign {
    * not detect one there, and it is drawn dashed and labelled. Nothing from this model enters any measurement.
    */
   arch: { fdi: number; side: "R" | "L"; name: string; widthPx: number; widthRel: number; angleDeg: number; centerPx: number; edgeB: number; poly: P2[]; drawn: boolean; detectedPx?: number; detectedCenterPx?: number; nearestDetPx?: number }[];
+  /** how many of the drawn outlines follow the traced tooth edge rather than the parametric shape */
+  edgeDrawn: number;
   /** how many outlines are detected teeth and how many are inferred from the arch model */
   counts: { detected: number; inferred: number };
   /**
@@ -646,6 +648,63 @@ function bandValleys(bot: Float64Array, top: Float64Array, aLo: number): number[
   return out;
 }
 
+/** Moving average around a closed outline: removes the pixel staircase a mask trace leaves behind without moving an edge. */
+function smoothClosed(pts: P2[], k: number): P2[] {
+  const n = pts.length;
+  if (n < 8 || k < 1) return pts;
+  const out: P2[] = [];
+  for (let i = 0; i < n; i++) {
+    let sx = 0, sy = 0, c = 0;
+    for (let d = -k; d <= k; d++) { const q = pts[(i + d + n) % n]; sx += q.x; sy += q.y; c++; }
+    out.push({ x: sx / c, y: sy / c });
+  }
+  return out;
+}
+/** Douglas-Peucker on a closed outline: keeps the corners the edge actually has and drops the pixel steps between them. */
+function simplifyClosed(pts: P2[], tol: number): P2[] {
+  if (pts.length < 4) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = 1; keep[pts.length - 1] = 1;
+  const dist = (p: P2, a: P2, b: P2) => {
+    const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+    if (L < 1e-9) return Math.hypot(p.x - a.x, p.y - a.y);
+    let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / L; t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  };
+  const stack: [number, number][] = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop()!;
+    let d = 0, k = -1;
+    for (let m = i + 1; m < j; m++) { const dd = dist(pts[m], pts[i], pts[j]); if (dd > d) { d = dd; k = m; } }
+    if (k > 0 && d > tol) { keep[k] = 1; stack.push([i, k], [k, j]); }
+  }
+  const out: P2[] = [];
+  for (let i = 0; i < pts.length; i++) if (keep[i]) out.push(pts[i]);
+  return out;
+}
+/**
+ * The outline to draw for a tooth whose edge was traced. A trace is only drawn when it is the same tooth as the box it
+ * came from: a mask that leaked into a neighbour or up onto the gum produces a plausible-looking outline that is not
+ * this crown, and drawing it would put a wrong shape on the photo in place of a right-but-idealised one. Every refusal
+ * names the measurement that refused it, so the report can say why a tooth is still drawn as a shape.
+ */
+function edgeOutline(outline: P2[], detectedW: number, detectedH: number, detCx: number, detCy: number): { draw?: P2[]; why?: string } {
+  const n = outline.length;
+  if (n < 12) return { why: `the traced edge has ${n} points` };
+  const xs = outline.map((q) => q.x), ys = outline.map((q) => q.y);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  if (!(w >= 8 && h >= 8)) return { why: `the traced edge is ${w.toFixed(0)} by ${h.toFixed(0)} px` };
+  const wr = w / Math.max(1, detectedW), hr = h / Math.max(1, detectedH);
+  if (wr < 0.6 || wr > 1.45) return { why: `the traced edge is ${(wr * 100).toFixed(0)}% of the detected width` };
+  if (hr < 0.5 || hr > 1.9) return { why: `the traced edge is ${(hr * 100).toFixed(0)}% of the detected height` };
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const off = Math.hypot(cx - detCx, cy - detCy) / Math.max(1, detectedW);
+  if (off > 0.35) return { why: `the traced edge sits ${(off * 100).toFixed(0)}% of a tooth width off the detected tooth` };
+  const smooth = smoothClosed(outline, Math.max(1, Math.round(n * 0.012)));
+  let tol = Math.max(0.6, 0.02 * w), simp = simplifyClosed(smooth, tol);
+  for (let i = 0; i < 4 && simp.length > 34; i++) { tol *= 1.6; simp = simplifyClosed(smooth, tol); }
+  if (simp.length < 8) return { why: "the traced edge has too few corners to draw" };
+  return { draw: simp };
+}
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
   const GOLD = RATIO_SETS[ratioSet].r;
   const traceImage: TraceImage | null = photo ? { width: photo.width, height: photo.height, data: photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height).data } : null;
@@ -830,7 +889,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const lenCorr: string[] = []; // crown-length lines are kept only when the real gum margin was found on at least 4 teeth
   const traced: AutoDesign["traced"] = [];
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
-  let fitted = 0, nGumFound = 0, nLenSkipped = 0;
+  let fitted = 0, nGumFound = 0, nLenSkipped = 0, nEdgeDrawn = 0;
   for (const side of ["R", "L"] as const) {
     const sgn = side === "R" ? -1 : 1; // patient's right is image left
     let off = 0, lastOut = 0;
@@ -999,8 +1058,16 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         modShiftPx = Math.round(Math.hypot(rEx - eP.x, rEy - eP.y) * 10) / 10;
         modWidthPct = Math.round((bbw(poly) / Math.max(1, bbw(realPoly)) - 1) * 1000) / 10;
       }
+      // The drawn outline follows the traced tooth edge where that trace is usable, so the design sits on this crown's
+      // own cervical, mesial, distal and incisal borders instead of on the ideal shape scaled into a box.
+      let draw: P2[] | undefined, drawWhy: string | undefined;
+      if (realPoly) {
+        const eo = edgeOutline(realPoly, det ? det.bw : w, det ? det.bh : h, x0 + (det ? det.cx : m), y0 + (det ? det.by + det.bh / 2 : edgeB));
+        draw = eo.draw; drawWhy = eo.why;
+      } else drawWhy = toothTrace ? `no traced outline (${toothTrace.reasons.join(", ") || toothTrace.state})` : "no traced outline";
+      if (draw) nEdgeDrawn++;
       const outlineState: ToothOutlineState = realPoly ? { status: "traced", outline: realPoly } : approximate ? { status: "approximate", ...approximate } : { status: "unresolved", reason: toothTrace?.reasons.join(", ") || "no supported photo outline" };
-      teeth.push({ real: realPoly ?? undefined, approximate, outlineState, trace: det ? toothTrace : undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ real: realPoly ?? undefined, approximate, outlineState, trace: det ? toothTrace : undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, draw, drawWhy, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;
@@ -1322,7 +1389,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
               ? "the fitted central width sits on or outside the scale window for this band, so the fit is not a reading of six crowns"
               : "the fit did not resolve six checkable ratios"),
     } : undefined,
-    teeth, identity:{status:identity.status,reason:identity.reason}, identityDiagnostics: identity.selected.map(q=>({position:q.position,fdi:q.fdi!,traceOk:!!teeth.find(t=>t.fdi===q.fdi)?.trace?.ok,traceReasons:teeth.find(t=>t.fdi===q.fdi)?.trace?.reasons??["not traced"]})), gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, identity:{status:identity.status,reason:identity.reason}, identityDiagnostics: identity.selected.map(q=>({position:q.position,fdi:q.fdi!,traceOk:!!teeth.find(t=>t.fdi===q.fdi)?.trace?.ok,traceReasons:teeth.find(t=>t.fdi===q.fdi)?.trace?.reasons??["not traced"]})), gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, edgeDrawn: nEdgeDrawn, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },

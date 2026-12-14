@@ -51,7 +51,7 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
     chip("inferred", top.x, top.y - fs * 0.9);
   }
   // tooth fills (very faint) and outlines
-  if (!clean) for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) { toothPath(t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
+  if (!clean) for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) { toothPath(t.draw ?? t.poly)(); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); }
   const sorted = [...d.teeth].sort((a, b) => a.zenith.x - b.zenith.x);
   const topY = bb.y0 - bh * 0.18;
   // incisal plane (design) across the smile
@@ -75,6 +75,11 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) {
     if (t.approximate) {
       halo(toothPath(t.approximate.outline), "rgba(251,146,60,0.98)", lw * 0.8, [lw * 2, lw * 1.6]);
+    } else if (t.draw) {
+      // the traced edge itself: the outline sits on this crown's own cervical, mesial, distal and incisal borders, not on
+      // the ideal shape scaled into the detected box
+      if (showReal && t.real) halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
+      halo(toothPath(t.draw), "rgba(255,255,255,0.97)", lw * 0.55);
     } else if (!d.gumShown && t.real) {
       // as photographed: thin dashed contour of the real tooth; proposal: solid thin outline on the real incisal edge and measured widths
       if (showReal) halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
