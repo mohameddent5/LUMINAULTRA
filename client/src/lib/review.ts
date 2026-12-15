@@ -17,6 +17,14 @@ export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
 export const REVIEW_REGIONS = ["width", "gum_margin", "biting_edge", "contour"] as const;
 export type ReviewRegion = (typeof REVIEW_REGIONS)[number];
 
+/** What kind of evidence this case is. The app never infers it from how real a photo looks: it starts UNSPECIFIED and
+ *  only a person can say "clinical" or "fixture". A report may call a case clinical evidence only when this says clinical. */
+export const DATA_ORIGINS = ["unspecified", "clinical", "fixture"] as const;
+export type DataOrigin = (typeof DATA_ORIGINS)[number];
+export function isDataOrigin(v: unknown): v is DataOrigin {
+  return typeof v === "string" && (DATA_ORIGINS as readonly string[]).includes(v);
+}
+
 /** The scope of the patient key, in the words the export and the report carry. */
 export const KEY_SCOPE_NOTE =
   "the patient key is stable within one browser profile on one origin only; a case from another device, another browser profile or the preview origin carries a different key for the same person, so cases of mixed or unknown provenance are not pooled and no patient-disjoint score is claimed";
@@ -139,9 +147,9 @@ export function markCannotJudge(existing: ReviewMap, fdi: number, at: string, ta
 
 /** Read a stored review blob back. Anything malformed, or a verdict the schema does not know, is dropped rather than
  *  restored: a corrupt entry must not become a countable verdict, and it must not throw on the way in either. */
-export function readStoredReview(raw: unknown): { reviews: ReviewMap; patientKey?: string } {
-  if (!raw || typeof raw !== "object") return { reviews: {} };
-  const o = raw as { reviews?: unknown; patientKey?: unknown };
+export function readStoredReview(raw: unknown): { reviews: ReviewMap; patientKey?: string; dataOrigin: DataOrigin } {
+  if (!raw || typeof raw !== "object") return { reviews: {}, dataOrigin: "unspecified" };
+  const o = raw as { reviews?: unknown; patientKey?: unknown; dataOrigin?: unknown };
   const reviews: ReviewMap = {};
   if (o.reviews && typeof o.reviews === "object") {
     for (const [k, v] of Object.entries(o.reviews as Record<string, unknown>)) {
@@ -151,7 +159,9 @@ export function readStoredReview(raw: unknown): { reviews: ReviewMap; patientKey
     }
   }
   const patientKey = isPatientKey(o.patientKey) ? o.patientKey : undefined;
-  return patientKey ? { reviews, patientKey } : { reviews };
+  // an unknown or missing origin is UNSPECIFIED, never upgraded by guessing
+  const dataOrigin: DataOrigin = isDataOrigin(o.dataOrigin) ? o.dataOrigin : "unspecified";
+  return patientKey ? { reviews, patientKey, dataOrigin } : { reviews, dataOrigin };
 }
 
 /** Verdicts a 1.1.0 file can be read back as. Severity was never recorded there, so it is never invented. */

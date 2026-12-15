@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
-import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, type ReviewMap } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, type ReviewMap, type DataOrigin } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1251,6 +1251,9 @@ export default function Studio() {
   // The dentist's review, and the opaque local key that ties this case to the patient it belongs to. The key is made on
   // the device and reused for the same patient name inside this browser profile; it is never derived from the name.
   const [reviews, setReviews] = useState<ReviewMap>({});
+  // what kind of evidence this case is. Starts unspecified and is only ever set by a person: the app does not look at the
+  // photo and decide a smile is a patient.
+  const [dataOrigin, setDataOrigin] = useState<DataOrigin>("unspecified");
   const [patientKey, setPatientKey] = useState<string>(() => makePatientKey());
 
   const [consent, setConsent] = useState(false);
@@ -1326,13 +1329,14 @@ export default function Studio() {
     try { saved = JSON.parse(localStorage.getItem(reviewStore) || "null"); } catch { saved = null; }
     const back = readStoredReview(saved);
     setReviews(back.reviews);
+    setDataOrigin(back.dataOrigin);
     if (back.patientKey) setPatientKey(back.patientKey);
     reviewRestored.current = reviewStore;
   }, [reviewStore]);
   useEffect(() => {
     if (!reviewStore || reviewRestored.current !== reviewStore) return;
-    try { localStorage.setItem(reviewStore, JSON.stringify({ reviews, patientKey })); } catch { /* storage full: the case still exports from memory */ }
-  }, [reviews, patientKey, reviewStore]);
+    try { localStorage.setItem(reviewStore, JSON.stringify({ reviews, patientKey, dataOrigin })); } catch { /* storage full: the case still exports from memory */ }
+  }, [reviews, patientKey, dataOrigin, reviewStore]);
   const runRef = useRef(0); // bumped by every new analysis and by Back, so a cancelled analysis cannot pull the user forward
   const sourceRef = useRef<"file" | "camera-guided" | "camera-single" | "camera-burst">("file");
   /** A8.4: wall-clock seconds of the last reading, for the report line. Includes model load on the first photo of a session. */
@@ -2174,6 +2178,7 @@ useEffect(() => {
       collection: { profile: profileId(), origin: typeof window !== "undefined" ? window.location.origin : "" },
       proposalSource: { kind: "rules", id: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev" },
       reviewIssues,
+      dataOrigin,
       incisal: designTab ? { basis: designTab.incBasis, rejected: designTab.incisalRejects } : null,
       gum: designTab ? { line: "follows the gum margins measured on the photo; a tooth whose margin was not visible is interpolated across and named", interpolated: designTab.gumInterpolated, levelled: designTab.heightLevelled } : null,
     });
@@ -2547,7 +2552,7 @@ useEffect(() => {
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
                       ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
                     ]} /></DesignGuard>
-                    <ReviewPanel teeth={reviewTeeth} reviews={reviews} onChange={setReviews} target="rules" muted={muted} card={card} />
+                    <ReviewPanel teeth={reviewTeeth} reviews={reviews} onChange={setReviews} target="rules" muted={muted} card={card} dataOrigin={dataOrigin} onDataOrigin={setDataOrigin} />
                   </>
                 )}
                 {quality && (

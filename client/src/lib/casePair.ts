@@ -13,7 +13,7 @@
  */
 import type { AutoDesign } from "./autoDesign";
 import { outlineSentence } from "./autoDesign";
-import { KEY_SCOPE_NOTE, isPatientKey, validReview, collectionOf, type ToothReview } from "./review";
+import { KEY_SCOPE_NOTE, isPatientKey, validReview, collectionOf, isDataOrigin, type ToothReview, type DataOrigin } from "./review";
 
 export const CASE_PAIR_SCHEMA = "1.2.0";
 export const CASE_GRADE_SCALE = "app_grade_v1";
@@ -84,6 +84,8 @@ export interface CasePairInput {
   collection?: { profile: string; origin: string } | null;
   /** reviews the app refused to write, with the reason, so a contradictory verdict is visible instead of silently dropped */
   reviewIssues?: { fdi: number; reason: string }[];
+  /** what kind of evidence this is. Absent or unknown => unspecified; never inferred from the photo. */
+  dataOrigin?: DataOrigin | null;
   teeth: CaseToothInput[];
 }
 
@@ -137,6 +139,9 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
     provenance: {
       key_present: isPatientKey(inp.patientKey),
       key_scope: KEY_SCOPE_NOTE,
+      // only a person can say a case is clinical evidence. The app starts at unspecified and never upgrades it by looking
+      // at the photo, so a non-patient fixture cannot be counted as clinical by accident.
+      data_origin: isDataOrigin(inp.dataOrigin) ? inp.dataOrigin : "unspecified",
     },
     // the widest scope inside which the patient keys above can be trusted. Absent or mixed scope means no held-out number.
     collection: collectionOf(inp.collection?.profile, inp.collection?.origin),

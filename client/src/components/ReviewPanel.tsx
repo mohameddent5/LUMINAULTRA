@@ -3,7 +3,7 @@
  * names the teeth it covers. Nothing here infers a verdict: an untouched tooth stays unreviewed, and a tooth the design
  * did not display can only be marked cannot_judge by hand.
  */
-import { approveAll, approveAllPlan, markCannotJudge, REVIEW_REGIONS, type ReviewMap, type ReviewRegion } from "@/lib/review";
+import { approveAll, approveAllPlan, markCannotJudge, REVIEW_REGIONS, DATA_ORIGINS, type ReviewMap, type ReviewRegion, type DataOrigin } from "@/lib/review";
 
 export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string }
 
@@ -21,8 +21,10 @@ export function ReviewPanel(props: {
   target: string;
   muted: string;
   card: string;
+  dataOrigin: DataOrigin;
+  onDataOrigin: (v: DataOrigin) => void;
 }) {
-  const { teeth, reviews, onChange, target, muted, card } = props;
+  const { teeth, reviews, onChange, target, muted, card, dataOrigin, onDataOrigin } = props;
   const at = () => new Date().toISOString();
   const plan = approveAllPlan(teeth.map((t) => ({ fdi: t.fdi, displayed: t.displayed, lowConfidence: !!t.lowConfidence, excludedReason: "the design did not display this tooth" })));
   const set = (fdi: number, verdict: (typeof VERDICTS)[number]["id"]) => {
@@ -46,8 +48,19 @@ export function ReviewPanel(props: {
         This is what the record keeps: what you decided, per tooth. A tooth you leave alone is recorded as not reviewed, never as approved.
       </p>
       <p className={`text-xs ${muted}`} data-testid="review-persistence-note">
-        Kept on this device with this case, so leaving the step or reloading the page brings your review back. It is not saved to an account: another browser, another device, or clearing this browser starts empty.
+        Kept on this device with this case, so leaving the step and coming back brings your review back. After a reload you have to select the same photo again; the review returns with that case. It is not saved to an account, and another browser, another device or clearing this browser starts empty.
       </p>
+      <label className={`flex flex-wrap items-center gap-2 text-xs ${muted}`} data-testid="data-origin">
+        This case is:
+        <select value={dataOrigin} onChange={(e) => onDataOrigin(e.target.value as DataOrigin)} className="rounded border border-white/30 bg-transparent px-2 py-1 text-xs" data-testid="data-origin-select">
+          {DATA_ORIGINS.map((o) => (
+            <option key={o} value={o} className="text-black">
+              {o === "unspecified" ? "not stated (default)" : o === "clinical" ? "a patient (clinical)" : "a test fixture, not a patient"}
+            </option>
+          ))}
+        </select>
+        <span data-testid="data-origin-note">Only you can say this. The app never decides from the photo.</span>
+      </label>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="review-accept-all" className="rounded-lg border border-white/30 px-3 py-2 text-sm"
           onClick={() => onChange(approveAll(reviews, plan, at(), target))}>

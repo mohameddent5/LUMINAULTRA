@@ -3,7 +3,7 @@
  * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
  * Run with `npm run test:review`.
  */
-import { makePatientKey, makeProfileId, readStoredReview, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
+import { makePatientKey, makeProfileId, readStoredReview, isDataOrigin, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
 import { buildCaseSidecar, CASE_PAIR_SCHEMA, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
@@ -144,6 +144,23 @@ const at = "2026-12-15T09:40:00.000Z";
   check("a valid stored key rides along", isPatientKey(back.patientKey));
   check("a corrupt store reads as empty, not as a crash", Object.keys(readStoredReview("nonsense").reviews).length === 0 && readStoredReview(null).patientKey === undefined);
   check("a junk key is not restored", readStoredReview({ reviews: {}, patientKey: "mohamed" }).patientKey === undefined);
+}
+
+// 10. evidence origin: unspecified unless a person says otherwise, and never inferred
+{
+  const pt = (x: number, y: number) => ({ x, y });
+  const sq = [pt(0, 0), pt(100, 0), pt(100, 120), pt(0, 120)];
+  const base = { id: "case-o", at: new Date(at), appVersion: "t", frame: { w: 10, h: 10 }, photoName: "p", designName: "d",
+    view: { value: "closeup" as const, basis: "t" }, calibration: null, grade: "B" as const,
+    teeth: [{ fdi: 11, name: "C", side: "R", design: sq, displaySource: "traced edge" as const, parametric: sq, cervical: pt(50, 0), outlineSource: "traced" as const, marginSource: "measured" as const, marginShiftPx: 0, heightSource: "visible tooth" as const, sentence: "s" }] };
+  const d0 = buildCaseSidecar({ ...base } as CasePairInput) as any;
+  check("a case with no stated origin exports unspecified", d0.provenance.data_origin === "unspecified");
+  const d1 = buildCaseSidecar({ ...base, dataOrigin: "clinical" } as CasePairInput) as any;
+  check("an explicit clinical origin is carried", d1.provenance.data_origin === "clinical");
+  const d2 = buildCaseSidecar({ ...base, dataOrigin: "looks_real" } as any) as any;
+  check("a junk origin falls back to unspecified, never to clinical", d2.provenance.data_origin === "unspecified");
+  check("the origin vocabulary is closed", isDataOrigin("fixture") && !isDataOrigin("patient"));
+  check("a stored case with no origin restores as unspecified", readStoredReview({ reviews: {} }).dataOrigin === "unspecified");
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall review checks passed");
