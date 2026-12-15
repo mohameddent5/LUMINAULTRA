@@ -5,8 +5,6 @@ import path from "path";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 import { metaImagesPlugin } from "./vite-plugin-meta-images";
 
-const APP_VERSION = (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) || process.env.npm_package_version || "dev";
-
 export default defineConfig({
   plugins: [
     react(),
@@ -39,7 +37,7 @@ export default defineConfig({
   },
   // static test build (GitHub Pages): VITE_BASE=/LUMINAULTRA/ VITE_STATIC=1
   base: process.env.VITE_BASE || "/",
-  define: { __BUILD_ID__: JSON.stringify(process.env.BUILD_ID || "dev") },
+  define: { __BUILD_ID__: JSON.stringify(process.env.BUILD_ID || (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) || "dev") },
   root: path.resolve(import.meta.dirname, "client"),
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),

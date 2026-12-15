@@ -2105,7 +2105,7 @@ useEffect(() => {
       manual: t.manual ? toPhotoSpace(t.manual, origin) : undefined,
     }));
     const sidecar = buildCaseSidecar({
-      id, at, appVersion: typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev",
+      id, at, appVersion: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
       frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
       view: { value: view.type, basis: view.basis }, calibration, grade: tier, ageYears: null, teeth,
     });
