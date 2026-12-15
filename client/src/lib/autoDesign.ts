@@ -1293,7 +1293,11 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       let idealPoly: P2[] | undefined;
       let idealNotDrawn: string | undefined;
       const idealDeltaPx = W[i] - w; // + = the ideal is wider than this tooth
-      const ghostTolPx = Math.max(1.5, tolMm / mmPerPx);
+      // The threshold is the width's own measurement error, not the millimetre tolerance used for clinical change flags:
+      // converting that one through an uncalibrated scale gave a tolerance so wide that every tooth on the test photo read
+      // "within tolerance" and the layer never appeared. Calibrated, half a millimetre; uncalibrated, five per cent of the
+      // tooth's own width, which is the scale error the app already reports for an uncalibrated photo.
+      const ghostTolPx = sc.tag === "calibrated" ? Math.max(2, 0.5 / mmPerPx) : Math.max(2, 0.05 * W[i]);
       if (Math.abs(idealDeltaPx) <= ghostTolPx) idealNotDrawn = "within the measurement tolerance of the ideal width, so no ghost is drawn";
       else {
         const perSideMm = (Math.abs(idealDeltaPx) / 2) * mmPerPx;
