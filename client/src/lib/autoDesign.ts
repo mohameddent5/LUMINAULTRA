@@ -1208,6 +1208,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
             ? "crown height taken from the visible tooth"
             : "crown height taken from the visible tooth, which reads shorter than a full crown, so treat it as a lower bound";
           if (vTop > edgeB - 0.6 * Hc) nHeightRefused++;
+        } else if (!fitGum) {
+          // no cap was needed or possible: the crown top stayed at the standard proportion, so say that rather than leaving
+          // the tooth with no statement at all about where its height came from
+          heightNote = "crown shown at the standard proportion, its height is not a measurement";
         }
       }
       if (fitGum) nGumFound++;
