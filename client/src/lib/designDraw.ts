@@ -15,7 +15,9 @@ export const designExport: {
    *  instead of assuming the defaults. Null until the Design view has drawn once. */
   ratioSet: string | null;
   calMm: number | null;
-} = { canvas: null, crop: null, ratioSet: null, calMm: null };
+  /** the fit mode the Design view drew with; the proposal changes with it, so the export must follow it too */
+  fit: "own" | "ideal" | null;
+} = { canvas: null, crop: null, ratioSet: null, calMm: null, fit: null };
 
 /**
  * Designer-style overlay for the proposed design: thin consistent strokes with a soft dark halo so they read on any photo,

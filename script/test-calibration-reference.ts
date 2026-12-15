@@ -12,7 +12,7 @@
  *
  * Run with `npm run test:calibration-reference`.
  */
-import { autoDesign, idealGhostPlan, IDEAL_MAX_ADD_MM } from "../client/src/lib/autoDesign";
+import { autoDesign, designForExport, idealGhostPlan, IDEAL_MAX_ADD_MM } from "../client/src/lib/autoDesign";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` - ${extra}` : ""}`); if (!ok) failed++; };
@@ -115,6 +115,28 @@ for (const bad of [2, 2.9, 15.1, 30, 0, -8]) {
   const large = idealGhostPlan(80, 100, 0.2, true); // 5 px per mm: the same 10 px a side is 2 mm
   check("the same 20 px gap is drawn at a fine scale and withheld at a coarse one",
     small.layer === "drawn" && large.layer === "withheld", `${small.layer} ${small.perSideMm.toFixed(2)}mm / ${large.layer} ${large.perSideMm.toFixed(2)}mm`);
+}
+
+/* ---- 6. the export is built from the parameters the Design view drew with, not from the first render ---- */
+{
+  const inp = { face: face() as never, teeth: row(), region: { x0: 0, y0: 0 } } as never;
+  const bare = designForExport(inp, null, {});
+  const calibrated = designForExport(inp, null, { calMm: 8, ratioSet: "red75", fit: "own" });
+  const doubled = designForExport(inp, null, { calMm: 16 > 15 ? 14 : 16, ratioSet: "red75", fit: "own" });
+  check("the export path produces a design for both parameter sets", !!bare && !!calibrated);
+  check("the exported millimetre values follow the calibration it was given",
+    !!bare && !!calibrated && Math.abs(calibrated.teeth[0].wMm / bare.teeth[0].wMm - (calibrated.mmPerPx / bare.mmPerPx)) < 0.02,
+    `${bare?.teeth[0].wMm.toFixed(2)} -> ${calibrated?.teeth[0].wMm.toFixed(2)}`);
+  check("and a different reference gives different millimetre values again",
+    !!calibrated && !!doubled && Math.abs(doubled.teeth[0].wMm - calibrated.teeth[0].wMm) > 0.5,
+    `${calibrated?.teeth[0].wMm.toFixed(2)} vs ${doubled?.teeth[0].wMm.toFixed(2)}`);
+  const pxSame = !!bare && !!calibrated && JSON.stringify(bare.teeth.map((t) => t.wPx)) === JSON.stringify(calibrated.teeth.map((t) => t.wPx));
+  check("while the measured pixels stay the same", pxSame);
+  // the fit mode changes the proposal itself, so the export must follow it too
+  const own = designForExport(inp, null, { calMm: 8, ratioSet: "red75", fit: "own" });
+  const ideal = designForExport(inp, null, { calMm: 8, ratioSet: "red75", fit: "ideal" });
+  check("the export follows the fit mode as well as the scale",
+    !!own && !!ideal && JSON.stringify(own.teeth.map((t) => t.poly)) !== JSON.stringify(ideal.teeth.map((t) => t.poly)));
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall checks passed");
