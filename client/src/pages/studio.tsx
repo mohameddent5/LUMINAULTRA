@@ -1311,8 +1311,22 @@ export default function Studio() {
   const sourceRef = useRef<"file" | "camera-guided" | "camera-single" | "camera-burst">("file");
   /** A8.4: wall-clock seconds of the last reading, for the report line. Includes model load on the first photo of a session. */
   const timingRef = useRef<{ total: number; face: number } | null>(null);
-  // merged neighbours (very wide blobs) or slivers (very flat blobs) mean the outlines are not real single teeth
-  const shapesPlausible = !!engine && engine.teeth.every((t) => t.bw / t.bh <= 1.3 && t.bw / t.bh >= 0.2) && Math.max(...engine.teeth.map((t) => t.area)) <= 2.2 * engine.medianArea;
+  // merged neighbours (very wide blobs) or slivers (very flat blobs) mean the outlines are not real single teeth.
+  // One such mask used to veto the whole row: on the owner's photos a single tooth at 1.31 to 1.62 against a 1.3 cut
+  // refused rows whose other five to seven teeth were sound. Now the implausible teeth are dropped from the design row
+  // and named in the design note as not measurable; the row stands while at least six plausible upper teeth remain.
+  const toothShapeOk = (t: { bw: number; bh: number }) => t.bh > 0 && t.bw / t.bh <= 1.3 && t.bw / t.bh >= 0.2;
+  const upAll = (engine?.teeth ?? []).filter((t) => t.incisalDown);
+  const upPlausible = upAll.filter(toothShapeOk);
+  const droppedUp = upAll.filter((t) => !toothShapeOk(t));
+  /** the teeth the design may use: the whole row when nothing was dropped, the plausible ones when at least six are left */
+  const designRow = droppedUp.length && upPlausible.length >= 6 ? upPlausible : upAll;
+  // The area clause that used to sit here (max tooth area <= 2.2 * the row median) is removed. Measured on the owner's
+  // photos it fired on the two central incisors of 3ec59bb9 (2.35x and 2.47x the row median, fills 0.61 and 0.72 against
+  // a median tooth's 0.62) and of d3d843e5 (2.42x, fills 0.69): ordinary, well-formed, simply the largest teeth in the row.
+  // A merged pair lands in the same 2.0 to 2.5x band as a legitimate central pair, so the test cannot separate the two
+  // cases it exists for, and the width-against-height cut above already detects a merge (a merged pair reads about 1.6).
+  const shapesPlausible = !!engine && designRow.every(toothShapeOk);
   const rowSuspect = !!(engine as { rowSuspect?: boolean } | null)?.rowSuspect;
   const shapeOk = !rowSuspect && !!engine && engine.teeth.length >= 4 && engine.medianSolidity >= 0.9 && shapesPlausible && !!quality && quality.signals.find((x) => x.id === "sharpness")!.ok;
 
@@ -1695,7 +1709,7 @@ useEffect(() => {
     if (step === 3) paintAfter(o, afterRef.current, region, engine, { level, smooth, straighten, balance, enamel, edits });
     let design: Proposal | null = null;
     if (engine && region && showGuides) {
-      const upT = engine.teeth.filter((t) => t.incisalDown);
+      const upT = designRow;
       design = rowSuspect
         ? { ok: false, reason: "The tool may have picked up the lower front teeth instead of the upper ones, because another tooth-sized shape sits above the teeth it found. No design is drawn. Retake with the upper front teeth fully visible and in focus, or check the upper teeth by eye." }
         : !shapeOk
@@ -1703,6 +1717,7 @@ useEffect(() => {
         : proposeOutline(upT, region, gumVisibleShare(o, region, upT) >= 0.5, true, analysis && !analysis.close && analysis.outerLip ? analysis.polygon : null, checkTeeth(engine));
       if (design.ok && checkMode(quality, engine)) design = { ...design, notes: ["CHECK: " + checkCue(engine) + " was flagged on this photo, so outlines on the marked teeth are less reliable. Verify each marked tooth clinically before using the design. Decay flags: " + INVESTIGATIONAL.en + " " + INVESTIGATIONAL.ar, ...design.notes] };
       if (design.ok && analysis?.close) design = { ...design, notes: ["No face in frame: the facial midline and lips were not checked, so the dental midline is used as the reference.", ...design.notes] };
+      if (design.ok && droppedUp.length) design = { ...design, notes: [`${droppedUp.length === 1 ? "One tooth outline was" : `${droppedUp.length} tooth outlines were`} not measurable, so ${droppedUp.length === 1 ? "it is" : "they are"} left out of the design; ${droppedUp.length === 1 ? "its" : "their"} width and height are not reported.`, ...design.notes] };
     } else if (engine && region && (engine as { rowSuspect?: boolean }).rowSuspect) design = { ok: false, reason: "The tool may have picked up the lower front teeth instead of the upper ones, because another tooth-sized shape sits above the teeth it found. No design is drawn. Retake with the upper front teeth fully visible and in focus, or check the upper teeth by eye." };
     else if (engine && region) design = { ok: false, reason: "The photo checks did not pass, so no design is drawn." };
     const dn = design ? (design.ok ? { ok: true, text: design.notes.join(" ") } : { ok: false, text: design.reason }) : null;

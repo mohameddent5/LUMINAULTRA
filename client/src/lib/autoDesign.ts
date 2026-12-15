@@ -1032,17 +1032,21 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (ownW && det) { const dxo = x0 + det.cx - midX, dyo = y0 + det.by + det.bh - edgeY; const cReal = Math.abs(dxo * cs + dyo * sn); a0 = Math.max(off, cReal - w / 2); a1 = a0 + w; }
       off = a1;
       let m = ((a0 + a1) / 2) * sgn;
-      // Adaptive placement: the ideal width ladder sets the width, but the tooth is centred where the real tooth is (pulled 60% of the way, at most a quarter width), so the outline sits on the patient's own arch, tilt and asymmetry instead of a fixed template. Neighbours may not overlap.
-      if (det && !ownW) {
-        const dxr = x0 + det.cx - midX, dyr = y0 + det.by + det.bh - edgeY, mReal = dxr * cs + dyr * sn;
-        const shift = Math.max(-0.25 * w, Math.min(0.25 * w, 0.6 * (mReal - m)));
-        m += shift;
+      // The outline is anchored on the tooth it describes: the tooth sits at its own detected centre, and the ladder sets
+      // the SIZE, not the position. It used to be placed at the ladder position and pulled only 60% of the way toward the
+      // real tooth, never more than a quarter width, so on a row where the ladder and the teeth disagree every outline sat
+      // between the two and belonged to neither. The width is unchanged; only the anchor moved.
+      if (det) {
+        const dxr = x0 + det.cx - midX, dyr = y0 + det.by + det.bh - edgeY;
+        m = dxr * cs + dyr * sn;
       }
       {
-        const out = Math.abs(m) + w / 2;
-        const minM = lastOut + w / 2 + 2; // M2: no overlap by default - a 2 px contact gap between neighbours
-        if (Math.abs(m) < minM) m = sgn * minM;
-        lastOut = Math.abs(m) + w / 2;
+        // M2: a 2 px contact gap between neighbours, but never at the cost of the anchor - an outline that is not on its
+        // tooth is worse than two outlines touching, so a tooth with its own mask keeps its place and the gap is dropped
+        // for that pair. Only a tooth with no mask of its own is pushed out to keep the gap.
+        const minM = lastOut + w / 2 + 2;
+        if (!det && Math.abs(m) < minM) m = sgn * minM;
+        lastOut = Math.max(lastOut, Math.abs(m) + w / 2);
       }
       const edgeB = edgeAt(m);
       let topB = i === 1 ? -Hc + zenLat : -Hc; let fitGum = false; let realGum: { p: P2; b: number } | null = null;
