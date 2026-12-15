@@ -63,7 +63,6 @@
     "test:trace-export": "tsx --test client/src/lib/toothtrace/traceExport.test.ts",
     "test:toothtrace": "tsx --test client/src/lib/toothtrace/toothTrace.test.ts",
     "test:toothtrace-integration": "tsx script/test-toothtrace-integration.ts",
-    "test:design-margin": "tsx script/test-design-margin.ts",
     "test:cervical-line": "tsx script/test-cervical-line.ts"
   },
   "dependencies": {

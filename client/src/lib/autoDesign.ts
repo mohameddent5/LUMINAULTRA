@@ -1,5 +1,5 @@
 import { autoLines, scaleOf, type P2, type ScreenInput } from "./screening";
-import { gingivalTop, cervicalLine } from "./gingival";
+import { gingivalTop, cervicalCurve } from "./gingival";
 import { identifyAnterior, type IdentityStatus, type ToothPosition } from "./toothIdentity";
 import { gumLineCheck } from "./gumLine";
 import { PHYSIO_BOUNDS } from "./physioBounds";
@@ -698,8 +698,7 @@ function simplifyClosed(pts: P2[], tol: number): P2[] {
  * Three sources, in this order, and the sentence says which one was used:
  *  - measured: the gum margin measured on the photo for this tooth (gingival.ts cervicalLine), when it is inside this crown and
  *    does not contradict the traced points by more than 12% of the crown;
- *  - estimated: the row's other teeth have a margin but this one's columns did not agree, so the per-position bias is applied;
- *  - unmeasured: no margin anywhere on the row. Nothing is moved. A refusal has to cost nothing, so the failure mode of this
+ *  - unmeasured: no measurement for this tooth. Nothing is moved and no constant is applied. A refusal has to cost nothing, so the failure mode of this
  *    feature is "no change", never "wrong change" (image-3ec59bb9: the mask top was already the margin, and the bias shortened
  *    three crowns into the tooth).
  * Whatever the source, a correction that would take the crown outside the width/height range the arch fit already enforces
@@ -707,8 +706,6 @@ function simplifyClosed(pts: P2[], tol: number): P2[] {
  */
 export type CervicalSource = "measured" | "estimated" | "unmeasured";
 export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, slot: number, measuredY?: number | null, rowMarginY?: number | null, crownWidthPx?: number): { draw: P2[]; from: CervicalSource; shiftPx: number } {
-  const slotBias = [CERVICAL_BIAS_POS[2], CERVICAL_BIAS_POS[1], CERVICAL_BIAS_POS[0]];
-  const bias = slotBias[Math.max(0, Math.min(2, slot))] ?? 0.095;
   if (draw.length < 8) return { draw, from: "unmeasured", shiftPx: 0 };
   const yInc = Math.max(...draw.map((p) => p.y));
   const yTop = Math.min(...draw.map((p) => p.y));
@@ -728,10 +725,8 @@ export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, sl
   // the traced cervical points are a photo measurement too: on image-6a3328bb they sat 17 px below the mask top, which is where the
   // gum step is. They are only used when the colour detector had nothing for this tooth, and never as a substitute for it.
   else if (okMargin(tracedY)) { yMargin = tracedY; from = "measured"; }
-  // the bias only where the row's own measured margins show this mask running high: if this tooth's top is already at or below the
-  // line the row's margins form, the mask is not high and there is nothing to correct (image-3ec59bb9, where the bias shortened
-  // three crowns into the tooth by 13 px)
-  else if (rowMarginY != null && Number.isFinite(rowMarginY) && yTop < rowMarginY - 0.03 * crownH) { yMargin = yTop + bias * crownH; from = "estimated"; }
+  // no constant offset anywhere: without a measurement on this tooth the traced edge is left exactly where it is. The same offset
+  // that rescues image-6a3328bb (mask top 17 px high) cuts 13 px through image-3ec59bb9 (mask top already on the margin).
   if (yMargin === null) return { draw, from, shiftPx: 0 };
   const k = (yInc - yMargin) / crownH;
   if (Math.abs(1 - k) < 0.005) return { draw, from, shiftPx: 0 };
@@ -807,28 +802,35 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // A SAM mask can clip one tooth short: on image-6a3328bb the two centrals are 164 and 169 px wide but 106 and 198 px tall, so one
   // mask lost half its crown. Drawn from that mask the crown would be two thirds the height of its mirror neighbour, on the tooth
   // that matters most. A mask whose height is far below its mirror partner's is treated as clipped and never sets a crown top.
-  // Cervical margin per detected tooth, from the photo's own gum colour (gingival.ts cervicalLine). Precomputed so a margin that
-  // disagrees with the teeth beside it can be refused before anything is drawn: the columns inside a tooth have to agree with
-  // each other (that is cervicalLine's own refusal) AND the tooth has to agree with the line the row's margins form.
+  // Cervical margin per detected tooth, measured on the photo as a per-column colour gradient (gingival.ts cervicalCurve), then
+  // checked across the arch: the cervical margins of adjacent teeth form one smooth scalloped curve, so a tooth whose measured
+  // margin breaks that curve is a bad measurement and is refused rather than used. Nothing here applies a constant offset.
   const cervical = new Map<object, number | null>();
-  let cervicalRowMedian: number | null = null;
-  const accepted: number[] = [];
   if (photo) {
-    const raw = up.map((t) => ({ t, m: cervicalLine(photo, x0 + t.bx, t.bw, y0 + t.by, t.bh) }));
+    const raw = up.map((t) => {
+      const top = y0 + t.by;
+      const c = cervicalCurve(photo, x0 + t.bx, t.bw, y0 + t.by, t.bh, top);
+      return { t, m: c ? c.y : null };
+    });
     const found = raw.filter((q) => q.m !== null);
-    const row = gumLineCheck(found.map((q) => ({ cx: x0 + q.t.cx, yTop: q.m as number, bh: q.t.bh })));
+    // straight fit through the measured margins across the arch, then refuse the teeth that break it
+    let fitK = 0, fitMx = 0, fitMy = 0;
+    if (found.length >= 3) {
+      const n = found.length;
+      fitMx = found.reduce((a, q) => a + (x0 + q.t.cx), 0) / n;
+      fitMy = found.reduce((a, q) => a + (q.m as number), 0) / n;
+      const sxy = found.reduce((a, q) => a + (x0 + q.t.cx - fitMx) * ((q.m as number) - fitMy), 0);
+      const sxx = found.reduce((a, q) => a + (x0 + q.t.cx - fitMx) ** 2, 0);
+      fitK = sxx ? sxy / sxx : 0;
+    }
     for (const q of raw) {
       if (q.m === null) { cervical.set(q.t, null); continue; }
-      if (row && !row.ok) {
-        // the row's margins do not form a line: keep only the teeth whose margin sits near the row's own fitted line
-        const near = found.map((z) => z.m as number).sort((a, b) => a - b);
-        const med = near[Math.floor(near.length / 2)];
-        if (Math.abs((q.m as number) - med) > 0.25 * q.t.bh) { cervical.set(q.t, null); continue; }
+      if (found.length >= 3) {
+        const lineY = fitMy + fitK * (x0 + q.t.cx - fitMx);
+        if (Math.abs((q.m as number) - lineY) > 0.12 * q.t.bh) { cervical.set(q.t, null); continue; }
       }
       cervical.set(q.t, q.m as number);
-      accepted.push(q.m as number);
     }
-    if (accepted.length) { accepted.sort((a, b) => a - b); cervicalRowMedian = accepted[Math.floor(accepted.length / 2)]; }
   }
   const clippedTooths = new Set<object>();
   for (const a of up) {
@@ -1174,7 +1176,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       let polyMarginFrom: CervicalSource | null = null, polyMarginShift = 0;
       let cervicalTopY: number | undefined;
       if (toothTrace?.gingival?.length || fitGum) {
-        const mv = placeCervicalEdge(poly, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null, cervicalRowMedian, w);
+        const mv = placeCervicalEdge(poly, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null, null, w);
         for (let k = 0; k < poly.length; k++) poly[k] = mv.draw[k];
         polyMarginFrom = mv.from; polyMarginShift = mv.shiftPx; if (cervicalTopY === undefined) cervicalTopY = Math.min(...poly.map((q) => q.y));
       }
@@ -1184,7 +1186,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const eo = edgeOutline(realPoly, det ? det.bw : w, det ? det.bh : h, x0 + (det ? det.cx : m), y0 + (det ? det.by + det.bh / 2 : edgeB));
         draw = eo.draw; drawWhy = eo.why;
         // put the cervical edge on the gum margin the photo shows, or on the measured bias when it shows none
-        if (draw) { const mv = placeCervicalEdge(draw, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null, cervicalRowMedian, w); draw = mv.draw; marginFrom = mv.from; marginShiftPx = mv.shiftPx; cervicalTopY = Math.min(...draw.map((q) => q.y)); }
+        if (draw) { const mv = placeCervicalEdge(draw, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null, null, w); draw = mv.draw; marginFrom = mv.from; marginShiftPx = mv.shiftPx; cervicalTopY = Math.min(...draw.map((q) => q.y)); }
       } else drawWhy = toothTrace ? `no traced outline (${toothTrace.reasons.join(", ") || toothTrace.state})` : "no traced outline";
       if (draw) nEdgeDrawn++;
       const outlineState: ToothOutlineState = realPoly ? { status: "traced", outline: realPoly } : approximate ? { status: "approximate", ...approximate } : { status: "unresolved", reason: toothTrace?.reasons.join(", ") || "no supported photo outline" };
