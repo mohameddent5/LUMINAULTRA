@@ -54,3 +54,23 @@ Result: no licence-clean, easily downloadable frontal tooth-mask dataset exists 
 What can be trained in this environment: there is no torch and no onnx runtime, and one CPU, so a deep segmenter cannot be trained here. A small feature-based gate can be: the finder already computes per-candidate features (solidity, edge contrast, size, aspect, position in the row, vertical band overlap). Fit a logistic regression or a shallow tree on those features, using accept/reject labels derived from the dev border truth, and measure on the same dev gate as every other finder change. Keep it only if it beats the current hand thresholds on the dev set.
 
 Where the gap is, measured: dev gate on ex10 with the current finder is 9 found / 7 hits, recall 0.583, precision 0.778. The gate is the part that decides which candidates are teeth, so that is where a trained model can help. The segmenter itself stays MobileSAM, pretrained and unchanged.
+
+## Model inventory and the naming rule (Dec 15)
+
+Every file in `client/public/models/` is described in `client/public/models/README.md`: what it is,
+and explicitly what it is not. Read it before assuming a file does something.
+
+The rule: a filename may not imply a capability the file does not have. `3d` is reserved for a file
+that carries or reconstructs geometry. Two files were renamed to comply:
+
+- `teeth3d.onnx` -> `tooth_outline_sweep_assumed_depth.onnx`. It is a procedural graph with no
+  learned weights that sweeps a traced 2D outline back to a fixed **assumed** depth; its own doc
+  string says the depth is assumed and not patient anatomy. The old name invited someone to wire it
+  up and call the result reconstruction.
+- `mouth3d.onnx` -> `face_landmark_with_lips.onnx`. It is a 2D face-landmark model with lip outputs
+  and no teeth, not a 3D mouth.
+
+There is no 3D reconstruction in the shipped app. The multi-view fusion prototype is in
+`agent_work/typescript/dsd3D-59ef6abd.ts` and is not in `client/src`; the only depth signal that has
+been measured is the face-mesh `z` channel (see `docs/open-items.md`), which is a shape cue, not a
+measurement.

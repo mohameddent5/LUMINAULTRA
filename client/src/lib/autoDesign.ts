@@ -779,7 +779,7 @@ export function outlineSentence(t: Pick<DesignTooth, "draw" | "marginFrom" | "ma
     if (Math.abs(px) >= 1) return `${base}; gum margin estimated, edge moved ${Math.round(Math.abs(px))} px ${px > 0 ? "down" : "up"}`;
     return `${base}; gum margin estimated`;
   }
-  return `${base}; gum margin not measurable on this photo, outline left as traced`;
+  return `${base}; gum margin not measurable on this photo, crown height taken from the visible tooth`;
 }
 
 function edgeOutline(outline: P2[], detectedW: number, detectedH: number, detCx: number, detCy: number): { draw?: P2[]; why?: string } {
@@ -1017,7 +1017,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const lenCorr: string[] = []; // crown-length lines are kept only when the real gum margin was found on at least 4 teeth
   const traced: AutoDesign["traced"] = [];
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
-  let fitted = 0, nGumFound = 0, nLenSkipped = 0, nEdgeDrawn = 0;
+  let fitted = 0, nGumFound = 0, nLenSkipped = 0, nEdgeDrawn = 0, nHeightRefused = 0;
   for (const side of ["R", "L"] as const) {
     const sgn = side === "R" ? -1 : 1; // patient's right is image left
     let off = 0, lastOut = 0;
@@ -1058,13 +1058,22 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
           if (hh >= 0.6 * Hc && hh <= 1.15 * Hc) { fitGum = true; realGum = { p: { x: x0 + det.cx, y: gy0 }, b: bb0 }; }
         }
       }
-      // No real gum line found for this tooth: the lip covers the neck, so the crown is only partly visible. Draw the visible part (top = detected top of the tooth, never above the ideal top), not a full ideal-height arch floating over lip and gum.
-      // Cap at the visible top only with positive evidence of coverage: the photo was searched for a gum line and none was found.
-      // With no photo there is no evidence the lip covers the neck, so keep the ideal full height (pinned anatomical proportions).
-      if (det && photo && !fitGum) {
+      // The visible tooth wins over the ideal, always. The crown top starts at the ideal height (width / 0.78) or at a gum
+      // line read from the photo, and is then capped at the top of the tooth the app can actually see. This used to run
+      // only when NO gum line was found, so a gum reading that landed inside the gum left the crown at the ideal height:
+      // measured on image-0645286b the two central proposals came out 53 and 44 px taller than the tooth, their tops 53
+      // and 45 px up in the gum, while the other four teeth sat within a few pixels. Where the gum is unknown the app
+      // must use the tooth it can see, not substitute a rule for it.
+      // The cap applies while the resulting crown is a plausible height. A mask top that would leave a crown shorter than
+      // 60% of the ideal is a leaked or broken mask, and then the height is refused rather than invented: the tooth keeps
+      // its outline at the ideal top and its height is reported as not measurable.
+      if (det && photo) {
         const dxv = x0 + det.cx - midX, vTop = -dxv * sn + (y0 + det.by - edgeY) * cs;
         // a clipped mask does not cap the top: the pair has to stay symmetric (see clippedIds)
-        if (!clippedTooths.has(det) && vTop > topB && vTop < edgeB - 0.25 * Hc) topB = vTop;
+        if (!clippedTooths.has(det) && vTop > topB) {
+          if (vTop <= edgeB - 0.6 * Hc) topB = vTop;
+          else { nHeightRefused++; }
+        }
       }
       if (fitGum) nGumFound++;
       const zen = ((i === 0 ? 0 : i === 1 ? 0.4 : 1.1) / mmPerPx) * sgn; /* i: 0 canine, 1 lateral, 2 central. Was reversed (central 0, canine 1.1), which hooked the canine apex to its outer corner. */ // Chu 2009: mean distal offset 1.1 mm central, 0.4 mm lateral, 0 canine
