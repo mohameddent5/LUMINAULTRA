@@ -3,7 +3,7 @@
  * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
  * Run with `npm run test:review`.
  */
-import { makePatientKey, makeProfileId, readStoredReview, isDataOrigin, newPatientRecord, patientById, readPatients, writePatients, proposalSignature, readCaseIdentity, nextSaveIdentity, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
+import { makePatientKey, makeProfileId, readStoredReview, contourKeyPrefix, isDataOrigin, newPatientRecord, patientById, readPatients, writePatients, proposalSignature, readCaseIdentity, nextSaveIdentity, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
 import { buildCaseSidecar, CASE_PAIR_SCHEMA, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
@@ -209,6 +209,13 @@ const at = "2026-12-15T09:40:00.000Z";
   check("a shape change inside the same bounding box changes the signature",
     proposalSignature([{ fdi: 11, outline: sq }]) !== proposalSignature([{ fdi: 11, outline: dented }]));
   check("a sub-pixel redraw does not", proposalSignature([{ fdi: 11, outline: sq }]) === proposalSignature([{ fdi: 11, outline: sq.map((p) => ({ x: p.x + 0.2, y: p.y - 0.3 })) }]));
+  // what the clear control removes: every design and photo version of THIS case for THIS record, and nothing else
+  const prefix = contourKeyPrefix("rec-a", "case-1");
+  check("the clear prefix covers every design and photo version of the case",
+    ["luminaContour:rec-a-case-1-1-tagA", "luminaContour:rec-a-case-1-2-tagB"].every((k) => k.startsWith(prefix)));
+  check("it never reaches another patient's case on the same photo", !"luminaContour:rec-b-case-1-1-tagA".startsWith(prefix));
+  check("and not another case of the same patient", !"luminaContour:rec-a-case-10-1-tagA".startsWith(prefix));
+  check("a case with no patient record still has one prefix", contourKeyPrefix("", "case-1") === "luminaContour:none-case-1-");
 }
 
 // 13. observation identity: one case keeps one local id, and every save takes the next sequence number

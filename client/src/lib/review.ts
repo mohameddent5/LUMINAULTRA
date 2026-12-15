@@ -212,6 +212,12 @@ export function nextSaveIdentity(store: Pick<Storage, "getItem" | "setItem"> | n
   return next;
 }
 
+/** The storage prefix this case's retraces live under, for one patient record. The record is part of the key, so clearing
+ *  one patient's case never removes another patient's work on the same photo, and every design of this case is covered. */
+export function contourKeyPrefix(recordId: string, caseId: string): string {
+  return `luminaContour:${recordId || "none"}-${caseId}-`;
+}
+
 /** A short, stable tag for a proposal identity: the suffix that keeps a case's retrace apart, proposal by proposal. */
 export function proposalTag(sig: string): string {
   let h = 0x811c9dc5;

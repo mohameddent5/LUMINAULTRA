@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
-import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, contourKeyPrefix, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1268,9 +1268,11 @@ export default function Studio() {
   const [clearToken, setClearToken] = useState(0);
   const proposalSigRef = useRef("");
   const sigChecked = useRef("");
-  // Forget everything this device kept for this case: the review, the retrace, and the stored proposal fingerprint.
+  // Forget everything this device kept for this case and THIS patient record: the review of every design, and the retrace
+  // of every design. The record is part of the key, so a clear never reaches another patient's case on the same photo.
   const contourKeysForCase = () => {
-    try { return Object.keys(localStorage).filter((k) => k.startsWith("luminaContour:") && k.includes(caseId)); } catch { return []; }
+    const prefix = contourKeyPrefix(patientRecordId, caseId);
+    try { return Object.keys(localStorage).filter((k) => k.startsWith(prefix)); } catch { return []; }
   };
   const clearSavedReview = () => {
     try {
