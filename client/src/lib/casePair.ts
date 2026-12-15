@@ -187,7 +187,10 @@ export function teethFromDesign(d: AutoDesign | null, manualFor: (centre: Pt, wi
     // what the Design view draws: the parametric crown, on every tooth (designDraw.ts). The traced edge is the Outline
     // layer, not the design, so it must never be written as the proposal again.
     const displayed = t.poly;
-    const manual = manualFor(t.edge, Math.max(1, t.wMm || 1));
+    // the width passed here is the search radius for a manual contour near this tooth, so it must be in PHOTO PIXELS.
+    // It was wMm, the width in millimetres, which shrank the radius about tenfold and meant a retrace was never matched:
+    // no tooth ever came out of the export as edited, so the training loop could not see a single correction.
+    const manual = manualFor(t.edge, Math.max(1, t.wPx ?? (t.wMm || 1) * 10));
     return {
       fdi: t.fdi,
       name: t.name,
