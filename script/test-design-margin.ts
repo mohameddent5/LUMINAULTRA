@@ -43,7 +43,10 @@ const gumAt = (y: number) => [{ x: 20, y: y - 1 }, { x: 50, y }, { x: 80, y: y +
   const central = placeCervicalEdge(crown(), null, 2, null, null, 156);
   check("no row margin leaves the outline alone", central.from === "unmeasured" && central.shiftPx === 0 && top(central.draw) === 0);
   const sentence = outlineSentence({ draw: [{ x: 0, y: 0 }], marginFrom: central.from });
-  check("the sentence says it was left as traced", /not measurable on this photo, outline left as traced/.test(sentence), sentence);
+  // The sentence used to end "outline left as traced". Since the crown top became a measured fact, the same place in the
+  // sentence carries where the height came from, so what is asserted here is that the margin is called not measurable and
+  // the outline is still the traced one, in the app's own words.
+  check("the sentence says the margin is not measurable and the outline is the traced one", /outline from this tooth in the photo/.test(sentence) && /gum margin not measurable on this photo/.test(sentence), sentence);
 }
 
 // 3. the row has a margin but this tooth's columns did not agree: the bias applies and is reported
