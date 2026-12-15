@@ -301,7 +301,11 @@ const NAMES = ["Canine", "Lateral", "Central"];
 const SLOT_FDI: Record<"R" | "L", [number, number, number]> = { R: [11, 12, 13], L: [21, 22, 23] };
 const SLOT_POSITION: Record<"R" | "L", ToothPosition[]> = { R: ["UR central", "UR lateral", "UR canine"], L: ["UL central", "UL lateral", "UL canine"] };
 
-let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit") === "own" ? "own" : "ideal"; } catch { return "ideal"; } })();
+// THE VISIBLE TOOTH WINS BY DEFAULT. This used to default to the ideal ladder, so unless someone had switched the setting the
+// outline was drawn from published proportions and could stand outside the tooth it sits on - the thing the dentist circles
+// fastest. "own" uses each tooth's own detected width where it is plausible, and falls back to the ladder where the mask is
+// clearly merged or broken; the per-tooth sentence and the export say which was used.
+let curFit: "own" | "ideal" = (() => { try { return localStorage.getItem("designFit") === "ideal" ? "ideal" : "own"; } catch { return "own"; } })();
 /** Design mode: "own" draws each tooth at its own detected width and position (shape still idealized); "ideal" uses the ratio ladder (papers) with a pull toward the real tooth. */
 export function getDesignFit(): "own" | "ideal" { return curFit; }
 export function setDesignFit(f: "own" | "ideal"): void { curFit = f; try { localStorage.setItem("designFit", f); } catch { /* private mode */ } }
@@ -1182,7 +1186,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const slot = 2 - i; // 0 central, 1 lateral, 2 canine
       const det = mine[slot];
       // Own fit: this tooth's own detected width replaces the ladder width when it is plausible (within 40% of the ladder width, else a merged or failed mask and the ladder width is used), and the tooth sits where its own mask is.
-      const ownW = fit === "own" && det && Math.abs(det.bw - W[i]) / W[i] <= 0.4 ? det.bw : null;
+      const ownW = fit === "own" && det && Math.abs(det.bw - W[i]) / W[i] <= 0.55 ? det.bw : null;
       const w = ownW ?? W[i];
       let a0 = off, a1 = off + w;
       if (ownW && det) { const dxo = x0 + det.cx - midX, dyo = y0 + det.by + det.bh - edgeY; const cReal = Math.abs(dxo * cs + dyo * sn); a0 = Math.max(off, cReal - w / 2); a1 = a0 + w; }
@@ -1795,7 +1799,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     teeth, identity:{status:identity.status,reason:identity.reason}, identityDiagnostics: identity.selected.map(q=>({position:q.position,fdi:q.fdi!,traceOk:!!teeth.find(t=>t.fdi===q.fdi)?.trace?.ok,traceReasons:teeth.find(t=>t.fdi===q.fdi)?.trace?.reasons??["not traced"]})), gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, incisalRejects: tipRejects, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, gumInterpolated, heightLevelled, lenSkipped: nLenSkipped, overlaps, arch, edgeDrawn: nEdgeDrawn, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
-    basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
+    basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 55% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
   };
 }
 
