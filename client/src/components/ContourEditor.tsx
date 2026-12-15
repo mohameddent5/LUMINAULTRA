@@ -36,7 +36,7 @@ function exportEdits(): void {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch { /* nothing to export */ }
 }
-export function ContourEditor({ src, contours, caseKey, muted, card, mouth, clearToken }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; clearToken?: number }) {
+export function ContourEditor({ src, contours, caseKey, muted, card, mouth, clearToken, onEdit }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; clearToken?: number; /** told whenever the dentist's outline changes, so the review can re-read the outline an acceptance was made against */ onEdit?: () => void }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
@@ -176,7 +176,7 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, clea
   };
   const up = () => {
     const d = drag.current as (typeof drag.current & { last?: EditLogEntry; pt?: Pt }) | null; drag.current = null;
-    if (d && d.last) { setLog((l) => [...l, d.last!]); saveEdits([d.last], caseKey); void refineTooth(d.t, cur[d.t], d.pt); }
+    if (d && d.last) { setLog((l) => [...l, d.last!]); saveEdits([d.last], caseKey); onEdit?.(); void refineTooth(d.t, cur[d.t], d.pt); }
   };
   /**
    * After the user adds a tooth or drags a point, ask the finder for the tooth's real edge inside a box around it and

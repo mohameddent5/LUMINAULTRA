@@ -1921,6 +1921,8 @@ useEffect(() => {
   // The fingerprint is of the OUTLINE he is looking at, which is his retrace when he has made one and the proposed crown
   // otherwise. Taking it from the parametric crown alone would leave the fingerprint unchanged by the very retrace that
   // makes an acceptance stale, so the second look could never be asked for.
+  // bumped whenever a contour changes by hand, so the panel re-reads the outline an acceptance was made against
+  const [contourTick, setContourTick] = useState(0);
   const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => {
     const cx = d.poly.reduce((a, q) => a + q.x, 0) / Math.max(1, d.poly.length);
     const cy = d.poly.reduce((a, q) => a + q.y, 0) / Math.max(1, d.poly.length);
@@ -2662,7 +2664,7 @@ useEffect(() => {
                 )}
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} contourKey={contourCaseKey} clearToken={clearToken} onDesignParams={setDesignParams} muted={muted} card={card}
+                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} contourKey={contourCaseKey} clearToken={clearToken} onDesignParams={setDesignParams} onContourEdit={() => setContourTick((n) => n + 1)} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
