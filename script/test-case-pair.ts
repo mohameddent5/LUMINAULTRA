@@ -4,7 +4,7 @@
  *
  * Run with `npm run test:case-pair`.
  */
-import { buildCaseSidecar, caseId, toPhotoSpace, CASE_PAIR_SCHEMA, CASE_GRADE_SCALE, type CasePairInput } from "../client/src/lib/casePair";
+import { buildCaseSidecar, caseId, toPhotoSpace, cervicalOnOutline, CASE_PAIR_SCHEMA, CASE_GRADE_SCALE, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` (${extra})` : ""}`); if (!ok) failed++; };
@@ -45,6 +45,13 @@ check("the proposal is kept even where he edited", s.teeth[2].edited === true &&
 check("the edited tooth's design is his contour", s.teeth[2].design.outline_px[0][0] === 11);
 check("a tooth with no trace has null numbers, not zero", s.teeth[1].traced.outline_px === null && s.teeth[1].traced.width_px === null);
 check("width and height come from the polygon", s.teeth[0].design.width_px === 98 && s.teeth[0].design.height_px === 118);
+
+// the cervical point must lie ON the written outline, not float above it (the design zenith can sit above a corrected crown)
+{
+  const outline = [{ x: 100, y: 200 }, { x: 200, y: 200 }, { x: 200, y: 320 }, { x: 100, y: 320 }];
+  const c = cervicalOnOutline(outline);
+  check("cervical point sits on the outline's top edge", c.y === 200 && c.x >= 100 && c.x <= 200, `${c.x},${c.y}`);
+}
 
 // the coordinate trap: a polygon taken from the display crop must be moved into photo space before it is written
 const crop = { x0: 149, y0: 616 };

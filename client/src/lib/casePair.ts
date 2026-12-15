@@ -74,6 +74,16 @@ export function toPhotoSpace(pts: Pt[], origin: { x0: number; y0: number }): Pt[
   return pts.map((q) => ({ x: q.x + origin.x0, y: q.y + origin.y0 }));
 }
 
+/** The cervical point of a written outline: the middle of its own top edge. The design's zenith is not used directly because a
+ * cervical correction can place it above the drawn crown, and a cervical point that is not on the polygon is worse than useless to
+ * a trainer. */
+export function cervicalOnOutline(o: Pt[]): Pt {
+  const yTop = Math.min(...o.map((q) => q.y));
+  const band = o.filter((q) => q.y <= yTop + Math.max(1, 0.04 * (Math.max(...o.map((p) => p.y)) - yTop)));
+  const xs = band.map((q) => q.x).sort((a, b) => a - b);
+  return { x: xs[Math.floor(xs.length / 2)], y: yTop };
+}
+
 function measurement(t: { outline: Pt[]; traced?: Pt[]; cervical: Pt; source: string; marginSource: string }) {
   const o = t.outline;
   if (!o || o.length < 3) {
@@ -82,7 +92,7 @@ function measurement(t: { outline: Pt[]; traced?: Pt[]; cervical: Pt; source: st
   const b = bbox(o);
   return {
     outline_px: poly(o),
-    cervical_px: pt(t.cervical),
+    cervical_px: pt(cervicalOnOutline(o)),
     width_px: round(b.w),
     height_px: round(b.h),
     source: t.source,

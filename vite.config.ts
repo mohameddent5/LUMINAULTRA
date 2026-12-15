@@ -5,6 +5,8 @@ import path from "path";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 import { metaImagesPlugin } from "./vite-plugin-meta-images";
 
+const APP_VERSION = (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) || process.env.npm_package_version || "dev";
+
 export default defineConfig({
   plugins: [
     react(),
