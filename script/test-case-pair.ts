@@ -5,6 +5,8 @@
  * Run with `npm run test:case-pair`.
  */
 import { buildCaseSidecar, caseId, toPhotoSpace, cervicalOnOutline, CASE_PAIR_SCHEMA, CASE_GRADE_SCALE, type CasePairInput } from "../client/src/lib/casePair";
+import { teethFromDesign } from "../client/src/lib/casePair";
+import { setManualContours, manualContourNear } from "../client/src/lib/designDraw";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` (${extra})` : ""}`); if (!ok) failed++; };
@@ -65,5 +67,29 @@ check("crop-space points are converted to photo pixels", moved[0].x === 149 && m
 const empty = buildCaseSidecar({ ...base, teeth: [] }) as Record<string, any>;
 check("a case with no teeth is still valid", Array.isArray(empty.teeth) && empty.teeth.length === 0);
 
+
+// A DELIBERATE RETRACE MUST REACH THE EXPORT. The search for a manual contour near a tooth takes a radius in PHOTO PIXELS,
+// and the caller used to pass the tooth's width in MILLIMETRES (~8), which shrank the radius to about 4 px: a retrace drawn
+// a few pixels off its tooth was never matched, so no tooth ever left the app as edited and the training loop saw no
+// corrections at all. This test pins the radius to pixels: a contour 20 px off its tooth is found, and the mm-sized radius
+// that used to be passed would have missed it.
+{
+  const toothCentre = { x: 500, y: 300 };
+  const ring = (cx: number, cy: number, r = 40) => Array.from({ length: 16 }, (_, i) => ({ x: cx + r * Math.cos((i / 16) * Math.PI * 2), y: cy + r * Math.sin((i / 16) * Math.PI * 2) }));
+  // the crown centre of the tooth below is its poly centre, so a contour 20 px off that centre is still its retrace
+  setManualContours([ring(485 + 20, 310)]);
+  check("the old millimetre-sized radius misses a retrace 20 px off its tooth", manualContourNear(485, 310, 8) === null);
+  check("the pixel radius finds it", manualContourNear(485, 310, 111) !== null);
+  const design = {
+    teeth: [{
+      fdi: 11, name: "Central R", side: "R", poly: square(430, 240, 111, 140), edge: { x: 500, y: 380 }, wPx: 111, wMm: 7.9,
+      zenith: { x: 500, y: 240 }, outlineSource: "traced", marginFrom: "measured", marginShiftPx: 0, heightNote: undefined,
+    }],
+  } as unknown as Parameters<typeof teethFromDesign>[0];
+  const rows = teethFromDesign(design, (c, w) => manualContourNear(c.x, c.y, w));
+  check("an edited tooth carries the manual contour into the export row", !!rows[0]?.manual, String(!!rows[0]?.manual));
+  check("and the row is marked edited", rows[0]?.fdi === 11 && !!rows[0]?.manual);
+  setManualContours(null);
+}
 console.log(failed === 0 ? "\ncase pair: all checks passed" : `\ncase pair: ${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

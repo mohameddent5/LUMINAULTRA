@@ -190,7 +190,11 @@ export function teethFromDesign(d: AutoDesign | null, manualFor: (centre: Pt, wi
     // the width passed here is the search radius for a manual contour near this tooth, so it must be in PHOTO PIXELS.
     // It was wMm, the width in millimetres, which shrank the radius about tenfold and meant a retrace was never matched:
     // no tooth ever came out of the export as edited, so the training loop could not see a single correction.
-    const manual = manualFor(t.edge, Math.max(1, t.wPx ?? (t.wMm || 1) * 10));
+    // Match on the crown's CENTRE, not its biting tip: a retrace drawn in the cervical half of a tooth is still that
+    // tooth's retrace, and matching against the tip left it unmatched whenever the contour sat low.
+    const cx = t.poly.reduce((a, q) => a + q.x, 0) / Math.max(1, t.poly.length);
+    const cy = t.poly.reduce((a, q) => a + q.y, 0) / Math.max(1, t.poly.length);
+    const manual = manualFor({ x: cx, y: cy }, Math.max(1, t.wPx ?? (t.wMm || 1) * 10));
     return {
       fdi: t.fdi,
       name: t.name,
