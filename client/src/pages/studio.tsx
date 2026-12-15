@@ -8,7 +8,7 @@ import { rowContacts } from "@/lib/contacts";
 import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameStats";
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
-import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
+import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1833,7 +1833,9 @@ useEffect(() => {
   // Design tab refused on the arch-fit gate.
   const designTab = useMemo(() => {
     if (!engine || !region || !hasPhoto) return null;
-    try { return autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, originalRef.current); } catch { return null; }
+    // the same ratio set and caliper scale the Design view draws with, recorded there when it draws: otherwise the case
+    // export would reproduce a polygon nobody saw whenever the session is not on the defaults
+    try { return autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, originalRef.current, designExport.calMm ?? undefined, (designExport.ratioSet as RatioSetId | null) ?? undefined); } catch { return null; }
   }, [engine, region, analysis, hasPhoto, photoVersion]);
   const tier = designTab ? tierOf(quality, engine, !!analysis?.close) : "C";
 

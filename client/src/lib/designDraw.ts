@@ -8,7 +8,14 @@ const CROWN_WH_CLAMP_ON = true;
 type G = CanvasRenderingContext2D;
 
 /** Full-size photo with the proposed design drawn on it, kept up to date by the Design tab; the saved image and the PDF report use it. */
-export const designExport: { canvas: HTMLCanvasElement | null; crop: { sx: number; sy: number; sw: number; sh: number } | null } = { canvas: null, crop: null };
+export const designExport: {
+  canvas: HTMLCanvasElement | null;
+  crop: { sx: number; sy: number; sw: number; sh: number } | null;
+  /** the ratio set and caliper scale the Design view last drew with, so the case export can reproduce that exact polygon
+   *  instead of assuming the defaults. Null until the Design view has drawn once. */
+  ratioSet: string | null;
+  calMm: number | null;
+} = { canvas: null, crop: null, ratioSet: null, calMm: null };
 
 /**
  * Designer-style overlay for the proposed design: thin consistent strokes with a soft dark halo so they read on any photo,
@@ -72,14 +79,19 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   if (d.idealCurve) halo(() => { const c = d.idealCurve!; g.beginPath(); g.moveTo(c[0].x, c[0].y); for (const p of c) g.lineTo(p.x, p.y); }, "rgba(253,224,71,0.95)", lw * 0.7, [lw * 3, lw * 2.4]);
   const arc = sorted.map((t) => t.edge);
   // tooth outlines on top. Real mask contours only when the gum margin is hidden by the lip (the full-height ideal arch would float over the lip); with the gum visible the ideal outline is kept, as before.
+  // THE DESIGN VIEW DRAWS THE PROPOSAL, ON EVERY TOOTH. It used to draw `t.draw` - the traced edge - wherever a trace had
+  // been accepted, so on five of six teeth the panel headed "proposal, not a result" was showing him his own teeth outlined,
+  // and only a refused tooth showed the parametric crown. The traced edge belongs to the Outline layer, which still has it.
+  // Orange keeps meaning what it meant: this tooth's trace was refused, so its crown is a proposal with nothing measured
+  // behind it.
   for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) {
     if (t.approximate) {
-      halo(toothPath(t.approximate.outline), "rgba(251,146,60,0.98)", lw * 0.8, [lw * 2, lw * 1.6]);
+      halo(toothPath(t.poly), "rgba(251,146,60,0.98)", lw * 0.8, [lw * 2, lw * 1.6]);
     } else if (t.draw) {
       // the traced edge itself: the outline sits on this crown's own cervical, mesial, distal and incisal borders, not on
       // the ideal shape scaled into the detected box
       if (showReal && t.real) halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);
-      halo(toothPath(t.draw), "rgba(255,255,255,0.97)", lw * 0.55);
+      halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.55);
     } else if (!d.gumShown && t.real) {
       // as photographed: thin dashed contour of the real tooth; proposal: solid thin outline on the real incisal edge and measured widths
       if (showReal) halo(toothPath(t.real), "rgba(253,230,138,0.85)", lw * 0.4, [lw * 2, lw * 1.6]);

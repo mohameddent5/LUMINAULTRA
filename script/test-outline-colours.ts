@@ -20,7 +20,9 @@ const contour = readFileSync(new URL("../client/src/components/ContourEditor.tsx
 const design = readFileSync(new URL("../client/src/lib/designDraw.ts", import.meta.url), "utf8");
 
 /** the colour the Design tab strokes an approximated outline with */
-const APPROX = /if \(t\.approximate\) \{\s*halo\(toothPath\(t\.approximate\.outline\), "(rgba?\([^)]+\))"/.exec(design)?.[1] ?? "";
+// the Design view now draws the proposed crown (t.poly) on every tooth, including one whose trace was refused; the
+// colour is what this test is about, so the polygon in the pattern follows the drawing code
+const APPROX = /if \(t\.approximate\) \{\s*halo\(toothPath\(t\.(?:poly|approximate\.outline)\), "(rgba?\([^)]+\))"/.exec(design)?.[1] ?? "";
 const overlapMatch = /OVERLAP_RED\s*=\s*"(#[0-9a-fA-F]{6})"/.exec(contour)?.[1] ?? "";
 const strokeLine = /g\.strokeStyle = hot \? ([A-Za-z_]+|"#[0-9a-fA-F]{6}") : "#ffffff"/.exec(contour);
 

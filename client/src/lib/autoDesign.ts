@@ -885,12 +885,35 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // and refuse the row when the accepted widths do not fit a ladder at all. That is one parameter from five or six
   // measurements instead of one parameter from one tooth.
   // Until that exists: do not tune the numbers below to make one photo look right. They are a placeholder for the fit.
+  // The ladder is one scale times fixed shares, so estimate the scale from EVERY accepted tooth instead of reading it off
+  // the central: the model is width_i = scale * share_i, fitted in the log domain (so a large tooth does not dominate and
+  // the fit is a mean of ratios), with an accepted tooth dropped when it disagrees with the fit by more than a quarter of
+  // its width. Measured before this change, a single-width anchor sat 0 to 44% away from the row's median and moved
+  // whenever one tooth was dropped or refused; a fit over five or six teeth moves a few per cent for the same change.
   const cenDet = identity.centralPair!;
   const cMeas = (cenDet[0].bw + cenDet[1].bw) / 2;
-  const cAnch = cMeas >= 0.85 * u && cMeas <= 1.2 * u ? cMeas : u;
+  const shareOf = (fdi: number) => (fdi % 10 === 1 ? GOLD[2] : fdi % 10 === 2 ? GOLD[1] : fdi % 10 === 3 ? GOLD[0] : 0);
+  const fitPts = identity.selected
+    .map((q) => ({ fdi: q.fdi ?? 0, share: shareOf(q.fdi ?? 0), w: q.tooth.bw }))
+    .filter((m) => m.share > 0 && m.w > 0);
+  const logScaleOf = (pts: { share: number; w: number }[]) => pts.reduce((a, m) => a + Math.log(m.w / m.share), 0) / Math.max(1, pts.length);
+  let fitKept = fitPts, ladderScale = logScaleOf(fitPts), fitResidual = 0;
+  if (fitPts.length >= 4) {
+    // one rejection pass: a mask that merged two teeth, or a tooth the identity step placed wrongly, must not drag the scale
+    const dev = fitPts.map((m) => Math.abs(Math.log(m.w / m.share) - ladderScale));
+    fitKept = fitPts.filter((_, i) => dev[i] <= Math.log(1.25));
+    if (fitKept.length >= 4) ladderScale = logScaleOf(fitKept);
+    else fitKept = fitPts;
+    fitResidual = Math.max(...fitKept.map((m) => Math.abs(Math.log(m.w / m.share) - ladderScale)));
+  }
+  const fittedCentral = Math.exp(ladderScale);
+  // the smile width stays as a sanity bound, not as the anchor: a fitted scale far outside it means the row was not read
+  const cAnch = fittedCentral >= 0.75 * u && fittedCentral <= 1.35 * u ? fittedCentral : u;
   const W = [GOLD[0] * cAnch, GOLD[1] * cAnch, GOLD[2] * cAnch]; // canine, lateral, central
   const cW = W[2];
-  const widthBasis = cAnch === u ? "central width from the smile width" : "central width from the two detected centrals";
+  const widthBasis = cAnch === u
+    ? "central width from the smile width"
+    : `central width fitted to ${fitKept.length} accepted teeth (residual ${(fitResidual * 100).toFixed(0)}%)`;
   let ang = 0, planeBasis = "level (no face, no slope)";
   if (lines.ipl) { ang = Math.atan2(lines.ipl[1].y - lines.ipl[0].y, lines.ipl[1].x - lines.ipl[0].x); planeBasis = "parallel to the eye line"; }
   else if (lines.inc) { ang = Math.atan2(lines.inc[1].y - lines.inc[0].y, lines.inc[1].x - lines.inc[0].x); planeBasis = "detected incisal slope"; }

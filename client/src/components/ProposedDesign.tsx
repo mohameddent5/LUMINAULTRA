@@ -19,6 +19,8 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [crown, setCrown] = useState(getCleanCrown());
   const [manualTick, setManualTick] = useState(0);
   useEffect(() => { const f = () => setManualTick((n) => n + 1); window.addEventListener("lumina-manual", f); return () => window.removeEventListener("lumina-manual", f); }, []);
+  // the case export must reproduce the polygon this view drew, so the inputs it drew with are recorded here
+  useEffect(() => { designExport.ratioSet = ratioSet; designExport.calMm = calMm ?? null; }, [ratioSet, calMm]);
   // The default view is the proposal, not the trace. The Outline layer draws the traced contour, which is the teeth he already
   // has; the design is the proposal, and judging it through the trace meant every comment he made was about the wrong picture.
   const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("proposal");
@@ -111,6 +113,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
         <summary className="cursor-pointer min-h-[44px] flex items-center underline">How this was made</summary>
         <ul className="list-disc pl-5 space-y-1">
           <li data-testid="design-source">{d.basis.fitted} of 6 teeth were detected; {d.basis.ratio} drawn from the ideal. {d.basis.width}. Incisal curve: {d.incBasis}. Midline: {d.basis.midline}. Plane: {d.basis.plane}.</li>
+          <li data-testid="design-what">The outlines are the proposed crowns, from proportions. The tooth as it is in the photo is in the Outline layer. Where an outline is orange, that tooth's own edge could not be read, so its proposal has nothing measured behind it.</li>
           <li>Lines: white = proposed outlines, pink = proposed gum line, green = fitted incisal curve, yellow dashed = lip-parallel ideal (Sarver 2001), gold = midline. Numbers above the gum are tooth widths in mm.</li>
           <li>Norms (teaching choices, not measured on this patient): width ratio {RATIO_SETS[ratioSet].label}; central W/H 78% (75 to 80%, PMC3010027); zenith offsets from Chu 2009; our own curve points.</li>
           {d.scaleTag === "calibrated" ? <li>mm use the central width you entered ({calMm} mm).</li> : <li>No millimetre scale: size labels are pixels. Enter a measured central width for mm - no assumed iris or tooth width is used.</li>}
