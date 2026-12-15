@@ -1723,9 +1723,11 @@ function toothShape(kind: "central" | "lateral" | "canine", m: number, w: number
   } else {
     pts.push(P(-hw + rMes, 0.0), P(-hw * 0.4, 0), P(0, 0), P(hw * 0.4, 0), P(hw - rDis, 0.0), P(hw - 0.12 * rDis, 0.0 + (rDis * 0.3) / h), P(hw, rDis / h));
   }
-  for (const f of [0.3, 0.55, 0.78]) pts.push(P(dis(f), f));
+  // sample the taper curve more finely: three points per wall made the drawn bezier follow a chord between them, which is
+  // why the crowns read as boxes with straight sides. The curve itself is unchanged - only how many points of it are used.
+  for (const f of [0.15, 0.3, 0.45, 0.6, 0.72, 0.84]) pts.push(P(dis(f), f));
   pts.push(P(zen + hw * 0.34, 0.97), P(zen, 1), P(zen - hw * 0.34, 0.97));
-  for (const f of [0.78, 0.55, 0.3]) pts.push(P(mes(f), f));
+  for (const f of [0.84, 0.72, 0.6, 0.45, 0.3, 0.15]) pts.push(P(mes(f), f));
   if (kind === "canine") pts.push(P(-hw * 1.0, 0.3 * 0.5));
   else pts.push(P(-hw, rMes / h), P(-hw + 0.1 * rMes, 0.3 * rMes / h));
   return pts;
