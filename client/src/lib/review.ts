@@ -145,22 +145,45 @@ export function markCannotJudge(existing: ReviewMap, fdi: number, at: string, ta
   return { ...existing, [fdi]: { verdict: "cannot_judge", target, regions: [], effort: { edit_actions: 0 }, at } };
 }
 
-/** The opaque key for a patient NAME inside this browser profile: made once, kept in a local map, reused for every case
- *  of that patient. Two different patients therefore get different keys, and a case stored under one cannot be found under
- *  the other. The map never leaves this device and is never exported; the export carries only the key. */
-export function patientKeyForName(
-  store: Pick<Storage, "getItem" | "setItem"> | null,
-  name: string,
-): string {
-  const k = name.trim();
-  if (!store || !k) return makePatientKey();
-  let map: Record<string, string> = {};
-  try { map = JSON.parse(store.getItem("luminaPatientKeys") || "{}") as Record<string, string>; } catch { map = {}; }
-  if (isPatientKey(map[k])) return map[k]!;
-  const key = makePatientKey();
-  map[k] = key;
-  try { store.setItem("luminaPatientKeys", JSON.stringify(map)); } catch { /* storage full: a fresh key is used for this case */ }
-  return key;
+/** A local patient record: an opaque id, the dentist's own display name for it, and the opaque patient key. Two records
+ *  can carry the SAME display name and are still two different patients, and renaming one does not change its id or its key.
+ *  A case is tied to a record the dentist explicitly selected; free text on its own is not a patient. */
+export interface PatientRecord {
+  id: string;
+  name: string;
+  key: string;
+  at: string;
+}
+
+const PATIENTS_STORE = "luminaPatients";
+
+/** The local patient records, newest first. Anything malformed is dropped rather than repaired into a patient. */
+export function readPatients(store: Pick<Storage, "getItem"> | null): PatientRecord[] {
+  if (!store) return [];
+  let raw: unknown = null;
+  try { raw = JSON.parse(store.getItem(PATIENTS_STORE) || "[]"); } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((r): r is PatientRecord =>
+    !!r && typeof r === "object"
+    && isPatientKey((r as PatientRecord).id)
+    && isPatientKey((r as PatientRecord).key)
+    && typeof (r as PatientRecord).name === "string");
+}
+
+export function writePatients(store: Pick<Storage, "setItem"> | null, list: PatientRecord[]): void {
+  if (!store) return;
+  try { store.setItem(PATIENTS_STORE, JSON.stringify(list)); } catch { /* storage full: the record lives for this case only */ }
+}
+
+/** A new record. The id and the key are both random and independent of the name: the name is a label, not an identity. */
+export function newPatientRecord(name: string, at = new Date().toISOString()): PatientRecord {
+  return { id: makeProfileId(), name: name.trim(), key: makePatientKey(), at };
+}
+
+/** The record a case belongs to, by the id the dentist selected. No selection means no patient, not a guess. */
+export function patientById(list: PatientRecord[], id: string | null | undefined): PatientRecord | null {
+  if (!id) return null;
+  return list.find((r) => r.id === id) ?? null;
 }
 
 /** A fingerprint of the proposal the dentist actually looked at. A stored review is only restored when this still matches,

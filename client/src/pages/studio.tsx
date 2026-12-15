@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
-import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, patientKeyForName, proposalSignature, type ReviewMap, type DataOrigin } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, readPatients, writePatients, newPatientRecord, patientById, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1255,9 +1255,13 @@ export default function Studio() {
   // photo and decide a smile is a patient.
   const [dataOrigin, setDataOrigin] = useState<DataOrigin>("unspecified");
   const [patientKey, setPatientKey] = useState<string>(() => makePatientKey());
-  // The key follows the patient, not the session: the same name gives the same opaque key in this browser profile, and two
-  // different patients get different keys, so one patient's case can never be found under another's.
-  const namedPatientKey = useMemo(() => patientKeyForName(typeof localStorage === "undefined" ? null : localStorage, name || "Unnamed patient"), [name]);
+  // A case belongs to a patient RECORD the dentist selected, not to typed text. Two records may carry the same name and are
+  // still two patients; renaming a record changes neither its id nor its key. No record selected means no patient: the case
+  // still works, but nothing is restored from another patient and it is not reported as patient-disjoint.
+  const [patients, setPatients] = useState<PatientRecord[]>(() => readPatients(typeof localStorage === "undefined" ? null : localStorage));
+  const [patientRecordId, setPatientRecordId] = useState<string>("");
+  const selectedPatient = patientById(patients, patientRecordId);
+  const namedPatientKey = selectedPatient ? selectedPatient.key : "";
   const [proposalChanged, setProposalChanged] = useState(false);
   const proposalSigRef = useRef("");
   const sigChecked = useRef("");
@@ -1336,7 +1340,7 @@ export default function Studio() {
   // The review belongs to the case, so it is kept on this device under the case id: going Design -> Share -> Design
   // remounts the panel, and a reload remounts the whole page. It comes back with the case. Nothing leaves the browser:
   // clearing this profile, or opening the same photo on another device, starts empty, and the panel says so.
-  const reviewStore = caseId ? `luminaReview:${namedPatientKey}:${caseId}` : "";
+  const reviewStore = caseId ? `luminaReview:${patientRecordId || "none"}:${caseId}` : "";
   const reviewRestored = useRef("");
   useEffect(() => {
     if (!reviewStore) return;
@@ -2201,12 +2205,13 @@ useEffect(() => {
       id, at, appVersion: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
       frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
       view: { value: view.type, basis: view.basis }, calibration, grade: tier, ageYears: null, teeth,
-      patientKey,
+      patientKey: selectedPatient ? selectedPatient.key : null,
       // the widest scope inside which this key can be trusted: this browser profile, this origin. Not an account, not a fingerprint.
       collection: { profile: profileId(), origin: typeof window !== "undefined" ? window.location.origin : "" },
       proposalSource: { kind: "rules", id: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev" },
       reviewIssues,
       dataOrigin,
+      patientRecordSelected: !!selectedPatient,
       incisal: designTab ? { basis: designTab.incBasis, rejected: designTab.incisalRejects } : null,
       gum: designTab ? { line: "follows the gum margins measured on the photo; a tooth whose margin was not visible is interpolated across and named", interpolated: designTab.gumInterpolated, levelled: designTab.heightLevelled } : null,
     });
@@ -2412,6 +2417,38 @@ useEffect(() => {
                 autoComplete="off"
                 className="mt-1 w-full min-h-[56px] rounded-none border-0 border-b-2 border-white/25 bg-transparent px-0 text-2xl focus:border-[var(--lu-accent)] focus:outline-none placeholder:text-slate-400"
               />
+              <div className="mt-4 flex flex-wrap items-end gap-2" data-testid="patient-record">
+                <label className="text-sm">
+                  <span className="block text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Patient record</span>
+                  <select
+                    value={patientRecordId}
+                    onChange={(e) => setPatientRecordId(e.target.value)}
+                    className="mt-1 min-h-[44px] rounded border border-white/30 bg-transparent px-2 text-sm"
+                    data-testid="patient-record-select"
+                  >
+                    <option value="" className="text-black">no record selected (this case is not tied to a patient)</option>
+                    {patients.map((r) => (
+                      <option key={r.id} value={r.id} className="text-black">
+                        {r.name || "unnamed record"} · {r.id.slice(0, 6)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="min-h-[44px] rounded-lg border border-white/30 px-3 text-sm"
+                  data-testid="patient-record-new"
+                  onClick={() => {
+                    const rec = newPatientRecord(name || "unnamed record");
+                    const next = [rec, ...patients];
+                    setPatients(next);
+                    writePatients(typeof localStorage === "undefined" ? null : localStorage, next);
+                    setPatientRecordId(rec.id);
+                  }}
+                >
+                  New patient record for this name
+                </button>
+              </div>
             </div>
             <div className="mt-10 border-t border-white/10 pt-5">
               <p className="text-xs font-semibold uppercase tracking-[0.16em] lhero-kicker">{t.p1ConsentTitle}</p>

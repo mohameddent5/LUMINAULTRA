@@ -3,7 +3,7 @@
  * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
  * Run with `npm run test:review`.
  */
-import { makePatientKey, makeProfileId, readStoredReview, isDataOrigin, patientKeyForName, proposalSignature, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
+import { makePatientKey, makeProfileId, readStoredReview, isDataOrigin, newPatientRecord, patientById, readPatients, writePatients, proposalSignature, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
 import { buildCaseSidecar, CASE_PAIR_SCHEMA, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
@@ -154,6 +154,10 @@ const at = "2026-12-15T09:40:00.000Z";
     view: { value: "closeup" as const, basis: "t" }, calibration: null, grade: "B" as const,
     teeth: [{ fdi: 11, name: "C", side: "R", design: sq, displaySource: "traced edge" as const, parametric: sq, cervical: pt(50, 0), outlineSource: "traced" as const, marginSource: "measured" as const, marginShiftPx: 0, heightSource: "visible tooth" as const, sentence: "s" }] };
   const d0 = buildCaseSidecar({ ...base } as CasePairInput) as any;
+  check("a case with no selected record claims no patient", d0.provenance.patient_record === "none" && d0.patient.key === null);
+  const rec = newPatientRecord("Fixture");
+  const dsel = buildCaseSidecar({ ...base, patientKey: rec.key, patientRecordSelected: true } as CasePairInput) as any;
+  check("a selected record is carried as a patient link", dsel.provenance.patient_record === "selected" && dsel.patient.key === rec.key);
   check("a case with no stated origin exports unspecified", d0.provenance.data_origin === "unspecified");
   const d1 = buildCaseSidecar({ ...base, dataOrigin: "clinical" } as CasePairInput) as any;
   check("an explicit clinical origin is carried", d1.provenance.data_origin === "clinical");
@@ -163,16 +167,20 @@ const at = "2026-12-15T09:40:00.000Z";
   check("a stored case with no origin restores as unspecified", readStoredReview({ reviews: {} }).dataOrigin === "unspecified");
 }
 
-// 11. the key follows the patient, and one patient's case cannot be found under another's
+// 11. a patient is a RECORD, not a name: two records may share a name and are still two patients
 {
   const mem: Record<string, string> = {};
   const store = { getItem: (k: string) => (k in mem ? mem[k]! : null), setItem: (k: string, v: string) => { mem[k] = v; } };
-  const a1 = patientKeyForName(store, "Patient A"), a2 = patientKeyForName(store, "Patient A"), b = patientKeyForName(store, "Patient B");
-  check("the same patient name gives the same key", a1 === a2 && isPatientKey(a1));
-  check("a different patient gets a different key", a1 !== b && isPatientKey(b));
-  check("the key is not the name and not derived from it", !a1.includes("patient") && a1.length === 32);
-  const spaced = patientKeyForName(store, "  Patient A  ");
-  check("surrounding spaces do not make a new patient", spaced === a1);
+  const a = newPatientRecord("Same Name"), b = newPatientRecord("Same Name");
+  check("two records with the same display name are two patients", a.name === b.name && a.id !== b.id && a.key !== b.key);
+  check("a record id and key are opaque, and not the name", isPatientKey(a.id) && isPatientKey(a.key) && !a.key.includes("same"));
+  const list = [a, b];
+  writePatients(store, list);
+  const back = readPatients(store);
+  check("records round-trip through the device store", back.length === 2 && back[0]!.id === a.id && back[1]!.id === b.id);
+  check("a case is found only under the record it was saved with", patientById(back, a.id)!.key === a.key && patientById(back, b.id)!.key === b.key && patientById(back, b.id)!.key !== a.key);
+  check("no selection means no patient, not a guess", patientById(back, "") === null && patientById(back, "not-an-id") === null);
+  check("a malformed record is dropped, not repaired", readPatients({ getItem: () => JSON.stringify([{ id: "x", key: "y", name: "z" }]) }).length === 0);
 }
 
 // 12. a review cannot attach itself to a different proposal

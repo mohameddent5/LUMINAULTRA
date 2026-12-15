@@ -86,6 +86,8 @@ export interface CasePairInput {
   reviewIssues?: { fdi: number; reason: string }[];
   /** what kind of evidence this is. Absent or unknown => unspecified; never inferred from the photo. */
   dataOrigin?: DataOrigin | null;
+  /** true when the dentist tied this case to a selected local patient record. Absent => no patient is claimed. */
+  patientRecordSelected?: boolean;
   teeth: CaseToothInput[];
 }
 
@@ -142,6 +144,8 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
       // only a person can say a case is clinical evidence. The app starts at unspecified and never upgrades it by looking
       // at the photo, so a non-patient fixture cannot be counted as clinical by accident.
       data_origin: isDataOrigin(inp.dataOrigin) ? inp.dataOrigin : "unspecified",
+      // a case is patient-linked only when a record was explicitly selected; free text alone is not a patient
+      patient_record: inp.patientRecordSelected && isPatientKey(inp.patientKey) ? "selected" : "none",
     },
     // the widest scope inside which the patient keys above can be trusted. Absent or mixed scope means no held-out number.
     collection: collectionOf(inp.collection?.profile, inp.collection?.origin),
