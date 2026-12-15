@@ -246,7 +246,27 @@ export function boundedApproximateOutline(
 const GOLD = [0.5625, 0.75, 1];
 /** PLANNING LIMIT, not a clinical rule: how much width a proposal may add per side before the ideal ghost is withheld.
  * Above this a composite or a veneer cannot credibly close the gap, so the app says so instead of drawing it. */
-const IDEAL_MAX_ADD_MM = 1;
+export const IDEAL_MAX_ADD_MM = 1;
+
+/** Why the ideal-width ghost is drawn or withheld for one tooth. Pure, so the rule can be tested without a photo: the
+ * threshold is the width's own measurement error (half a millimetre when the photo is calibrated, five per cent of the
+ * tooth's width when it is not), and the planning limit withholds the ghost rather than drawing a gap nothing can close. */
+export function idealGhostPlan(measuredPx: number, idealPx: number, mmPerPx: number, calibrated: boolean):
+  { layer: "drawn" | "withheld" | "within_tolerance"; note?: string; deltaPx: number; perSideMm: number } {
+  const deltaPx = idealPx - measuredPx; // + = the ideal is wider than this tooth
+  const perSideMm = (Math.abs(deltaPx) / 2) * mmPerPx;
+  const tolPx = calibrated ? Math.max(2, 0.5 / mmPerPx) : Math.max(2, 0.05 * idealPx);
+  if (Math.abs(deltaPx) <= tolPx) return { layer: "within_tolerance", note: "within the measurement tolerance of the ideal width, so no ghost is drawn", deltaPx, perSideMm };
+  if (perSideMm > IDEAL_MAX_ADD_MM) {
+    // the same limit either way, but the sentence must say which way: adding width is a restorative question, removing it is
+    // a different one, and a sentence about veneers over a tooth that needs reduction would be wrong
+    const note = deltaPx > 0
+      ? `needs restorative or ortho planning: closing the gap to the ideal width takes about ${perSideMm.toFixed(1)} mm a side, more than a composite or a veneer can credibly cover`
+      : `needs planning: this tooth is about ${perSideMm.toFixed(1)} mm a side WIDER than the ideal, so closing the gap means reducing it, which is a different decision from adding material`;
+    return { layer: "withheld", note, deltaPx, perSideMm };
+  }
+  return { layer: "drawn", deltaPx, perSideMm };
+}
 /** Selectable width-ratio sets (canine, lateral, central, each relative to the central). Default stays RED 75%. */
 /**
  * The incisal curve through the tips of the teeth the app trusts. He specified the shape himself: "its not line 2d it's a
@@ -1293,23 +1313,15 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       let idealPoly: P2[] | undefined;
       let idealNotDrawn: string | undefined;
       const idealDeltaPx = W[i] - w; // + = the ideal is wider than this tooth
-      // The threshold is the width's own measurement error, not the millimetre tolerance used for clinical change flags:
-      // converting that one through an uncalibrated scale gave a tolerance so wide that every tooth on the test photo read
-      // "within tolerance" and the layer never appeared. Calibrated, half a millimetre; uncalibrated, five per cent of the
-      // tooth's own width, which is the scale error the app already reports for an uncalibrated photo.
-      const ghostTolPx = sc.tag === "calibrated" ? Math.max(2, 0.5 / mmPerPx) : Math.max(2, 0.05 * W[i]);
-      if (Math.abs(idealDeltaPx) <= ghostTolPx) idealNotDrawn = "within the measurement tolerance of the ideal width, so no ghost is drawn";
+      const ghost = idealGhostPlan(w, W[i], mmPerPx, sc.tag === "calibrated");
+      if (ghost.layer !== "drawn") idealNotDrawn = ghost.note;
       else {
-        const perSideMm = (Math.abs(idealDeltaPx) / 2) * mmPerPx;
-        if (perSideMm > IDEAL_MAX_ADD_MM) idealNotDrawn = `needs restorative or ortho planning: closing the gap to the ideal width takes about ${perSideMm.toFixed(1)} mm a side, more than a composite or a veneer can credibly cover`;
-        else {
-          const ip = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, W[i], edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
-          if (leanDeg) {
-            const c0 = to(m, edgeB), r = leanDeg * Math.PI / 180, cr = Math.cos(r), sr = Math.sin(r);
-            for (let k = 0; k < ip.length; k++) { const q = ip[k]; ip[k] = { x: c0.x + (q.x - c0.x) * cr - (q.y - c0.y) * sr, y: c0.y + (q.x - c0.x) * sr + (q.y - c0.y) * cr }; }
-          }
-          idealPoly = ip;
+        const ip = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, W[i], edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
+        if (leanDeg) {
+          const c0 = to(m, edgeB), r = leanDeg * Math.PI / 180, cr = Math.cos(r), sr = Math.sin(r);
+          for (let k = 0; k < ip.length; k++) { const q = ip[k]; ip[k] = { x: c0.x + (q.x - c0.x) * cr - (q.y - c0.y) * sr, y: c0.y + (q.x - c0.x) * sr + (q.y - c0.y) * cr }; }
         }
+        idealPoly = ip;
       }
       // det is undefined when this slot has no detection behind it. That is the only case where the identity has no
       // assignment for the tooth, so the lookup is never dereferenced: the slot's own FDI and position stand in for

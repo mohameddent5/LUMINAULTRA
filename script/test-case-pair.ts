@@ -6,6 +6,7 @@
  */
 import { buildCaseSidecar, caseId, toPhotoSpace, cervicalOnOutline, CASE_PAIR_SCHEMA, CASE_GRADE_SCALE, type CasePairInput } from "../client/src/lib/casePair";
 import { teethFromDesign } from "../client/src/lib/casePair";
+import { idealGhostPlan, IDEAL_MAX_ADD_MM } from "../client/src/lib/autoDesign";
 import { setManualContours, manualContourNear } from "../client/src/lib/designDraw";
 
 let failed = 0;
@@ -90,6 +91,26 @@ check("a case with no teeth is still valid", Array.isArray(empty.teeth) && empty
   check("an edited tooth carries the manual contour into the export row", !!rows[0]?.manual, String(!!rows[0]?.manual));
   check("and the row is marked edited", rows[0]?.fdi === 11 && !!rows[0]?.manual);
   setManualContours(null);
+}
+// THE IDEAL GHOST, against controlled inputs, so the rule is checked without a photo. Calibrated and uncalibrated have
+// different thresholds by design, and the planning limit withholds the ghost rather than drawing a gap nothing can close.
+{
+  const mm = 0.1; // 10 px per mm, a calibrated close-up
+  const g1 = idealGhostPlan(100, 107, mm, true);
+  check("calibrated: a 7 px gap is drawn (the tolerance is half a millimetre = 5 px here)", g1.layer === "drawn", `${g1.layer} ${g1.deltaPx}`);
+  const g2 = idealGhostPlan(100, 102, mm, true);
+  check("calibrated: a 2 px gap is inside the half-millimetre tolerance", g2.layer === "within_tolerance", g2.layer);
+  const g3 = idealGhostPlan(100, 130, mm, true);
+  check("calibrated: 15 px a side is withheld for planning", g3.layer === "withheld" && g3.perSideMm > IDEAL_MAX_ADD_MM, `${g3.layer} ${g3.perSideMm.toFixed(2)}mm`);
+  check("the withheld note says planning, not clinical", /needs restorative or ortho planning/.test(g3.note ?? ""), g3.note?.slice(0, 40));
+  const g4 = idealGhostPlan(100, 112, mm, false);
+  check("uncalibrated: the tolerance is five per cent of the width, so 12 px is drawn", g4.layer === "drawn", g4.layer);
+  const g5 = idealGhostPlan(100, 103, mm, false);
+  check("uncalibrated: 3 px is inside that tolerance", g5.layer === "within_tolerance", g5.layer);
+  const g6 = idealGhostPlan(100, 60, mm, true);
+  check("a much NARROWER ideal is withheld, and the note says reduction rather than veneers", g6.layer === "withheld" && g6.deltaPx === -40 && /reducing it/.test(g6.note ?? ""), `${g6.layer} ${g6.deltaPx}`);
+  const g7 = idealGhostPlan(100, 90, mm, true);
+  check("a NARROWER ideal inside the limit is drawn with a negative delta", g7.layer === "drawn" && g7.deltaPx === -10, `${g7.layer} ${g7.deltaPx}`);
 }
 console.log(failed === 0 ? "\ncase pair: all checks passed" : `\ncase pair: ${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
