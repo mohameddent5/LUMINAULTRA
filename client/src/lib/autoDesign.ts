@@ -1599,7 +1599,12 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   }
   const gum = teeth.map((t) => t.zenith);
   const gumCurve: P2[] = [];
-  if (useArchFit && archFitRes) {
+  // The gum line is a boundary that was MEASURED per tooth, so where at least four teeth have a measured margin the curve
+  // follows their own zeniths with a papilla between each pair, rather than a smooth arc fitted over the whole row. The arc
+  // arced straight across the two centrals where the real margin dips between them - the same class of defect as fitting the
+  // incisal plane instead of passing through the tips. The arch fit stays for a photo where the margins were not measured.
+  const measuredGums = teeth.filter((t) => t.gumReal).length;
+  if (useArchFit && archFitRes && measuredGums < 4) {
     // the fitted gum curve, sampled over the same drawn span as the scallop it replaces
     const aOf = (p: P2) => (p.x - midX) * cs + (p.y - edgeY) * sn;
     const aL = aOf(gum[0]!), aR = aOf(gum[gum.length - 1]!);
