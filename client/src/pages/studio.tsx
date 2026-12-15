@@ -1266,7 +1266,7 @@ export default function Studio() {
   const [proposalChanged, setProposalChanged] = useState(false);
   // what the Design view actually drew with: the case export is built from this, so a calibration or fit change made on
   // the Design step reaches the file. Without it the export kept the parameters of the first render.
-  const [designParams, setDesignParams] = useState<{ calMm: number | null; ratioSet: string; fit: "own" | "ideal" } | null>(null);
+  const [designParams, setDesignParams] = useState<{ calMm: number | null; ratioSet: string; fit: "own" | "ideal"; rulerPpm?: number | null } | null>(null);
   const [keptElsewhere, setKeptElsewhere] = useState(0);
   const [unattached, setUnattached] = useState(0);
   const [clearToken, setClearToken] = useState(0);
@@ -2137,6 +2137,8 @@ useEffect(() => {
     const ppm = px / mm;
     if (px < 40) { setRulerNote("The two marks are too close together to give a reliable scale. Pick marks further apart (at least 40 px in the photo)."); return; }
     setRulerScale(ppm);
+    // the ruler scale changes the proposal (the millimetre terms are drawn at this scale), so the export must rebuild with it
+    setDesignParams((p) => ({ ...(p ?? { calMm: null, ratioSet: "red75", fit: "own" as const }), rulerPpm: ppm }));
     setRulerNote(`Scale set: ${ppm.toFixed(1)} px per mm (${px.toFixed(0)} px for ${mm} mm). mm values are valid for teeth at the ruler's own depth; teeth set back from the ruler read slightly low.`);
     setRulerOpen(false);
   };
@@ -2822,7 +2824,7 @@ useEffect(() => {
                         {rulerNote && <p className="text-xs text-amber-200">{rulerNote}</p>}
                         <div className="flex gap-2">
                           <button className={primary} onClick={applyRuler} data-testid="ruler-apply">Use this scale</button>
-                          <button className={ghost} onClick={() => { setRulerScale(null); setRulerNote(""); setRulerOpen(false); }}>Clear scale</button>
+                          <button className={ghost} onClick={() => { setRulerScale(null); setDesignParams((p) => (p ? { ...p, rulerPpm: null } : p)); setRulerNote(""); setRulerOpen(false); }}>Clear scale</button>
                           <button className={ghost} onClick={() => setRulerOpen(false)}>Close</button>
                         </div>
                       </div>
