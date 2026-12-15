@@ -14,7 +14,7 @@
 import type { AutoDesign } from "./autoDesign";
 import { outlineSentence } from "./autoDesign";
 
-export const CASE_PAIR_SCHEMA = "1.0.2";
+export const CASE_PAIR_SCHEMA = "1.1.0";
 export const CASE_GRADE_SCALE = "app_grade_v1";
 
 export type Pt = { x: number; y: number };
@@ -23,10 +23,13 @@ export interface CaseToothInput {
   fdi: number;
   name: string;
   side: string;
-  /** the parametric proposal: what the app drew before he touched anything */
-  proposal: Pt[];
-  /** what is drawn now: the traced edge, or the proposal where no trace is usable */
+  /** what the Design view actually DISPLAYED for this tooth: the traced edge where the trace was accepted, else the
+   *  parametric crown. This is the polygon he looked at and judged, so it is the one a training pair has to carry. */
   design: Pt[];
+  /** which of the two the displayed polygon is - required, so no row can claim a proposal without saying where it came from */
+  displaySource: "traced edge" | "proportions";
+  /** the parametric crown on its own, whether or not it was the one displayed */
+  parametric: Pt[];
   /** the traced tooth as photographed, when there is one */
   traced?: Pt[];
   /** the outline the trace produced when it was REFUSED, with the reasons, so a refusal is not lost from the case file */
@@ -125,7 +128,9 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
       coordinate_space: "source_photo",
     },
     teeth: inp.teeth.map((t) => {
-      const design = t.manual ?? t.design;
+      // A row that carries a displayed proposal must say which path drew it. Refusing here is cheaper than shipping a
+      // training pair whose provenance nobody can establish later.
+      if (!t.displaySource) throw new Error(`case tooth ${t.fdi}: the displayed proposal has no display_source`);
       return {
         fdi: t.fdi,
         outline_source: t.outlineSource,
@@ -133,7 +138,10 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
         margin_shift_px: Math.round(t.marginShiftPx),
         edited: !!t.manual,
         sentence: t.sentence,
-        proposal: measurement({ outline: t.proposal, cervical: t.cervical, source: "estimated", marginSource: t.marginSource }),
+        // what the Design view displayed, and where it came from
+        proposal: { ...measurement({ outline: t.design, cervical: t.cervical, source: "displayed", marginSource: t.marginSource }), display_source: t.displaySource },
+        // the parametric crown by itself, displayed or not
+        parametric: measurement({ outline: t.parametric, cervical: t.cervical, source: "estimated", marginSource: t.marginSource }),
         traced: t.traced && t.traced.length >= 3
           ? measurement({ outline: t.traced, cervical: t.cervical, source: "traced", marginSource: t.marginSource })
           : { outline_px: null, cervical_px: null, width_px: null, height_px: null, source: "not_measurable" },
@@ -143,7 +151,11 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
         refused: t.refused && t.refused.outline.length >= 3
           ? { ...measurement({ outline: t.refused.outline, cervical: t.cervical, source: "refused", marginSource: t.marginSource }), reasons: t.refused.reasons }
           : null,
-        design: measurement({ outline: design, cervical: t.cervical, source: t.manual ? "traced" : t.outlineSource === "traced" ? "traced" : "estimated", marginSource: t.marginSource }),
+        // what the dentist ended up with. Null unless he edited this tooth: a row where he did nothing must not read as a
+        // row where he approved something, or a model learns that every case was accepted exactly as proposed.
+        accepted: t.manual && t.manual.length >= 3
+          ? measurement({ outline: t.manual, cervical: t.cervical, source: "edited", marginSource: t.marginSource })
+          : null,
       };
     }),
   };
@@ -158,15 +170,16 @@ export function caseId(at: Date, salt: string): string {
 export function teethFromDesign(d: AutoDesign | null, manualFor: (centre: Pt, widthPx: number) => Pt[] | null): CaseToothInput[] {
   if (!d) return [];
   return d.teeth.filter((t) => !t.extra).map((t) => {
-    const proposal = t.poly;
-    const design = t.draw ?? t.poly;
+    // what the Design view draws: the traced edge when the trace was accepted, else the parametric crown (designDraw.ts)
+    const displayed = t.draw ?? t.poly;
     const manual = manualFor(t.edge, Math.max(1, t.wMm || 1));
     return {
       fdi: t.fdi,
       name: t.name,
       side: t.side,
-      proposal,
-      design,
+      design: displayed,
+      displaySource: (t.draw ? "traced edge" : "proportions") as "traced edge" | "proportions",
+      parametric: t.poly,
       traced: t.real,
       refused: t.real
         ? undefined

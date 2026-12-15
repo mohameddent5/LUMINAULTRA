@@ -1,5 +1,5 @@
 /**
- * The case pair sidecar, schema 1.0.2: every case he designs becomes a training pair, so the file has to be readable years later
+ * The case pair sidecar, schema 1.1.0: every case he designs becomes a training pair, so the file has to be readable years later
  * without the app, and it must never claim a measurement it does not have.
  *
  * Run with `npm run test:case-pair`.
@@ -23,14 +23,14 @@ const base: CasePairInput = {
   view: { value: "closeup", basis: "no face in frame, mouth crop" },
   calibration: null, grade: "B", ageYears: null,
   teeth: [
-    { fdi: 11, name: "Central", side: "R", proposal: square(100, 200), design: square(100, 200, 98, 118), traced: square(101, 201, 99, 119), cervical: { x: 150, y: 200 }, outlineSource: "traced", marginSource: "measured", marginShiftPx: 12.4, sentence: "outline from this tooth in the photo; gum margin measured on the photo" },
-    { fdi: 21, name: "Central", side: "L", proposal: square(210, 200), design: square(210, 200), cervical: { x: 260, y: 200 }, outlineSource: "proportions", marginSource: "not_measurable", marginShiftPx: 0, sentence: "outline from the proportions, not this tooth; gum margin not measurable on this photo, outline left as traced" },
-    { fdi: 12, name: "Lateral", side: "R", proposal: square(10, 210), design: square(10, 210), cervical: { x: 60, y: 210 }, manual: square(11, 212, 96, 116), outlineSource: "proportions", marginSource: "estimated", marginShiftPx: 6, sentence: "outline from the proportions, not this tooth; gum margin estimated, edge moved 6 px down" },
+    { fdi: 11, name: "Central", side: "R", design: square(100, 200, 98, 118), displaySource: "traced edge", parametric: square(100, 200), traced: square(101, 201, 99, 119), cervical: { x: 150, y: 200 }, outlineSource: "traced", marginSource: "measured", marginShiftPx: 12.4, sentence: "outline from this tooth in the photo; gum margin measured on the photo" },
+    { fdi: 21, name: "Central", side: "L", design: square(210, 200), displaySource: "proportions", parametric: square(210, 200), cervical: { x: 260, y: 200 }, outlineSource: "proportions", marginSource: "not_measurable", marginShiftPx: 0, sentence: "outline from the proportions, not this tooth; gum margin not measurable on this photo, crown height taken from the visible tooth" },
+    { fdi: 12, name: "Lateral", side: "R", design: square(10, 210), displaySource: "proportions", parametric: square(10, 210), cervical: { x: 60, y: 210 }, manual: square(11, 212, 96, 116), outlineSource: "proportions", marginSource: "estimated", marginShiftPx: 6, sentence: "outline from the proportions, not this tooth; gum margin estimated, edge moved 6 px down" },
   ],
 };
 
 const s = buildCaseSidecar(base) as Record<string, any>;
-check("schema version is the frozen 1.0.2", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.0.2");
+check("schema version is the frozen 1.1.0", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.1.0");
 check("the case id and time are in the file", s.case_id === id && s.created_at === at.toISOString());
 check("the frame is the photo's own pixel size", s.source_photo.width_px === 1280 && s.source_photo.height_px === 960);
 check("view carries the app's own vocabulary and its basis", s.source_photo.view === "closeup" && /no face/.test(s.source_photo.view_basis));
@@ -41,10 +41,13 @@ check("the render shares the photo's frame", s.design_render.coordinate_space ==
 check("every tooth is a row", s.teeth.length === 3);
 check("outline_source and margin_source are separate facts", s.teeth[0].outline_source === "traced" && s.teeth[0].margin_source === "measured" && s.teeth[1].margin_source === "not_measurable");
 check("the sentence is stored verbatim", /gum margin measured on the photo/.test(s.teeth[0].sentence));
-check("the proposal is kept even where he edited", s.teeth[2].edited === true && s.teeth[2].proposal.outline_px[0][0] === 10);
-check("the edited tooth's design is his contour", s.teeth[2].design.outline_px[0][0] === 11);
+check("the displayed proposal is kept even where he edited", s.teeth[2].edited === true && s.teeth[2].proposal.outline_px[0][0] === 10);
+check("the proposal says which path drew it", s.teeth[0].proposal.display_source === "traced edge" && s.teeth[1].proposal.display_source === "proportions");
+check("the edited tooth's accepted contour is his own", s.teeth[2].accepted.outline_px[0][0] === 11 && s.teeth[2].accepted.source === "edited");
+check("a tooth he did not touch has no accepted contour", s.teeth[0].accepted === null && s.teeth[1].accepted === null);
+check("the parametric crown is written separately from what was displayed", s.teeth[0].parametric.outline_px[0][0] === 100);
 check("a tooth with no trace has null numbers, not zero", s.teeth[1].traced.outline_px === null && s.teeth[1].traced.width_px === null);
-check("width and height come from the polygon", s.teeth[0].design.width_px === 98 && s.teeth[0].design.height_px === 118);
+check("width and height come from the displayed polygon", s.teeth[0].proposal.width_px === 98 && s.teeth[0].proposal.height_px === 118);
 
 // the cervical point must lie ON the written outline, not float above it (the design zenith can sit above a corrected crown)
 {

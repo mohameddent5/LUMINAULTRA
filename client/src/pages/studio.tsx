@@ -2114,8 +2114,8 @@ useEffect(() => {
     const origin = { x0: 0, y0: 0 };
     const teeth = teethFromDesign(designTab, (c, w) => manualContourNear(c.x, c.y, w)).map((t) => ({
       ...t,
-      proposal: toPhotoSpace(t.proposal, origin),
       design: toPhotoSpace(t.design, origin),
+      parametric: toPhotoSpace(t.parametric, origin),
       traced: t.traced ? toPhotoSpace(t.traced, origin) : undefined,
       manual: t.manual ? toPhotoSpace(t.manual, origin) : undefined,
     }));
