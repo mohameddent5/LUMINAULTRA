@@ -1115,7 +1115,18 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     if (!tipsCurve) incBasis = "smooth incisal curve least-squares fitted to the measured tooth band (arch fit)";
     arcBasis = tipsCurve ? "the incisal plane through the traced tips (not the lip arc)" : "the arch fit's own incisal curve (not the lip arc)";
   }
-  const edgeCurve: P2[] = []; for (let j = 0; j <= 40; j++) { const a = -(xk + W[0] / 2) * 1.0 + (j / 40) * 2 * (xk + W[0] / 2); edgeCurve.push(to(a, edgeAt(a))); }
+  // The drawn incisal line is sampled over the span it was fitted on. Sampling it across the wider row span put the flat
+  // extension of the plane past the outermost tips on screen, and on a tilted row that reads as a straight line running off
+  // the biting edges and down across the lower teeth - the shape in the 9:42 screenshot. Inside the tips' own span the curve
+  // passes through every tip, so nothing is lost.
+  const tipSpan = tipsCurve && tipFit.kept.length >= 2
+    ? { lo: Math.min(...tipFit.kept.map((p) => p.a)), hi: Math.max(...tipFit.kept.map((p) => p.a)) }
+    : null;
+  const edgeCurve: P2[] = [];
+  for (let j = 0; j <= 40; j++) {
+    const a = tipSpan ? tipSpan.lo + ((tipSpan.hi - tipSpan.lo) * j) / 40 : -(xk + W[0] / 2) * 1.0 + (j / 40) * 2 * (xk + W[0] / 2);
+    edgeCurve.push(to(a, edgeAt(a)));
+  }
   // lip-parallel ideal (Sarver 2001): the lower-lip curve (quadratic fit in plane coordinates, within the six-tooth span) moved so it passes the fitted incisal edge at the midline
   let idealCurve: P2[] | null = null;
   if (lip && lip.length >= 5) {

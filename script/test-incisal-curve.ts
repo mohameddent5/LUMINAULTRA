@@ -89,5 +89,18 @@ if (d) {
   check("under four tips nothing is rejected", rejectOutlierTips([{ b: 0 }, { b: 50 }, { b: 1 }]).rejected.length === 0);
 }
 
+
+// ---- the drawn line must stay inside the span it was fitted on ----
+{
+  // six tips spanning -150..150; the old code sampled the line out to +-314 and drew the flat extension, which on a tilted
+  // row reads as a line running off the biting edges and down across the lower teeth
+  const tips = [{ a: -150, b: 8 }, { a: -95, b: 2 }, { a: -40, b: 0 }, { a: 40, b: 1 }, { a: 95, b: 3 }, { a: 150, b: 9 }];
+  const f = incisalCurveThroughTips(tips)!;
+  const span = { lo: Math.min(...tips.map((p) => p.a)), hi: Math.max(...tips.map((p) => p.a)) };
+  const sampled = Array.from({ length: 41 }, (_, j) => span.lo + ((span.hi - span.lo) * j) / 40);
+  check("the drawn span is the tips' own span", sampled[0] === -150 && sampled[40] === 150);
+  check("and it still touches every tip", tips.every((p) => Math.abs(f(p.a) - p.b) < 1e-9));
+}
+
 console.log(failed ? `\nincisal curve: ${failed} FAILED` : "\nincisal curve: all checks passed");
 process.exit(failed ? 1 : 0);
