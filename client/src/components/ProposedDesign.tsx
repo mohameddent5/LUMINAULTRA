@@ -12,6 +12,8 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
   const [showPhoto, setShowPhoto] = useState(false);
   const [showReal, setShowReal] = useState(false);
+  // the ideal-width ghost is a second, optional layer, OFF by default: the primary outline keeps the measured width
+  const [idealGhost, setIdealGhost] = useState(false);
   const [markers, setMarkers] = useState(false);
   const [more, setMore] = useState(false);
   const [full, setFull] = useState(getCleanFullness());
@@ -48,15 +50,15 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
       if (!after) continue;
       g.save(); g.scale(scale, scale); g.translate(-sx, -sy);
-      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
+      drawDesignOverlay(g, d, sw, sh, Math.max(1.1, sw / 420), showReal, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean", idealGhost);
       g.restore();
     }
     // full-size copy for the saved image and the report
     const full = document.createElement("canvas"); full.width = src.width; full.height = src.height;
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
-    drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean");
+    drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean", idealGhost);
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
-  }, [d, src, showReal, layer, markers, full, ideal, crown, manualTick]);
+  }, [d, src, showReal, layer, markers, full, ideal, crown, manualTick, idealGhost]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
   return (
@@ -97,6 +99,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
       {layer === "traced" && <label className="flex items-center gap-2 min-h-[40px] text-sm"><input type="checkbox" checked={markers} onChange={(e) => setMarkers(e.target.checked)} data-testid="show-contacts" />Show markers: contact points (cyan, from the outlines) and the estimated gum edge (pink, only where found, can sit inside the crown)</label>}
       </div>}
       <canvas ref={b} className="w-full h-auto rounded-xl" hidden={showPhoto} data-testid="design-after" />
+      {d && d.teeth.some((t) => t.idealPoly) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={idealGhost} onChange={(e) => setIdealGhost(e.target.checked)} data-testid="show-ideal" />Show the ideal width as a dashed ghost (off by default; the outline itself keeps the measured width)</label>}
       {d && !d.gumShown && d.teeth.some((t) => t.real) && <label className="flex items-center gap-2 min-h-[40px] text-sm" hidden={showPhoto}><input type="checkbox" checked={showReal} onChange={(e) => setShowReal(e.target.checked)} data-testid="show-real" />Show the tooth outlines as photographed (dashed)</label>}
       <canvas ref={a} className="w-full h-auto rounded-xl" hidden={!showPhoto} data-testid="design-before" />
       {layer === "proposal" && <p className={`${muted} text-sm`} data-testid="layer-caption">This is the app's proposal: the shapes it would give the teeth, from measured widths and published proportions. White is the proposal, pink the gum line, green the biting edge. Switch to Outline to see the traced edge of the teeth you already have.</p>}

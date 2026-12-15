@@ -15,7 +15,7 @@ import { CERVICAL_BIAS_POS } from "./proposedOutline";
  * The measured tracing is compared against it in `corrections` (width and crown length per tooth, with the scale error stated).
  */
 export type ToothOutlineState = { status: "traced"; outline: P2[] } | { status: "approximate"; outline: P2[]; reason: string } | { status: "unresolved"; reason: string };
-export interface DesignTooth { /** reliable toothTrace boundary from the actual tooth mask */ real?: P2[]; /** A bounded mask outline for an identified tooth whose photo trace was refused. Never treated as measured or used to infer contacts. */ approximate?: { outline: P2[]; reason: string }; outlineState?: ToothOutlineState; /** the only source row allowed to treat this outline as measured */ trace?: import("./toothtrace/toothTrace").Trace; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; /** the outline actually drawn: the traced tooth edge when it is usable, else the parametric shape */ draw?: P2[]; /** where the cervical edge of the drawn crown came from: the gum margin measured on the photo, or the measured bias applied to the mask top */ marginFrom?: CervicalSource; /** how far the cervical edge was moved down, px; 0 when it already sat on the margin */ marginShiftPx?: number; /** the y the cervical edge was placed at, photo px: the clean layer maps its own contour top onto it */ cervicalTopY?: number; /** why this tooth is drawn from the parametric shape instead of its traced edge */ drawWhy?: string; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; /** what the drawn crown height actually is, when it is not a measurement */ heightNote?: string; /** set when this tooth's biting tip was left out of the incisal plane */ tipRejected?: string; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
+export interface DesignTooth { /** reliable toothTrace boundary from the actual tooth mask */ real?: P2[]; /** A bounded mask outline for an identified tooth whose photo trace was refused. Never treated as measured or used to infer contacts. */ approximate?: { outline: P2[]; reason: string }; outlineState?: ToothOutlineState; /** the only source row allowed to treat this outline as measured */ trace?: import("./toothtrace/toothTrace").Trace; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; /** the outline actually drawn: the traced tooth edge when it is usable, else the parametric shape */ draw?: P2[]; /** where the cervical edge of the drawn crown came from: the gum margin measured on the photo, or the measured bias applied to the mask top */ marginFrom?: CervicalSource; /** how far the cervical edge was moved down, px; 0 when it already sat on the margin */ marginShiftPx?: number; /** the y the cervical edge was placed at, photo px: the clean layer maps its own contour top onto it */ cervicalTopY?: number; /** why this tooth is drawn from the parametric shape instead of its traced edge */ drawWhy?: string; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; /** what the drawn crown height actually is, when it is not a measurement */ heightNote?: string; /** set when this tooth's biting tip was left out of the incisal plane */ tipRejected?: string; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number; /** this tooth's own measured width in photo px, and the ladder width it is compared with */ wPx?: number; idealWPx?: number; /** ideal minus measured, px: + means the ideal is wider than the tooth */ idealDeltaPx?: number; /** which width drew the primary outline */ widthFrom?: "own" | "ladder"; /** the ideal-width ghost, built only where it is drawn: above the measurement tolerance and inside the planning limit */ idealPoly?: P2[]; /** why the ideal ghost is NOT drawn for this tooth */ idealNotDrawn?: string; /** the tooth's outline rests on a mask that reads clipped: its width and height are less certain than the rest */ lowConfidence?: string }
 import { endSides } from "./spacingGeometry";
 
 /**
@@ -244,6 +244,9 @@ export function boundedApproximateOutline(
 
 /** RED proportion 75%: each tooth is 75% of the apparent width of the one nearer the midline (canine, lateral, central). A teaching choice, not a measured norm. */
 const GOLD = [0.5625, 0.75, 1];
+/** PLANNING LIMIT, not a clinical rule: how much width a proposal may add per side before the ideal ghost is withheld.
+ * Above this a composite or a veneer cannot credibly close the gap, so the app says so instead of drawing it. */
+const IDEAL_MAX_ADD_MM = 1;
 /** Selectable width-ratio sets (canine, lateral, central, each relative to the central). Default stays RED 75%. */
 /**
  * The incisal curve through the tips of the teeth the app trusts. He specified the shape himself: "its not line 2d it's a
@@ -826,16 +829,18 @@ export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, sl
  * One plain sentence for the dentist, per tooth: what the outline is, and where its gum edge came from. The sentence is the
  * point of the change - an outline the dentist cannot account for is not trustworthy even when it is right.
  */
-export function outlineSentence(t: Pick<DesignTooth, "draw" | "marginFrom" | "marginShiftPx" | "heightNote" | "tipRejected">): string {
+export function outlineSentence(t: Pick<DesignTooth, "draw" | "marginFrom" | "marginShiftPx" | "heightNote" | "tipRejected" | "lowConfidence">): string {
   const base = t.draw ? "outline from this tooth in the photo" : "outline from the proportions, not this tooth";
   const tipNote = t.tipRejected ? `; ${t.tipRejected}` : "";
-  if (t.marginFrom === "measured") return `${base}; gum margin measured on the photo${tipNote}`;
+  // a tooth resting on a clipped mask says so, every time it is described, rather than being presented as a clean proposal
+  const lowNote = t.lowConfidence ? `; low confidence, ${t.lowConfidence}` : "";
+  if (t.marginFrom === "measured") return `${base}; gum margin measured on the photo${tipNote}${lowNote}`;
   if (t.marginFrom === "estimated") {
     const px = t.marginShiftPx ?? 0;
-    if (Math.abs(px) >= 1) return `${base}; gum margin estimated, edge moved ${Math.round(Math.abs(px))} px ${px > 0 ? "down" : "up"}${tipNote}`;
-    return `${base}; gum margin estimated${tipNote}`;
+    if (Math.abs(px) >= 1) return `${base}; gum margin estimated, edge moved ${Math.round(Math.abs(px))} px ${px > 0 ? "down" : "up"}${tipNote}${lowNote}`;
+    return `${base}; gum margin estimated${tipNote}${lowNote}`;
   }
-  return `${base}; gum margin not measurable on this photo, ${t.heightNote ?? "crown height taken from the visible tooth"}${tipNote}`;
+  return `${base}; gum margin not measurable on this photo, ${t.heightNote ?? "crown height taken from the visible tooth"}${tipNote}${lowNote}`;
 }
 
 function edgeOutline(outline: P2[], detectedW: number, detectedH: number, detCx: number, detCy: number): { draw?: P2[]; why?: string } {
@@ -1281,6 +1286,27 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         for (let k = 0; k < poly.length; k++) poly[k] = rot(poly[k]);
         zenithPt = rot(zenithPt);
       }
+      // THE IDEAL WIDTH IS A SECOND, OPTIONAL LAYER, never the main outline. The primary outline keeps the measured width,
+      // because an outline that floats off the tooth stops being trusted. The gap to the published width is real clinical
+      // information, so it is drawn as a thin ghost above a threshold and stated as a number; where closing it would take
+      // more than IDEAL_MAX_ADD_MM a side the ghost is withheld and the tooth is flagged for planning instead.
+      let idealPoly: P2[] | undefined;
+      let idealNotDrawn: string | undefined;
+      const idealDeltaPx = W[i] - w; // + = the ideal is wider than this tooth
+      const ghostTolPx = Math.max(1.5, tolMm / mmPerPx);
+      if (Math.abs(idealDeltaPx) <= ghostTolPx) idealNotDrawn = "within the measurement tolerance of the ideal width, so no ghost is drawn";
+      else {
+        const perSideMm = (Math.abs(idealDeltaPx) / 2) * mmPerPx;
+        if (perSideMm > IDEAL_MAX_ADD_MM) idealNotDrawn = `needs restorative or ortho planning: closing the gap to the ideal width takes about ${perSideMm.toFixed(1)} mm a side, more than a composite or a veneer can credibly cover`;
+        else {
+          const ip = toothShape(NAMES[i] === "Canine" ? "canine" : i === 1 ? "lateral" : "central", m, W[i], edgeB, topB, Math.abs(zen), sgn, to, edgeAt);
+          if (leanDeg) {
+            const c0 = to(m, edgeB), r = leanDeg * Math.PI / 180, cr = Math.cos(r), sr = Math.sin(r);
+            for (let k = 0; k < ip.length; k++) { const q = ip[k]; ip[k] = { x: c0.x + (q.x - c0.x) * cr - (q.y - c0.y) * sr, y: c0.y + (q.x - c0.x) * sr + (q.y - c0.y) * cr }; }
+          }
+          idealPoly = ip;
+        }
+      }
       // det is undefined when this slot has no detection behind it. That is the only case where the identity has no
       // assignment for the tooth, so the lookup is never dereferenced: the slot's own FDI and position stand in for
       // it, which is the tooth the ladder draws there. (Dereferencing it was the live TypeError on image-f0805b96.)
@@ -1442,7 +1468,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       } else drawWhy = toothTrace ? `no traced outline (${toothTrace.reasons.join(", ") || toothTrace.state})` : "no traced outline";
       if (draw) nEdgeDrawn++;
       const outlineState: ToothOutlineState = realPoly ? { status: "traced", outline: realPoly } : approximate ? { status: "approximate", ...approximate } : { status: "unresolved", reason: toothTrace?.reasons.join(", ") || "no supported photo outline" };
-      teeth.push({ real: realPoly ?? undefined, approximate, outlineState, trace: det ? toothTrace : undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, draw, drawWhy, marginFrom: marginFrom ?? polyMarginFrom ?? undefined, marginShiftPx: marginFrom ? marginShiftPx : polyMarginShift, cervicalTopY, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", heightNote, tipRejected: tipRejects.find((r) => r.fdi === fdi)?.reason, gumReal: realGum ? realGum.p : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
+      teeth.push({ real: realPoly ?? undefined, approximate, outlineState, trace: det ? toothTrace : undefined, modShiftPx, modDxPx, modDyPx, modWidthPct, name: `${NAMES[i]} ${side}`, fdi, side, poly, draw, drawWhy, marginFrom: marginFrom ?? polyMarginFrom ?? undefined, marginShiftPx: marginFrom ? marginShiftPx : polyMarginShift, cervicalTopY, zenith: zenithPt, edge: to(m, edgeB), widthRel: w / cW, wh: w / h, source: mine[slot] ? "fit" : "ratio", wMm: w * mmPerPx, hMm: h * mmPerPx, heightFrom: "ideal (width / 0.78)", heightNote, tipRejected: tipRejects.find((r) => r.fdi === fdi)?.reason, gumReal: realGum ? realGum.p : undefined, wPx: Math.round(w * 10) / 10, idealWPx: Math.round(W[i] * 10) / 10, idealDeltaPx: Math.round(idealDeltaPx * 10) / 10, widthFrom: ownW ? "own" : "ladder", idealPoly, idealNotDrawn, lowConfidence: det && clippedTooths.has(det) ? "the mask on this tooth reads clipped (under three quarters of the height of its partner), so its width and height are less certain than the other teeth" : undefined, gumDeltaMm: realGum ? (realGum.b - topB) * mmPerPx : undefined });
       if (!det) continue;
       fitted++;
       const dw = det.bw * mmPerPx;

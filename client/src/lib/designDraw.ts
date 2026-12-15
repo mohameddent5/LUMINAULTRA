@@ -22,7 +22,7 @@ export const designExport: {
  * tooth outlines, midline, incisal plane, smile arc (through the incisal edges), gum zenith line, RED proportion guides and label chips.
  * Drawn in photo pixel coordinates (the caller applies the crop and scale transform). lw is the base stroke width in photo pixels.
  */
-export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }, addReduce = false, clean = false) {
+export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, lw: number, showReal = false, traced = false, markers = false, imgSize?: { w: number; h: number }, addReduce = false, clean = false, idealGhost = false) {
   const halo = (draw: () => void, color: string, w: number, dash: number[] = []) => {
     g.save(); g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash);
     g.strokeStyle = clean ? "rgba(15,23,42,0.22)" : "rgba(15,23,42,0.45)"; g.lineWidth = w + lw * (clean ? 0.7 : 1.6); draw(); g.stroke();
@@ -107,6 +107,21 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
       const fit = t.poly.map((q) => ({ x: rc + (q.x - pc) * kx, y: r0 + (q.y - p0) * k }));
       halo(toothPath(fit), "rgba(255,255,255,0.97)", lw * 0.55);
     } else halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.7);
+  }
+  // THE IDEAL WIDTH, AS A SEPARATE OPTIONAL LAYER. Off by default: the primary outline keeps the measured width, because an
+  // outline that floats off the tooth stops being trusted. This thin ghost shows where the published width would sit, and the
+  // gap is stated as a number rather than left to the eye. Millimetres only when the photo is calibrated; otherwise the gap
+  // is given in pixels, because an uncalibrated millimetre would be a guess dressed as a measurement.
+  if (idealGhost) {
+    const cal = d.scaleTag === "calibrated";
+    for (const t of d.teeth.filter((t) => !t.extra && t.fdi % 10 >= 1 && t.fdi % 10 <= 3)) {
+      if (!t.idealPoly || !t.idealDeltaPx) continue;
+      halo(toothPath(t.idealPoly), "rgba(147,197,253,0.95)", lw * 0.5, [lw * 3, lw * 2.2]);
+      const mag = cal ? `${(Math.abs(t.idealDeltaPx) * d.mmPerPx).toFixed(1)} mm` : `${Math.round(Math.abs(t.idealDeltaPx))} px`;
+      const sign = t.idealDeltaPx > 0 ? "+" : "-";
+      const low = t.idealPoly.reduce((m, q) => (q.y > m.y ? q : m), t.idealPoly[0]);
+      chip(`${sign}${mag} to ideal`, low.x, low.y + fs * 1.6);
+    }
   }
   // midline
   // no midline connector in the per-tooth trace layer

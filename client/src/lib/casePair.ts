@@ -28,6 +28,8 @@ export interface CaseToothInput {
   design: Pt[];
   /** which of the two the displayed polygon is - required, so no row can claim a proposal without saying where it came from */
   displaySource: "traced edge" | "proportions";
+  /** the ideal-width layer: measured against the published width, drawn only above tolerance and inside the planning limit */
+  ideal?: { width_px: number | null; ideal_width_px: number | null; delta_px: number | null; layer: "drawn" | "withheld" | "within_tolerance"; note?: string; low_confidence?: string } | null;
   /** the parametric crown on its own, whether or not it was the one displayed */
   parametric: Pt[];
   /** the traced tooth as photographed, when there is one */
@@ -149,6 +151,7 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
         margin_shift_px: Math.round(t.marginShiftPx),
         edited: !!t.manual,
         sentence: t.sentence,
+        ideal: t.ideal ?? null,
         // what the Design view displayed, and where it came from
         proposal: { ...measurement({ outline: t.design, cervical: t.cervical, source: "displayed", marginSource: t.marginSource }), display_source: t.displaySource },
         // the parametric crown by itself, displayed or not
@@ -207,6 +210,14 @@ export function teethFromDesign(d: AutoDesign | null, manualFor: (centre: Pt, wi
       marginShiftPx: t.marginShiftPx ?? 0,
       heightSource: (t.marginFrom === "measured" ? "measured gum line" : t.heightNote && /visible tooth/.test(t.heightNote) ? "visible tooth" : t.heightNote ? "standard proportion" : "not stated") as "visible tooth" | "measured gum line" | "standard proportion" | "not stated",
       sentence: outlineSentence(t),
+      ideal: t.idealWPx === undefined ? null : {
+        width_px: t.wPx ?? null,
+        ideal_width_px: t.idealWPx ?? null,
+        delta_px: t.idealDeltaPx ?? null,
+        layer: t.idealPoly ? "drawn" as const : t.idealNotDrawn && /planning/.test(t.idealNotDrawn) ? "withheld" as const : "within_tolerance" as const,
+        note: t.idealNotDrawn,
+        low_confidence: t.lowConfidence,
+      },
     };
   });
 }
