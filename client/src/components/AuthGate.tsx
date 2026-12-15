@@ -20,9 +20,14 @@ function TestBanner() {
   const [gone, setGone] = useState(() => sessionStorage.getItem("testBannerGone") === "1");
   if (gone) return null;
   return (
-    <button type="button" onClick={() => { sessionStorage.setItem("testBannerGone", "1"); setGone(true); }} className="lu-banner fixed bottom-24 left-3 z-[100] rounded-full bg-slate-900/90 text-slate-100 text-xs px-3 py-2 text-start" data-testid="privacy-banner">
-      {PRIVACY_SHORT} Tap to hide.
-    </button>
+    <>
+      {/* THE NOTICE FLOATS, SO THE PAGE RESERVES THE ROOM IT TAKES. Without this the last line of a step could sit under it,
+          and on the review step that line was a tooth's own reason for having no ideal outline. */}
+      <div aria-hidden className="h-32" data-testid="privacy-banner-spacer" />
+      <button type="button" onClick={() => { sessionStorage.setItem("testBannerGone", "1"); setGone(true); }} className="lu-banner fixed bottom-24 left-3 z-[100] rounded-full bg-slate-900/90 text-slate-100 text-xs px-3 py-2 text-start" data-testid="privacy-banner">
+        {PRIVACY_SHORT} Tap to hide.
+      </button>
+    </>
   );
 }
 
