@@ -975,14 +975,19 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       traceCache.set(q.tooth, traceTooth(traceImage, { fdi: q.fdi ?? 0, mask }, traceLips, ang));
     }
   }
-  // the biting tip of each accepted tooth, in the plane frame: the point of its traced outline furthest down
-  const tipPts = Array.from(traceCache.values()).filter((t) => t.ok && t.outline.length > 6).map((t) => {
-    let best = { a: 0, b: -Infinity };
+  // The biting tip of each accepted tooth, in the plane frame: the point of its traced outline furthest down. Its height
+  // (b) is used, but its position along the plane is the TOOTH'S CENTRE, not the tip's own x: the crown bottom is evaluated
+  // at the tooth's centre, so a tip that sits off-centre would otherwise put the curve at a different height than the tip it
+  // came from, and the crown would be drawn to that neighbouring height instead of to its own biting edge.
+  const tipPts = Array.from(traceCache.entries()).filter(([, t]) => t.ok && t.outline.length > 6).map(([tooth, t]) => {
+    let b = -Infinity;
     for (const p of t.outline) {
-      const a = (p.x - midX) * cs + (p.y - edgeY) * sn, b = -(p.x - midX) * sn + (p.y - edgeY) * cs;
-      if (b > best.b) best = { a, b };
+      const pb = -(p.x - midX) * sn + (p.y - edgeY) * cs;
+      if (pb > b) b = pb;
     }
-    return best;
+    const det = tooth as unknown as { cx: number; by: number; bh: number };
+    const aC = (x0 + det.cx - midX) * cs + (y0 + det.by + det.bh - edgeY) * sn;
+    return { a: aC, b };
   });
   const tipsCurve = incisalCurveThroughTips(tipPts);
 
