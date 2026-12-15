@@ -1253,7 +1253,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       if (i === 2 && centralPairCap && centralPairCap.b > topB) {
         topB = centralPairCap.b;
         const other = centralPairCap.clippedSide === "R" ? "right" : "left";
-        pairNote = `crown height levelled to the central beside it: the gum margin was not visible on the ${other} central, so the height of this pair is an estimate, not a measurement`;
+        pairNote = `crown height levelled to the central beside it: the mask on the ${other} central reads clipped (under three quarters of the height of its partner), so the height of this pair is an estimate, not a measurement`;
         heightNote = pairNote;
       }
       if (!heightNote) heightNote = det
@@ -1784,7 +1784,10 @@ function toothShape(kind: "central" | "lateral" | "canine", m: number, w: number
    // incisal line at offset v
   const rMes = (kind === "central" ? 0.10 : kind === "lateral" ? 0.15 : 0.12) * w, rDis = (kind === "central" ? 0.22 : kind === "lateral" ? 0.30 : 0.2) * w;
   const tMes = kind === "central" ? 0.22 : kind === "lateral" ? 0.30 : 0.38, tDis = kind === "central" ? 0.34 : kind === "lateral" ? 0.42 : 0.5;
-  const mes = (f: number) => -hw * (1 - tMes * Math.pow(f, 1.4)), dis = (f: number) => hw * (1 - tDis * Math.pow(f, 1.4));
+  // The taper runs across the WHOLE wall. The 1.4 power held the wall straight through the upper third and bent it only
+  // near the neck, which is what made every crown read as a rectangle; the same constants, applied linearly, give the
+  // proximal surfaces their real lean without adding a number nobody measured.
+  const mes = (f: number) => -hw * (1 - tMes * f), dis = (f: number) => hw * (1 - tDis * f);
   const P = (v: number, f: number) => to(dist(v), eb(v) - f * (edgeB - topB));
   const pts: P2[] = [];
   if (kind === "canine") {
