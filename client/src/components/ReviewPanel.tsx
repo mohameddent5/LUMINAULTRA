@@ -50,7 +50,7 @@ export function ReviewPanel(props: {
         This is what the record keeps: what you decided, per tooth. A tooth you leave alone is recorded as not reviewed, never as approved.
       </p>
       <p className={`text-xs ${muted}`} data-testid="review-persistence-note">
-        Kept on this device with this case, so leaving the step and coming back brings your review back. After a reload you have to select the same photo again; the review returns with that case. It is not saved to an account, and another browser, another device or clearing this browser starts empty.
+        Kept in this browser with this case until you clear it here: leaving the step and coming back brings your review back, and after a reload you select the same photo again to get it. Clearing it removes it from this browser only. It does not delete any case file you have already exported. It is not saved to an account, and another browser or device starts empty.
       </p>
       <label className={`flex flex-wrap items-center gap-2 text-xs ${muted}`} data-testid="data-origin">
         This case is:
