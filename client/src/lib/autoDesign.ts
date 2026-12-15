@@ -706,7 +706,7 @@ function simplifyClosed(pts: P2[], tol: number): P2[] {
  * (PHYSIO_BOUNDS.central_wl_ratio) is refused and the traced top is kept. slot: 0 canine, 1 lateral, 2 central.
  */
 export type CervicalSource = "measured" | "estimated" | "unmeasured";
-export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, slot: number, measuredY?: number | null, rowHasMargin = false): { draw: P2[]; from: CervicalSource; shiftPx: number } {
+export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, slot: number, measuredY?: number | null, rowHasMargin = false, crownWidthPx?: number): { draw: P2[]; from: CervicalSource; shiftPx: number } {
   const slotBias = [CERVICAL_BIAS_POS[2], CERVICAL_BIAS_POS[1], CERVICAL_BIAS_POS[0]];
   const bias = slotBias[Math.max(0, Math.min(2, slot))] ?? 0.095;
   if (draw.length < 8) return { draw, from: "unmeasured", shiftPx: 0 };
@@ -714,7 +714,9 @@ export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, sl
   const yTop = Math.min(...draw.map((p) => p.y));
   const crownH = yInc - yTop;
   if (!(crownH > 8)) return { draw, from: "unmeasured", shiftPx: 0 };
-  const w = Math.max(...draw.map((p) => p.x)) - Math.min(...draw.map((p) => p.x));
+  // the crown width the guard measures against is the design's own width for this tooth, not the contour's bounding box: a mask
+  // merged with a neighbour makes the box far wider than the crown, and the guard would then refuse every correction
+  const w = crownWidthPx && crownWidthPx > 0 ? crownWidthPx : Math.max(...draw.map((p) => p.x)) - Math.min(...draw.map((p) => p.x));
   // a margin only counts when it sits inside this crown: at the mask top already, or deeper than 45% of the crown, is not a margin
   const okMargin = (m: number | null | undefined): m is number => m != null && Number.isFinite(m) && m - yTop >= 0.02 * crownH && m - yTop <= 0.45 * crownH;
   const tracedY = gingival && gingival.length >= 3 ? (() => { const ys = gingival.map((p) => p.y).sort((a, b) => a - b); return ys[Math.floor(ys.length / 2)]; })() : null;
@@ -1164,7 +1166,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       let polyMarginFrom: CervicalSource | null = null, polyMarginShift = 0;
       let cervicalTopY: number | undefined;
       if (toothTrace?.gingival?.length || fitGum) {
-        const mv = placeCervicalEdge(poly, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null, cervicalRowHas);
+        const mv = placeCervicalEdge(poly, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null, cervicalRowHas, w);
         for (let k = 0; k < poly.length; k++) poly[k] = mv.draw[k];
         polyMarginFrom = mv.from; polyMarginShift = mv.shiftPx; if (cervicalTopY === undefined) cervicalTopY = Math.min(...poly.map((q) => q.y));
       }
@@ -1174,7 +1176,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const eo = edgeOutline(realPoly, det ? det.bw : w, det ? det.bh : h, x0 + (det ? det.cx : m), y0 + (det ? det.by + det.bh / 2 : edgeB));
         draw = eo.draw; drawWhy = eo.why;
         // put the cervical edge on the gum margin the photo shows, or on the measured bias when it shows none
-        if (draw) { const mv = placeCervicalEdge(draw, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null, cervicalRowHas); draw = mv.draw; marginFrom = mv.from; marginShiftPx = mv.shiftPx; cervicalTopY = Math.min(...draw.map((q) => q.y)); }
+        if (draw) { const mv = placeCervicalEdge(draw, toothTrace?.gingival ?? null, i, det ? cervical.get(det) ?? null : null, cervicalRowHas, w); draw = mv.draw; marginFrom = mv.from; marginShiftPx = mv.shiftPx; cervicalTopY = Math.min(...draw.map((q) => q.y)); }
       } else drawWhy = toothTrace ? `no traced outline (${toothTrace.reasons.join(", ") || toothTrace.state})` : "no traced outline";
       if (draw) nEdgeDrawn++;
       const outlineState: ToothOutlineState = realPoly ? { status: "traced", outline: realPoly } : approximate ? { status: "approximate", ...approximate } : { status: "unresolved", reason: toothTrace?.reasons.join(", ") || "no supported photo outline" };

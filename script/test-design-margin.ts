@@ -31,7 +31,7 @@ const gumAt = (y: number) => [{ x: 20, y: y - 1 }, { x: 50, y }, { x: 80, y: y +
 
 // 1. a margin measured on the photo, and the trace agrees: use it, keep the incisal edge
 {
-  const r = placeCervicalEdge(crown(), gumAt(24), 2, 24, true);
+  const r = placeCervicalEdge(crown(), gumAt(24), 2, 24, true, 156);
   check("measured margin is used", r.from === "measured");
   check("top lands on the margin", Math.abs(top(r.draw) - 24) < 2.5, `top ${top(r.draw).toFixed(1)}`);
   check("incisal edge does not move", Math.abs(bottom(r.draw) - 200) < 0.01);
@@ -48,9 +48,9 @@ const gumAt = (y: number) => [{ x: 20, y: y - 1 }, { x: 50, y }, { x: 80, y: y +
 
 // 3. the row has a margin but this tooth's columns did not agree: the bias applies and is reported
 {
-  const central = placeCervicalEdge(crown(), null, 2, null, true);
+  const central = placeCervicalEdge(crown(), null, 2, null, true, 156);
   check("central bias is 5% of the crown", central.from === "estimated" && Math.abs(top(central.draw) - 10) < 1, `top ${top(central.draw).toFixed(1)}`);
-  const canine = placeCervicalEdge(crown(), null, 0, null, true);
+  const canine = placeCervicalEdge(crown(), null, 0, null, true, 156);
   check("canine bias is 14% of the crown", Math.abs(top(canine.draw) - 28) < 1, `top ${top(canine.draw).toFixed(1)}`);
   check("canine bias is deeper than central", top(canine.draw) > top(central.draw));
 }
@@ -59,19 +59,19 @@ const gumAt = (y: number) => [{ x: 20, y: y - 1 }, { x: 50, y }, { x: 80, y: y +
 {
   const none = placeCervicalEdge(crown(), gumAt(1), 2, 1, false);
   check("a margin at the mask top moves nothing", none.from === "unmeasured" && none.shiftPx === 0);
-  const bias = placeCervicalEdge(crown(), gumAt(1), 2, 1, true);
+  const bias = placeCervicalEdge(crown(), gumAt(1), 2, 1, true, 156);
   check("with a row margin it falls back to the bias", bias.from === "estimated" && top(bias.draw) > 5);
 }
 
 // 5. a "margin" deeper than 45% of the crown is a line through the crown, not a margin
 {
-  const r = placeCervicalEdge(crown(), gumAt(120), 2, 120, true);
+  const r = placeCervicalEdge(crown(), gumAt(120), 2, 120, true, 156);
   check("a line through the crown is refused", r.from === "estimated", `from ${r.from}`);
 }
 
 // 6. a measurement the traced points contradict is not trusted, and the bias takes over
 {
-  const r = placeCervicalEdge(crown(), gumAt(30), 2, 70, true);
+  const r = placeCervicalEdge(crown(), gumAt(30), 2, 70, true, 156);
   check("a contradicted measurement falls back to the bias", r.from === "estimated" && Math.abs(top(r.draw) - 10) < 1, `top ${top(r.draw).toFixed(1)}`);
 }
 
@@ -80,17 +80,17 @@ const gumAt = (y: number) => [{ x: 20, y: y - 1 }, { x: 50, y }, { x: 80, y: y +
   // a crown already near the top of the range: shortening it by the bias would take it past the ceiling
   const wide = crown(210);
   const ratio = (d: { x: number; y: number }[]) => 210 / (Math.max(...d.map((q) => q.y)) - Math.min(...d.map((q) => q.y)));
-  const r = placeCervicalEdge(wide, null, 2, null, true);
+  const r = placeCervicalEdge(wide, null, 2, null, true, 210);
   check("a correction that leaves the physiological range is refused", r.shiftPx === 0 && ratio(r.draw) <= 1.10, `ratio ${ratio(r.draw).toFixed(3)}`);
   // and a crown comfortably inside the range is still corrected
-  const ok = placeCervicalEdge(crown(156), null, 2, null, true);
+  const ok = placeCervicalEdge(crown(156), null, 2, null, true, 156);
   check("a crown inside the range is still corrected", ok.shiftPx > 5);
 }
 
 // 8. a tiny crown is left alone rather than divided by a height it does not have
 {
   const tiny = crown().map((p) => ({ x: p.x * 0.05, y: p.y * 0.02 }));
-  check("tiny crown is left alone", placeCervicalEdge(tiny, null, 2, null, true).shiftPx === 0);
+  check("tiny crown is left alone", placeCervicalEdge(tiny, null, 2, null, true, 8).shiftPx === 0);
 }
 
 // 9. the sentence always names the source it was given
