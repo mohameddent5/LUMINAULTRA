@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ContourEditor } from "@/components/ContourEditor";
 import { tracedContours } from "@/lib/designDraw";
 import { suggestCaptureType, CAPTURE_TYPE_LABEL, type CaptureTypeId } from "@/lib/captureType";
@@ -244,7 +244,21 @@ function Report({ capOverride, calMm, src, input, flags, muted, card, fs, agree 
 export function DsdFlow({ agree, frameStats, src, input, flags, caseKey, contourKey, muted, card, guided, mouth, clearToken, onDesignParams }: { mouth?: { x: number; y: number }[] | null; agree?: { c: Consensus | null; running: boolean } | null; frameStats?: FrameStats | null; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; caseKey: string; contourKey?: string; muted: string; card: string; guided?: boolean; clearToken?: number; onDesignParams?: (p: { calMm: number | null; ratioSet: string; fit: "own" | "ideal" }) => void }) {
   const [step, setStep] = useState<"trace" | "design" | "report">("design");
   const tabs = [["design", "Design"], ["trace", "Tracing"], ["report", "Report"]] as const;
-  const [calTxt, setCalTxt] = useState("");
+  // THE CALIPER WIDTH BELONGS TO THE CASE, not to this step's lifetime: going Back and coming in again remounts it, and a
+  // number the dentist measured with a caliper should still be there when they come back. Kept in this browser with the
+  // case, like the review and the retrace, and sent nowhere. The step looks and behaves exactly as before.
+  const calStore = caseKey ? `luminaCal:${caseKey}` : "";
+  const [calTxt, setCalTxt] = useState(() => { try { return calStore ? localStorage.getItem(calStore) ?? "" : ""; } catch { return ""; } });
+  const lastCalStore = useRef(calStore);
+  useEffect(() => {
+    if (lastCalStore.current === calStore) return;
+    lastCalStore.current = calStore;
+    try { setCalTxt(calStore ? localStorage.getItem(calStore) ?? "" : ""); } catch { setCalTxt(""); }
+  }, [calStore]);
+  useEffect(() => {
+    if (!calStore) return;
+    try { if (calTxt) localStorage.setItem(calStore, calTxt); else localStorage.removeItem(calStore); } catch { /* storage blocked: the value still works for this visit */ }
+  }, [calTxt, calStore]);
   const [capOv, setCapOv] = useState<CaptureTypeId | "">("");
   const ratioSet: RatioSetId = "red75"; // one default; the width-ratio selector was removed
   const cm = parseFloat(calTxt.replace(",", "."));
