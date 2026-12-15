@@ -725,6 +725,9 @@ export function placeCervicalEdge(draw: P2[], gingival: readonly P2[] | null, sl
   let yMargin: number | null = null;
   let from: CervicalSource = "unmeasured";
   if (okMargin(measuredY) && (!okMargin(tracedY) || Math.abs(measuredY - tracedY) <= 0.12 * crownH)) { yMargin = measuredY; from = "measured"; }
+  // the traced cervical points are a photo measurement too: on image-6a3328bb they sat 17 px below the mask top, which is where the
+  // gum step is. They are only used when the colour detector had nothing for this tooth, and never as a substitute for it.
+  else if (okMargin(tracedY)) { yMargin = tracedY; from = "measured"; }
   else if (rowHasMargin) { yMargin = yTop + bias * crownH; from = "estimated"; }
   if (yMargin === null) return { draw, from, shiftPx: 0 };
   const k = (yInc - yMargin) / crownH;

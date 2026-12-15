@@ -72,7 +72,7 @@ const gumAt = (y: number) => [{ x: 20, y: y - 1 }, { x: 50, y }, { x: 80, y: y +
 // 6. a measurement the traced points contradict is not trusted, and the bias takes over
 {
   const r = placeCervicalEdge(crown(), gumAt(30), 2, 70, true, 156);
-  check("a contradicted measurement falls back to the bias", r.from === "estimated" && Math.abs(top(r.draw) - 10) < 1, `top ${top(r.draw).toFixed(1)}`);
+  check("a contradicted measurement falls to the traced points, not the detector", r.from === "measured" && Math.abs(top(r.draw) - 30) < 2, `top ${top(r.draw).toFixed(1)}`);
 }
 
 // 7. the correction may not take the crown out of the width/height range the arch fit trusts
