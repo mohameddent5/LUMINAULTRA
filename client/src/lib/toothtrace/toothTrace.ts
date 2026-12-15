@@ -193,6 +193,17 @@ export function traceTooth(
 
   const reasons: string[] = [];
   if (support < cfg.minSupport) reasons.push(`only ${Math.round(support * 100)}% of incisal edge is on an image edge`);
+  // The outline itself has to be a crown edge. A mask that is a specular strip or a sliver split off the crown face still
+  // has part of its incisal edge on a real image edge, so it used to come back ok:true and was then drawn as a closed
+  // contour lying across the tooth instead of around it. Measured on the outline, not on the detected box: a crown is
+  // roughly as wide as it is tall (0.45 to 1.3) and fills its own bounding box; a strip does neither.
+  const oys = outline.map(p => p.y), oy0 = Math.min(...oys), oH = Math.max(...oys) - oy0;
+  const oAspect = oH > 0.5 ? widthPx / oH : Infinity;
+  let twiceArea = 0;
+  for (let i = 0; i < outline.length; i++) { const a = outline[i], b = outline[(i + 1) % outline.length]; twiceArea += a.x * b.y - b.x * a.y; }
+  const fill = widthPx > 0.5 && oH > 0.5 ? Math.abs(twiceArea / 2) / (widthPx * oH) : 0;
+  if (oAspect > 1.3 || oAspect < 0.45) reasons.push(`the traced outline is ${oAspect.toFixed(2)} times as wide as it is tall, which is not a crown`);
+  if (fill < 0.35) reasons.push(`the traced outline fills only ${Math.round(fill * 100)}% of its own box, so it is a strip rather than a crown edge`);
 
   return {
     state: reasons.length === 0 ? "traced" : "refused", fdi: tooth.fdi, ok: reasons.length === 0, reasons, outline, incisal, gingival, widthPx,

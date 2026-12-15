@@ -17,6 +17,27 @@ import { CERVICAL_BIAS_POS } from "./proposedOutline";
 export type ToothOutlineState = { status: "traced"; outline: P2[] } | { status: "approximate"; outline: P2[]; reason: string } | { status: "unresolved"; reason: string };
 export interface DesignTooth { /** reliable toothTrace boundary from the actual tooth mask */ real?: P2[]; /** A bounded mask outline for an identified tooth whose photo trace was refused. Never treated as measured or used to infer contacts. */ approximate?: { outline: P2[]; reason: string }; outlineState?: ToothOutlineState; /** the only source row allowed to treat this outline as measured */ trace?: import("./toothtrace/toothTrace").Trace; /** M16: distance at the biting edge between the proposed outline and the traced tooth, px */ modShiftPx?: number; /** M16: the same distance sideways (+ = proposal sits image-right of the traced tooth), px */ modDxPx?: number; /** M16: the same distance up/down (+ = proposal sits lower in the image), px */ modDyPx?: number; /** M16: bbox width change of the proposed outline vs the traced tooth, % */ modWidthPct?: number; name: string; fdi: number; side: "R" | "L"; poly: P2[]; /** the outline actually drawn: the traced tooth edge when it is usable, else the parametric shape */ draw?: P2[]; /** where the cervical edge of the drawn crown came from: the gum margin measured on the photo, or the measured bias applied to the mask top */ marginFrom?: CervicalSource; /** how far the cervical edge was moved down, px; 0 when it already sat on the margin */ marginShiftPx?: number; /** the y the cervical edge was placed at, photo px: the clean layer maps its own contour top onto it */ cervicalTopY?: number; /** why this tooth is drawn from the parametric shape instead of its traced edge */ drawWhy?: string; zenith: P2; edge: P2; widthRel: number; wh: number; source: "fit" | "ratio"; wMm: number; hMm: number; heightFrom: "ideal (width / 0.78)" | "traced gum line" | "traced outline"; gumReal?: P2; /** a validated tooth beside the anterior six, drawn from its own mask outline; never part of a ratio, midline or correction */ extra?: boolean; gumDeltaMm?: number }
 import { endSides } from "./spacingGeometry";
+
+/**
+ * TUNED constants vs STRUCTURAL constants - keep the two lists apart.
+ *
+ * TUNED (taste or this dataset; safe to retune when better data or a trained model arrives):
+ *   - RATIO_SETS: the RED ladder proportions, i.e. each tooth's width as a share of the central's
+ *   - crown height = width / 0.78, the ratio that produces the "ideal" height
+ *   - the fixed tilts and the forced 2 px contact gap between neighbours
+ *   - the mask plausibility cuts: 0.9 solidity, 2.2x the median area, 1.3 width/height
+ *
+ * STRUCTURAL (physiological or safety bounds and refusals; never loosen one to make a design appear):
+ *   - PHYSIO_BOUNDS in physioBounds.ts
+ *   - the identity gate (six upper anteriors, one each of 11/12/13/21/22/23) and the three-and-three rule
+ *   - the photo-quality gate (sharpness, exposure) and every refusal path
+ *   - ARCH_RATIO_MIN / ARCH_RATIO_MAX, the arch-fit bound that keeps a row inside a human arch
+ *   - the crown width/height plausibility window 0.5 to 1.15 that rejects a misread gum step
+ *
+ * Changing a TUNED value changes how the design looks. Changing a STRUCTURAL value changes whether the app is
+ * allowed to draw at all. Do not move one into the other list without saying so in the commit message.
+ */
+
 export interface AutoDesign {
   teeth: DesignTooth[];
   gum: P2[]; // zeniths left to right
