@@ -962,6 +962,30 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
     const mid = at(0), side = (at(-xk) + at(xk)) / 2;
     if (Number.isFinite(mid) && Number.isFinite(side)) { sag = Math.max(0.03 * Hc, Math.min(0.1 * Hc, mid - side)); arcBasis = "follows the lower lip curve (clamped to 3 to 10% of a central height)"; }
   }
+  // THE TRACE PASS RUNS HERE, BEFORE THE CURVE, because the curve has to be drawn through the tips of the teeth the app
+  // trusts and the tips only exist once each tooth's edge has been traced. The result is cached per detected tooth and the
+  // per-tooth loop below reuses it, so nothing is traced twice.
+  const traceCache = new Map<unknown, import("./toothtrace/toothTrace").Trace>();
+  if (photo && traceImage) {
+    for (const q of identity.selected) {
+      const det = q.tooth as unknown as { bx: number; by: number; cx: number };
+      const bbox = tightMask(q.tooth as never, inp.teeth as never);
+      if (!bbox) continue;
+      const mask = bboxMaskToPhotoMask(bbox, det.bx, det.by, x0, y0, photo.width, photo.height);
+      traceCache.set(q.tooth, traceTooth(traceImage, { fdi: q.fdi ?? 0, mask }, traceLips, ang));
+    }
+  }
+  // the biting tip of each accepted tooth, in the plane frame: the point of its traced outline furthest down
+  const tipPts = Array.from(traceCache.values()).filter((t) => t.ok && t.outline.length > 6).map((t) => {
+    let best = { a: 0, b: -Infinity };
+    for (const p of t.outline) {
+      const a = (p.x - midX) * cs + (p.y - edgeY) * sn, b = -(p.x - midX) * sn + (p.y - edgeY) * cs;
+      if (b > best.b) best = { a, b };
+    }
+    return best;
+  });
+  const tipsCurve = incisalCurveThroughTips(tipPts);
+
   // One smooth incisal curve b(a) = c0 + c1 a + c2 a^2 (a along the incisal plane, b down). Least-squares through the traced incisal edges of the detected teeth (needs 4+),
   // curvature clamped to 1 to 12% of a central height at the canine distance, so it stays a consonant-style arc, not a zigzag. Fewer teeth: the lip-based sag arc.
   const c2Lo = -0.12 * Hc / (xk * xk), c2Hi = -0.01 * Hc / (xk * xk);
@@ -979,6 +1003,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       incBasis = "smooth curve fitted through the traced incisal edges";
     }
   }
+  if (tipsCurve) incBasis = `curve through the incisal tips of ${tipPts.length} accepted teeth`;
   // ---- the measured tooth band, and the arch fit of the two curves to it ----
   // The band is the per-column top and bottom of the detected masks, in the plane frame: the same signal the Python
   // pipeline read from its colour mask (arch_measure/reg8.py), taken here from the masks the finder already produced.
@@ -1049,7 +1074,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const edgeAtQuad = (a: number) => cf.c0 + cf.c1 * a + cf.c2 * a * a;
   // the fitted incisal curve replaces the template one where it is credible; everything that reads the incisal curve
   // (the tooth outlines, the drawn arc, the premolar predictions) follows from this one substitution
-  const edgeAt = useArchFit && archFitRes ? (a: number) => archFitRes.inc(a) : edgeAtQuad;
+  // tips first: an interpolating curve through the teeth the app accepted is a measurement of where the biting edges are,
+  // where the quadratic averages them and the arch fit smooths a band. The other two stay as fallbacks for a photo with
+  // fewer than four accepted tips.
+  const edgeAt = tipsCurve ?? (useArchFit && archFitRes ? (a: number) => archFitRes.inc(a) : edgeAtQuad);
   if (useArchFit) {
     incBasis = "smooth incisal curve least-squares fitted to the measured tooth band (arch fit)";
     arcBasis = "the arch fit's own incisal curve (not the lip arc)";
@@ -1172,7 +1200,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const bbox = tightMask(det as never, inp.teeth as never);
         if (bbox) {
           const mask = bboxMaskToPhotoMask(bbox, det.bx, det.by, x0, y0, photo!.width, photo!.height);
-          toothTrace = traceTooth(traceImage, { fdi, mask }, traceLips, ang);
+          toothTrace = traceCache.get(det) ?? traceTooth(traceImage, { fdi, mask }, traceLips, ang);
           if (toothTrace.ok) realPoly = toothTrace.outline;
           else if (fitGum && realGum) {
             const maskContourPts = maskContour((bbox as unknown as { data: Uint8ClampedArray | number[]; width: number; height: number }), x0 + det.bx, y0 + det.by);
