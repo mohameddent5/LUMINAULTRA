@@ -1,29 +1,134 @@
 /**
- * The case pair: for each case he designs, the source photo and the rendered design of the same frame, at the same pixel
- * dimensions, plus a sidecar that says what the design was and where each tooth's outline and gum margin came from.
+ * The case pair, schema 1.0.1. For each case he designs: the source photo and the rendered design of the same frame at the same
+ * pixel dimensions, plus a sidecar that says what the design was, what the app proposed, and what he did with it.
  *
- * Why it exists: there are no usable before/after pairs anywhere in his folder, because most "designs" are outlines drawn on the
- * photo rather than a rendered result. Every case he designs from now on becomes a training pair - his patients, his camera, his
- * style - without asking him to do anything but use the app.
+ * Field names are frozen with the schema author. Two facts this file must never blur:
+ *  - calibration is recorded as ABSENT when no ruler scale was set. The app's 8.5 mm central-width figure is an assumption, not a
+ *    measurement, and it is never written as a scale.
+ *  - view is a suggestion from captureType, and it says so in view_basis. It is not a dentist-entered measurement.
  *
- * It writes locally and nothing uploads. The photo is patient data, so the files go to his own device and the case record keeps
- * only the filenames and the sidecar.
+ * Coordinates: photo pixels, origin top-left, y down. autoDesign already returns photo pixels (it adds the region offsets), so
+ * toPhotoSpace() is called with a zero origin; the function exists and is tested so that a future change feeding crop-space
+ * points cannot write a silently shifted polygon.
  */
 import type { AutoDesign } from "./autoDesign";
 import { outlineSentence } from "./autoDesign";
 
-export const CASE_PAIR_SCHEMA = 1;
+export const CASE_PAIR_SCHEMA = "1.0.1";
+export const CASE_GRADE_SCALE = "app_grade_v1";
 
-export interface CaseSidecar {
-  schema_version: number;
-  kind: "lumina-case-pair";
-  case_id: string;
-  at: string;
+export type Pt = { x: number; y: number };
+
+export interface CaseToothInput {
+  fdi: number;
+  name: string;
+  side: string;
+  /** the parametric proposal: what the app drew before he touched anything */
+  proposal: Pt[];
+  /** what is drawn now: the traced edge, or the proposal where no trace is usable */
+  design: Pt[];
+  /** the traced tooth as photographed, when there is one */
+  traced?: Pt[];
+  /** the cervical point used for height */
+  cervical: Pt;
+  /** his own contour for this tooth, when he retraced it */
+  manual?: Pt[];
+  outlineSource: "traced" | "proportions";
+  marginSource: "measured" | "estimated" | "not_measurable";
+  marginShiftPx: number;
+  sentence: string;
+}
+
+export interface CaseCalibration {
+  mm_per_px: number;
+  method: "iris" | "interpupillary" | "face-width" | "manual";
+  confidence: number;
+  reference_px: number | null;
+  label: string;
+}
+
+export interface CasePairInput {
+  id: string;
+  at: Date;
+  appVersion: string;
   frame: { w: number; h: number };
-  files: { photo: string; design: string };
-  grade: string | null;
-  design: { drawn: number; traced: number; from_proportions: number; margins_measured: number; margins_unmeasured: number } | null;
-  teeth: { fdi: number; name: string; side: string; outline: "traced" | "proportions"; margin: string; margin_shift_px: number; sentence: string }[];
+  photoName: string;
+  designName: string;
+  view: { value: "posed" | "relaxed" | "retracted" | "closeup"; basis: string };
+  calibration: CaseCalibration | null;
+  grade: "A" | "B" | "C";
+  ageYears?: number | null;
+  teeth: CaseToothInput[];
+}
+
+const round = (v: number) => Math.round(v * 10) / 10;
+const bbox = (p: Pt[]) => {
+  const xs = p.map((q) => q.x), ys = p.map((q) => q.y);
+  return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+};
+const poly = (p: Pt[] | undefined) => (p && p.length >= 3 ? p.map((q) => [round(q.x), round(q.y)]) : null);
+const pt = (p: Pt | undefined) => (p ? [round(p.x), round(p.y)] : null);
+
+/** Crop-space points to photo-space. Origin is the crop's top-left in photo pixels. */
+export function toPhotoSpace(pts: Pt[], origin: { x0: number; y0: number }): Pt[] {
+  return pts.map((q) => ({ x: q.x + origin.x0, y: q.y + origin.y0 }));
+}
+
+function measurement(t: { outline: Pt[]; traced?: Pt[]; cervical: Pt; source: string; marginSource: string }) {
+  const o = t.outline;
+  if (!o || o.length < 3) {
+    return { outline_px: null, cervical_px: null, width_px: null, height_px: null, source: "not_measurable" };
+  }
+  const b = bbox(o);
+  return {
+    outline_px: poly(o),
+    cervical_px: pt(t.cervical),
+    width_px: round(b.w),
+    height_px: round(b.h),
+    source: t.source,
+  };
+}
+
+export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
+  return {
+    schema_version: CASE_PAIR_SCHEMA,
+    case_id: inp.id,
+    created_at: inp.at.toISOString(),
+    app_version: inp.appVersion,
+    patient: { age_years: inp.ageYears ?? null },
+    source_photo: {
+      ref: inp.photoName,
+      width_px: inp.frame.w,
+      height_px: inp.frame.h,
+      view: inp.view.value,
+      view_basis: inp.view.basis,
+    },
+    // absent, not substituted, when the dentist has not set a scale on a ruler
+    calibration: inp.calibration,
+    grade: { value: inp.grade, scale: CASE_GRADE_SCALE, source: "algorithm" },
+    design_render: {
+      ref: inp.designName,
+      width_px: inp.frame.w,
+      height_px: inp.frame.h,
+      coordinate_space: "source_photo",
+    },
+    teeth: inp.teeth.map((t) => {
+      const design = t.manual ?? t.design;
+      return {
+        fdi: t.fdi,
+        outline_source: t.outlineSource,
+        margin_source: t.marginSource,
+        margin_shift_px: Math.round(t.marginShiftPx),
+        edited: !!t.manual,
+        sentence: t.sentence,
+        proposal: measurement({ outline: t.proposal, cervical: t.cervical, source: "estimated", marginSource: t.marginSource }),
+        traced: t.traced && t.traced.length >= 3
+          ? measurement({ outline: t.traced, cervical: t.cervical, source: "traced", marginSource: t.marginSource })
+          : { outline_px: null, cervical_px: null, width_px: null, height_px: null, source: "not_measurable" },
+        design: measurement({ outline: design, cervical: t.cervical, source: t.manual ? "traced" : t.outlineSource === "traced" ? "traced" : "estimated", marginSource: t.marginSource }),
+      };
+    }),
+  };
 }
 
 export function caseId(at: Date, salt: string): string {
@@ -31,43 +136,26 @@ export function caseId(at: Date, salt: string): string {
   return `case-${stamp}-${salt}`;
 }
 
-export function buildCaseSidecar(id: string, at: Date, frame: { w: number; h: number }, grade: string | null, d: AutoDesign | null): CaseSidecar {
-  const teeth = (d?.teeth ?? []).filter((t) => !t.extra).map((t) => ({
-    fdi: t.fdi,
-    name: t.name,
-    side: t.side,
-    outline: (t.draw ? "traced" : "proportions") as "traced" | "proportions",
-    margin: t.marginFrom ?? "unmeasured",
-    margin_shift_px: Math.round(t.marginShiftPx ?? 0),
-    sentence: outlineSentence(t),
-  }));
-  return {
-    schema_version: CASE_PAIR_SCHEMA,
-    kind: "lumina-case-pair",
-    case_id: id,
-    at: at.toISOString(),
-    frame,
-    files: { photo: `${id}-photo.jpg`, design: `${id}-design.jpg` },
-    grade: grade ?? null,
-    design: d ? {
-      drawn: teeth.length,
-      traced: teeth.filter((t) => t.outline === "traced").length,
-      from_proportions: teeth.filter((t) => t.outline === "proportions").length,
-      margins_measured: teeth.filter((t) => t.margin === "measured").length,
-      margins_unmeasured: teeth.filter((t) => t.margin === "unmeasured").length,
-    } : null,
-    teeth,
-  };
-}
-
-/** Draw `src` into a canvas of exactly `w` by `h`, padding with black rather than stretching, so a pair is never mismatched. */
-export function fitToFrame(src: HTMLCanvasElement, w: number, h: number): HTMLCanvasElement {
-  const out = document.createElement("canvas");
-  out.width = w; out.height = h;
-  const g = out.getContext("2d")!;
-  g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
-  const k = Math.min(w / src.width, h / src.height);
-  const dw = Math.round(src.width * k), dh = Math.round(src.height * k);
-  g.drawImage(src, Math.round((w - dw) / 2), Math.round((h - dh) / 2), dw, dh);
-  return out;
+/** Map a design's teeth to the sidecar input. Kept here so the mapping is testable without the UI. */
+export function teethFromDesign(d: AutoDesign | null, manualFor: (centre: Pt, widthPx: number) => Pt[] | null): CaseToothInput[] {
+  if (!d) return [];
+  return d.teeth.filter((t) => !t.extra).map((t) => {
+    const proposal = t.poly;
+    const design = t.draw ?? t.poly;
+    const manual = manualFor(t.edge, Math.max(1, t.wMm || 1));
+    return {
+      fdi: t.fdi,
+      name: t.name,
+      side: t.side,
+      proposal,
+      design,
+      traced: t.real,
+      cervical: t.zenith,
+      manual: manual ?? undefined,
+      outlineSource: (t.draw ? "traced" : "proportions") as "traced" | "proportions",
+      marginSource: (t.marginFrom === "measured" ? "measured" : t.marginFrom === "estimated" ? "estimated" : "not_measurable") as "measured" | "estimated" | "not_measurable",
+      marginShiftPx: t.marginShiftPx ?? 0,
+      sentence: outlineSentence(t),
+    };
+  });
 }

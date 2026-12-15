@@ -1,10 +1,10 @@
 /**
- * The case pair sidecar: every case he designs becomes a training pair, so the sidecar has to be readable years later without the
- * app. schema_version is written from the first version so a later change cannot orphan the cases he already saved.
+ * The case pair sidecar, schema 1.0.1: every case he designs becomes a training pair, so the file has to be readable years later
+ * without the app, and it must never claim a measurement it does not have.
  *
  * Run with `npm run test:case-pair`.
  */
-import { buildCaseSidecar, caseId, CASE_PAIR_SCHEMA } from "../client/src/lib/casePair";
+import { buildCaseSidecar, caseId, toPhotoSpace, CASE_PAIR_SCHEMA, CASE_GRADE_SCALE, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` (${extra})` : ""}`); if (!ok) failed++; };
@@ -13,31 +13,47 @@ const at = new Date("2026-12-15T02:30:00.000Z");
 const id = caseId(at, "ab12");
 check("the id is filename-safe and stamped", /^case-\d{8}-\d{6}-ab12$/.test(id), id);
 
-// a design with one traced tooth, one from proportions, one measured margin and one not measurable
-const design = {
+const square = (x: number, y: number, w = 100, h = 120) => [
+  { x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h },
+];
+
+const base: CasePairInput = {
+  id, at, appVersion: "4eb290a", frame: { w: 1280, h: 960 },
+  photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
+  view: { value: "closeup", basis: "no face in frame, mouth crop" },
+  calibration: null, grade: "B", ageYears: null,
   teeth: [
-    { fdi: 11, name: "Central", side: "R", draw: [{ x: 0, y: 0 }], marginFrom: "measured", marginShiftPx: 12.4, wMm: 100, hMm: 120 },
-    { fdi: 21, name: "Central", side: "L", marginFrom: "unmeasured", marginShiftPx: 0, wMm: 99, hMm: 118 },
-    { fdi: 13, name: "Canine", side: "R", extra: true, wMm: 60, hMm: 90 },
+    { fdi: 11, name: "Central", side: "R", proposal: square(100, 200), design: square(100, 200, 98, 118), traced: square(101, 201, 99, 119), cervical: { x: 150, y: 200 }, outlineSource: "traced", marginSource: "measured", marginShiftPx: 12.4, sentence: "outline from this tooth in the photo; gum margin measured on the photo" },
+    { fdi: 21, name: "Central", side: "L", proposal: square(210, 200), design: square(210, 200), cervical: { x: 260, y: 200 }, outlineSource: "proportions", marginSource: "not_measurable", marginShiftPx: 0, sentence: "outline from the proportions, not this tooth; gum margin not measurable on this photo, outline left as traced" },
+    { fdi: 12, name: "Lateral", side: "R", proposal: square(10, 210), design: square(10, 210), cervical: { x: 60, y: 210 }, manual: square(11, 212, 96, 116), outlineSource: "proportions", marginSource: "estimated", marginShiftPx: 6, sentence: "outline from the proportions, not this tooth; gum margin estimated, edge moved 6 px down" },
   ],
-} as unknown as Parameters<typeof buildCaseSidecar>[4];
+};
 
-const s = buildCaseSidecar(id, at, { w: 1280, h: 960 }, "B", design);
-check("schema version is written from the first version", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === 1);
-check("the case id and time are in the file", s.case_id === id && s.at === at.toISOString());
-check("the frame is the photo's own pixel size", s.frame.w === 1280 && s.frame.h === 960);
-check("the two files are named after the case", s.files.photo === `${id}-photo.jpg` && s.files.design === `${id}-design.jpg`);
-check("the grade is recorded", s.grade === "B");
-check("extra teeth outside the front six are not in the pair", s.teeth.length === 2);
-check("each tooth says traced or proportions", s.teeth[0].outline === "traced" && s.teeth[1].outline === "proportions");
-check("each tooth says where its margin came from", s.teeth[0].margin === "measured" && s.teeth[1].margin === "unmeasured");
-check("the margin shift is recorded in px", s.teeth[0].margin_shift_px === 12);
-check("each tooth carries its sentence", /measured on the photo/.test(s.teeth[0].sentence) && /not measurable/.test(s.teeth[1].sentence));
-check("the counts add up", s.design?.traced === 1 && s.design?.from_proportions === 1 && s.design?.margins_measured === 1 && s.design?.margins_unmeasured === 1);
+const s = buildCaseSidecar(base) as Record<string, any>;
+check("schema version is the frozen 1.0.1", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.0.1");
+check("the case id and time are in the file", s.case_id === id && s.created_at === at.toISOString());
+check("the frame is the photo's own pixel size", s.source_photo.width_px === 1280 && s.source_photo.height_px === 960);
+check("view carries the app's own vocabulary and its basis", s.source_photo.view === "closeup" && /no face/.test(s.source_photo.view_basis));
+check("calibration is absent, not substituted", s.calibration === null);
+check("grade is the app scale, algorithm assigned", s.grade.value === "B" && s.grade.scale === CASE_GRADE_SCALE && s.grade.source === "algorithm");
+check("no patient name and no sex anywhere", JSON.stringify(s).indexOf("patientName") === -1 && JSON.stringify(s.patient) === '{"age_years":null}');
+check("the render shares the photo's frame", s.design_render.coordinate_space === "source_photo" && s.design_render.width_px === 1280);
+check("every tooth is a row", s.teeth.length === 3);
+check("outline_source and margin_source are separate facts", s.teeth[0].outline_source === "traced" && s.teeth[0].margin_source === "measured" && s.teeth[1].margin_source === "not_measurable");
+check("the sentence is stored verbatim", /gum margin measured on the photo/.test(s.teeth[0].sentence));
+check("the proposal is kept even where he edited", s.teeth[2].edited === true && s.teeth[2].proposal.outline_px[0][0] === 10);
+check("the edited tooth's design is his contour", s.teeth[2].design.outline_px[0][0] === 11);
+check("a tooth with no trace has null numbers, not zero", s.teeth[1].traced.outline_px === null && s.teeth[1].traced.width_px === null);
+check("width and height come from the polygon", s.teeth[0].design.width_px === 98 && s.teeth[0].design.height_px === 118);
 
-// a case with no design still writes a valid sidecar rather than throwing
-const empty = buildCaseSidecar(id, at, { w: 100, h: 100 }, null, null);
-check("a case without a design still has a valid sidecar", empty.design === null && empty.teeth.length === 0 && empty.grade === null);
+// the coordinate trap: a polygon taken from the display crop must be moved into photo space before it is written
+const crop = { x0: 149, y0: 616 };
+const moved = toPhotoSpace([{ x: 0, y: 0 }, { x: 10, y: 20 }], crop);
+check("crop-space points are converted to photo pixels", moved[0].x === 149 && moved[0].y === 616 && moved[1].x === 159 && moved[1].y === 636);
+
+// a case with no design still writes a valid file rather than throwing
+const empty = buildCaseSidecar({ ...base, teeth: [] }) as Record<string, any>;
+check("a case with no teeth is still valid", Array.isArray(empty.teeth) && empty.teeth.length === 0);
 
 console.log(failed === 0 ? "\ncase pair: all checks passed" : `\ncase pair: ${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

@@ -9,7 +9,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
-import { buildCaseSidecar, caseId as makeCaseId } from "@/lib/casePair";
+import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
 import { suggestCaptureType } from "@/lib/captureType";
@@ -51,7 +51,7 @@ import { perfLog, getPerf } from "@/lib/samTeeth";
 import { getSamMode, setSamMode, samRead, preloadSam, resetSam, samReportText, samReport } from "@/lib/samClient";
 import { TECHNICAL_LABEL, READING_TOO_LONG, READING_ENGINE_FAILED, PHOTO_UNREADABLE, REPORT_BUILD_FAILED, readingNotSeparated, technicalTrace } from "@/lib/readingNotice";
 import { ensureSamFiles, onSamProgress, samDlState } from "@/lib/modelStore";
-import { designExport } from "@/lib/designDraw";
+import { designExport, manualContourNear } from "@/lib/designDraw";
 import { startLive, drawLive, getImageLandmarker, type LM as LiveLM } from "@/lib/liveFace";
 import { warmFace } from "@/lib/liveFace";
 import { LiveCam } from "@/components/LiveCam";
@@ -2087,7 +2087,28 @@ useEffect(() => {
     if (!dc) { setMsg("Open the Design tab once, then save the pair: the render is made there."); return; }
     const at = new Date();
     const id = makeCaseId(at, Math.random().toString(36).slice(2, 6));
-    const sidecar = buildCaseSidecar(id, at, { w: o.width, h: o.height }, tier, designTab);
+    // captureType is a suggestion and the sidecar says so in view_basis; calibration is recorded only when he set a scale on a ruler
+    const lo5 = analysis?.face?.lowerLip && analysis.face.lowerLip.length > 5 ? analysis.face.lowerLip[5] : null;
+    const up0 = analysis?.face?.marks?.upperLip;
+    const view = suggestCaptureType({ hasFace: !!analysis?.face, lipGapIris: lo5 && up0 && analysis?.face?.irisPx ? Math.hypot(lo5.x - up0.x, lo5.y - up0.y) / analysis.face.irisPx : null });
+    const ruler = getRulerScale();
+    const calibration: CaseCalibration | null = ruler
+      ? { mm_per_px: Math.round((1 / ruler) * 10000) / 10000, method: "manual", confidence: 0.98, reference_px: null, label: "clinician ruler scale" }
+      : null;
+    // autoDesign already returns photo pixels, so the origin is zero; toPhotoSpace keeps the convention explicit and tested
+    const origin = { x0: 0, y0: 0 };
+    const teeth = teethFromDesign(designTab, (c, w) => manualContourNear(c.x, c.y, w)).map((t) => ({
+      ...t,
+      proposal: toPhotoSpace(t.proposal, origin),
+      design: toPhotoSpace(t.design, origin),
+      traced: t.traced ? toPhotoSpace(t.traced, origin) : undefined,
+      manual: t.manual ? toPhotoSpace(t.manual, origin) : undefined,
+    }));
+    const sidecar = buildCaseSidecar({
+      id, at, appVersion: (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev",
+      frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
+      view: { value: view.type, basis: view.basis }, calibration, grade: tier, ageYears: null, teeth,
+    });
     const toBlob = (c: HTMLCanvasElement, q: number) => new Promise<Blob | null>((res) => c.toBlob((b) => res(b), "image/jpeg", q));
     const photoBlob = await toBlob(o, 0.95);
     // the render is drawn into a canvas of the photo's own dimensions, so the pair always matches pixel for pixel

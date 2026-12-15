@@ -220,6 +220,18 @@ function drawAddReduce(g: G, d: AutoDesign, sw: number, sh: number, lw: number, 
 type Pt0 = { x: number; y: number };
 let manualContours: Pt0[][] | null = null;
 /** The dentist's hand-edited outlines (from the Trace step). Used in the default view in place of the automatic outline of the same tooth. */
+/** The dentist's own contour for the tooth nearest this point, or null. Same match rule the drawing uses, exposed so the case
+ * export can record which tooth he retraced and what the app had proposed for it. */
+export function manualContourNear(cx: number, cy: number, widthPx: number): Pt0[] | null {
+  if (!manualContours || !manualContours.length) return null;
+  let best: Pt0[] | null = null, bd = Infinity;
+  for (const m of manualContours) {
+    const c = { x: m.reduce((a, q) => a + q.x, 0) / m.length, y: m.reduce((a, q) => a + q.y, 0) / m.length };
+    const d = Math.hypot(c.x - cx, c.y - cy);
+    if (d < bd) { bd = d; best = m; }
+  }
+  return best && bd < 0.5 * Math.max(1, widthPx) ? best : null;
+}
 export function setManualContours(c: Pt0[][] | null): void { manualContours = c && c.length ? c : null; if (typeof window !== "undefined") window.dispatchEvent(new Event("lumina-manual")); }
 /** Fewest points an extra contour needs before it is drawn as a tooth: a coarse trace is a blob, not an outline. */
 const EXTRA_MIN_PTS = 24;
