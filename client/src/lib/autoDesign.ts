@@ -872,7 +872,19 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const S = sel.length >= 6 ? span : (span * 6) / sel.length;
   const spanBasis = sel.length >= 6 ? "width of the 6 detected front teeth" : `estimated from ${sel.length} detected teeth, scaled to 6`;
   const u = S / (2 * (GOLD[0] + GOLD[1] + GOLD[2]));
-  // anchor the central width on the two detected centrals when both are there and plausible against the smile-width estimate; the other widths follow by ratio
+  // ANCHOR, AND WHY IT IS ABOUT TO CHANGE - read this before tuning it.
+  // The whole ladder is scaled by ONE width: the mean of the two detected centrals when they are plausible against the
+  // smile-width estimate, else a width taken from the smile width. Every crown height derives from it (Hc = cW / 0.78),
+  // so an error here is an error in every crown in the row. Measured tonight across five case exports, that single-width
+  // anchor sat 0 to 44% away from the row's median measured width, and it moves whenever the row changes - dropping or
+  // refusing one tooth can change which tooth supplies the scale and re-scale the entire arch. That is what made two
+  // teeth 21 and 33 px too tall on image-0645286b.
+  // The replacement, agreed and not yet built: estimate the ladder SCALE from every accepted tooth at once - the ladder
+  // shares are fixed (1, 0.75, 0.5625, 0.5625, 0.75, 1 of the central), so fit width_i = scale * share_i robustly in the
+  // log domain, reject an accepted tooth that disagrees with the fit by more than a set fraction, report the residual,
+  // and refuse the row when the accepted widths do not fit a ladder at all. That is one parameter from five or six
+  // measurements instead of one parameter from one tooth.
+  // Until that exists: do not tune the numbers below to make one photo look right. They are a placeholder for the fit.
   const cenDet = identity.centralPair!;
   const cMeas = (cenDet[0].bw + cenDet[1].bw) / 2;
   const cAnch = cMeas >= 0.85 * u && cMeas <= 1.2 * u ? cMeas : u;
