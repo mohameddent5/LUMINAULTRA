@@ -1102,8 +1102,16 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         const dxv = x0 + det.cx - midX, vTop = -dxv * sn + (y0 + det.by - edgeY) * cs;
         // a clipped mask does not cap the top: the pair has to stay symmetric (see clippedIds)
         if (!clippedTooths.has(det) && vTop > topB) {
-          if (vTop <= edgeB - 0.6 * Hc) { topB = vTop; heightNote = "crown height taken from the visible tooth"; }
-          else { nHeightRefused++; heightNote = "crown shown at the standard proportion, its height is not a measurement"; }
+          // The visible tooth wins, always - including when the cap would leave a crown shorter than 60% of the ideal. That
+          // case used to fall back to the ideal height, which is the invented height this whole change exists to stop: on
+          // image-0645286b it left the canine and the lateral 22 and 35 px too tall while their own sentences said the
+          // height was not a measurement. A short crown from a short mask is at least what the photo shows; a standard
+          // proportion is not.
+          topB = vTop;
+          heightNote = vTop <= edgeB - 0.6 * Hc
+            ? "crown height taken from the visible tooth"
+            : "crown height taken from the visible tooth, which reads shorter than a full crown, so treat it as a lower bound";
+          if (vTop > edgeB - 0.6 * Hc) nHeightRefused++;
         }
       }
       if (fitGum) nGumFound++;
