@@ -3,7 +3,7 @@
  * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
  * Run with `npm run test:review`.
  */
-import { makePatientKey, makeProfileId, readStoredReview, contourKeyPrefix, isDataOrigin, newPatientRecord, patientById, readPatients, writePatients, proposalSignature, readCaseIdentity, nextSaveIdentity, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
+import { makePatientKey, makeProfileId, readStoredReview, contourKeyPrefix, idealReason, isDataOrigin, newPatientRecord, patientById, readPatients, writePatients, proposalSignature, readCaseIdentity, nextSaveIdentity, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
 import { buildCaseSidecar, CASE_PAIR_SCHEMA, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
@@ -216,6 +216,14 @@ const at = "2026-12-15T09:40:00.000Z";
   check("it never reaches another patient's case on the same photo", !"luminaContour:rec-b-case-1-1-tagA".startsWith(prefix));
   check("and not another case of the same patient", !"luminaContour:rec-a-case-10-1-tagA".startsWith(prefix));
   check("a case with no patient record still has one prefix", contourKeyPrefix("", "case-1") === "luminaContour:none-case-1-");
+  // a tooth with no drawn ideal says which rule removed it: the three states must never read alike
+  const withheld = idealReason("withheld", "needs restorative or ortho planning: closing the gap to the ideal width takes about 1.1 mm a side, more than a composite or a veneer can credibly cover");
+  const tol = idealReason("within_tolerance");
+  const drawn = idealReason("drawn");
+  check("withheld for planning says so, in the engine's own words", /planning/.test(withheld) && /1\.1 mm a side/.test(withheld), withheld.slice(0, 40));
+  check("within tolerance says tolerance, not planning", /tolerance/.test(tol) && !/planning/.test(tol), tol.slice(0, 40));
+  check("and the three states are three different sentences", withheld !== tol && tol !== drawn && withheld !== drawn);
+  check("a tooth the design never described says nothing", idealReason(undefined) === "");
 }
 
 // 13. observation identity: one case keeps one local id, and every save takes the next sequence number

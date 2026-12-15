@@ -212,6 +212,15 @@ export function nextSaveIdentity(store: Pick<Storage, "getItem" | "setItem"> | n
   return next;
 }
 
+/** Why a tooth has no ideal outline drawn, in the words the panel shows. The three states are different facts and must
+ *  not look alike: drawn, withheld because closing the gap is a planning decision, and inside the measurement tolerance. */
+export function idealReason(layer: "drawn" | "withheld" | "within_tolerance" | undefined, note?: string): string {
+  if (layer === "withheld") return `No ideal outline drawn: ${note || "withheld for planning"}`;
+  if (layer === "within_tolerance") return "No ideal outline drawn: this tooth is already within the measurement tolerance of its ideal width.";
+  if (layer === "drawn") return "Ideal outline drawn as a dashed ghost.";
+  return "";
+}
+
 /** The storage prefix this case's retraces live under, for one patient record. The record is part of the key, so clearing
  *  one patient's case never removes another patient's work on the same photo, and every design of this case is covered. */
 export function contourKeyPrefix(recordId: string, caseId: string): string {

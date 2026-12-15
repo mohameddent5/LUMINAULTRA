@@ -12,7 +12,7 @@ import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSe
 import { renderExportDesign } from "@/lib/designDraw";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, SHARE_PANEL_W, SHARE_BAR_H, type CaseCalibration } from "@/lib/casePair";
 import { designForExport } from "@/lib/autoDesign";
-import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, contourKeyPrefix, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, contourKeyPrefix, idealReason, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1916,7 +1916,8 @@ useEffect(() => {
   // store key carries the proposal tag, so a different design starts with no retrace and the earlier one is still there
   const contourCaseKey = `${patientRecordId || "none"}-${caseId}-${photoVersion}-${proposalSig ? proposalTag(proposalSig) : "nodesign"}`;
   const tier = designTab ? tierOf(quality, engine, !!analysis?.close) : "C";
-  const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => ({ fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence })), [designTab]);
+  // a tooth with no drawn ideal says why, so "withheld for planning" and "inside the measurement tolerance" never look alike
+  const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => ({ fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence, idealNote: idealReason(d.idealLayer, d.idealNotDrawn) })), [designTab]);
 
   /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */
   const applySeed = useCallback((pt: Pt) => {

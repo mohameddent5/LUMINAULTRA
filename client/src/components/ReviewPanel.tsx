@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { approveAll, approveAllPlan, markCannotJudge, REVIEW_REGIONS, DATA_ORIGINS, type ReviewMap, type ReviewRegion, type DataOrigin } from "@/lib/review";
 
-export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string }
+export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string; /** why this tooth has no ideal outline drawn, when it has none */ idealNote?: string }
 
 const VERDICTS = [
   { id: "accept_unchanged", label: "Accept as is" },
@@ -129,6 +129,7 @@ export function ReviewPanel(props: {
                   </button>
                 ))}
               </div>
+              {t.idealNote && <p className={`mt-1 text-xs ${muted}`} data-testid={`review-ideal-${t.fdi}`}>{t.idealNote}</p>}
               {r && (r.verdict === "minor_touchup" || r.verdict === "redraw") && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className={`text-xs ${muted}`}>What needed correcting:</span>
