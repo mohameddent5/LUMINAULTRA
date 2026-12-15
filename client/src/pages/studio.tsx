@@ -2611,7 +2611,7 @@ useEffect(() => {
                 )}
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${caseId}-${photoVersion}`} muted={muted} card={card}
+                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
