@@ -186,6 +186,32 @@ export function patientById(list: PatientRecord[], id: string | null | undefined
   return list.find((r) => r.id === id) ?? null;
 }
 
+/** One case's observation identity: a random local id made when the case is first opened, and a save counter that goes up
+ *  by one on every save of that same observation. Neither is derived from the photo or the person. Two saves of one case
+ *  therefore share a local_id and differ only in save_seq, which is what lets a reader collapse them into one row. */
+export interface CaseIdentity { local_id: string; save_seq: number }
+
+export function readCaseIdentity(store: Pick<Storage, "getItem" | "setItem"> | null, key: string): CaseIdentity {
+  if (!store || !key) return { local_id: makeProfileId(), save_seq: 0 };
+  let saved: unknown = null;
+  try { saved = JSON.parse(store.getItem(key) || "null"); } catch { saved = null; }
+  const o = saved as Partial<CaseIdentity> | null;
+  if (o && isPatientKey(o.local_id) && typeof o.save_seq === "number" && o.save_seq >= 0) return { local_id: o.local_id, save_seq: Math.floor(o.save_seq) };
+  // the id is made when the case is first opened and written straight away, so the first read and every later save agree
+  const fresh: CaseIdentity = { local_id: makeProfileId(), save_seq: 0 };
+  try { store.setItem(key, JSON.stringify(fresh)); } catch { /* storage full: this case still exports one id for this session */ }
+  return fresh;
+}
+
+/** The identity for the NEXT save: the same local id, the sequence one higher. Written before the save returns, so a save
+ *  that is repeated never reuses a sequence number. */
+export function nextSaveIdentity(store: Pick<Storage, "getItem" | "setItem"> | null, key: string): CaseIdentity {
+  const cur = readCaseIdentity(store, key);
+  const next = { local_id: cur.local_id, save_seq: cur.save_seq + 1 };
+  if (store && key) { try { store.setItem(key, JSON.stringify(next)); } catch { /* storage full: the export still carries the number */ } }
+  return next;
+}
+
 /** A fingerprint of the proposal the dentist actually looked at. A stored review is only restored when this still matches,
  *  so a review can never attach itself to a different or re-versioned proposal without anyone noticing. */
 export function proposalSignature(teeth: { fdi: number; outline: { x: number; y: number }[] }[]): string {

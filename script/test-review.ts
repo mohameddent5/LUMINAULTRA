@@ -3,7 +3,7 @@
  * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
  * Run with `npm run test:review`.
  */
-import { makePatientKey, makeProfileId, readStoredReview, isDataOrigin, newPatientRecord, patientById, readPatients, writePatients, proposalSignature, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
+import { makePatientKey, makeProfileId, readStoredReview, isDataOrigin, newPatientRecord, patientById, readPatients, writePatients, proposalSignature, readCaseIdentity, nextSaveIdentity, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
 import { buildCaseSidecar, CASE_PAIR_SCHEMA, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
@@ -195,6 +195,40 @@ const at = "2026-12-15T09:40:00.000Z";
   check("a review made against this proposal is restored", same.reviews[11]?.verdict === "redraw" && !same.proposalChanged);
   const other = readStoredReview({ reviews: { 11: good }, proposalSig: sig1 }, sig2);
   check("a review made against another proposal is dropped, and says so", other.reviews[11] === undefined && other.proposalChanged === true);
+}
+
+// 13. observation identity: one case keeps one local id, and every save takes the next sequence number
+{
+  const mem: Record<string, string> = {};
+  const store = { getItem: (k: string) => (k in mem ? mem[k]! : null), setItem: (k: string, v: string) => { mem[k] = v; } };
+  const k = "luminaCaseId:recordA:caseX";
+  const first = readCaseIdentity(store, k);
+  check("a case starts with a random local id and sequence 0", isPatientKey(first.local_id) && first.save_seq === 0);
+  const s1 = nextSaveIdentity(store, k), s2 = nextSaveIdentity(store, k);
+  check("two saves of one case share the local id", s1.local_id === s2.local_id && s1.local_id === first.local_id);
+  check("and take sequence 1 then 2", s1.save_seq === 1 && s2.save_seq === 2);
+  check("the sequence survives a fresh read", readCaseIdentity(store, k).save_seq === 2);
+  const other = nextSaveIdentity(store, "luminaCaseId:recordB:caseX");
+  check("a different patient record gets a different local id", other.local_id !== s1.local_id);
+  const otherCase = nextSaveIdentity(store, "luminaCaseId:recordA:caseY");
+  check("a different case gets a different local id", otherCase.local_id !== s1.local_id);
+}
+
+// 14. the export carries the identity, and the salted case_id stays as the receipt
+{
+  const pt = (x: number, y: number) => ({ x, y });
+  const sq = [pt(0, 0), pt(100, 0), pt(100, 120), pt(0, 120)];
+  const base = { at: new Date(at), appVersion: "t", frame: { w: 10, h: 10 }, photoName: "p", designName: "d",
+    view: { value: "closeup" as const, basis: "t" }, calibration: null, grade: "B" as const,
+    teeth: [{ fdi: 11, name: "C", side: "R", design: sq, displaySource: "traced edge" as const, parametric: sq, cervical: pt(50, 0), outlineSource: "traced" as const, marginSource: "measured" as const, marginShiftPx: 0, heightSource: "visible tooth" as const, sentence: "s" }] };
+  const lid = makeProfileId();
+  const a = buildCaseSidecar({ ...base, id: "case-a", localId: lid, saveSeq: 1 } as CasePairInput) as any;
+  const b = buildCaseSidecar({ ...base, id: "case-b", localId: lid, saveSeq: 2 } as CasePairInput) as any;
+  check("two saves carry one local_id", a.local_id === b.local_id && a.local_id === lid);
+  check("with the sequence going up", a.save_seq === 1 && b.save_seq === 2);
+  check("and different salted receipts", a.case_id !== b.case_id);
+  const none = buildCaseSidecar({ ...base, id: "case-c" } as CasePairInput) as any;
+  check("a case with no identity exports nulls, not a fake id", none.local_id === null && none.save_seq === null);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall review checks passed");

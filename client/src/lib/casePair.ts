@@ -88,6 +88,9 @@ export interface CasePairInput {
   dataOrigin?: DataOrigin | null;
   /** true when the dentist tied this case to a selected local patient record. Absent => no patient is claimed. */
   patientRecordSelected?: boolean;
+  /** the observation identity: a random local id for the case and the number of this save of it */
+  localId?: string | null;
+  saveSeq?: number | null;
   teeth: CaseToothInput[];
 }
 
@@ -150,6 +153,10 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
     // the widest scope inside which the patient keys above can be trusted. Absent or mixed scope means no held-out number.
     collection: collectionOf(inp.collection?.profile, inp.collection?.origin),
     proposal_source: inp.proposalSource ?? { kind: "rules", id: inp.appVersion },
+    // observation identity: random, made on the device, unchanged across navigation, reopen and every save of this case.
+    // case_id above stays the salted receipt of one export; this is what a reader groups saves by.
+    local_id: isPatientKey(inp.localId) ? inp.localId : null,
+    save_seq: typeof inp.saveSeq === "number" && inp.saveSeq > 0 ? Math.floor(inp.saveSeq) : null,
     // a verdict that could not be written is listed here rather than quietly lost
     review_issues: inp.reviewIssues ?? [],
     source_photo: {

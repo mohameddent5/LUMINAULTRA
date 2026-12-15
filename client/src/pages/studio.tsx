@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
-import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, readPatients, writePatients, newPatientRecord, patientById, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -2201,6 +2201,10 @@ useEffect(() => {
       review: reviewedFor(t.fdi, t.manual),
       confidence: confidenceOf(!!lowByFdi.get(t.fdi), lowByFdi.get(t.fdi) ? ["clipped_mask"] : []),
     }));
+    // The observation identity for this save: a random local id made when this case was first opened, and a save counter.
+    // The storage key uses the internal case key for lookup only; the exported id is random and not derived from the photo.
+    const caseIdentityKey = `luminaCaseId:${patientRecordId || "none"}:${caseId}`;
+    const ident = nextSaveIdentity(typeof localStorage === "undefined" ? null : localStorage, caseIdentityKey);
     const sidecar = buildCaseSidecar({
       id, at, appVersion: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
       frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
@@ -2212,6 +2216,8 @@ useEffect(() => {
       reviewIssues,
       dataOrigin,
       patientRecordSelected: !!selectedPatient,
+      localId: ident.local_id,
+      saveSeq: ident.save_seq,
       incisal: designTab ? { basis: designTab.incBasis, rejected: designTab.incisalRejects } : null,
       gum: designTab ? { line: "follows the gum margins measured on the photo; a tooth whose margin was not visible is interpolated across and named", interpolated: designTab.gumInterpolated, levelled: designTab.heightLevelled } : null,
     });
