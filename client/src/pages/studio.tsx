@@ -1263,6 +1263,7 @@ export default function Studio() {
   const selectedPatient = patientById(patients, patientRecordId);
   const namedPatientKey = selectedPatient ? selectedPatient.key : "";
   const [proposalChanged, setProposalChanged] = useState(false);
+  const [clearToken, setClearToken] = useState(0);
   const proposalSigRef = useRef("");
   const sigChecked = useRef("");
   // Forget everything this device kept for this case: the review, the retrace, and the stored proposal fingerprint.
@@ -1273,6 +1274,7 @@ export default function Studio() {
     } catch { /* storage blocked: state is still cleared below */ }
     setReviews({});
     setProposalChanged(false);
+    setClearToken((n) => n + 1);
     reviewRestored.current = reviewStore;
   };
 
@@ -2617,7 +2619,7 @@ useEffect(() => {
                 )}
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} muted={muted} card={card}
+                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} clearToken={clearToken} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),

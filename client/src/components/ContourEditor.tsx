@@ -36,7 +36,7 @@ function exportEdits(): void {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   } catch { /* nothing to export */ }
 }
-export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null }) {
+export function ContourEditor({ src, contours, caseKey, muted, card, mouth, clearToken }: { src: HTMLCanvasElement; contours: Pt[][]; caseKey: string; muted: string; card: string; mouth?: Pt[] | null; clearToken?: number }) {
   const auto0 = useMemo(() => contours.map((c) => c.slice()).sort((a, b) => Math.min(...a.map((p) => p.x)) - Math.min(...b.map((p) => p.x))), [contours]);
   const [nL, setNL] = useState(0), [nR, setNR] = useState(0);
   const [addL, setAddL] = useState<Pt[][]>([]), [addR, setAddR] = useState<Pt[][]>([]);
@@ -102,6 +102,19 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     cur.forEach((c, i) => { const a = auto0[i]; if (a && c !== a) edited.push({ i, poly: c, cps: cpOf(c) }); });
     try { localStorage.setItem(storeKey, JSON.stringify({ v: 1, log, edited })); } catch { /* storage full or blocked: the case still exports from memory */ }
   }, [cur, log, storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // CLEARING THE REVIEW MUST TAKE THE RETRACE WITH IT. Removing the stored copy is not enough: this editor holds the edits in
+  // memory and would publish them again, so a clear has to reset the editor itself. clearToken changes on every clear.
+  const lastClear = useRef(clearToken ?? 0);
+  useEffect(() => {
+    if ((clearToken ?? 0) === lastClear.current) return;
+    lastClear.current = clearToken ?? 0;
+    setCur(auto0);
+    setLog([]);
+    setArmed(false);
+    undo.current = [];
+    setManualContours(null);
+    try { localStorage.removeItem(storeKey); } catch { /* storage blocked: the in-memory reset above still applies */ }
+  }, [clearToken]); // eslint-disable-line react-hooks/exhaustive-deps
   const lastCase = useRef(caseKey);
   useEffect(() => {
     if (lastCase.current !== caseKey) { lastCase.current = caseKey; setManualContours(null); setManualAdds([]); }
