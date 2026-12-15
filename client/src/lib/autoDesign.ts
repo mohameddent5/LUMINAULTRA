@@ -1110,8 +1110,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // fewer than four accepted tips.
   const edgeAt = tipsCurve ?? (useArchFit && archFitRes ? (a: number) => archFitRes.inc(a) : edgeAtQuad);
   if (useArchFit) {
-    incBasis = "smooth incisal curve least-squares fitted to the measured tooth band (arch fit)";
-    arcBasis = "the arch fit's own incisal curve (not the lip arc)";
+    // only when the tips curve is not the one in use: the basis string has to name the curve that actually drew the line,
+    // and this used to overwrite it unconditionally, so the export said "arch fit" while the tips curve drew the line.
+    if (!tipsCurve) incBasis = "smooth incisal curve least-squares fitted to the measured tooth band (arch fit)";
+    arcBasis = tipsCurve ? "the incisal plane through the traced tips (not the lip arc)" : "the arch fit's own incisal curve (not the lip arc)";
   }
   const edgeCurve: P2[] = []; for (let j = 0; j <= 40; j++) { const a = -(xk + W[0] / 2) * 1.0 + (j / 40) * 2 * (xk + W[0] / 2); edgeCurve.push(to(a, edgeAt(a))); }
   // lip-parallel ideal (Sarver 2001): the lower-lip curve (quadratic fit in plane coordinates, within the six-tooth span) moved so it passes the fitted incisal edge at the midline
