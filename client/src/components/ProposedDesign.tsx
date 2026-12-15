@@ -9,9 +9,6 @@ import { designSvg } from "@/lib/designExport";
 export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string }) {
   const [fit, setFit] = useState(getDesignFit());
   const d = useMemo(() => autoDesign(input, src, calMm, ratioSet, fit), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet, fit]); // eslint-disable-line react-hooks/exhaustive-deps
-  // instrumented run: the exact object this view drew, readable from the page so the drawn curve and the teeth it is meant
-  // to touch can be measured in one frame instead of compared across two coordinate spaces. Read-only; removed after the run.
-  useEffect(() => { (window as unknown as { __luminaDesign?: unknown }).__luminaDesign = d; }, [d]);
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
   const [showPhoto, setShowPhoto] = useState(false);
   const [showReal, setShowReal] = useState(false);

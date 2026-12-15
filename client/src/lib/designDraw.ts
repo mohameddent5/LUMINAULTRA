@@ -108,12 +108,6 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
       halo(toothPath(fit), "rgba(255,255,255,0.97)", lw * 0.55);
     } else halo(toothPath(t.poly), "rgba(255,255,255,0.97)", lw * 0.7);
   }
-  // the biting tips the incisal plane passes through, marked LAST so the crown outlines cannot hide them: a dark ring and a
-  // cyan dot, drawn through the same transform as the line, so the tips and the line they are meant to touch share one frame
-  if (d.incisalTipsPx) for (const t of d.incisalTipsPx) {
-    g.beginPath(); g.arc(t.x, t.y, Math.max(3.2, lw * 1.8), 0, 6.3); g.fillStyle = "rgba(15,23,42,0.85)"; g.fill();
-    g.beginPath(); g.arc(t.x, t.y, Math.max(2, lw * 1.1), 0, 6.3); g.fillStyle = "rgba(56,189,248,1)"; g.fill();
-  }
   // midline
   // no midline connector in the per-tooth trace layer
   if (d.tracedPlane) halo(line(d.tracedPlane[0], d.tracedPlane[1]), "rgba(192,132,252,0.95)", lw * 0.8, [lw * 4, lw * 2.5]);
