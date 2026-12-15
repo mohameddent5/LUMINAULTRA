@@ -3,7 +3,7 @@
 
 Criteria (the same numbers the refusal uses in client/src/lib/toothtrace/toothTrace.ts):
   aspect = outline bbox width / bbox height;  degenerate when aspect > 1.3 or aspect < 0.45
-  fill   = polygon area / bbox area;          degenerate when fill < 0.35
+  fill   = polygon area / bbox area;          degenerate when fill < 0.55
 
 HOW THE INPUT IS PRODUCED (17 photos, run once before the fix and once after it is deployed):
   For each photo in /downloads/image-*.jpg on https://luminaultra-sandy.vercel.app:

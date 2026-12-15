@@ -203,7 +203,11 @@ export function traceTooth(
   for (let i = 0; i < outline.length; i++) { const a = outline[i], b = outline[(i + 1) % outline.length]; twiceArea += a.x * b.y - b.x * a.y; }
   const fill = widthPx > 0.5 && oH > 0.5 ? Math.abs(twiceArea / 2) / (widthPx * oH) : 0;
   if (oAspect > 1.3 || oAspect < 0.45) reasons.push(`the traced outline is ${oAspect.toFixed(2)} times as wide as it is tall, which is not a crown`);
-  if (fill < 0.35) reasons.push(`the traced outline fills only ${Math.round(fill * 100)}% of its own box, so it is a strip rather than a crown edge`);
+  // Two tests, two different failures, neither a substitute for the other: the aspect test catches a mask that merged a
+  // tooth with its neighbour (wide, short), and the fill test catches a thin diagonal strip, whose bounding box can look
+  // crown-shaped (measured artefacts: aspect 1.19 and 0.84, fill 0.272 and 0.105). Real crowns here fill 0.70 to 0.84,
+  // so 0.55 keeps every one of them with room and fails a strip by a wide margin.
+  if (fill < 0.55) reasons.push(`the traced outline fills only ${Math.round(fill * 100)}% of its own box, so it is a strip rather than a crown edge`);
 
   return {
     state: reasons.length === 0 ? "traced" : "refused", fdi: tooth.fdi, ok: reasons.length === 0, reasons, outline, incisal, gingival, widthPx,

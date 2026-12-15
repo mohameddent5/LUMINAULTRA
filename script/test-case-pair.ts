@@ -1,5 +1,5 @@
 /**
- * The case pair sidecar, schema 1.0.1: every case he designs becomes a training pair, so the file has to be readable years later
+ * The case pair sidecar, schema 1.0.2: every case he designs becomes a training pair, so the file has to be readable years later
  * without the app, and it must never claim a measurement it does not have.
  *
  * Run with `npm run test:case-pair`.
@@ -30,7 +30,7 @@ const base: CasePairInput = {
 };
 
 const s = buildCaseSidecar(base) as Record<string, any>;
-check("schema version is the frozen 1.0.1", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.0.1");
+check("schema version is the frozen 1.0.2", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.0.2");
 check("the case id and time are in the file", s.case_id === id && s.created_at === at.toISOString());
 check("the frame is the photo's own pixel size", s.source_photo.width_px === 1280 && s.source_photo.height_px === 960);
 check("view carries the app's own vocabulary and its basis", s.source_photo.view === "closeup" && /no face/.test(s.source_photo.view_basis));

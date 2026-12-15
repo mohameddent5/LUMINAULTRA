@@ -14,7 +14,7 @@
 import type { AutoDesign } from "./autoDesign";
 import { outlineSentence } from "./autoDesign";
 
-export const CASE_PAIR_SCHEMA = "1.0.1";
+export const CASE_PAIR_SCHEMA = "1.0.2";
 export const CASE_GRADE_SCALE = "app_grade_v1";
 
 export type Pt = { x: number; y: number };
@@ -29,6 +29,8 @@ export interface CaseToothInput {
   design: Pt[];
   /** the traced tooth as photographed, when there is one */
   traced?: Pt[];
+  /** the outline the trace produced when it was REFUSED, with the reasons, so a refusal is not lost from the case file */
+  refused?: { outline: Pt[]; reasons: string[] };
   /** the cervical point used for height */
   cervical: Pt;
   /** his own contour for this tooth, when he retraced it */
@@ -135,6 +137,12 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
         traced: t.traced && t.traced.length >= 3
           ? measurement({ outline: t.traced, cervical: t.cervical, source: "traced", marginSource: t.marginSource })
           : { outline_px: null, cervical_px: null, width_px: null, height_px: null, source: "not_measurable" },
+        // A refused trace used to be dropped from the export entirely, which left the case files holding only the traces
+        // the app accepted. The refusals are the cases that teach most, so the rejected outline and its reasons are kept
+        // here; nothing reads them as a measurement.
+        refused: t.refused && t.refused.outline.length >= 3
+          ? { ...measurement({ outline: t.refused.outline, cervical: t.cervical, source: "refused", marginSource: t.marginSource }), reasons: t.refused.reasons }
+          : null,
         design: measurement({ outline: design, cervical: t.cervical, source: t.manual ? "traced" : t.outlineSource === "traced" ? "traced" : "estimated", marginSource: t.marginSource }),
       };
     }),
@@ -160,6 +168,13 @@ export function teethFromDesign(d: AutoDesign | null, manualFor: (centre: Pt, wi
       proposal,
       design,
       traced: t.real,
+      refused: t.real
+        ? undefined
+        : t.trace && t.trace.outline.length >= 3
+          ? { outline: t.trace.outline, reasons: t.trace.reasons.length ? t.trace.reasons : ["trace refused"] }
+          : t.approximate
+            ? { outline: t.approximate.outline, reasons: [t.approximate.reason] }
+            : undefined,
       cervical: t.zenith,
       manual: manual ?? undefined,
       outlineSource: (t.draw ? "traced" : "proportions") as "traced" | "proportions",
