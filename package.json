@@ -64,7 +64,8 @@
     "test:toothtrace": "tsx --test client/src/lib/toothtrace/toothTrace.test.ts",
     "test:toothtrace-integration": "tsx script/test-toothtrace-integration.ts",
     "test:design-margin": "tsx script/test-design-margin.ts",
-    "test:cervical-line": "tsx script/test-cervical-line.ts"
+    "test:cervical-line": "tsx script/test-cervical-line.ts",
+    "test:case-pair": "tsx script/test-case-pair.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

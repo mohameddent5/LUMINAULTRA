@@ -9,6 +9,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign } from "@/lib/autoDesign";
+import { buildCaseSidecar, caseId as makeCaseId } from "@/lib/casePair";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
 import { suggestCaptureType } from "@/lib/captureType";
@@ -2074,6 +2075,42 @@ useEffect(() => {
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
+  /**
+   * Write one case pair: the source photo, the rendered design of the same frame at the same pixel size, and a sidecar.
+   * Everything stays on this device. The design canvas is the full-resolution render the Design tab keeps for the saved image
+   * and the PDF; if it is missing the pair is not written, because a photo without its design is not a pair.
+   */
+  const saveCasePair = async () => {
+    const o = originalRef.current;
+    if (!o) { setMsg("No photo to save."); return; }
+    const dc = designExport.canvas;
+    if (!dc) { setMsg("Open the Design tab once, then save the pair: the render is made there."); return; }
+    const at = new Date();
+    const id = makeCaseId(at, Math.random().toString(36).slice(2, 6));
+    const sidecar = buildCaseSidecar(id, at, { w: o.width, h: o.height }, tier, designTab);
+    const toBlob = (c: HTMLCanvasElement, q: number) => new Promise<Blob | null>((res) => c.toBlob((b) => res(b), "image/jpeg", q));
+    const photoBlob = await toBlob(o, 0.95);
+    // the render is drawn into a canvas of the photo's own dimensions, so the pair always matches pixel for pixel
+    const same = document.createElement("canvas");
+    same.width = o.width; same.height = o.height;
+    same.getContext("2d")!.drawImage(dc, 0, 0, same.width, same.height);
+    const designBlob = await toBlob(same, 0.95);
+    const jsonBlob = new Blob([JSON.stringify(sidecar, null, 1)], { type: "application/json" });
+    if (!photoBlob || !designBlob) { setMsg("The pair could not be encoded on this device."); return; }
+    const files = [
+      new File([photoBlob], `${id}-photo.jpg`, { type: "image/jpeg" }),
+      new File([designBlob], `${id}-design.jpg`, { type: "image/jpeg" }),
+      new File([jsonBlob], `${id}-case.json`, { type: "application/json" }),
+    ];
+    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+    try { if (nav.canShare?.({ files })) { await nav.share({ files, title: "Lumina case pair" }); setMsg(`Case pair saved: ${id}`); return; } } catch { /* fall back to downloads */ }
+    for (const f of files) {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    setMsg(`Case pair saved: ${id} (photo, design, case.json)`);
+  };
   const share = async () => {
     const c = composite();
     if (!c) return;
@@ -2568,6 +2605,10 @@ useEffect(() => {
                   <button className={ghost} onClick={() => void saveReadingData()} data-testid="save-reading-data">
                     <Download className="w-5 h-5" aria-hidden />
                     Save reading data (mouth only)
+                  </button>
+                  <button className={ghost} onClick={() => void saveCasePair()} data-testid="save-case-pair">
+                    <Download className="w-5 h-5" aria-hidden />
+                    Save case pair (photo + design + case.json)
                   </button>
                 </div></details>
                 <p role="status" className="min-h-[1.5rem] text-emerald-300">
