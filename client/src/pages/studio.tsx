@@ -2126,6 +2126,7 @@ useEffect(() => {
       frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
       view: { value: view.type, basis: view.basis }, calibration, grade: tier, ageYears: null, teeth,
       incisal: designTab ? { basis: designTab.incBasis, rejected: designTab.incisalRejects } : null,
+      gum: designTab ? { line: "follows the gum margins measured on the photo; a tooth whose margin was not visible is interpolated across and named", interpolated: designTab.gumInterpolated, levelled: designTab.heightLevelled } : null,
     });
     const toBlob = (c: HTMLCanvasElement, q: number) => new Promise<Blob | null>((res) => c.toBlob((b) => res(b), "image/jpeg", q));
     const photoBlob = await toBlob(o, 0.95);

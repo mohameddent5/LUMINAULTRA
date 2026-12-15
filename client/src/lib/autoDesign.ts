@@ -45,6 +45,8 @@ export interface AutoDesign {
   gumCurve: P2[];
   /** teeth whose gum margin was not visible, so the drawn line interpolates across them: an estimate, named per tooth */
   gumInterpolated: { fdi: number; note: string }[];
+  /** central pairs levelled to the shorter of the two visible tops because one mask was clipped: an estimate, named per tooth */
+  heightLevelled: { fdi: number; note: string }[];
   /** the one smooth incisal curve, left to right, and how it was made */
   edgeCurve: P2[]; incBasis: string;
   /** teeth whose biting tip was left out of the incisal plane, with the reason, so the panel can say so per tooth */
@@ -1153,6 +1155,25 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   const traced: AutoDesign["traced"] = [];
   const tolMm = Math.max(0.5, (sc.errPct / 100) * 8.5 * 0.5); // do not list a change smaller than half the scale error of a central width
   let fitted = 0, nGumFound = 0, nLenSkipped = 0, nEdgeDrawn = 0, nHeightRefused = 0;
+  const heightLevelled: { fdi: number; note: string }[] = [];
+  // THE CENTRAL PAIR IS LEVELLED, THE LATERALS AND CANINES ARE NOT. Two centrals are near-always level, so when one mask is
+  // clipped (its height under 75% of its mirror partner's, see clippedTooths) the pair takes the shorter of the two visible
+  // tops: a better estimate than either the ideal proportion or an uncapped short side. It is still an estimate, so both
+  // teeth carry the sentence and the clipped one is named in the export. It is deliberately not extended to laterals or
+  // canines, where a height difference between the two sides is normal and levelling would invent one.
+  const centralPairCap = (() => {
+    if (!photo) return null;
+    const tops: { side: "R" | "L"; b: number; clipped: boolean }[] = [];
+    for (const side of ["R", "L"] as const) {
+      const mine = sel.filter((t) => (side === "R" ? x0 + t.cx < midX : x0 + t.cx >= midX)).sort((a, b) => Math.abs(x0 + a.cx - midX) - Math.abs(x0 + b.cx - midX));
+      const det = mine[0];
+      if (!det) return null;
+      tops.push({ side, b: -(x0 + det.cx - midX) * sn + (y0 + det.by - edgeY) * cs, clipped: clippedTooths.has(det) });
+    }
+    if (!tops.some((t) => t.clipped)) return null;
+    const clipped = tops.find((t) => t.clipped)!;
+    return { b: Math.max(tops[0].b, tops[1].b), clippedSide: clipped.side }; // larger b = lower in the image = the shorter crown
+  })();
   for (const side of ["R", "L"] as const) {
     const sgn = side === "R" ? -1 : 1; // patient's right is image left
     let off = 0, lastOut = 0;
@@ -1180,7 +1201,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         lastOut = Math.abs(m) + w / 2;
       }
       const edgeB = edgeAt(m);
-      let topB = i === 1 ? -Hc + zenLat : -Hc; let fitGum = false; let realGum: { p: P2; b: number } | null = null; let heightNote: string | undefined;
+      let topB = i === 1 ? -Hc + zenLat : -Hc; let fitGum = false; let realGum: { p: P2; b: number } | null = null; let heightNote: string | undefined; let pairNote: string | null = null;
       if (det && photo) {
         const gy0 = gingivalTop(photo, x0 + det.bx, det.bw, y0 + det.by, det.bh);
         if (gy0 !== null && gy0 >= y0 + det.by - 0.02 * det.bh && gy0 <= y0 + det.by + 0.4 * det.bh) {
@@ -1227,6 +1248,14 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
           heightNote = "crown shown at the standard proportion, its height is not a measurement";
         }
       }
+      // the central pair, levelled (see centralPairCap). Applied before the outline is built, so the gum line, the
+      // corrections and the drawn crown all read the levelled height rather than the ideal one.
+      if (i === 2 && centralPairCap && centralPairCap.b > topB) {
+        topB = centralPairCap.b;
+        const other = centralPairCap.clippedSide === "R" ? "right" : "left";
+        pairNote = `crown height levelled to the central beside it: the gum margin was not visible on the ${other} central, so the height of this pair is an estimate, not a measurement`;
+        heightNote = pairNote;
+      }
       if (!heightNote) heightNote = det
         ? "crown shown at the standard proportion, its height is not a measurement"
         : "crown drawn from the proportions because no tooth of its own was detected here";
@@ -1254,6 +1283,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       const item = det ? identity.selected.find((q) => q.tooth === det) : undefined;
       const fdi = item?.fdi ?? SLOT_FDI[side][slot];
       const position = item?.position ?? SLOT_POSITION[side][slot];
+      if (pairNote) heightLevelled.push({ fdi, note: pairNote });
       const h = edgeB - topB, hIdeal = edgeB - (i === 1 ? -Hc + zenLat : -Hc);
       let realPoly: P2[] | null = null;
       let approximate: { outline: P2[]; reason: string } | undefined;
@@ -1731,7 +1761,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
               ? "the fitted central width sits on or outside the scale window for this band, so the fit is not a reading of six crowns"
               : "the fit did not resolve six checkable ratios"),
     } : undefined,
-    teeth, identity:{status:identity.status,reason:identity.reason}, identityDiagnostics: identity.selected.map(q=>({position:q.position,fdi:q.fdi!,traceOk:!!teeth.find(t=>t.fdi===q.fdi)?.trace?.ok,traceReasons:teeth.find(t=>t.fdi===q.fdi)?.trace?.reasons??["not traced"]})), gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, incisalRejects: tipRejects, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, gumInterpolated, lenSkipped: nLenSkipped, overlaps, arch, edgeDrawn: nEdgeDrawn, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, identity:{status:identity.status,reason:identity.reason}, identityDiagnostics: identity.selected.map(q=>({position:q.position,fdi:q.fdi!,traceOk:!!teeth.find(t=>t.fdi===q.fdi)?.trace?.ok,traceReasons:teeth.find(t=>t.fdi===q.fdi)?.trace?.reasons??["not traced"]})), gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, incisalRejects: tipRejects, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, gumInterpolated, heightLevelled, lenSkipped: nLenSkipped, overlaps, arch, edgeDrawn: nEdgeDrawn, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },

@@ -65,6 +65,8 @@ export interface CasePairInput {
   calibration: CaseCalibration | null;
   /** the incisal plane the design was drawn to: which curve was used and which teeth were left out of it */
   incisal?: { basis: string; rejected: { fdi: number; reason: string }[] } | null;
+  /** the gum line as drawn: measured margins, the teeth it interpolated across, and any central pair levelled for a clipped mask */
+  gum?: { line: string; interpolated: { fdi: number; note: string }[]; levelled: { fdi: number; note: string }[] } | null;
   grade: "A" | "B" | "C";
   ageYears?: number | null;
   teeth: CaseToothInput[];
@@ -126,6 +128,7 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
     calibration: inp.calibration,
     // the plane every crown bottom is drawn to, and the teeth whose own biting tip was left out of it
     incisal_plane: inp.incisal ?? null,
+    gum_line: inp.gum ?? null,
     grade: { value: inp.grade, scale: CASE_GRADE_SCALE, source: "algorithm" },
     design_render: {
       ref: inp.designName,
