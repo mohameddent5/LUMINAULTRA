@@ -212,8 +212,15 @@ export function nextSaveIdentity(store: Pick<Storage, "getItem" | "setItem"> | n
   return next;
 }
 
-/** A fingerprint of the proposal the dentist actually looked at. A stored review is only restored when this still matches,
- *  so a review can never attach itself to a different or re-versioned proposal without anyone noticing. */
+/** A short, stable tag for a proposal identity: the suffix that keeps a case's retrace apart, proposal by proposal. */
+export function proposalTag(sig: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < sig.length; i++) h = Math.imul(h ^ sig.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36) || "none";
+}
+
+/** A fingerprint of the proposal the dentist actually looked at. A stored review is only ever applied to the proposal it
+ *  was made on, so a verdict can never attach itself to a different or re-versioned outline without anyone noticing. */
 export function proposalSignature(teeth: { fdi: number; outline: { x: number; y: number }[] }[]): string {
   return teeth
     .slice()
@@ -224,33 +231,109 @@ export function proposalSignature(teeth: { fdi: number; outline: { x: number; y:
       const xs = o.map((p) => p.x), ys = o.map((p) => p.y);
       const x0 = Math.round(Math.min(...xs)), x1 = Math.round(Math.max(...xs));
       const y0 = Math.round(Math.min(...ys)), y1 = Math.round(Math.max(...ys));
-      return `${t.fdi}:${o.length}:${x0},${y0},${x1},${y1}`;
+      // The bounding box alone would let a shape change that stays inside it pass as the same proposal (a point pushed
+      // in and out again, a widened embrasure between two fixed extremes). The points themselves are folded in too,
+      // rounded, so a sub-pixel redraw does not invalidate a review but a real move does.
+      let h = 0x811c9dc5;
+      for (const p of o) {
+        for (const v of [Math.round(p.x), Math.round(p.y)]) {
+          h = Math.imul(h ^ (v & 0xff), 0x01000193);
+          h = Math.imul(h ^ ((v >> 8) & 0xff), 0x01000193);
+        }
+      }
+      return `${t.fdi}:${o.length}:${x0},${y0},${x1},${y1}:${(h >>> 0).toString(36)}`;
     })
     .join("|");
 }
 
-/** Read a stored review blob back. Anything malformed, or a verdict the schema does not know, is dropped rather than
- *  restored: a corrupt entry must not become a countable verdict, and it must not throw on the way in either. */
-export function readStoredReview(raw: unknown, currentSignature?: string): { reviews: ReviewMap; patientKey?: string; dataOrigin: DataOrigin; proposalChanged?: boolean } {
-  if (!raw || typeof raw !== "object") return { reviews: {}, dataOrigin: "unspecified" };
-  const o = raw as { reviews?: unknown; patientKey?: unknown; dataOrigin?: unknown };
-  const reviews: ReviewMap = {};
-  if (o.reviews && typeof o.reviews === "object") {
-    for (const [k, v] of Object.entries(o.reviews as Record<string, unknown>)) {
-      const fdi = Number(k);
-      if (!Number.isFinite(fdi) || !validReview(v)) continue;
-      reviews[fdi] = v as ToothReview;
+/** One proposal's saved review, under the identity it was made on. */
+interface SavedProposal { reviews: ReviewMap; at?: string }
+/** What one browser holds for one case: every proposal's review, kept apart, and which one was on screen last. */
+interface ReviewStoreFile { patientKey?: string; dataOrigin: DataOrigin; activeSig?: string; proposals: Record<string, SavedProposal> }
+
+/** The verdicts in a stored map, with anything malformed or unknown dropped: a corrupt entry must not become a countable
+ *  verdict, and it must not throw on the way in either. */
+function validReviews(raw: unknown): ReviewMap {
+  const out: ReviewMap = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const fdi = Number(k);
+    if (!Number.isFinite(fdi) || !validReview(v)) continue;
+    out[fdi] = v as ToothReview;
+  }
+  return out;
+}
+
+/** Read a stored case as a file we can merge into: the current shape, or the single-proposal shape written before
+ *  proposals were kept apart. A review with no fingerprint is carried out as unattached: kept, never applied. */
+function readStoreFile(raw: unknown): { file: ReviewStoreFile; unattached: ReviewMap } {
+  const file: ReviewStoreFile = { dataOrigin: "unspecified", proposals: {} };
+  if (!raw || typeof raw !== "object") return { file, unattached: {} };
+  const o = raw as Record<string, unknown>;
+  if (isPatientKey(o.patientKey)) file.patientKey = o.patientKey;
+  file.dataOrigin = isDataOrigin(o.dataOrigin) ? o.dataOrigin : "unspecified";
+  if (o.proposals && typeof o.proposals === "object") {
+    for (const [sig, v] of Object.entries(o.proposals as Record<string, unknown>)) {
+      if (!sig || !v || typeof v !== "object") continue;
+      const reviews = validReviews((v as { reviews?: unknown }).reviews);
+      if (!Object.keys(reviews).length) continue;
+      const at = (v as { at?: unknown }).at;
+      file.proposals[sig] = { reviews, at: typeof at === "string" ? at : undefined };
     }
+    if (typeof o.activeSig === "string") file.activeSig = o.activeSig;
+    return { file, unattached: {} };
   }
-  const patientKey = isPatientKey(o.patientKey) ? o.patientKey : undefined;
-  // an unknown or missing origin is UNSPECIFIED, never upgraded by guessing
-  const dataOrigin: DataOrigin = isDataOrigin(o.dataOrigin) ? o.dataOrigin : "unspecified";
-  // a review made against a different proposal is NOT restored: it would be a verdict on something the dentist never saw
-  const sig = (o as { proposalSig?: unknown }).proposalSig;
-  if (currentSignature && typeof sig === "string" && sig !== currentSignature) {
-    return { reviews: {}, dataOrigin, proposalChanged: true };
+  // the shape written before a case could hold more than one proposal
+  const reviews = validReviews(o.reviews);
+  const sig = typeof o.proposalSig === "string" ? o.proposalSig : "";
+  if (Object.keys(reviews).length) {
+    if (sig) file.proposals[sig] = { reviews };
+    else return { file, unattached: reviews };
   }
-  return patientKey ? { reviews, patientKey, dataOrigin } : { reviews, dataOrigin };
+  return { file, unattached: {} };
+}
+
+/** Read what this case holds for the proposal on screen. A proposal that is not the one a review was saved against gets
+ *  no verdicts at all: the earlier work stays stored under its own identity, never overlaid on this outline. */
+export function readStoredReview(raw: unknown, currentSignature?: string): {
+  reviews: ReviewMap;
+  patientKey?: string;
+  dataOrigin: DataOrigin;
+  proposalChanged?: boolean;
+  keptElsewhere?: number;
+  unattached?: number;
+} {
+  const { file, unattached } = readStoreFile(raw);
+  const base = { patientKey: file.patientKey, dataOrigin: file.dataOrigin };
+  const here = currentSignature ? file.proposals[currentSignature] : undefined;
+  if (here) return { reviews: here.reviews, ...base };
+  const kept = Object.keys(file.proposals).reduce((n, sig) => n + Object.keys(file.proposals[sig].reviews).length, 0);
+  const loose = Object.keys(unattached).length;
+  return {
+    reviews: {},
+    ...base,
+    ...(kept ? { proposalChanged: true, keptElsewhere: kept } : {}),
+    ...(loose ? { unattached: loose } : {}),
+  };
+}
+
+/** Save this proposal's review without touching any other proposal's: a change of design must never overwrite the work
+ *  that was made against the design before it. */
+export function writeStoredReview(
+  store: Pick<Storage, "getItem" | "setItem"> | null,
+  key: string,
+  v: { reviews: ReviewMap; patientKey?: string; dataOrigin: DataOrigin; sig: string },
+): void {
+  if (!store || !key || !v.sig) return;
+  let raw: unknown = null;
+  try { raw = JSON.parse(store.getItem(key) || "null"); } catch { raw = null; }
+  const { file, unattached } = readStoreFile(raw);
+  if (Object.keys(v.reviews).length) file.proposals[v.sig] = { reviews: v.reviews, at: new Date().toISOString() };
+  else delete file.proposals[v.sig];
+  const out: Record<string, unknown> = { patientKey: v.patientKey, dataOrigin: v.dataOrigin, activeSig: v.sig, proposals: file.proposals };
+  // a review with no fingerprint is carried through untouched: a save never destroys work it cannot place
+  if (Object.keys(unattached).length) out.unattached = unattached;
+  try { store.setItem(key, JSON.stringify(out)); } catch { /* storage full: the case still exports from memory */ }
 }
 
 /** Verdicts a 1.1.0 file can be read back as. Severity was never recorded there, so it is never invented. */

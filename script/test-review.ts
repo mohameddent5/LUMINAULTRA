@@ -138,10 +138,13 @@ const at = "2026-12-15T09:40:00.000Z";
 // 9. what comes back from the device: a corrupt entry is dropped, a good one returns, the key rides along only when valid
 {
   const good = { verdict: "minor_touchup", target: "rules", regions: ["biting_edge"], effort: { edit_actions: 1 }, at };
-  const back = readStoredReview({ reviews: { 11: good, 12: { verdict: "approved" }, 13: null }, patientKey: makePatientKey() });
-  check("a valid stored verdict comes back", back.reviews[11]?.verdict === "minor_touchup");
-  check("an unknown stored verdict is dropped, not restored", back.reviews[12] === undefined && back.reviews[13] === undefined);
-  check("a valid stored key rides along", isPatientKey(back.patientKey));
+  const back = readStoredReview({ reviews: { 11: good, 12: { verdict: "approved" }, 13: null }, patientKey: makePatientKey() }, "sig-current");
+  // a review with no fingerprint is kept but never attached to a design: it cannot say what it judged
+  check("a stored verdict with no fingerprint is not applied to a design", back.reviews[11] === undefined && back.unattached === 1);
+  const keyed = readStoredReview({ reviews: { 11: good, 12: { verdict: "approved" }, 13: null }, patientKey: makePatientKey(), proposalSig: "sig-current" }, "sig-current");
+  check("a valid stored verdict comes back under its own proposal", keyed.reviews[11]?.verdict === "minor_touchup");
+  check("an unknown stored verdict is dropped, not restored", keyed.reviews[12] === undefined && keyed.reviews[13] === undefined);
+  check("a valid stored key rides along", isPatientKey(keyed.patientKey));
   check("a corrupt store reads as empty, not as a crash", Object.keys(readStoredReview("nonsense").reviews).length === 0 && readStoredReview(null).patientKey === undefined);
   check("a junk key is not restored", readStoredReview({ reviews: {}, patientKey: "mohamed" }).patientKey === undefined);
 }
@@ -195,6 +198,17 @@ const at = "2026-12-15T09:40:00.000Z";
   check("a review made against this proposal is restored", same.reviews[11]?.verdict === "redraw" && !same.proposalChanged);
   const other = readStoredReview({ reviews: { 11: good }, proposalSig: sig1 }, sig2);
   check("a review made against another proposal is dropped, and says so", other.reviews[11] === undefined && other.proposalChanged === true);
+  // membership: a tooth the clinician can judge is part of the proposal, so adding or removing one changes the identity
+  const beside = [{ x: 300, y: 40 }, { x: 340, y: 40 }, { x: 340, y: 80 }, { x: 300, y: 80 }];
+  check("adding a judged tooth changes the proposal identity",
+    proposalSignature([{ fdi: 11, outline: sq }]) !== proposalSignature([{ fdi: 11, outline: sq }, { fdi: 12, outline: beside }]));
+  check("removing a judged tooth changes it too",
+    proposalSignature([{ fdi: 11, outline: sq }, { fdi: 12, outline: beside }]) !== proposalSignature([{ fdi: 12, outline: beside }]));
+  // the bounding box is not the shape: a point moved inside the same box and the same point count must still register
+  const dented = sq.map((p, i) => (i === 1 ? { x: p.x - 10, y: p.y + 60 } : { ...p }));
+  check("a shape change inside the same bounding box changes the signature",
+    proposalSignature([{ fdi: 11, outline: sq }]) !== proposalSignature([{ fdi: 11, outline: dented }]));
+  check("a sub-pixel redraw does not", proposalSignature([{ fdi: 11, outline: sq }]) === proposalSignature([{ fdi: 11, outline: sq.map((p) => ({ x: p.x + 0.2, y: p.y - 0.3 })) }]));
 }
 
 // 13. observation identity: one case keeps one local id, and every save takes the next sequence number

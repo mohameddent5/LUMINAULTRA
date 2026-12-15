@@ -25,9 +25,13 @@ export function ReviewPanel(props: {
   dataOrigin: DataOrigin;
   onDataOrigin: (v: DataOrigin) => void;
   proposalChanged?: boolean;
+  /** verdicts kept on this device under another design's identity: shown, never applied here */
+  keptElsewhere?: number;
+  /** verdicts saved before designs were fingerprinted: kept, never applied to any design */
+  unattached?: number;
   onClear?: () => void;
 }) {
-  const { teeth, reviews, onChange, target, muted, card, dataOrigin, onDataOrigin, proposalChanged, onClear } = props;
+  const { teeth, reviews, onChange, target, muted, card, dataOrigin, onDataOrigin, proposalChanged, keptElsewhere, unattached, onClear } = props;
   // removing local work takes two clicks: the first arms it and says what will go, the second removes it
   const [clearArmed, setClearArmed] = useState(false);
   const at = () => new Date().toISOString();
@@ -93,7 +97,12 @@ export function ReviewPanel(props: {
       </div>
       {proposalChanged && (
         <p className="rounded-lg border border-amber-300 bg-amber-100 p-2 text-xs text-black" data-testid="review-proposal-changed">
-          The design on this photo has changed since a review was saved, so the earlier verdicts were dropped. They judged a different outline and are not carried over.
+          This is a different design from the one a review was saved against. {keptElsewhere ? `${keptElsewhere} earlier ${keptElsewhere === 1 ? "verdict" : "verdicts"} and the retrace are` : "The earlier verdicts and retrace are"} kept on this device, are not applied to this design, and are not exported with it. They come back if this case returns to that design.
+        </p>
+      )}
+      {!!unattached && (
+        <p className="rounded-lg border border-amber-300 bg-amber-100 p-2 text-xs text-black" data-testid="review-unattached">
+          A review saved before designs were fingerprinted is kept on this device and is not applied to this design.
         </p>
       )}
       <ul className="space-y-2">

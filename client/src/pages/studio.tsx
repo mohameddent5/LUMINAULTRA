@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
-import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1263,17 +1263,24 @@ export default function Studio() {
   const selectedPatient = patientById(patients, patientRecordId);
   const namedPatientKey = selectedPatient ? selectedPatient.key : "";
   const [proposalChanged, setProposalChanged] = useState(false);
+  const [keptElsewhere, setKeptElsewhere] = useState(0);
+  const [unattached, setUnattached] = useState(0);
   const [clearToken, setClearToken] = useState(0);
   const proposalSigRef = useRef("");
   const sigChecked = useRef("");
   // Forget everything this device kept for this case: the review, the retrace, and the stored proposal fingerprint.
+  const contourKeysForCase = () => {
+    try { return Object.keys(localStorage).filter((k) => k.startsWith("luminaContour:") && k.includes(caseId)); } catch { return []; }
+  };
   const clearSavedReview = () => {
     try {
       localStorage.removeItem(reviewStore);
-      Object.keys(localStorage).filter((k) => k.startsWith("luminaContour:") && k.includes(caseId)).forEach((k) => localStorage.removeItem(k));
+      contourKeysForCase().forEach((k) => localStorage.removeItem(k));
     } catch { /* storage blocked: state is still cleared below */ }
     setReviews({});
     setProposalChanged(false);
+    setKeptElsewhere(0);
+    setUnattached(0);
     setClearToken((n) => n + 1);
     reviewRestored.current = reviewStore;
   };
@@ -1344,22 +1351,6 @@ export default function Studio() {
   // clearing this profile, or opening the same photo on another device, starts empty, and the panel says so.
   const reviewStore = caseId ? `luminaReview:${patientRecordId || "none"}:${caseId}` : "";
   const reviewRestored = useRef("");
-  useEffect(() => {
-    if (!reviewStore) return;
-    reviewRestored.current = "";
-    let saved: unknown = null;
-    try { saved = JSON.parse(localStorage.getItem(reviewStore) || "null"); } catch { saved = null; }
-    const back = readStoredReview(saved, proposalSigRef.current || undefined);
-    setReviews(back.reviews);
-    if (back.proposalChanged) setProposalChanged(true);
-    setDataOrigin(back.dataOrigin);
-    if (back.patientKey) setPatientKey(back.patientKey);
-    reviewRestored.current = reviewStore;
-  }, [reviewStore]);
-  useEffect(() => {
-    if (!reviewStore || reviewRestored.current !== reviewStore) return;
-    try { localStorage.setItem(reviewStore, JSON.stringify({ reviews, patientKey, dataOrigin, proposalSig: proposalSigRef.current })); } catch { /* storage full: the case still exports from memory */ }
-  }, [reviews, patientKey, dataOrigin, reviewStore]);
   const runRef = useRef(0); // bumped by every new analysis and by Back, so a cancelled analysis cannot pull the user forward
   const sourceRef = useRef<"file" | "camera-guided" | "camera-single" | "camera-burst">("file");
   /** A8.4: wall-clock seconds of the last reading, for the report line. Includes model load on the first photo of a session. */
@@ -1891,16 +1882,32 @@ useEffect(() => {
     try { return autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, originalRef.current, designExport.calMm ?? undefined, (designExport.ratioSet as RatioSetId | null) ?? undefined); } catch { return null; }
   }, [engine, region, analysis, hasPhoto, photoVersion]);
   const proposalSig = useMemo(() => (designTab ? proposalSignature(designTab.teeth.filter((t) => !t.extra).map((t) => ({ fdi: t.fdi, outline: t.poly }))) : ""), [designTab]);
-  // A review is only kept when the proposal it judged is still the proposal on screen. If the design changes under a stored
-  // review, the review is dropped and the panel says so, rather than a verdict quietly moving to a shape nobody reviewed.
+  // A REVIEW BELONGS TO THE PROPOSAL IT WAS MADE ON. The store holds every proposal's review for this case, kept apart
+  // under its own fingerprint, so a change of design neither applies an old verdict to a new outline nor destroys it: the
+  // panel shows what is on screen, and the work made against the other design stays here, inactive, until that design is
+  // back on screen or the dentist clears it. Only the proposal on screen is ever written, read or exported.
   useEffect(() => {
-    if (!proposalSig || sigChecked.current === proposalSig) return;
-    sigChecked.current = proposalSig;
+    if (!reviewStore || !proposalSig) return;
+    reviewRestored.current = "";
     proposalSigRef.current = proposalSig;
-    let saved: { proposalSig?: string } | null = null;
+    let saved: unknown = null;
     try { saved = JSON.parse(localStorage.getItem(reviewStore) || "null"); } catch { saved = null; }
-    if (saved && typeof saved.proposalSig === "string" && saved.proposalSig !== proposalSig) { setReviews({}); setProposalChanged(true); }
-  }, [proposalSig, reviewStore]);
+    const back = readStoredReview(saved, proposalSig);
+    setReviews(back.reviews);
+    setProposalChanged(!!back.proposalChanged);
+    setKeptElsewhere(back.keptElsewhere ?? 0);
+    setUnattached(back.unattached ?? 0);
+    setDataOrigin(back.dataOrigin);
+    if (back.patientKey) setPatientKey(back.patientKey);
+    reviewRestored.current = reviewStore;
+  }, [reviewStore, proposalSig]);
+  useEffect(() => {
+    if (!reviewStore || !proposalSig || reviewRestored.current !== reviewStore) return;
+    writeStoredReview(localStorage, reviewStore, { reviews, patientKey, dataOrigin, sig: proposalSig });
+  }, [reviews, patientKey, dataOrigin, reviewStore, proposalSig]);
+  // the retrace is kept per proposal too: a hand-drawn outline belongs to the design it was drawn on, and the editor's own
+  // store key carries the proposal tag, so a different design starts with no retrace and the earlier one is still there
+  const contourCaseKey = `${patientRecordId || "none"}-${caseId}-${photoVersion}-${proposalSig ? proposalTag(proposalSig) : "nodesign"}`;
   const tier = designTab ? tierOf(quality, engine, !!analysis?.close) : "C";
   const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => ({ fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence })), [designTab]);
 
@@ -2619,13 +2626,13 @@ useEffect(() => {
                 )}
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} clearToken={clearToken} muted={muted} card={card}
+                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} contourKey={contourCaseKey} clearToken={clearToken} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
                       ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
                     ]} /></DesignGuard>
-                    <ReviewPanel teeth={reviewTeeth} reviews={reviews} onChange={setReviews} target="rules" muted={muted} card={card} dataOrigin={dataOrigin} onDataOrigin={setDataOrigin} proposalChanged={proposalChanged} onClear={clearSavedReview} />
+                    <ReviewPanel teeth={reviewTeeth} reviews={reviews} onChange={setReviews} target="rules" muted={muted} card={card} dataOrigin={dataOrigin} onDataOrigin={setDataOrigin} proposalChanged={proposalChanged} keptElsewhere={keptElsewhere} unattached={unattached} onClear={clearSavedReview} />
                   </>
                 )}
                 {quality && (
