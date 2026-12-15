@@ -9,6 +9,7 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
+import { renderExportDesign } from "@/lib/designDraw";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
 import { designForExport } from "@/lib/autoDesign";
 import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, contourKeyPrefix, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
@@ -2113,7 +2114,15 @@ useEffect(() => {
     } else setMsg(t.shareFail);
   };
 
+  /** Rebuild the design render from the design that is on screen now, so the picture cannot describe an older proposal. */
+  const refreshDesignExport = () => {
+    const o = originalRef.current;
+    if (!o || !designTab) return;
+    const fresh = renderExportDesign(o, designTab);
+    if (fresh) { designExport.canvas = fresh.canvas; designExport.crop = fresh.crop; }
+  };
   const download = () => {
+    refreshDesignExport();
     const c = composite();
     if (!c) return;
     const a = document.createElement("a");
@@ -2180,6 +2189,7 @@ useEffect(() => {
   const saveCasePair = async () => {
     const o = originalRef.current;
     if (!o) { setMsg("No photo to save."); return; }
+    refreshDesignExport();
     const dc = designExport.canvas;
     if (!dc) { setMsg("Open the Design tab once, then save the pair: the render is made there."); return; }
     const at = new Date();
@@ -2226,6 +2236,7 @@ useEffect(() => {
       id, at, appVersion: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
       frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
       view: { value: view.type, basis: view.basis }, calibration, grade: tier, ageYears: null, teeth,
+      designCrop: designExport.crop ? { x: designExport.crop.sx, y: designExport.crop.sy, w: designExport.crop.sw, h: designExport.crop.sh, scale: Math.min(2, 1400 / designExport.crop.sw) } : null,
       patientKey: selectedPatient ? selectedPatient.key : null,
       // the widest scope inside which this key can be trusted: this browser profile, this origin. Not an account, not a fingerprint.
       collection: { profile: profileId(), origin: typeof window !== "undefined" ? window.location.origin : "" },

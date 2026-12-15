@@ -91,6 +91,8 @@ export interface CasePairInput {
   /** the observation identity: a random local id for the case and the number of this save of it */
   localId?: string | null;
   saveSeq?: number | null;
+  /** the crop the shared picture is taken from, in photo pixels, and the scale it is drawn at: a reader can reproduce it */
+  designCrop?: { x: number; y: number; w: number; h: number; scale: number } | null;
   teeth: CaseToothInput[];
 }
 
@@ -177,6 +179,10 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
       width_px: inp.frame.w,
       height_px: inp.frame.h,
       coordinate_space: "source_photo",
+      // the shared picture is this crop of the render at this scale; without it a reader cannot reproduce what was shared
+      crop: inp.designCrop ? { x_px: Math.round(inp.designCrop.x), y_px: Math.round(inp.designCrop.y), w_px: Math.round(inp.designCrop.w), h_px: Math.round(inp.designCrop.h) } : null,
+      share_scale: inp.designCrop ? Math.round(inp.designCrop.scale * 1000) / 1000 : null,
+      share_size_px: inp.designCrop ? { w: Math.round(inp.designCrop.w * inp.designCrop.scale), h: Math.round(inp.designCrop.h * inp.designCrop.scale) } : null,
     },
     teeth: inp.teeth.map((t) => {
       // A row that carries a displayed proposal must say which path drew it. Refusing here is cheaper than shipping a
