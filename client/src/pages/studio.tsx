@@ -1918,7 +1918,15 @@ useEffect(() => {
   const tier = designTab ? tierOf(quality, engine, !!analysis?.close) : "C";
   // a tooth with no drawn ideal says why, so "withheld for planning" and "inside the measurement tolerance" never look alike
   // the fingerprint of each tooth's displayed outline, so an acceptance can bind to the outline he actually saw
-  const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => ({ fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence, idealNote: idealReason(d.idealLayer, d.idealNotDrawn), sig: toothSignature(d.poly) })), [designTab]);
+  // The fingerprint is of the OUTLINE he is looking at, which is his retrace when he has made one and the proposed crown
+  // otherwise. Taking it from the parametric crown alone would leave the fingerprint unchanged by the very retrace that
+  // makes an acceptance stale, so the second look could never be asked for.
+  const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => {
+    const cx = d.poly.reduce((a, q) => a + q.x, 0) / Math.max(1, d.poly.length);
+    const cy = d.poly.reduce((a, q) => a + q.y, 0) / Math.max(1, d.poly.length);
+    const manual = manualContourNear(cx, cy, Math.max(1, d.wPx ?? (d.wMm || 1) * 10));
+    return { fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence, idealNote: idealReason(d.idealLayer, d.idealNotDrawn), sig: toothSignature(manual ?? d.poly) };
+  }), [designTab]);
 
   /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */
   const applySeed = useCallback((pt: Pt) => {
@@ -2234,7 +2242,7 @@ useEffect(() => {
       // the dentist's verdict, and the app's own confidence flag beside it. Neither is derived from the other.
       // The verdict says what he decided; the edit count says what the app actually did. A retrace is one meaningful action,
       // counted here and never inferred from the clock.
-      review: reviewedFor(t.fdi, t.manual, toothSignature(t.design)),
+      review: reviewedFor(t.fdi, t.manual, toothSignature(t.manual ?? t.design)),
       confidence: confidenceOf(!!lowByFdi.get(t.fdi), lowByFdi.get(t.fdi) ? ["clipped_mask"] : []),
     }));
     // The observation identity for this save: a random local id made when this case was first opened, and a save counter.
