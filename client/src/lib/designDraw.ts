@@ -76,6 +76,8 @@ export function drawDesignOverlay(g: G, d: AutoDesign, sw: number, sh: number, l
   }
   // the incisal curve: one continuous smooth line along the incisal edges (consonant-style arc), drawn behind the tooth outlines
   halo(() => { g.beginPath(); g.moveTo(d.edgeCurve[0].x, d.edgeCurve[0].y); for (const p of d.edgeCurve) g.lineTo(p.x, p.y); }, "rgba(167,243,208,0.95)", lw * 0.8);
+  // the biting tips the incisal plane passes through, marked so the line and the tips it claims to touch can be seen together
+  if (d.incisalTipsPx) for (const t of d.incisalTipsPx) { g.beginPath(); g.arc(t.x, t.y, Math.max(2, lw * 1.1), 0, 6.3); g.fillStyle = "rgba(56,189,248,0.95)"; g.fill(); }
   if (d.idealCurve) halo(() => { const c = d.idealCurve!; g.beginPath(); g.moveTo(c[0].x, c[0].y); for (const p of c) g.lineTo(p.x, p.y); }, "rgba(253,224,71,0.95)", lw * 0.7, [lw * 3, lw * 2.4]);
   const arc = sorted.map((t) => t.edge);
   // tooth outlines on top. Real mask contours only when the gum margin is hidden by the lip (the full-height ideal arch would float over the lip); with the gum visible the ideal outline is kept, as before.
