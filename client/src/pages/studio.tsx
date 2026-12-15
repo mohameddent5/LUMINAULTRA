@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
-import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, type ReviewMap, type DataOrigin } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, patientKeyForName, proposalSignature, type ReviewMap, type DataOrigin } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1255,6 +1255,22 @@ export default function Studio() {
   // photo and decide a smile is a patient.
   const [dataOrigin, setDataOrigin] = useState<DataOrigin>("unspecified");
   const [patientKey, setPatientKey] = useState<string>(() => makePatientKey());
+  // The key follows the patient, not the session: the same name gives the same opaque key in this browser profile, and two
+  // different patients get different keys, so one patient's case can never be found under another's.
+  const namedPatientKey = useMemo(() => patientKeyForName(typeof localStorage === "undefined" ? null : localStorage, name || "Unnamed patient"), [name]);
+  const [proposalChanged, setProposalChanged] = useState(false);
+  const proposalSigRef = useRef("");
+  const sigChecked = useRef("");
+  // Forget everything this device kept for this case: the review, the retrace, and the stored proposal fingerprint.
+  const clearSavedReview = () => {
+    try {
+      localStorage.removeItem(reviewStore);
+      Object.keys(localStorage).filter((k) => k.startsWith("luminaContour:") && k.includes(caseId)).forEach((k) => localStorage.removeItem(k));
+    } catch { /* storage blocked: state is still cleared below */ }
+    setReviews({});
+    setProposalChanged(false);
+    reviewRestored.current = reviewStore;
+  };
 
   const [consent, setConsent] = useState(false);
   const consentAt = useRef<string | null>(null);
@@ -1320,22 +1336,23 @@ export default function Studio() {
   // The review belongs to the case, so it is kept on this device under the case id: going Design -> Share -> Design
   // remounts the panel, and a reload remounts the whole page. It comes back with the case. Nothing leaves the browser:
   // clearing this profile, or opening the same photo on another device, starts empty, and the panel says so.
-  const reviewStore = caseId ? `luminaReview:${caseId}` : "";
+  const reviewStore = caseId ? `luminaReview:${namedPatientKey}:${caseId}` : "";
   const reviewRestored = useRef("");
   useEffect(() => {
     if (!reviewStore) return;
     reviewRestored.current = "";
     let saved: unknown = null;
     try { saved = JSON.parse(localStorage.getItem(reviewStore) || "null"); } catch { saved = null; }
-    const back = readStoredReview(saved);
+    const back = readStoredReview(saved, proposalSigRef.current || undefined);
     setReviews(back.reviews);
+    if (back.proposalChanged) setProposalChanged(true);
     setDataOrigin(back.dataOrigin);
     if (back.patientKey) setPatientKey(back.patientKey);
     reviewRestored.current = reviewStore;
   }, [reviewStore]);
   useEffect(() => {
     if (!reviewStore || reviewRestored.current !== reviewStore) return;
-    try { localStorage.setItem(reviewStore, JSON.stringify({ reviews, patientKey, dataOrigin })); } catch { /* storage full: the case still exports from memory */ }
+    try { localStorage.setItem(reviewStore, JSON.stringify({ reviews, patientKey, dataOrigin, proposalSig: proposalSigRef.current })); } catch { /* storage full: the case still exports from memory */ }
   }, [reviews, patientKey, dataOrigin, reviewStore]);
   const runRef = useRef(0); // bumped by every new analysis and by Back, so a cancelled analysis cannot pull the user forward
   const sourceRef = useRef<"file" | "camera-guided" | "camera-single" | "camera-burst">("file");
@@ -1867,6 +1884,17 @@ useEffect(() => {
     // export would reproduce a polygon nobody saw whenever the session is not on the defaults
     try { return autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, originalRef.current, designExport.calMm ?? undefined, (designExport.ratioSet as RatioSetId | null) ?? undefined); } catch { return null; }
   }, [engine, region, analysis, hasPhoto, photoVersion]);
+  const proposalSig = useMemo(() => (designTab ? proposalSignature(designTab.teeth.filter((t) => !t.extra).map((t) => ({ fdi: t.fdi, outline: t.poly }))) : ""), [designTab]);
+  // A review is only kept when the proposal it judged is still the proposal on screen. If the design changes under a stored
+  // review, the review is dropped and the panel says so, rather than a verdict quietly moving to a shape nobody reviewed.
+  useEffect(() => {
+    if (!proposalSig || sigChecked.current === proposalSig) return;
+    sigChecked.current = proposalSig;
+    proposalSigRef.current = proposalSig;
+    let saved: { proposalSig?: string } | null = null;
+    try { saved = JSON.parse(localStorage.getItem(reviewStore) || "null"); } catch { saved = null; }
+    if (saved && typeof saved.proposalSig === "string" && saved.proposalSig !== proposalSig) { setReviews({}); setProposalChanged(true); }
+  }, [proposalSig, reviewStore]);
   const tier = designTab ? tierOf(quality, engine, !!analysis?.close) : "C";
   const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => ({ fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence })), [designTab]);
 
@@ -2552,7 +2580,7 @@ useEffect(() => {
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
                       ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
                     ]} /></DesignGuard>
-                    <ReviewPanel teeth={reviewTeeth} reviews={reviews} onChange={setReviews} target="rules" muted={muted} card={card} dataOrigin={dataOrigin} onDataOrigin={setDataOrigin} />
+                    <ReviewPanel teeth={reviewTeeth} reviews={reviews} onChange={setReviews} target="rules" muted={muted} card={card} dataOrigin={dataOrigin} onDataOrigin={setDataOrigin} proposalChanged={proposalChanged} onClear={clearSavedReview} />
                   </>
                 )}
                 {quality && (

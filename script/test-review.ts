@@ -3,7 +3,7 @@
  * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
  * Run with `npm run test:review`.
  */
-import { makePatientKey, makeProfileId, readStoredReview, isDataOrigin, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
+import { makePatientKey, makeProfileId, readStoredReview, isDataOrigin, patientKeyForName, proposalSignature, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
 import { buildCaseSidecar, CASE_PAIR_SCHEMA, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
@@ -161,6 +161,32 @@ const at = "2026-12-15T09:40:00.000Z";
   check("a junk origin falls back to unspecified, never to clinical", d2.provenance.data_origin === "unspecified");
   check("the origin vocabulary is closed", isDataOrigin("fixture") && !isDataOrigin("patient"));
   check("a stored case with no origin restores as unspecified", readStoredReview({ reviews: {} }).dataOrigin === "unspecified");
+}
+
+// 11. the key follows the patient, and one patient's case cannot be found under another's
+{
+  const mem: Record<string, string> = {};
+  const store = { getItem: (k: string) => (k in mem ? mem[k]! : null), setItem: (k: string, v: string) => { mem[k] = v; } };
+  const a1 = patientKeyForName(store, "Patient A"), a2 = patientKeyForName(store, "Patient A"), b = patientKeyForName(store, "Patient B");
+  check("the same patient name gives the same key", a1 === a2 && isPatientKey(a1));
+  check("a different patient gets a different key", a1 !== b && isPatientKey(b));
+  check("the key is not the name and not derived from it", !a1.includes("patient") && a1.length === 32);
+  const spaced = patientKeyForName(store, "  Patient A  ");
+  check("surrounding spaces do not make a new patient", spaced === a1);
+}
+
+// 12. a review cannot attach itself to a different proposal
+{
+  const sq = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 120 }, { x: 0, y: 120 }];
+  const sig1 = proposalSignature([{ fdi: 11, outline: sq }]);
+  const sig2 = proposalSignature([{ fdi: 11, outline: sq.map((p) => ({ x: p.x, y: p.y + 40 })) }]);
+  check("the same proposal gives the same signature", sig1 === proposalSignature([{ fdi: 11, outline: sq.map((p) => ({ ...p })) }]));
+  check("a moved proposal gives a different signature", sig1 !== sig2);
+  const good = { verdict: "redraw", target: "rules", regions: [], effort: { edit_actions: 0 }, at };
+  const same = readStoredReview({ reviews: { 11: good }, proposalSig: sig1 }, sig1);
+  check("a review made against this proposal is restored", same.reviews[11]?.verdict === "redraw" && !same.proposalChanged);
+  const other = readStoredReview({ reviews: { 11: good }, proposalSig: sig1 }, sig2);
+  check("a review made against another proposal is dropped, and says so", other.reviews[11] === undefined && other.proposalChanged === true);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall review checks passed");

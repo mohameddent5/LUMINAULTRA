@@ -145,9 +145,44 @@ export function markCannotJudge(existing: ReviewMap, fdi: number, at: string, ta
   return { ...existing, [fdi]: { verdict: "cannot_judge", target, regions: [], effort: { edit_actions: 0 }, at } };
 }
 
+/** The opaque key for a patient NAME inside this browser profile: made once, kept in a local map, reused for every case
+ *  of that patient. Two different patients therefore get different keys, and a case stored under one cannot be found under
+ *  the other. The map never leaves this device and is never exported; the export carries only the key. */
+export function patientKeyForName(
+  store: Pick<Storage, "getItem" | "setItem"> | null,
+  name: string,
+): string {
+  const k = name.trim();
+  if (!store || !k) return makePatientKey();
+  let map: Record<string, string> = {};
+  try { map = JSON.parse(store.getItem("luminaPatientKeys") || "{}") as Record<string, string>; } catch { map = {}; }
+  if (isPatientKey(map[k])) return map[k]!;
+  const key = makePatientKey();
+  map[k] = key;
+  try { store.setItem("luminaPatientKeys", JSON.stringify(map)); } catch { /* storage full: a fresh key is used for this case */ }
+  return key;
+}
+
+/** A fingerprint of the proposal the dentist actually looked at. A stored review is only restored when this still matches,
+ *  so a review can never attach itself to a different or re-versioned proposal without anyone noticing. */
+export function proposalSignature(teeth: { fdi: number; outline: { x: number; y: number }[] }[]): string {
+  return teeth
+    .slice()
+    .sort((a, b) => a.fdi - b.fdi)
+    .map((t) => {
+      const o = t.outline || [];
+      if (o.length < 3) return `${t.fdi}:none`;
+      const xs = o.map((p) => p.x), ys = o.map((p) => p.y);
+      const x0 = Math.round(Math.min(...xs)), x1 = Math.round(Math.max(...xs));
+      const y0 = Math.round(Math.min(...ys)), y1 = Math.round(Math.max(...ys));
+      return `${t.fdi}:${o.length}:${x0},${y0},${x1},${y1}`;
+    })
+    .join("|");
+}
+
 /** Read a stored review blob back. Anything malformed, or a verdict the schema does not know, is dropped rather than
  *  restored: a corrupt entry must not become a countable verdict, and it must not throw on the way in either. */
-export function readStoredReview(raw: unknown): { reviews: ReviewMap; patientKey?: string; dataOrigin: DataOrigin } {
+export function readStoredReview(raw: unknown, currentSignature?: string): { reviews: ReviewMap; patientKey?: string; dataOrigin: DataOrigin; proposalChanged?: boolean } {
   if (!raw || typeof raw !== "object") return { reviews: {}, dataOrigin: "unspecified" };
   const o = raw as { reviews?: unknown; patientKey?: unknown; dataOrigin?: unknown };
   const reviews: ReviewMap = {};
@@ -161,6 +196,11 @@ export function readStoredReview(raw: unknown): { reviews: ReviewMap; patientKey
   const patientKey = isPatientKey(o.patientKey) ? o.patientKey : undefined;
   // an unknown or missing origin is UNSPECIFIED, never upgraded by guessing
   const dataOrigin: DataOrigin = isDataOrigin(o.dataOrigin) ? o.dataOrigin : "unspecified";
+  // a review made against a different proposal is NOT restored: it would be a verdict on something the dentist never saw
+  const sig = (o as { proposalSig?: unknown }).proposalSig;
+  if (currentSignature && typeof sig === "string" && sig !== currentSignature) {
+    return { reviews: {}, dataOrigin, proposalChanged: true };
+  }
   return patientKey ? { reviews, patientKey, dataOrigin } : { reviews, dataOrigin };
 }
 

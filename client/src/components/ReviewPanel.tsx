@@ -23,8 +23,10 @@ export function ReviewPanel(props: {
   card: string;
   dataOrigin: DataOrigin;
   onDataOrigin: (v: DataOrigin) => void;
+  proposalChanged?: boolean;
+  onClear?: () => void;
 }) {
-  const { teeth, reviews, onChange, target, muted, card, dataOrigin, onDataOrigin } = props;
+  const { teeth, reviews, onChange, target, muted, card, dataOrigin, onDataOrigin, proposalChanged, onClear } = props;
   const at = () => new Date().toISOString();
   const plan = approveAllPlan(teeth.map((t) => ({ fdi: t.fdi, displayed: t.displayed, lowConfidence: !!t.lowConfidence, excludedReason: "the design did not display this tooth" })));
   const set = (fdi: number, verdict: (typeof VERDICTS)[number]["id"]) => {
@@ -62,6 +64,11 @@ export function ReviewPanel(props: {
         <span data-testid="data-origin-note">Only you can say this. The app never decides from the photo.</span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
+        {onClear && (
+          <button type="button" data-testid="review-clear" className="rounded-lg border border-white/30 px-3 py-2 text-sm" onClick={onClear}>
+            Clear the review saved on this device
+          </button>
+        )}
         <button type="button" data-testid="review-accept-all" className="rounded-lg border border-white/30 px-3 py-2 text-sm"
           onClick={() => onChange(approveAll(reviews, plan, at(), target))}>
           Accept all {plan.covered.length} eligible {plan.covered.length === 1 ? "tooth" : "teeth"}
@@ -72,6 +79,11 @@ export function ReviewPanel(props: {
           </span>
         )}
       </div>
+      {proposalChanged && (
+        <p className="rounded-lg border border-amber-300 bg-amber-100 p-2 text-xs text-black" data-testid="review-proposal-changed">
+          The design on this photo has changed since a review was saved, so the earlier verdicts were dropped. They judged a different outline and are not carried over.
+        </p>
+      )}
       <ul className="space-y-2">
         {teeth.map((t) => {
           const r = reviews[t.fdi];
