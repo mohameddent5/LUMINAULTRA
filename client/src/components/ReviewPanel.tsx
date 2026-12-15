@@ -45,6 +45,9 @@ export function ReviewPanel(props: {
       <p className={`text-sm ${muted}`}>
         This is what the record keeps: what you decided, per tooth. A tooth you leave alone is recorded as not reviewed, never as approved.
       </p>
+      <p className={`text-xs ${muted}`} data-testid="review-persistence-note">
+        Kept on this device with this case, so leaving the step or reloading the page brings your review back. It is not saved to an account: another browser, another device, or clearing this browser starts empty.
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="review-accept-all" className="rounded-lg border border-white/30 px-3 py-2 text-sm"
           onClick={() => onChange(approveAll(reviews, plan, at(), target))}>

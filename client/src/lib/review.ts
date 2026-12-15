@@ -137,6 +137,23 @@ export function markCannotJudge(existing: ReviewMap, fdi: number, at: string, ta
   return { ...existing, [fdi]: { verdict: "cannot_judge", target, regions: [], effort: { edit_actions: 0 }, at } };
 }
 
+/** Read a stored review blob back. Anything malformed, or a verdict the schema does not know, is dropped rather than
+ *  restored: a corrupt entry must not become a countable verdict, and it must not throw on the way in either. */
+export function readStoredReview(raw: unknown): { reviews: ReviewMap; patientKey?: string } {
+  if (!raw || typeof raw !== "object") return { reviews: {} };
+  const o = raw as { reviews?: unknown; patientKey?: unknown };
+  const reviews: ReviewMap = {};
+  if (o.reviews && typeof o.reviews === "object") {
+    for (const [k, v] of Object.entries(o.reviews as Record<string, unknown>)) {
+      const fdi = Number(k);
+      if (!Number.isFinite(fdi) || !validReview(v)) continue;
+      reviews[fdi] = v as ToothReview;
+    }
+  }
+  const patientKey = isPatientKey(o.patientKey) ? o.patientKey : undefined;
+  return patientKey ? { reviews, patientKey } : { reviews };
+}
+
 /** Verdicts a 1.1.0 file can be read back as. Severity was never recorded there, so it is never invented. */
 export function legacyVerdict(accepted: unknown): "touched_unspecified" | "not_reviewed" {
   return accepted ? "touched_unspecified" : "not_reviewed";

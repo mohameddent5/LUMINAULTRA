@@ -55,7 +55,11 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
   const cv = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ t: number; i: number; start?: Pt[] } | null>(null);
   const undo = useRef<{ c: Pt[][]; r: Pt[][] }[]>([]);
-  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setLog([]); setArmed(false); undo.current = []; }, [auto0, caseKey]);
+  // Reset only when the CASE changes. It used to depend on auto0 as well, and auto0 is rebuilt whenever this editor
+  // remounts - which happens every time the dentist goes from Design to Share and back. That fired the reset on every
+  // return, emptied the edit log and with it the retrace, so a case could be retraced and then exported with no accepted
+  // outline at all. The restore effect below then puts the case's saved edits back.
+  useEffect(() => { setAddL([]); setAddR([]); setNL(0); setNR(0); setRow(auto0); setCur(auto0); setLog([]); setArmed(false); undo.current = []; }, [caseKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // The user's control points are state: a tooth that was edited keeps them exactly (re-sampling the outline would move the dragged point).
   const ctrl = useRef(new WeakMap<Pt[], Pt[]>());
   const cpOf = (c: Pt[]) => ctrl.current.get(c) ?? controlPoints(c, K);
@@ -70,6 +74,34 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
   // THE RETRACE MUST SURVIVE LEAVING THE DESIGN STEP. This used to clear on unmount, and the case export runs on the Share
   // step, where this editor is unmounted: every retrace was thrown away before the export could see it, so no case ever
   // carried an accepted label and the training loop had nothing to learn from. It now clears only when the CASE changes.
+  // THE RETRACE IS KEPT ON THE DEVICE, PER CASE. Going Design -> Share -> Design remounts this editor, and React state does
+  // not survive that; nor does a reload. The edits and their control points are written to this browser's local storage
+  // under the case key, so the same case comes back exactly as it was left. No sync, no server: if this browser profile is
+  // cleared or the case is opened on another device, the edits are gone, and that limit is stated in the review panel.
+  const storeKey = `luminaContour:${caseKey}`;
+  const restored = useRef(false);
+  useEffect(() => {
+    let saved: { v?: number; log?: EditLogEntry[]; edited?: { i: number; poly: Pt[]; cps: Pt[] }[] } | null = null;
+    try { saved = JSON.parse(localStorage.getItem(storeKey) || "null"); } catch { saved = null; }
+    restored.current = false;
+    if (!saved || !Array.isArray(saved.edited) || !saved.edited.length) return;
+    const next = auto0.map((a, i) => {
+      const e = saved!.edited!.find((x) => x.i === i);
+      if (!e || !Array.isArray(e.poly) || e.poly.length < 3) return a;
+      const poly = e.poly.map((q) => ({ x: q.x, y: q.y }));
+      if (Array.isArray(e.cps) && e.cps.length) ctrl.current.set(poly, e.cps.map((q) => ({ x: q.x, y: q.y })));
+      return poly;
+    });
+    setCur(next);
+    setLog(Array.isArray(saved.log) ? saved.log : []);
+    restored.current = true;
+  }, [storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Write the case's edits whenever they change, so leaving the step loses nothing.
+  useEffect(() => {
+    const edited: { i: number; poly: Pt[]; cps: Pt[] }[] = [];
+    cur.forEach((c, i) => { const a = auto0[i]; if (a && c !== a) edited.push({ i, poly: c, cps: cpOf(c) }); });
+    try { localStorage.setItem(storeKey, JSON.stringify({ v: 1, log, edited })); } catch { /* storage full or blocked: the case still exports from memory */ }
+  }, [cur, log, storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const lastCase = useRef(caseKey);
   useEffect(() => {
     if (lastCase.current !== caseKey) { lastCase.current = caseKey; setManualContours(null); setManualAdds([]); }

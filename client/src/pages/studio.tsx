@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
-import { makePatientKey, confidenceOf, profileId, validReview, type ReviewMap } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, type ReviewMap } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1252,6 +1252,7 @@ export default function Studio() {
   // the device and reused for the same patient name inside this browser profile; it is never derived from the name.
   const [reviews, setReviews] = useState<ReviewMap>({});
   const [patientKey, setPatientKey] = useState<string>(() => makePatientKey());
+
   const [consent, setConsent] = useState(false);
   const consentAt = useRef<string | null>(null);
 
@@ -1313,6 +1314,25 @@ export default function Studio() {
   const [live, setLive] = useState<{ ok: boolean; text: string } | null>(null);
   const [burstMsg, setBurstMsg] = useState("");
   const [caseId, setCaseId] = useState("");
+  // The review belongs to the case, so it is kept on this device under the case id: going Design -> Share -> Design
+  // remounts the panel, and a reload remounts the whole page. It comes back with the case. Nothing leaves the browser:
+  // clearing this profile, or opening the same photo on another device, starts empty, and the panel says so.
+  const reviewStore = caseId ? `luminaReview:${caseId}` : "";
+  const reviewRestored = useRef("");
+  useEffect(() => {
+    if (!reviewStore) return;
+    reviewRestored.current = "";
+    let saved: unknown = null;
+    try { saved = JSON.parse(localStorage.getItem(reviewStore) || "null"); } catch { saved = null; }
+    const back = readStoredReview(saved);
+    setReviews(back.reviews);
+    if (back.patientKey) setPatientKey(back.patientKey);
+    reviewRestored.current = reviewStore;
+  }, [reviewStore]);
+  useEffect(() => {
+    if (!reviewStore || reviewRestored.current !== reviewStore) return;
+    try { localStorage.setItem(reviewStore, JSON.stringify({ reviews, patientKey })); } catch { /* storage full: the case still exports from memory */ }
+  }, [reviews, patientKey, reviewStore]);
   const runRef = useRef(0); // bumped by every new analysis and by Back, so a cancelled analysis cannot pull the user forward
   const sourceRef = useRef<"file" | "camera-guided" | "camera-single" | "camera-burst">("file");
   /** A8.4: wall-clock seconds of the last reading, for the report line. Includes model load on the first photo of a session. */

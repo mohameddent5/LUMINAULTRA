@@ -3,7 +3,7 @@
  * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
  * Run with `npm run test:review`.
  */
-import { makePatientKey, makeProfileId, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
+import { makePatientKey, makeProfileId, readStoredReview, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
 import { buildCaseSidecar, CASE_PAIR_SCHEMA, type CasePairInput } from "../client/src/lib/casePair";
 
 let failed = 0;
@@ -133,6 +133,17 @@ const at = "2026-12-15T09:40:00.000Z";
   let threw = false;
   try { buildCaseSidecar(inp); } catch { threw = true; }
   check("a self-contradicting review is refused", threw);
+}
+
+// 9. what comes back from the device: a corrupt entry is dropped, a good one returns, the key rides along only when valid
+{
+  const good = { verdict: "minor_touchup", target: "rules", regions: ["biting_edge"], effort: { edit_actions: 1 }, at };
+  const back = readStoredReview({ reviews: { 11: good, 12: { verdict: "approved" }, 13: null }, patientKey: makePatientKey() });
+  check("a valid stored verdict comes back", back.reviews[11]?.verdict === "minor_touchup");
+  check("an unknown stored verdict is dropped, not restored", back.reviews[12] === undefined && back.reviews[13] === undefined);
+  check("a valid stored key rides along", isPatientKey(back.patientKey));
+  check("a corrupt store reads as empty, not as a crash", Object.keys(readStoredReview("nonsense").reviews).length === 0 && readStoredReview(null).patientKey === undefined);
+  check("a junk key is not restored", readStoredReview({ reviews: {}, patientKey: "mohamed" }).patientKey === undefined);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall review checks passed");
