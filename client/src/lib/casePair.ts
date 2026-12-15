@@ -13,8 +13,9 @@
  */
 import type { AutoDesign } from "./autoDesign";
 import { outlineSentence } from "./autoDesign";
+import { KEY_SCOPE_NOTE, isPatientKey, validReview, collectionOf, type ToothReview } from "./review";
 
-export const CASE_PAIR_SCHEMA = "1.1.0";
+export const CASE_PAIR_SCHEMA = "1.2.0";
 export const CASE_GRADE_SCALE = "app_grade_v1";
 
 export type Pt = { x: number; y: number };
@@ -45,6 +46,10 @@ export interface CaseToothInput {
   marginShiftPx: number;
   /** where the drawn crown's top came from, in the app's own words */
   heightSource: "visible tooth" | "measured gum line" | "standard proportion" | "not stated";
+  /** the dentist's verdict on this tooth, when he gave one. Absent means not reviewed, never approved. */
+  review?: ToothReview | null;
+  /** the app's own confidence flag, kept apart from the dentist's verdict */
+  confidence?: { low: boolean; reasons: string[] } | null;
   sentence: string;
 }
 
@@ -71,6 +76,12 @@ export interface CasePairInput {
   gum?: { line: string; interpolated: { fdi: number; note: string }[]; levelled: { fdi: number; note: string }[] } | null;
   grade: "A" | "B" | "C";
   ageYears?: number | null;
+  /** 32 hex characters made on the device at patient creation. Absent => the export says so and no held-out claim is possible. */
+  patientKey?: string | null;
+  /** what the dentist was reviewing: the rules proposal, or a named model's output */
+  proposalSource?: { kind: "rules" | "model"; id: string } | null;
+  /** the local collection the case was made in: an opaque profile id and the origin. Null => held-out metrics are refused. */
+  collection?: { profile: string; origin: string } | null;
   teeth: CaseToothInput[];
 }
 
@@ -118,7 +129,16 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
     case_id: inp.id,
     created_at: inp.at.toISOString(),
     app_version: inp.appVersion,
-    patient: { age_years: inp.ageYears ?? null },
+    // identity never enters this file: no name, no date of birth, no record number. The key is opaque and made on the
+    // device, and the scope of that key is written next to it so nobody later pools cases that are not the same patient.
+    patient: { age_years: inp.ageYears ?? null, key: isPatientKey(inp.patientKey) ? inp.patientKey : null },
+    provenance: {
+      key_present: isPatientKey(inp.patientKey),
+      key_scope: KEY_SCOPE_NOTE,
+    },
+    // the widest scope inside which the patient keys above can be trusted. Absent or mixed scope means no held-out number.
+    collection: collectionOf(inp.collection?.profile, inp.collection?.origin),
+    proposal_source: inp.proposalSource ?? { kind: "rules", id: inp.appVersion },
     source_photo: {
       ref: inp.photoName,
       width_px: inp.frame.w,
@@ -167,6 +187,10 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
           : null,
         // what the dentist ended up with. Null unless he edited this tooth: a row where he did nothing must not read as a
         // row where he approved something, or a model learns that every case was accepted exactly as proposed.
+        // the dentist's verdict, written only when he gave one and it holds together. An invalid review is refused here
+        // rather than exported as something a report would count.
+        review: t.review ? (validReview(t.review) ? t.review : (() => { throw new Error(`case tooth ${t.fdi}: the review is not valid (verdict, target, regions or edit count)`); })()) : null,
+        confidence: t.confidence ?? null,
         accepted: t.manual && t.manual.length >= 3
           ? measurement({ outline: t.manual, cervical: t.cervical, source: "edited", marginSource: t.marginSource })
           : null,

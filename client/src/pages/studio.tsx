@@ -10,6 +10,8 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
+import { makePatientKey, confidenceOf, profileId, type ReviewMap } from "@/lib/review";
+import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
 import { suggestCaptureType } from "@/lib/captureType";
@@ -1246,6 +1248,10 @@ export default function Studio() {
 
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
+  // The dentist's review, and the opaque local key that ties this case to the patient it belongs to. The key is made on
+  // the device and reused for the same patient name inside this browser profile; it is never derived from the name.
+  const [reviews, setReviews] = useState<ReviewMap>({});
+  const [patientKey, setPatientKey] = useState<string>(() => makePatientKey());
   const [consent, setConsent] = useState(false);
   const consentAt = useRef<string | null>(null);
 
@@ -1838,6 +1844,7 @@ useEffect(() => {
     try { return autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, originalRef.current, designExport.calMm ?? undefined, (designExport.ratioSet as RatioSetId | null) ?? undefined); } catch { return null; }
   }, [engine, region, analysis, hasPhoto, photoVersion]);
   const tier = designTab ? tierOf(quality, engine, !!analysis?.close) : "C";
+  const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => ({ fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence })), [designTab]);
 
   /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */
   const applySeed = useCallback((pt: Pt) => {
@@ -2114,17 +2121,25 @@ useEffect(() => {
       : null;
     // autoDesign already returns photo pixels, so the origin is zero; toPhotoSpace keeps the convention explicit and tested
     const origin = { x0: 0, y0: 0 };
+    const lowByFdi = new Map((designTab?.teeth ?? []).map((d) => [d.fdi, d.lowConfidence]));
     const teeth = teethFromDesign(designTab, (c, w) => manualContourNear(c.x, c.y, w)).map((t) => ({
       ...t,
       design: toPhotoSpace(t.design, origin),
       parametric: toPhotoSpace(t.parametric, origin),
       traced: t.traced ? toPhotoSpace(t.traced, origin) : undefined,
       manual: t.manual ? toPhotoSpace(t.manual, origin) : undefined,
+      // the dentist's verdict, and the app's own confidence flag beside it. Neither is derived from the other.
+      review: reviews[t.fdi] ?? null,
+      confidence: confidenceOf(!!lowByFdi.get(t.fdi), lowByFdi.get(t.fdi) ? ["clipped_mask"] : []),
     }));
     const sidecar = buildCaseSidecar({
       id, at, appVersion: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
       frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
       view: { value: view.type, basis: view.basis }, calibration, grade: tier, ageYears: null, teeth,
+      patientKey,
+      // the widest scope inside which this key can be trusted: this browser profile, this origin. Not an account, not a fingerprint.
+      collection: { profile: profileId(), origin: typeof window !== "undefined" ? window.location.origin : "" },
+      proposalSource: { kind: "rules", id: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev" },
       incisal: designTab ? { basis: designTab.incBasis, rejected: designTab.incisalRejects } : null,
       gum: designTab ? { line: "follows the gum margins measured on the photo; a tooth whose margin was not visible is interpolated across and named", interpolated: designTab.gumInterpolated, levelled: designTab.heightLevelled } : null,
     });
@@ -2177,10 +2192,16 @@ useEffect(() => {
     try {
       const archive = JSON.parse(localStorage.getItem("patientArchive") || "[]");
       const when = new Date();
+      // the same patient keeps the same opaque key: reuse the one already recorded for this name in this browser profile
+      const prior = (archive as { patientName?: string; key?: string }[]).find((e) => e && e.patientName === (name.trim() || "") && typeof e.key === "string");
+      const key = prior?.key ?? patientKey;
+      if (key !== patientKey) setPatientKey(key);
       archive.push({
         id: Date.now(),
         date: when.toLocaleDateString(),
         patientName: name.trim() || `Unnamed patient ${archive.length + 1}`,
+        // opaque, made on the device, reused for this patient; never derived from the name and never exported as identity
+        key,
         harmony: 0,
         measurements: {},
         consent: {
@@ -2492,6 +2513,7 @@ useEffect(() => {
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
                       ...(checkMode(quality, engine) ? [`${checkCue(engine)}. Outlines on those teeth are less reliable, verify clinically`] : []),
                     ]} /></DesignGuard>
+                    <ReviewPanel teeth={reviewTeeth} reviews={reviews} onChange={setReviews} target="rules" muted={muted} card={card} />
                   </>
                 )}
                 {quality && (

@@ -67,7 +67,8 @@
     "test:cervical-line": "tsx script/test-cervical-line.ts",
     "test:incisal-curve": "tsx script/test-incisal-curve.ts",
     "test:case-pair": "tsx script/test-case-pair.ts",
-    "test:incisal-sample": "tsx script/test-incisal-sample.ts"
+    "test:incisal-sample": "tsx script/test-incisal-sample.ts",
+    "test:review": "tsx script/test-review.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

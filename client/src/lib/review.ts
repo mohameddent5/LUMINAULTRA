@@ -1,0 +1,144 @@
+/**
+ * The clinician's review of a proposal, schema 1.2.0. Pure functions only: the dentist's verdict is the measurement, the
+ * app never derives one, and an untouched tooth is never an approved one.
+ *
+ * Two limits are written into the data rather than left to whoever reads it later:
+ *  - the patient key is stable inside ONE browser profile on ONE origin. Another device, another browser, or the preview
+ *    origin is a different key for the same person, and nothing here can tell. Cases from mixed or unknown provenance are
+ *    never pooled and never reported as a verified patient-disjoint score.
+ *  - effort is counted in meaningful edit actions the app performed. Wall-clock time is not hands-on effort and is not recorded.
+ */
+
+export const REVIEW_SCHEMA = "1.2.0";
+
+export const REVIEW_VERDICTS = ["accept_unchanged", "minor_touchup", "redraw", "cannot_judge"] as const;
+export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
+
+export const REVIEW_REGIONS = ["width", "gum_margin", "biting_edge", "contour"] as const;
+export type ReviewRegion = (typeof REVIEW_REGIONS)[number];
+
+/** The scope of the patient key, in the words the export and the report carry. */
+export const KEY_SCOPE_NOTE =
+  "the patient key is stable within one browser profile on one origin only; a case from another device, another browser profile or the preview origin carries a different key for the same person, so cases of mixed or unknown provenance are not pooled and no patient-disjoint score is claimed";
+
+export interface ToothReview {
+  verdict: ReviewVerdict;
+  /** what the dentist was looking at: the rules proposal as it stands, or a named model's output */
+  target: string;
+  /** which parts the dentist says needed correcting. Empty is allowed: a touch-up can be shape without a named region. */
+  regions: ReviewRegion[];
+  /** meaningful edit actions the app performed on this tooth. Not elapsed time. */
+  effort: { edit_actions: number };
+  at: string;
+}
+
+export type ReviewMap = Record<number, ToothReview>;
+
+/** 32 hex characters, 128 random bits, made on the device. Never derived from anything about the person. */
+export function makePatientKey(fill: (b: Uint8Array) => Uint8Array = (b) => crypto.getRandomValues(b)): string {
+  const b = fill(new Uint8Array(16));
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The collection scope a case was made in: an opaque profile id made once in this browser profile, and the origin the app
+ * ran on. It is not an account id and not a fingerprint - it says only "this browser profile, this origin", which is the
+ * widest scope inside which patient keys can be trusted to be the same person.
+ */
+export interface CollectionScope { profile: string; origin: string }
+
+export function makeProfileId(fill: (b: Uint8Array) => Uint8Array = (b) => crypto.getRandomValues(b)): string {
+  const b = fill(new Uint8Array(16));
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** The profile id for this browser profile: made once, kept in local storage, opaque. Never an account id or a fingerprint. */
+export function profileId(
+  store: Pick<Storage, "getItem" | "setItem"> | null = typeof localStorage === "undefined" ? null : localStorage,
+): string {
+  if (!store) return makeProfileId();
+  const cur = store.getItem("luProfileId");
+  if (isPatientKey(cur)) return cur;
+  const k = makeProfileId();
+  store.setItem("luProfileId", k);
+  return k;
+}
+
+/** A collection is usable for held-out grouping only when both parts are present. Unknown is never treated as a match. */
+export function collectionOf(profile: unknown, origin: unknown): CollectionScope | null {
+  return isPatientKey(profile) && typeof origin === "string" && !!origin ? { profile, origin } : null;
+}
+
+export function isPatientKey(k: unknown): k is string {
+  return typeof k === "string" && /^[0-9a-f]{32}$/.test(k);
+}
+
+/** A review is valid when the verdict is one the schema knows, the target is stated, and effort is a whole count. */
+export function validReview(r: unknown): r is ToothReview {
+  if (!r || typeof r !== "object") return false;
+  const v = r as Partial<ToothReview>;
+  if (!REVIEW_VERDICTS.includes(v.verdict as ReviewVerdict)) return false;
+  if (typeof v.target !== "string" || !v.target) return false;
+  if (!Array.isArray(v.regions) || v.regions.some((g) => !REVIEW_REGIONS.includes(g as ReviewRegion))) return false;
+  const n = v.effort?.edit_actions;
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return false;
+  if (typeof v.at !== "string" || !v.at) return false;
+  // accept_unchanged with regions or with edits contradicts itself: something was changed, so it was not unchanged
+  if (v.verdict === "accept_unchanged" && (v.regions.length > 0 || n > 0)) return false;
+  return true;
+}
+
+/** A tooth the dentist could see a proposal for, and which may therefore be covered by one click. */
+export interface ReviewableTooth {
+  fdi: number;
+  /** the design drew this tooth, so a verdict on it is a verdict on something he actually saw */
+  displayed: boolean;
+  /** why this tooth cannot be covered by a single click, when it cannot */
+  excludedReason?: string;
+}
+
+export interface ApproveAllPlan {
+  /** the teeth the one click covers, listed so the count is never implicit */
+  covered: number[];
+  /** the teeth it leaves alone, with the reason, so an excluded tooth cannot be quietly accepted */
+  excluded: { fdi: number; reason: string }[];
+}
+
+/** What one "accept all displayed teeth" click would cover. It never reaches a tooth that was not displayed. */
+export function approveAllPlan(teeth: ReviewableTooth[]): ApproveAllPlan {
+  const covered: number[] = [], excluded: { fdi: number; reason: string }[] = [];
+  for (const t of teeth) {
+    if (t.displayed) covered.push(t.fdi);
+    else excluded.push({ fdi: t.fdi, reason: t.excludedReason || "this tooth was not displayed, so there is nothing to accept" });
+  }
+  return { covered, excluded };
+}
+
+/**
+ * Apply one click. Teeth already reviewed keep the dentist's earlier verdict: a second click must not overwrite a careful
+ * "redraw" with a bulk "accept". Excluded teeth stay unreviewed - they are never marked accept_unchanged, and only an
+ * explicit cannot_judge from the dentist puts anything on them.
+ */
+export function approveAll(existing: ReviewMap, plan: ApproveAllPlan, at: string, target = "rules"): ReviewMap {
+  const next: ReviewMap = { ...existing };
+  for (const fdi of plan.covered) {
+    if (next[fdi]) continue;
+    next[fdi] = { verdict: "accept_unchanged", target, regions: [], effort: { edit_actions: 0 }, at };
+  }
+  return next;
+}
+
+/** Mark a tooth the dentist says cannot be judged from this photo. The only way an excluded tooth gets a verdict. */
+export function markCannotJudge(existing: ReviewMap, fdi: number, at: string, target = "rules"): ReviewMap {
+  return { ...existing, [fdi]: { verdict: "cannot_judge", target, regions: [], effort: { edit_actions: 0 }, at } };
+}
+
+/** Verdicts a 1.1.0 file can be read back as. Severity was never recorded there, so it is never invented. */
+export function legacyVerdict(accepted: unknown): "touched_unspecified" | "not_reviewed" {
+  return accepted ? "touched_unspecified" : "not_reviewed";
+}
+
+/** Low confidence is the app's own flag, kept apart from the dentist's verdict. It never becomes a verdict. */
+export function confidenceOf(low: boolean, reasons: string[]): { low: boolean; reasons: string[] } {
+  return { low: !!low, reasons: low ? reasons.filter(Boolean) : [] };
+}

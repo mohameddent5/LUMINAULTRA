@@ -1,0 +1,123 @@
+/**
+ * The clinician review, schema 1.2.0. Controlled inputs only: the verdict is the dentist's, the app never derives one, and
+ * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
+ * Run with `npm run test:review`.
+ */
+import { makePatientKey, makeProfileId, isPatientKey, validReview, approveAllPlan, approveAll, markCannotJudge, legacyVerdict, confidenceOf, collectionOf, REVIEW_REGIONS, type ReviewMap } from "../client/src/lib/review";
+import { buildCaseSidecar, CASE_PAIR_SCHEMA, type CasePairInput } from "../client/src/lib/casePair";
+
+let failed = 0;
+const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` (${extra})` : ""}`); if (!ok) failed++; };
+const at = "2026-12-15T09:40:00.000Z";
+
+// 1. keys
+{
+  const zeros = makePatientKey((b) => b.fill(0));
+  check("a patient key is 32 hex characters", isPatientKey(zeros) && zeros === "0".repeat(32), zeros);
+  check("two keys differ", makePatientKey() !== makePatientKey());
+  check("an account id or a name is not a key", !isPatientKey("mohamed") && !isPatientKey("user_123") && !isPatientKey(""));
+  check("a profile id is opaque hex too", isPatientKey(makeProfileId()));
+}
+
+// 2. what one click may cover
+{
+  const plan = approveAllPlan([
+    { fdi: 13, displayed: true },
+    { fdi: 12, displayed: true },
+    { fdi: 11, displayed: true },
+    { fdi: 21, displayed: false, excludedReason: "the trace was refused and nothing was drawn" },
+    { fdi: 22, displayed: true },
+  ]);
+  check("approve-all covers exactly the displayed teeth", plan.covered.join(",") === "13,12,11,22", plan.covered.join(","));
+  check("and lists what it leaves alone, with the reason", plan.excluded.length === 1 && plan.excluded[0]!.fdi === 21 && /refused/.test(plan.excluded[0]!.reason));
+}
+
+// 3. one click never overwrites a careful verdict, and never reaches an excluded tooth
+{
+  const existing: ReviewMap = { 12: { verdict: "redraw", target: "rules", regions: ["biting_edge"], effort: { edit_actions: 3 }, at } };
+  const plan = approveAllPlan([{ fdi: 12, displayed: true }, { fdi: 13, displayed: true }, { fdi: 21, displayed: false }]);
+  const next = approveAll(existing, plan, at);
+  check("an earlier redraw survives the bulk accept", next[12]!.verdict === "redraw" && next[12]!.regions.length === 1);
+  check("an untouched displayed tooth becomes accept_unchanged", next[13]!.verdict === "accept_unchanged");
+  check("an excluded tooth stays unreviewed", next[21] === undefined);
+  const judged = markCannotJudge(next, 21, at);
+  check("only an explicit cannot_judge puts anything on it", judged[21]!.verdict === "cannot_judge");
+}
+
+// 4. validity: a verdict that contradicts itself is refused
+{
+  const base = { target: "rules", regions: [] as string[], effort: { edit_actions: 0 }, at };
+  check("a clean accept is valid", validReview({ ...base, verdict: "accept_unchanged" }));
+  check("accept with a region is not", !validReview({ ...base, verdict: "accept_unchanged", regions: ["width"] }));
+  check("accept with edits is not", !validReview({ ...base, verdict: "accept_unchanged", effort: { edit_actions: 2 } }));
+  check("an unknown verdict is not", !validReview({ ...base, verdict: "approved" }));
+  check("an unknown region is not", !validReview({ ...base, verdict: "minor_touchup", regions: ["colour"] }));
+  check("a negative edit count is not", !validReview({ ...base, verdict: "minor_touchup", effort: { edit_actions: -1 } }));
+  check("a touch-up with a real region is", validReview({ ...base, verdict: "minor_touchup", regions: [REVIEW_REGIONS[2]!], effort: { edit_actions: 2 } }));
+}
+
+// 5. legacy and confidence
+{
+  check("1.1 with accepted reads as touched, severity unknown", legacyVerdict({ width_px: 100 }) === "touched_unspecified");
+  check("1.1 without accepted reads as not reviewed", legacyVerdict(null) === "not_reviewed");
+  check("a low-confidence flag keeps its reasons", confidenceOf(true, ["clipped_mask", ""]).reasons.join(",") === "clipped_mask");
+  check("no flag means no reasons", confidenceOf(false, ["clipped_mask"]).reasons.length === 0);
+}
+
+// 6. the collection scope a held-out metric may trust
+{
+  check("a profile plus an origin is a scope", !!collectionOf(makeProfileId(), "https://luminaultra-sandy.vercel.app"));
+  check("a missing profile is not", collectionOf(null, "https://x") === null);
+  check("a missing origin is not", collectionOf(makeProfileId(), "") === null);
+}
+
+// 7. the export: schema, key, scope, verdict, and no identity anywhere
+{
+  const pt = (x: number, y: number) => ({ x, y });
+  const square = [pt(0, 0), pt(100, 0), pt(100, 120), pt(0, 120)];
+  const key = makePatientKey();
+  const inp: CasePairInput = {
+    id: "case-20261215-094000-test", at: new Date(at), appVersion: "test-build",
+    frame: { w: 1280, h: 1024 }, photoName: "photo.jpg", designName: "design.png",
+    view: { value: "closeup", basis: "test" }, calibration: null, grade: "B", ageYears: 34,
+    patientKey: key, collection: { profile: makeProfileId(), origin: "https://luminaultra-sandy.vercel.app" },
+    proposalSource: { kind: "rules", id: "test-build" },
+    teeth: [{
+      fdi: 11, name: "Central R", side: "R", design: square, displaySource: "traced edge", parametric: square,
+      cervical: pt(50, 0), outlineSource: "traced", marginSource: "measured", marginShiftPx: 0,
+      heightSource: "visible tooth", sentence: "outline from this tooth in the photo",
+      review: { verdict: "minor_touchup", target: "rules", regions: ["biting_edge"], effort: { edit_actions: 2 }, at },
+      confidence: confidenceOf(true, ["no_calibration"]),
+    }, {
+      fdi: 12, name: "Lateral R", side: "R", design: square, displaySource: "proportions", parametric: square,
+      cervical: pt(50, 0), outlineSource: "proportions", marginSource: "estimated", marginShiftPx: 2,
+      heightSource: "standard proportion", sentence: "outline from the proportions",
+    }],
+  };
+  const s = buildCaseSidecar(inp) as any;
+  check("the export is schema 1.2.0", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.2.0");
+  check("the patient block carries the key and no name", s.patient.key === key && !("name" in s.patient) && !("patient_name" in s));
+  check("the collection scope is written", s.collection.profile.length === 32 && s.collection.origin === "https://luminaultra-sandy.vercel.app");
+  check("the reviewed tooth carries its verdict", s.teeth[0].review.verdict === "minor_touchup" && s.teeth[0].review.effort.edit_actions === 2);
+  check("the unreviewed tooth carries null, not an accept", s.teeth[1].review === null && s.teeth[1].accepted === null);
+  check("low confidence rides beside the verdict, not inside it", s.teeth[0].confidence.low === true && s.teeth[0].review.verdict !== "cannot_judge");
+  check("no identity field anywhere in the serialized export", !/"(name|full_name|phone|dob|date_of_birth|record_number|email)"\s*:/i.test(JSON.stringify(s)));
+}
+
+// 8. an invalid review is refused at the door rather than exported as a countable verdict
+{
+  const pt = (x: number, y: number) => ({ x, y });
+  const square = [pt(0, 0), pt(100, 0), pt(100, 120), pt(0, 120)];
+  const inp: CasePairInput = {
+    id: "case-x", at: new Date(at), appVersion: "t", frame: { w: 10, h: 10 }, photoName: "p", designName: "d",
+    view: { value: "closeup", basis: "t" }, calibration: null, grade: "B",
+    teeth: [{ fdi: 11, name: "C", side: "R", design: square, displaySource: "traced edge", parametric: square, cervical: pt(50, 0), outlineSource: "traced", marginSource: "measured", marginShiftPx: 0, heightSource: "visible tooth", sentence: "s",
+      review: { verdict: "accept_unchanged", target: "rules", regions: ["width"], effort: { edit_actions: 0 }, at } as any }],
+  };
+  let threw = false;
+  try { buildCaseSidecar(inp); } catch { threw = true; }
+  check("a self-contradicting review is refused", threw);
+}
+
+console.log(failed ? `\n${failed} check(s) failed` : "\nall review checks passed");
+process.exit(failed ? 1 : 0);

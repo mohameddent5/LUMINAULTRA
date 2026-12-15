@@ -33,13 +33,13 @@ const base: CasePairInput = {
 };
 
 const s = buildCaseSidecar(base) as Record<string, any>;
-check("schema version is the frozen 1.1.0", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.1.0");
+check("schema version is the current one", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.2.0");
 check("the case id and time are in the file", s.case_id === id && s.created_at === at.toISOString());
 check("the frame is the photo's own pixel size", s.source_photo.width_px === 1280 && s.source_photo.height_px === 960);
 check("view carries the app's own vocabulary and its basis", s.source_photo.view === "closeup" && /no face/.test(s.source_photo.view_basis));
 check("calibration is absent, not substituted", s.calibration === null);
 check("grade is the app scale, algorithm assigned", s.grade.value === "B" && s.grade.scale === CASE_GRADE_SCALE && s.grade.source === "algorithm");
-check("no patient name and no sex anywhere", JSON.stringify(s).indexOf("patientName") === -1 && JSON.stringify(s.patient) === '{"age_years":null}');
+check("no patient name and no sex anywhere", JSON.stringify(s).indexOf("patientName") === -1 && JSON.stringify(s.patient) === '{"age_years":null,"key":null}');
 check("the render shares the photo's frame", s.design_render.coordinate_space === "source_photo" && s.design_render.width_px === 1280);
 check("every tooth is a row", s.teeth.length === 3);
 check("outline_source and margin_source are separate facts", s.teeth[0].outline_source === "traced" && s.teeth[0].margin_source === "measured" && s.teeth[1].margin_source === "not_measurable");

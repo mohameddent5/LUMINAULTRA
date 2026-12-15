@@ -1,0 +1,95 @@
+/**
+ * The dentist's review of the proposal, on the Design step. Four explicit verdicts per tooth, and one "accept all" that
+ * names the teeth it covers. Nothing here infers a verdict: an untouched tooth stays unreviewed, and a tooth the design
+ * did not display can only be marked cannot_judge by hand.
+ */
+import { approveAll, approveAllPlan, markCannotJudge, REVIEW_REGIONS, type ReviewMap, type ReviewRegion } from "@/lib/review";
+
+export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string }
+
+const VERDICTS = [
+  { id: "accept_unchanged", label: "Accept as is" },
+  { id: "minor_touchup", label: "Minor touch-up" },
+  { id: "redraw", label: "Redraw" },
+  { id: "cannot_judge", label: "Can't judge" },
+] as const;
+
+export function ReviewPanel(props: {
+  teeth: ReviewPanelTooth[];
+  reviews: ReviewMap;
+  onChange: (next: ReviewMap) => void;
+  target: string;
+  muted: string;
+  card: string;
+}) {
+  const { teeth, reviews, onChange, target, muted, card } = props;
+  const at = () => new Date().toISOString();
+  const plan = approveAllPlan(teeth.map((t) => ({ fdi: t.fdi, displayed: t.displayed, excludedReason: "the design did not display this tooth" })));
+  const set = (fdi: number, verdict: (typeof VERDICTS)[number]["id"]) => {
+    const cur = reviews[fdi];
+    onChange({ ...reviews, [fdi]: { verdict, target, regions: verdict === "minor_touchup" || verdict === "redraw" ? (cur?.regions ?? []) : [], effort: { edit_actions: cur?.effort.edit_actions ?? 0 }, at: at() } });
+  };
+  const toggleRegion = (fdi: number, region: ReviewRegion) => {
+    const cur = reviews[fdi];
+    if (!cur) return;
+    const regions = cur.regions.includes(region) ? cur.regions.filter((r) => r !== region) : [...cur.regions, region];
+    onChange({ ...reviews, [fdi]: { ...cur, regions, at: at() } });
+  };
+  const reviewed = Object.keys(reviews).length;
+  return (
+    <section className={`${card} space-y-3`} data-testid="review-panel">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xl font-semibold">Your review</h3>
+        <span className={`text-sm ${muted}`} data-testid="review-count">{reviewed} of {teeth.length} reviewed</span>
+      </div>
+      <p className={`text-sm ${muted}`}>
+        This is what the record keeps: what you decided, per tooth. A tooth you leave alone is recorded as not reviewed, never as approved.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" data-testid="review-accept-all" className="rounded-lg border border-white/30 px-3 py-2 text-sm"
+          onClick={() => onChange(approveAll(reviews, plan, at(), target))}>
+          Accept all {plan.covered.length} displayed teeth
+        </button>
+        {plan.excluded.length > 0 && (
+          <span className={`text-sm ${muted}`} data-testid="review-excluded">
+            {plan.excluded.length} tooth/teeth not displayed ({plan.excluded.map((x) => x.fdi).join(", ")}): left unreviewed
+          </span>
+        )}
+      </div>
+      <ul className="space-y-2">
+        {teeth.map((t) => {
+          const r = reviews[t.fdi];
+          return (
+            <li key={t.fdi} className="rounded-lg border border-white/15 p-2" data-testid={`review-row-${t.fdi}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium">{t.label}</span>
+                {!t.displayed && <span className={`text-xs ${muted}`}>not displayed</span>}
+                {t.lowConfidence && <span className="text-xs rounded bg-amber-200/80 px-2 py-0.5 text-black" data-testid={`review-low-${t.fdi}`}>app: low confidence</span>}
+                <span className="grow" />
+                {VERDICTS.map((v) => (
+                  <button key={v.id} type="button" data-testid={`review-${v.id}-${t.fdi}`}
+                    aria-pressed={r?.verdict === v.id}
+                    className={`rounded-md px-2 py-1 text-sm border ${r?.verdict === v.id ? "bg-white text-black border-white" : "border-white/30"}`}
+                    onClick={() => (v.id === "cannot_judge" ? onChange(markCannotJudge(reviews, t.fdi, at(), target)) : set(t.fdi, v.id))}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+              {r && (r.verdict === "minor_touchup" || r.verdict === "redraw") && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className={`text-xs ${muted}`}>What needed correcting:</span>
+                  {REVIEW_REGIONS.map((g) => (
+                    <label key={g} className="flex items-center gap-1 text-xs">
+                      <input type="checkbox" checked={r.regions.includes(g)} onChange={() => toggleRegion(t.fdi, g)} data-testid={`review-region-${g}-${t.fdi}`} />
+                      {g.replace("_", " ")}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
