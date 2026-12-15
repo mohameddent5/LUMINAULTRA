@@ -134,7 +134,7 @@ check("and the retrace", beforeTeeth.some((t) => !!t.edited));
 const changedState = readStoredReview(JSON.parse(JSON.stringify({ patientKey, dataOrigin: "photo", activeSig: sig2, proposals: { [sig1]: { reviews: review } } })), sig2);
 const after = sidecarFor(d2, changedState.reviews, false);
 const afterTeeth = (after.teeth as { review: unknown; edited?: unknown }[]) || [];
-check("on the changed design the export carries no verdict", afterTeeth.every((t) => !t.review), `${afterTeeth.length} teeth`);
+check("on the changed design no tooth carries the earlier design's verdict", afterTeeth.every((t: any) => t.review && t.review.verdict === "not_reviewed" && t.review.target === null), `${afterTeeth.length} teeth`);
 check("and no retrace", afterTeeth.every((t) => !t.edited));
 
 /* ---- 4. a review saved before fingerprints existed: kept, never attached, never destroyed ---- */

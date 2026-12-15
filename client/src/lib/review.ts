@@ -1,6 +1,10 @@
 /**
- * The clinician's review of a proposal, schema 1.2.0. Pure functions only: the dentist's verdict is the measurement, the
+ * The clinician's review of a proposal, schema 1.3.0. Pure functions only: the dentist's verdict is the measurement, the
  * app never derives one, and an untouched tooth is never an approved one.
+ *
+ * 1.3.0 adds one word, not_reviewed, so an export can say a tooth was never decided on in the same enum as the verdicts.
+ * It is never a decision: a stored review always names the target he looked at and the moment he decided, and not_reviewed
+ * carries neither, so the two shapes cannot be confused. Files written before it keep their shape and still read.
  *
  * Two limits are written into the data rather than left to whoever reads it later:
  *  - the patient key is stable inside ONE browser profile on ONE origin. Another device, another browser, or the preview
@@ -9,9 +13,11 @@
  *  - effort is counted in meaningful edit actions the app performed. Wall-clock time is not hands-on effort and is not recorded.
  */
 
-export const REVIEW_SCHEMA = "1.2.0";
+export const REVIEW_SCHEMA = "1.3.0";
 
-export const REVIEW_VERDICTS = ["accept_unchanged", "minor_touchup", "redraw", "cannot_judge"] as const;
+/** Every verdict word this schema knows. The first four are the dentist's decisions; not_reviewed is the export's word for
+ *  a tooth he never decided on, written so "never reached" can never take the shape of an acceptance. */
+export const REVIEW_VERDICTS = ["accept_unchanged", "minor_touchup", "redraw", "cannot_judge", "not_reviewed"] as const;
 export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
 
 export const REVIEW_REGIONS = ["width", "gum_margin", "biting_edge", "contour"] as const;
@@ -86,6 +92,8 @@ export function validReview(r: unknown): r is ToothReview {
   if (!r || typeof r !== "object") return false;
   const v = r as Partial<ToothReview>;
   if (!REVIEW_VERDICTS.includes(v.verdict as ReviewVerdict)) return false;
+  // not_reviewed is not a decision, so it can never be stored as one: a stored review names what he looked at and when
+  if (v.verdict === "not_reviewed") return false;
   if (typeof v.target !== "string" || !v.target) return false;
   if (!Array.isArray(v.regions) || v.regions.some((g) => !REVIEW_REGIONS.includes(g as ReviewRegion))) return false;
   const n = v.effort?.edit_actions;
@@ -94,6 +102,25 @@ export function validReview(r: unknown): r is ToothReview {
   // accept_unchanged with regions or with edits contradicts itself: something was changed, so it was not unchanged
   if (v.verdict === "accept_unchanged" && (v.regions.length > 0 || n > 0)) return false;
   return true;
+}
+
+/** The review row an export writes for one tooth: the dentist's own verdict when he gave one, or not_reviewed when he did
+ *  not. not_reviewed carries no target and no time because there was no decision to point at. */
+export interface ExportedReview {
+  verdict: ReviewVerdict;
+  target: string | null;
+  regions: ReviewRegion[];
+  effort: { edit_actions: number };
+  at: string | null;
+}
+
+export const NOT_REVIEWED: ExportedReview = { verdict: "not_reviewed", target: null, regions: [], effort: { edit_actions: 0 }, at: null };
+
+/** The row for one tooth: his own review when he gave one, the explicit not_reviewed row when he did not. A review that
+ *  does not hold together is refused by the caller, which names the tooth. */
+export function reviewForExport(r: unknown): ExportedReview {
+  if (!r) return NOT_REVIEWED;
+  return r as ExportedReview;
 }
 
 /** A tooth the dentist could see a proposal for, and which may therefore be covered by one click. */

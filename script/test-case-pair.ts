@@ -8,6 +8,7 @@ import { buildCaseSidecar, caseId, toPhotoSpace, cervicalOnOutline, CASE_PAIR_SC
 import { teethFromDesign } from "../client/src/lib/casePair";
 import { idealGhostPlan, IDEAL_MAX_ADD_MM } from "../client/src/lib/autoDesign";
 import { setManualContours, manualContourNear } from "../client/src/lib/designDraw";
+import { validReview } from "../client/src/lib/review";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` (${extra})` : ""}`); if (!ok) failed++; };
@@ -33,7 +34,7 @@ const base: CasePairInput = {
 };
 
 const s = buildCaseSidecar(base) as Record<string, any>;
-check("schema version is the current one", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.2.0");
+check("schema version is the current one", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.3.0");
 check("the case id and time are in the file", s.case_id === id && s.created_at === at.toISOString());
 check("the frame is the photo's own pixel size", s.source_photo.width_px === 1280 && s.source_photo.height_px === 960);
 check("view carries the app's own vocabulary and its basis", s.source_photo.view === "closeup" && /no face/.test(s.source_photo.view_basis));
@@ -125,6 +126,47 @@ check("a case with no teeth is still valid", Array.isArray(empty.teeth) && empty
     !!sp && sp.panel_h === Math.round((sp.crop.h_px / sp.crop.w_px) * sp.panel_w) && sp.size_px.w === sp.panel_w * 2 && sp.size_px.h === sp.panel_h + sp.bar_h,
     sp ? `${sp.size_px.w}x${sp.size_px.h}` : "");
   check("the recorded size is the size the app draws", !!sp && sp.size_px.w === 1800 && sp.size_px.h === 405, sp ? `${sp.size_px.w}x${sp.size_px.h}` : "");
+}
+
+// 1.3.0: every tooth carries a verdict, an untouched tooth is not_reviewed, and an accepted proposal is named as such.
+// Three kinds of tooth side by side: accepted as it stands, retraced, and never reached.
+{
+  const review = (verdict: string, fdi: number) => ({ verdict, target: "rules", regions: [], effort: { edit_actions: 0 }, at: "2026-12-15T10:00:00.000Z", fdi });
+  const mk = (fdi: number, extra: Record<string, unknown> = {}) => ({
+    fdi, name: "Tooth", side: "R", design: square(100, 200), displaySource: "proportions" as const, parametric: square(100, 200),
+    cervical: { x: 150, y: 200 }, outlineSource: "proportions" as const, marginSource: "estimated" as const, marginShiftPx: 0, sentence: "s", ...extra,
+  });
+  const v13 = buildCaseSidecar({
+    id: "case-1", at: new Date("2026-12-15T10:00:00Z"), appVersion: "t", frame: { w: 1280, h: 1024 },
+    photoName: "p.jpg", designName: "d.jpg", view: { value: "retracted", basis: "t" }, calibration: null, grade: "B",
+    teeth: [
+      mk(11, { review: review("accept_unchanged", 11) }),
+      mk(12, { manual: square(101, 202), review: review("redraw", 12) }),
+      mk(13),
+    ],
+  } as never) as Record<string, any>;
+  const t = v13.teeth;
+  check("accepted as it stands: the verdict is his, and accepted_ref names the proposal", t[0].review.verdict === "accept_unchanged" && t[0].accepted_ref === "proposal", `${t[0].review.verdict} ${t[0].accepted_ref}`);
+  check("accepted as it stands carries no accepted contour of its own", t[0].accepted === null);
+  check("retraced: his verdict is kept and accepted_ref is null, because the accepted outline is his retrace", t[1].review.verdict === "redraw" && t[1].accepted_ref === null && t[1].accepted.source === "edited");
+  check("never reached: an explicit not_reviewed verdict, not an absent one", t[2].review.verdict === "not_reviewed", String(t[2].review.verdict));
+  check("not_reviewed points at no target and no time", t[2].review.target === null && t[2].review.at === null);
+  check("not_reviewed carries no regions and no edits", t[2].review.regions.length === 0 && t[2].review.effort.edit_actions === 0);
+  check("not_reviewed is never an acceptance: accepted_ref is null on it", t[2].accepted_ref === null);
+  check("the three kinds of tooth are three distinct shapes in the file",
+    new Set(t.map((x: any) => `${x.review.verdict}/${x.accepted_ref}/${x.accepted ? "contour" : "none"}`)).size === 3);
+  // the older shape still reads: a 1.2.0 row with review null must not throw and must still be a row
+  const old = buildCaseSidecar({
+    id: "case-2", at: new Date("2026-12-15T10:00:00Z"), appVersion: "t", frame: { w: 1280, h: 1024 },
+    photoName: "p.jpg", designName: "d.jpg", view: { value: "retracted", basis: "t" }, calibration: null, grade: "B",
+    teeth: [mk(11, { review: null })],
+  } as never) as Record<string, any>;
+  check("a 1.2.0 row (review null) still writes and reads", old.teeth.length === 1 && old.teeth[0].review.verdict === "not_reviewed");
+  // the review-level guards are unchanged: unchanged-with-edits is still refused, and not_reviewed can never be stored as a
+  // decision (it names no target and no time, so it can only be the export's own word for a tooth he never reached)
+  check("a review that claims unchanged while carrying edits is still refused", validReview({ verdict: "accept_unchanged", target: "rules", regions: [], effort: { edit_actions: 1 }, at: "2026-12-15T10:00:00.000Z" }) === false);
+  check("a review that claims unchanged while naming a region is still refused", validReview({ verdict: "accept_unchanged", target: "rules", regions: ["width"], effort: { edit_actions: 0 }, at: "2026-12-15T10:00:00.000Z" }) === false);
+  check("not_reviewed can never be stored as a decision", validReview({ verdict: "not_reviewed", target: "rules", regions: [], effort: { edit_actions: 0 }, at: "2026-12-15T10:00:00.000Z" }) === false);
 }
 
 console.log(failed === 0 ? "\ncase pair: all checks passed" : `\ncase pair: ${failed} FAILED`);

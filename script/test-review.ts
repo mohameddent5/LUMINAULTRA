@@ -1,5 +1,5 @@
 /**
- * The clinician review, schema 1.2.0. Controlled inputs only: the verdict is the dentist's, the app never derives one, and
+ * The clinician review, schema 1.3.0. Controlled inputs only: the verdict is the dentist's, the app never derives one, and
  * an untouched tooth is never an approved one. Also proves the export carries no identity and refuses a scope it cannot trust.
  * Run with `npm run test:review`.
  */
@@ -111,11 +111,11 @@ const at = "2026-12-15T09:40:00.000Z";
     }],
   };
   const s = buildCaseSidecar(inp) as any;
-  check("the export is schema 1.2.0", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.2.0");
+  check("the export is schema 1.3.0", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.3.0");
   check("the patient block carries the key and no name", s.patient.key === key && !("name" in s.patient) && !("patient_name" in s));
   check("the collection scope is written", s.collection.profile.length === 32 && s.collection.origin === "https://luminaultra-sandy.vercel.app");
   check("the reviewed tooth carries its verdict", s.teeth[0].review.verdict === "minor_touchup" && s.teeth[0].review.effort.edit_actions === 2);
-  check("the unreviewed tooth carries null, not an accept", s.teeth[1].review === null && s.teeth[1].accepted === null);
+  check("the unreviewed tooth says so explicitly, and is never an accept", s.teeth[1].review.verdict === "not_reviewed" && s.teeth[1].review.target === null && s.teeth[1].accepted === null && s.teeth[1].accepted_ref === null);
   check("low confidence rides beside the verdict, not inside it", s.teeth[0].confidence.low === true && s.teeth[0].review.verdict !== "cannot_judge");
   check("no identity field anywhere in the serialized export", !/"(name|full_name|phone|dob|date_of_birth|record_number|email)"\s*:/i.test(JSON.stringify(s)));
 }

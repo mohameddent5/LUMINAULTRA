@@ -1,6 +1,10 @@
 /**
- * The case pair, schema 1.0.1. For each case he designs: the source photo and the rendered design of the same frame at the same
+ * The case pair, schema 1.3.0. For each case he designs: the source photo and the rendered design of the same frame at the same
  * pixel dimensions, plus a sidecar that says what the design was, what the app proposed, and what he did with it.
+ *
+ * 1.3.0 is additive: every tooth row now carries a review verdict, with not_reviewed written explicitly for a tooth he never
+ * decided on, and accepted_ref says "proposal" when he accepted the proposal as it stands, so a zero delta is written down
+ * instead of inferred from the absence of an edit. Nothing was removed or renamed, and a 1.2.0 file still reads.
  *
  * Field names are frozen with the schema author. Two facts this file must never blur:
  *  - calibration is recorded as ABSENT when no ruler scale was set. The app's 8.5 mm central-width figure is an assumption, not a
@@ -13,9 +17,9 @@
  */
 import type { AutoDesign } from "./autoDesign";
 import { outlineSentence } from "./autoDesign";
-import { KEY_SCOPE_NOTE, isPatientKey, validReview, collectionOf, isDataOrigin, type ToothReview, type DataOrigin } from "./review";
+import { KEY_SCOPE_NOTE, isPatientKey, validReview, collectionOf, isDataOrigin, reviewForExport, type ToothReview, type DataOrigin, type ExportedReview } from "./review";
 
-export const CASE_PAIR_SCHEMA = "1.2.0";
+export const CASE_PAIR_SCHEMA = "1.3.0";
 /** The shared picture: two panels side by side and a caption bar under them. Recorded so the file describes its own image. */
 export const SHARE_PANEL_W = 900;
 export const SHARE_BAR_H = 90;
@@ -50,8 +54,7 @@ export interface CaseToothInput {
   /** where the drawn crown's top came from, in the app's own words */
   heightSource: "visible tooth" | "measured gum line" | "standard proportion" | "not stated";
   /** the dentist's verdict on this tooth, when he gave one. Absent means not reviewed, never approved. */
-  review?: ToothReview | null;
-  /** the app's own confidence flag, kept apart from the dentist's verdict */
+  review?: ToothReview | null;  /** the app's own confidence flag, kept apart from the dentist's verdict */
   confidence?: { low: boolean; reasons: string[] } | null;
   sentence: string;
 }
@@ -197,6 +200,11 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
       // A row that carries a displayed proposal must say which path drew it. Refusing here is cheaper than shipping a
       // training pair whose provenance nobody can establish later.
       if (!t.displaySource) throw new Error(`case tooth ${t.fdi}: the displayed proposal has no display_source`);
+      // A review that does not hold together is refused here, naming the tooth, rather than exported as something a report
+      // would count. A tooth he never decided on is written as not_reviewed, so it has its own shape in the file.
+      if (t.review && !validReview(t.review)) throw new Error(`case tooth ${t.fdi}: the review is not valid (verdict, target, regions or edit count)`);
+      const review: ExportedReview = reviewForExport(t.review);
+      const retraced = !!(t.manual && t.manual.length >= 3);
       return {
         fdi: t.fdi,
         outline_source: t.outlineSource,
@@ -222,9 +230,10 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
           : null,
         // what the dentist ended up with. Null unless he edited this tooth: a row where he did nothing must not read as a
         // row where he approved something, or a model learns that every case was accepted exactly as proposed.
-        // the dentist's verdict, written only when he gave one and it holds together. An invalid review is refused here
-        // rather than exported as something a report would count.
-        review: t.review ? (validReview(t.review) ? t.review : (() => { throw new Error(`case tooth ${t.fdi}: the review is not valid (verdict, target, regions or edit count)`); })()) : null,
+        review,
+        // when he accepted the proposal as it stands, the zero delta is written down here rather than left to be inferred
+        // from the verdict alone. Null on every other row, including a retrace, whose own outline is in accepted below.
+        accepted_ref: review.verdict === "accept_unchanged" && !retraced ? "proposal" : null,
         confidence: t.confidence ?? null,
         accepted: t.manual && t.manual.length >= 3
           ? measurement({ outline: t.manual, cervical: t.cervical, source: "edited", marginSource: t.marginSource })
