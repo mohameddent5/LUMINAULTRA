@@ -61,6 +61,8 @@ export interface CasePairInput {
   designName: string;
   view: { value: "posed" | "relaxed" | "retracted" | "closeup"; basis: string };
   calibration: CaseCalibration | null;
+  /** the incisal plane the design was drawn to: which curve was used and which teeth were left out of it */
+  incisal?: { basis: string; rejected: { fdi: number; reason: string }[] } | null;
   grade: "A" | "B" | "C";
   ageYears?: number | null;
   teeth: CaseToothInput[];
@@ -120,6 +122,8 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
     },
     // absent, not substituted, when the dentist has not set a scale on a ruler
     calibration: inp.calibration,
+    // the plane every crown bottom is drawn to, and the teeth whose own biting tip was left out of it
+    incisal_plane: inp.incisal ?? null,
     grade: { value: inp.grade, scale: CASE_GRADE_SCALE, source: "algorithm" },
     design_render: {
       ref: inp.designName,

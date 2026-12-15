@@ -8,7 +8,7 @@
  *
  * Run with `npm run test:incisal-curve`.
  */
-import { autoDesign, incisalCurveThroughTips } from "../client/src/lib/autoDesign";
+import { autoDesign, incisalCurveThroughTips, rejectOutlierTips } from "../client/src/lib/autoDesign";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` - ${extra}` : ""}`); if (!ok) failed++; };
@@ -68,6 +68,25 @@ if (d) {
   check("three tips fall back rather than fit a thin set", incisalCurveThroughTips(tips.slice(0, 3)) === null);
   check("two tips fall back too", incisalCurveThroughTips(tips.slice(0, 2)) === null);
   check("five tips still give a curve", !!incisalCurveThroughTips(tips.slice(0, 5)));
+}
+
+
+// ---- a bad tip must not drag the plane down, and must be named ----
+{
+  const row = [
+    { a: -150, b: 8 }, { a: -95, b: 2 }, { a: -40, b: 0 }, { a: 40, b: 1 }, { a: 95, b: 3 },
+    { a: 150, b: 60 },   // a clipped mask or a shadow: its lowest pixel is far below the others
+  ];
+  const { kept, rejected } = rejectOutlierTips(row);
+  check("the outlying tip is rejected", rejected.length === 1 && rejected[0].a === 150, `${rejected.length} rejected`);
+  check("the other five are kept", kept.length === 5);
+  const f = incisalCurveThroughTips(kept);
+  // past the last kept tip the curve stays flat at that tip, so the rejected 60 never enters it
+  check("the curve ignores the rejected tip", !!f && Math.abs(f(150) - 3) < 1e-9, f ? String(f(150)) : "none");
+  // a row that is merely uneven is not a row with an outlier
+  const level = [{ b: 0 }, { b: 2 }, { b: 4 }, { b: 6 }, { b: 8 }, { b: 3 }];
+  check("an uneven but honest row rejects nothing", rejectOutlierTips(level).rejected.length === 0);
+  check("under four tips nothing is rejected", rejectOutlierTips([{ b: 0 }, { b: 50 }, { b: 1 }]).rejected.length === 0);
 }
 
 console.log(failed ? `\nincisal curve: ${failed} FAILED` : "\nincisal curve: all checks passed");

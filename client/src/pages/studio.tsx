@@ -2125,6 +2125,7 @@ useEffect(() => {
       id, at, appVersion: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
       frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
       view: { value: view.type, basis: view.basis }, calibration, grade: tier, ageYears: null, teeth,
+      incisal: designTab ? { basis: designTab.incBasis, rejected: designTab.incisalRejects } : null,
     });
     const toBlob = (c: HTMLCanvasElement, q: number) => new Promise<Blob | null>((res) => c.toBlob((b) => res(b), "image/jpeg", q));
     const photoBlob = await toBlob(o, 0.95);
