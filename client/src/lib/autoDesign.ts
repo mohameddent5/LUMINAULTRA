@@ -43,6 +43,8 @@ export interface AutoDesign {
   gum: P2[]; // zeniths left to right
   /** smooth scalloped gum line through the zeniths, fixed papilla depth (22% of a central height) */
   gumCurve: P2[];
+  /** teeth whose gum margin was not visible, so the drawn line interpolates across them: an estimate, named per tooth */
+  gumInterpolated: { fdi: number; note: string }[];
   /** the one smooth incisal curve, left to right, and how it was made */
   edgeCurve: P2[]; incBasis: string;
   /** teeth whose biting tip was left out of the incisal plane, with the reason, so the panel can say so per tooth */
@@ -1608,30 +1610,54 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       a0 = centerAbs + w0 / 2;
     }
   }
-  const gum = teeth.map((t) => t.zenith);
-  const gumCurve: P2[] = [];
-  // The gum line is a boundary that was MEASURED per tooth, so where at least four teeth have a measured margin the curve
-  // follows their own zeniths with a papilla between each pair, rather than a smooth arc fitted over the whole row. The arc
-  // arced straight across the two centrals where the real margin dips between them - the same class of defect as fitting the
-  // incisal plane instead of passing through the tips. The arch fit stays for a photo where the margins were not measured.
+  // THE GUM LINE IS A MEASURED BOUNDARY; A CROWN TOP IS A DESIGN DECISION. While the line was built from the proposed
+  // crown tops, every crown-height defect came out as a gum-line defect: on image-6a3328bb one central was held at the ideal
+  // height by the clipped-mask rule, and the pink line rose into a spike at the midline and left the top of the panel. The
+  // line now follows the margins measured on the photo and interpolates only across a tooth whose margin was not visible.
+  // Every interpolated tooth is named in gumInterpolated, so a span that was never seen is never read as a measurement.
   const measuredGums = teeth.filter((t) => t.gumReal).length;
-  if (useArchFit && archFitRes && measuredGums < 4) {
+  const anchors: { x: number; y: number; measured: boolean }[] = teeth.map((t) => (t.gumReal
+    ? { x: t.gumReal.x, y: t.gumReal.y, measured: true }
+    : { x: t.zenith.x, y: NaN, measured: false }));
+  const gumInterpolated: { fdi: number; note: string }[] = [];
+  if (measuredGums >= 2) {
+    for (let i = 0; i < anchors.length; i++) {
+      if (anchors[i].measured) continue;
+      let l = i - 1; while (l >= 0 && !anchors[l].measured) l--;
+      let r = i + 1; while (r < anchors.length && !anchors[r].measured) r++;
+      const x = anchors[i].x;
+      const y = l >= 0 && r < anchors.length
+        ? anchors[l].y + (anchors[r].y - anchors[l].y) * ((x - anchors[l].x) / Math.max(1e-6, anchors[r].x - anchors[l].x))
+        : l >= 0 ? anchors[l].y : anchors[r].y;
+      anchors[i] = { x, y, measured: false };
+      gumInterpolated.push({ fdi: teeth[i].fdi, note: "gum margin not visible on this tooth, so the line interpolates across it: this span is an estimate, not a measurement" });
+    }
+  }
+  // nothing measured on this photo: the line falls back to the proposed tops, and says so rather than passing for a margin
+  for (let i = 0; i < anchors.length; i++) if (!Number.isFinite(anchors[i].y)) anchors[i].y = teeth[i].zenith.y;
+  const gum = anchors.map((p) => ({ x: p.x, y: p.y }));
+  const gumCurve: P2[] = [];
+  // The arch fit stays for a photo where almost nothing was measured; the scallop otherwise runs between the anchors, and a
+  // papilla is drawn only where BOTH ends were measured, so an unseen margin is never decorated with a scallop nobody saw.
+  if (useArchFit && archFitRes && measuredGums < 2) {
     // the fitted gum curve, sampled over the same drawn span as the scallop it replaces
     const aOf = (p: P2) => (p.x - midX) * cs + (p.y - edgeY) * sn;
     const aL = aOf(gum[0]!), aR = aOf(gum[gum.length - 1]!);
     for (let j = 0; j <= 40; j++) { const a = aL + ((aR - aL) * j) / 40; gumCurve.push(to(a, archFitRes.gum(a))); }
   } else {
-    // smooth scallop: half-cosine between neighbouring zeniths, fixed papilla depth, no sharp valleys
+    // smooth scallop: half-cosine between neighbouring anchors, fixed papilla depth, no sharp valleys
     const depth = 0.22 * Hc;
-    for (let k = 0; k < teeth.length - 1; k++) {
-      const A = teeth[k].zenith, B = teeth[k + 1].zenith, n = 10;
+    for (let k = 0; k < anchors.length - 1; k++) {
+      const A = anchors[k], B = anchors[k + 1], n = 10;
+      const papilla = A.measured && B.measured;
       for (let j = 0; j < n; j++) {
-        const t = j / n, bell = (1 - Math.cos(2 * Math.PI * t)) / 2; // 0 at the zeniths, 1 halfway
+        const t = j / n, bell = papilla ? (1 - Math.cos(2 * Math.PI * t)) / 2 : 0; // 0 at the anchors, 1 halfway
         const bx = A.x + (B.x - A.x) * t, by = A.y + (B.y - A.y) * t;
-        gumCurve.push({ x: bx + 0, y: by + depth * bell });
+        gumCurve.push({ x: bx, y: by + depth * bell });
       }
     }
-    gumCurve.push(teeth[teeth.length - 1].zenith);
+    const last = anchors[anchors.length - 1];
+    gumCurve.push({ x: last.x, y: last.y });
   }
   const all = teeth.flatMap((t) => t.poly);
   const bbox = { x0: Math.min(...all.map((p) => p.x)), y0: Math.min(...all.map((p) => p.y)), x1: Math.max(...all.map((p) => p.x)), y1: Math.max(...all.map((p) => p.y)) };
@@ -1705,7 +1731,7 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
               ? "the fitted central width sits on or outside the scale window for this band, so the fit is not a reading of six crowns"
               : "the fit did not resolve six checkable ratios"),
     } : undefined,
-    teeth, identity:{status:identity.status,reason:identity.reason}, identityDiagnostics: identity.selected.map(q=>({position:q.position,fdi:q.fdi!,traceOk:!!teeth.find(t=>t.fdi===q.fdi)?.trace?.ok,traceReasons:teeth.find(t=>t.fdi===q.fdi)?.trace?.reasons??["not traced"]})), gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, incisalRejects: tipRejects, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, lenSkipped: nLenSkipped, overlaps, arch, edgeDrawn: nEdgeDrawn, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
+    teeth, identity:{status:identity.status,reason:identity.reason}, identityDiagnostics: identity.selected.map(q=>({position:q.position,fdi:q.fdi!,traceOk:!!teeth.find(t=>t.fdi===q.fdi)?.trace?.ok,traceReasons:teeth.find(t=>t.fdi===q.fdi)?.trace?.reasons??["not traced"]})), gum, gumCurve, edgeCurve: edgeCurveDrawn ?? edgeCurve, incBasis: incBasisDrawn, incisalRejects: tipRejects, idealCurve, bbox, endSides: endSides(up, inp.region, inp.face?.mouthInner ?? null), mmPerPx, scaleTag: sc.tag, scaleErrPct: sc.errPct, angle: ang, origin, corrections, gumShown: nGumFound >= 4, gumInterpolated, lenSkipped: nLenSkipped, overlaps, arch, edgeDrawn: nEdgeDrawn, counts: { detected: teeth.filter((t) => t.source === "fit").length + extraContours.length, inferred: arch.filter((a) => a.drawn).length }, traced: traced.sort((a, b) => a.fdi - b.fdi), tracedPlane: lines.inc && lines.ipl ? lines.inc : null, modification,
     plane: [to(-half, 0), to(half, 0)],
     midline: [to(0, -Hc * 1.25), to(0, Hc * 0.35)],
     basis: { midline: midBasis, plane: planeBasis, span: spanBasis, nUsed: sel.length, fitted, ratio: 6 - fitted, arc: arcBasis, width: fit === "own" ? `Fitted mode: each outline uses that tooth's own detected width and position (a tooth whose width is more than 40% off the ladder is drawn from the ladder instead); ${widthBasis}` : widthBasis },
