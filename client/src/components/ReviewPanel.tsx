@@ -100,6 +100,11 @@ export function ReviewPanel(props: {
           This is a different design from the one a review was saved against. {keptElsewhere ? `${keptElsewhere} earlier ${keptElsewhere === 1 ? "verdict" : "verdicts"} and the retrace are` : "The earlier verdicts and retrace are"} kept on this device, are not applied to this design, and are not exported with it. They come back if this case returns to that design.
         </p>
       )}
+      {!proposalChanged && !!keptElsewhere && (
+        <p className={`text-xs ${muted}`} data-testid="review-kept-elsewhere">
+          {keptElsewhere} {keptElsewhere === 1 ? "verdict is" : "verdicts are"} saved on this device against a different design of this case. They are not applied here and not exported with this design; they come back if that design is on screen again.
+        </p>
+      )}
       {!!unattached && (
         <p className="rounded-lg border border-amber-300 bg-amber-100 p-2 text-xs text-black" data-testid="review-unattached">
           A review saved before designs were fingerprinted is kept on this device and is not applied to this design.

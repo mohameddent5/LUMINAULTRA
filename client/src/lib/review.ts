@@ -306,13 +306,16 @@ export function readStoredReview(raw: unknown, currentSignature?: string): {
   const { file, unattached } = readStoreFile(raw);
   const base = { patientKey: file.patientKey, dataOrigin: file.dataOrigin };
   const here = currentSignature ? file.proposals[currentSignature] : undefined;
-  if (here) return { reviews: here.reviews, ...base };
-  const kept = Object.keys(file.proposals).reduce((n, sig) => n + Object.keys(file.proposals[sig].reviews).length, 0);
+  // work saved against a DIFFERENT design of this case: counted whether or not this design has its own, so the panel can
+  // say what is being held back instead of letting the dentist wonder where it went
+  const kept = Object.keys(file.proposals)
+    .filter((sig) => sig !== currentSignature)
+    .reduce((n, sig) => n + Object.keys(file.proposals[sig].reviews).length, 0);
   const loose = Object.keys(unattached).length;
   return {
-    reviews: {},
+    reviews: here ? here.reviews : {},
     ...base,
-    ...(kept ? { proposalChanged: true, keptElsewhere: kept } : {}),
+    ...(kept ? { keptElsewhere: kept, ...(here ? {} : { proposalChanged: true }) } : {}),
     ...(loose ? { unattached: loose } : {}),
   };
 }

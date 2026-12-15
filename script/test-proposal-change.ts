@@ -97,6 +97,11 @@ const review: ReviewMap = {
   check("and the new design's own verdict is the one that comes back",
     readStoredReview(JSON.parse(s.getItem(reviewKey)!), sig2).reviews[12]?.verdict === "redraw");
 
+  // the current design has its own review, and the other design's is still reported as held back, not hidden
+  {
+    const withBoth = readStoredReview(JSON.parse(s.getItem(reviewKey)!), sig1);
+    check("the design on screen shows its own verdicts and reports the other design's as kept", withBoth.reviews[11]?.verdict === "minor_touchup" && withBoth.keptElsewhere === 1 && !withBoth.proposalChanged);
+  }
   // reopening the original design restores its own work, not the other design's
   const reopened = readStoredReview(JSON.parse(s.getItem(reviewKey)!), sig1);
   check("reopening the original design restores its verdicts", reopened.reviews[11]?.verdict === "minor_touchup" && !reopened.reviews[12]);
