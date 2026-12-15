@@ -3,6 +3,7 @@
  * names the teeth it covers. Nothing here infers a verdict: an untouched tooth stays unreviewed, and a tooth the design
  * did not display can only be marked cannot_judge by hand.
  */
+import { useState } from "react";
 import { approveAll, approveAllPlan, markCannotJudge, REVIEW_REGIONS, DATA_ORIGINS, type ReviewMap, type ReviewRegion, type DataOrigin } from "@/lib/review";
 
 export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string }
@@ -27,6 +28,8 @@ export function ReviewPanel(props: {
   onClear?: () => void;
 }) {
   const { teeth, reviews, onChange, target, muted, card, dataOrigin, onDataOrigin, proposalChanged, onClear } = props;
+  // removing local work takes two clicks: the first arms it and says what will go, the second removes it
+  const [clearArmed, setClearArmed] = useState(false);
   const at = () => new Date().toISOString();
   const plan = approveAllPlan(teeth.map((t) => ({ fdi: t.fdi, displayed: t.displayed, lowConfidence: !!t.lowConfidence, excludedReason: "the design did not display this tooth" })));
   const set = (fdi: number, verdict: (typeof VERDICTS)[number]["id"]) => {
@@ -65,8 +68,17 @@ export function ReviewPanel(props: {
       </label>
       <div className="flex flex-wrap items-center gap-2">
         {onClear && (
-          <button type="button" data-testid="review-clear" className="rounded-lg border border-white/30 px-3 py-2 text-sm" onClick={onClear}>
-            Clear the review saved on this device
+          <button
+            type="button"
+            data-testid="review-clear"
+            className={`rounded-lg border px-3 py-2 text-sm ${clearArmed ? "border-red-400 bg-red-500/20 font-semibold" : "border-white/30"}`}
+            onClick={() => {
+              if (!clearArmed) { setClearArmed(true); return; }
+              setClearArmed(false);
+              onClear();
+            }}
+          >
+            {clearArmed ? "Click again to remove this review and its retrace from this browser" : "Clear the saved review and retrace on this device"}
           </button>
         )}
         <button type="button" data-testid="review-accept-all" className="rounded-lg border border-white/30 px-3 py-2 text-sm"
