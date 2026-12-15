@@ -67,7 +67,13 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth }: { 
     setManualContours(log.length && ed.length ? ed : null);
     setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR || insSet.current.has(auto[t])));
   }, [polys, log.length, nL, nR]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { setManualContours(null); setManualAdds([]); }, [caseKey]);
+  // THE RETRACE MUST SURVIVE LEAVING THE DESIGN STEP. This used to clear on unmount, and the case export runs on the Share
+  // step, where this editor is unmounted: every retrace was thrown away before the export could see it, so no case ever
+  // carried an accepted label and the training loop had nothing to learn from. It now clears only when the CASE changes.
+  const lastCase = useRef(caseKey);
+  useEffect(() => {
+    if (lastCase.current !== caseKey) { lastCase.current = caseKey; setManualContours(null); setManualAdds([]); }
+  }, [caseKey]);
   const crop = useMemo(() => {
     const xs = auto.flat().map((q) => q.x), ys = auto.flat().map((q) => q.y);
     if (!xs.length) return { x: 0, y: 0, w: src.width, h: src.height };
