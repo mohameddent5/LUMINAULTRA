@@ -9,7 +9,9 @@ import { summarizeFrames, type FrameSample, type FrameStats } from "@/lib/frameS
 import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
-import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
+import { renderExportDesign } from "@/lib/designDraw";
+import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, SHARE_PANEL_W, SHARE_BAR_H, type CaseCalibration } from "@/lib/casePair";
+import { designForExport } from "@/lib/autoDesign";
 import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, contourKeyPrefix, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
@@ -1263,6 +1265,9 @@ export default function Studio() {
   const selectedPatient = patientById(patients, patientRecordId);
   const namedPatientKey = selectedPatient ? selectedPatient.key : "";
   const [proposalChanged, setProposalChanged] = useState(false);
+  // what the Design view actually drew with: the case export is built from this, so a calibration or fit change made on
+  // the Design step reaches the file. Without it the export kept the parameters of the first render.
+  const [designParams, setDesignParams] = useState<{ calMm: number | null; ratioSet: string; fit: "own" | "ideal"; rulerPpm?: number | null } | null>(null);
   const [keptElsewhere, setKeptElsewhere] = useState(0);
   const [unattached, setUnattached] = useState(0);
   const [clearToken, setClearToken] = useState(0);
@@ -1881,8 +1886,8 @@ useEffect(() => {
     if (!engine || !region || !hasPhoto) return null;
     // the same ratio set and caliper scale the Design view draws with, recorded there when it draws: otherwise the case
     // export would reproduce a polygon nobody saw whenever the session is not on the defaults
-    try { return autoDesign({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, originalRef.current, designExport.calMm ?? undefined, (designExport.ratioSet as RatioSetId | null) ?? undefined); } catch { return null; }
-  }, [engine, region, analysis, hasPhoto, photoVersion]);
+    return designForExport({ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }, originalRef.current, designParams ?? {});
+  }, [engine, region, analysis, hasPhoto, photoVersion, designParams]);
   const proposalSig = useMemo(() => (designTab ? proposalSignature(designTab.teeth.filter((t) => !t.extra).map((t) => ({ fdi: t.fdi, outline: t.poly }))) : ""), [designTab]);
   // A REVIEW BELONGS TO THE PROPOSAL IT WAS MADE ON. The store holds every proposal's review for this case, kept apart
   // under its own fingerprint, so a change of design neither applies an old verdict to a new outline nor destroys it: the
@@ -1941,9 +1946,10 @@ useEffect(() => {
     const a0 = designExport.canvas || afterRef.current;
     const { o, a } = o0 && a0 ? cropBoth(o0, a0) : { o: o0 as HTMLCanvasElement, a: a0 as HTMLCanvasElement };
     if (!o || !a) return null;
-    const w = 900;
+    // the same numbers the sidecar records under design_render.share_picture, so the file describes this exact image
+    const w = SHARE_PANEL_W;
     const h = Math.round((o.height / o.width) * w);
-    const bar = 90;
+    const bar = SHARE_BAR_H;
     const c = document.createElement("canvas");
     c.width = w * 2;
     c.height = h + bar;
@@ -2109,7 +2115,15 @@ useEffect(() => {
     } else setMsg(t.shareFail);
   };
 
+  /** Rebuild the design render from the design that is on screen now, so the picture cannot describe an older proposal. */
+  const refreshDesignExport = () => {
+    const o = originalRef.current;
+    if (!o || !designTab) return;
+    const fresh = renderExportDesign(o, designTab);
+    if (fresh) { designExport.canvas = fresh.canvas; designExport.crop = fresh.crop; }
+  };
   const download = () => {
+    refreshDesignExport();
     const c = composite();
     if (!c) return;
     const a = document.createElement("a");
@@ -2133,6 +2147,8 @@ useEffect(() => {
     const ppm = px / mm;
     if (px < 40) { setRulerNote("The two marks are too close together to give a reliable scale. Pick marks further apart (at least 40 px in the photo)."); return; }
     setRulerScale(ppm);
+    // the ruler scale changes the proposal (the millimetre terms are drawn at this scale), so the export must rebuild with it
+    setDesignParams((p) => ({ ...(p ?? { calMm: null, ratioSet: "red75", fit: "own" as const }), rulerPpm: ppm }));
     setRulerNote(`Scale set: ${ppm.toFixed(1)} px per mm (${px.toFixed(0)} px for ${mm} mm). mm values are valid for teeth at the ruler's own depth; teeth set back from the ruler read slightly low.`);
     setRulerOpen(false);
   };
@@ -2174,6 +2190,7 @@ useEffect(() => {
   const saveCasePair = async () => {
     const o = originalRef.current;
     if (!o) { setMsg("No photo to save."); return; }
+    refreshDesignExport();
     const dc = designExport.canvas;
     if (!dc) { setMsg("Open the Design tab once, then save the pair: the render is made there."); return; }
     const at = new Date();
@@ -2220,6 +2237,7 @@ useEffect(() => {
       id, at, appVersion: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
       frame: { w: o.width, h: o.height }, photoName: `${id}-photo.jpg`, designName: `${id}-design.jpg`,
       view: { value: view.type, basis: view.basis }, calibration, grade: tier, ageYears: null, teeth,
+      designCrop: designExport.crop ? { x: designExport.crop.sx, y: designExport.crop.sy, w: designExport.crop.sw, h: designExport.crop.sh, scale: Math.min(2, 1400 / designExport.crop.sw) } : null,
       patientKey: selectedPatient ? selectedPatient.key : null,
       // the widest scope inside which this key can be trusted: this browser profile, this origin. Not an account, not a fingerprint.
       collection: { profile: profileId(), origin: typeof window !== "undefined" ? window.location.origin : "" },
@@ -2628,7 +2646,7 @@ useEffect(() => {
                 )}
                 {samOk && engine && region && originalRef.current && (
                   <>
-                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} contourKey={contourCaseKey} clearToken={clearToken} muted={muted} card={card}
+                  <DesignGuard><DsdFlow mouth={analysis && !analysis.close && analysis.face ? analysis.polygon : null} guided={!!cond} agree={agree} frameStats={frameStats} src={originalRef.current} input={{ face: analysis?.face || null, teeth: engine.teeth, region, refineShift: engine.refineShift }} caseKey={`${patientRecordId || "none"}-${caseId}-${photoVersion}`} contourKey={contourCaseKey} clearToken={clearToken} onDesignParams={setDesignParams} muted={muted} card={card}
                     flags={[
                       ...(quality ? quality.signals.filter((x) => !x.ok).map((x) => `photo check "${x.id}" did not pass, so tooth boxes may be off`) : []),
                       ...(lesionFlags(engine).length ? [`${lesionFlags(engine).length} tooth/teeth with dark patches: possible, needs clinical exam. ${INVESTIGATIONAL.en}`] : []),
@@ -2818,7 +2836,7 @@ useEffect(() => {
                         {rulerNote && <p className="text-xs text-amber-200">{rulerNote}</p>}
                         <div className="flex gap-2">
                           <button className={primary} onClick={applyRuler} data-testid="ruler-apply">Use this scale</button>
-                          <button className={ghost} onClick={() => { setRulerScale(null); setRulerNote(""); setRulerOpen(false); }}>Clear scale</button>
+                          <button className={ghost} onClick={() => { setRulerScale(null); setDesignParams((p) => (p ? { ...p, rulerPpm: null } : p)); setRulerNote(""); setRulerOpen(false); }}>Clear scale</button>
                           <button className={ghost} onClick={() => setRulerOpen(false)}>Close</button>
                         </div>
                       </div>

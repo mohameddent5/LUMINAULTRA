@@ -945,6 +945,26 @@ function edgeOutline(outline: P2[], detectedW: number, detectedH: number, detCx:
   if (simp.length < 8) return { why: "the traced edge has too few corners to draw" };
   return { draw: simp };
 }
+/** The design the case export writes: exactly the one the Design view drew, built from the parameters that view recorded.
+ *  A stale export is worse than no export: the file would carry a proposal the dentist never saw. */
+export function designForExport(
+  inp: ScreenInput,
+  photo: HTMLCanvasElement | null,
+  params: { calMm?: number | null; ratioSet?: string | null; fit?: "own" | "ideal" | null },
+): AutoDesign | null {
+  try {
+    return autoDesign(
+      inp,
+      photo,
+      params.calMm ?? undefined,
+      (params.ratioSet as RatioSetId | null) ?? undefined,
+      (params.fit ?? undefined) as "own" | "ideal" | undefined,
+    );
+  } catch {
+    return null;
+  }
+}
+
 export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, calMm?: number, ratioSet: RatioSetId = "red75", fit: "own" | "ideal" = curFit): AutoDesign | null {
   const GOLD = RATIO_SETS[ratioSet].r;
   const traceImage: TraceImage | null = photo ? { width: photo.width, height: photo.height, data: photo.getContext("2d")!.getImageData(0, 0, photo.width, photo.height).data } : null;

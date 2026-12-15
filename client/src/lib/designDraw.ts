@@ -15,7 +15,34 @@ export const designExport: {
    *  instead of assuming the defaults. Null until the Design view has drawn once. */
   ratioSet: string | null;
   calMm: number | null;
-} = { canvas: null, crop: null, ratioSet: null, calMm: null };
+  /** the fit mode the Design view drew with; the proposal changes with it, so the export must follow it too */
+  fit: "own" | "ideal" | null;
+  /** the layer and its options the Design view last drew with, so the exported picture can be rebuilt the same way */
+  opts: { layer: "proposal" | "traced" | "map" | "clean"; showReal: boolean; markers: boolean; idealGhost: boolean } | null;
+} = { canvas: null, crop: null, ratioSet: null, calMm: null, fit: null, opts: null };
+
+/** The crop the Design view and the exported picture share, from the row's own box. Kept in one place so the picture the
+ *  dentist downloads and the crop the file records can never drift apart. */
+export function designCropFor(src: { width: number; height: number }, d: AutoDesign, layer: string): { sx: number; sy: number; sw: number; sh: number; scale: number } {
+  const bb = d.bbox, w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
+  const padX = w * (layer === "clean" ? 0.08 : 0.18), padY = h * (layer === "clean" ? 0.16 : 0.5);
+  const sx = Math.max(0, bb.x0 - padX), sy = Math.max(0, bb.y0 - padY);
+  const sw = Math.min(src.width - sx, w + 2 * padX), sh = Math.min(src.height - sy, h + 2 * padY);
+  return { sx, sy, sw, sh, scale: Math.min(2.6, 900 / sw) };
+}
+
+/** THE EXPORTED PICTURE IS REBUILT FROM THE DESIGN THAT IS ON SCREEN NOW, not from the last draw the Design tab made.
+ *  A caliper width or a ruler scale set on the Share step changes the proposal, and the Design tab is unmounted there, so
+ *  the saved render was the one from before the change while the sidecar described the new one. */
+export function renderExportDesign(src: HTMLCanvasElement, d: AutoDesign): { canvas: HTMLCanvasElement; crop: { sx: number; sy: number; sw: number; sh: number } } | null {
+  const o = designExport.opts ?? { layer: "proposal" as const, showReal: false, markers: false, idealGhost: false };
+  const k = designCropFor(src, d, o.layer);
+  const full = document.createElement("canvas"); full.width = src.width; full.height = src.height;
+  const fg = full.getContext("2d"); if (!fg) return null;
+  fg.drawImage(src, 0, 0);
+  drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, (d.bbox.x1 - d.bbox.x0) / 420), o.showReal, o.layer === "traced", o.markers, { w: src.width, h: src.height }, o.layer === "map", o.layer === "clean", o.idealGhost);
+  return { canvas: full, crop: { sx: k.sx, sy: k.sy, sw: k.sw, sh: k.sh } };
+}
 
 /**
  * Designer-style overlay for the proposed design: thin consistent strokes with a soft dark halo so they read on any photo,

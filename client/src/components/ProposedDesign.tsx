@@ -6,7 +6,7 @@ import { drawDesignOverlay, designExport } from "@/lib/designDraw";
 import { designSvg } from "@/lib/designExport";
 
 /** Automatic proposed design on the photo. An idealized proposal from a few anchors, not a trace and not a simulated result. */
-export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string }) {
+export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, muted, card, onParams }: { ratioSet?: RatioSetId; calMm?: number; src: HTMLCanvasElement; input: ScreenInput; flags: string[]; muted: string; card: string; onParams?: (p: { calMm: number | null; ratioSet: string; fit: "own" | "ideal" }) => void }) {
   const [fit, setFit] = useState(getDesignFit());
   const d = useMemo(() => autoDesign(input, src, calMm, ratioSet, fit), [input.teeth, input.face, input.region.x0, input.region.y0, src, calMm, ratioSet, fit]); // eslint-disable-line react-hooks/exhaustive-deps
   const a = useRef<HTMLCanvasElement>(null), b = useRef<HTMLCanvasElement>(null);
@@ -22,7 +22,14 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
   const [manualTick, setManualTick] = useState(0);
   useEffect(() => { const f = () => setManualTick((n) => n + 1); window.addEventListener("lumina-manual", f); return () => window.removeEventListener("lumina-manual", f); }, []);
   // the case export must reproduce the polygon this view drew, so the inputs it drew with are recorded here
-  useEffect(() => { designExport.ratioSet = ratioSet; designExport.calMm = calMm ?? null; }, [ratioSet, calMm]);
+  useEffect(() => {
+    designExport.ratioSet = ratioSet;
+    designExport.calMm = calMm ?? null;
+    designExport.fit = fit;
+    // the case export is built above this component, so it has to be told what this view drew with; the last values are
+    // kept in a ref and compared, otherwise every render would set state on the parent
+    onParams?.({ calMm: calMm ?? null, ratioSet, fit });
+  }, [ratioSet, calMm, fit]); // eslint-disable-line react-hooks/exhaustive-deps
   // The default view is the proposal, not the trace. The Outline layer draws the traced contour, which is the teeth he already
   // has; the design is the proposal, and judging it through the trace meant every comment he made was about the wrong picture.
   const [layer, setLayer] = useState<"proposal" | "traced" | "map" | "clean">("proposal");
@@ -58,6 +65,7 @@ export function ProposedDesign({ ratioSet = "red75", calMm, src, input, flags, m
     const fg = full.getContext("2d")!; fg.drawImage(src, 0, 0);
     drawDesignOverlay(fg, d, src.width, src.height, Math.max(1.1, w / 420), false, layer === "traced", markers, { w: src.width, h: src.height }, layer === "map", layer === "clean", idealGhost);
     designExport.canvas = full; designExport.crop = { sx, sy, sw, sh }; // stays after this tab closes: the saved image and report read it
+    designExport.opts = { layer, showReal, markers, idealGhost }; // and so does the export, which rebuilds the picture with these
   }, [d, src, showReal, layer, markers, full, ideal, crown, manualTick, idealGhost]);
   if (!d) return <section className={card} data-testid="proposed-design"><h3 className="text-xl font-semibold">Design</h3><p className={muted}>{getDesignRefusal() || "Fewer than 3 upper teeth were found, so no design is drawn."} Retake with all six upper front teeth in view, camera level and facing the mouth.</p></section>;
   const btn = (on: boolean) => `min-h-[40px] px-4 rounded-full text-sm border ${on ? "lu-btn text-white border-transparent" : "border-white/25"}`;
