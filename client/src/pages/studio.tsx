@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
-import { makePatientKey, confidenceOf, profileId, type ReviewMap } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, type ReviewMap } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -2122,6 +2122,17 @@ useEffect(() => {
     // autoDesign already returns photo pixels, so the origin is zero; toPhotoSpace keeps the convention explicit and tested
     const origin = { x0: 0, y0: 0 };
     const lowByFdi = new Map((designTab?.teeth ?? []).map((d) => [d.fdi, d.lowConfidence]));
+    const reviewIssues: { fdi: number; reason: string }[] = [];
+    // A verdict and the completed edit are separate facts. The verdict is his call; the count is what the app did. A review
+    // that contradicts itself (accept unchanged, but the outline was retraced) is not written, and says so.
+    const reviewedFor = (fdi: number, manual?: unknown) => {
+      const r = reviews[fdi];
+      if (!r) return null;
+      const withEffort = { ...r, effort: { edit_actions: r.effort.edit_actions + (manual ? 1 : 0) } };
+      if (validReview(withEffort)) return withEffort;
+      reviewIssues.push({ fdi, reason: "the verdict and the edit disagree (accepted unchanged, but the outline was retraced)" });
+      return null;
+    };
     const teeth = teethFromDesign(designTab, (c, w) => manualContourNear(c.x, c.y, w)).map((t) => ({
       ...t,
       design: toPhotoSpace(t.design, origin),
@@ -2129,7 +2140,9 @@ useEffect(() => {
       traced: t.traced ? toPhotoSpace(t.traced, origin) : undefined,
       manual: t.manual ? toPhotoSpace(t.manual, origin) : undefined,
       // the dentist's verdict, and the app's own confidence flag beside it. Neither is derived from the other.
-      review: reviews[t.fdi] ?? null,
+      // The verdict says what he decided; the edit count says what the app actually did. A retrace is one meaningful action,
+      // counted here and never inferred from the clock.
+      review: reviewedFor(t.fdi, t.manual),
       confidence: confidenceOf(!!lowByFdi.get(t.fdi), lowByFdi.get(t.fdi) ? ["clipped_mask"] : []),
     }));
     const sidecar = buildCaseSidecar({
@@ -2140,6 +2153,7 @@ useEffect(() => {
       // the widest scope inside which this key can be trusted: this browser profile, this origin. Not an account, not a fingerprint.
       collection: { profile: profileId(), origin: typeof window !== "undefined" ? window.location.origin : "" },
       proposalSource: { kind: "rules", id: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev" },
+      reviewIssues,
       incisal: designTab ? { basis: designTab.incBasis, rejected: designTab.incisalRejects } : null,
       gum: designTab ? { line: "follows the gum margins measured on the photo; a tooth whose margin was not visible is interpolated across and named", interpolated: designTab.gumInterpolated, levelled: designTab.heightLevelled } : null,
     });

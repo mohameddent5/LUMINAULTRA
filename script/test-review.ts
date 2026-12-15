@@ -32,6 +32,20 @@ const at = "2026-12-15T09:40:00.000Z";
   check("and lists what it leaves alone, with the reason", plan.excluded.length === 1 && plan.excluded[0]!.fdi === 21 && /refused/.test(plan.excluded[0]!.reason));
 }
 
+// 2b. a tooth the app flagged low confidence is not something one click may accept
+{
+  const plan = approveAllPlan([
+    { fdi: 13, displayed: true },
+    { fdi: 11, displayed: true, lowConfidence: true },
+    { fdi: 21, displayed: false },
+  ]);
+  check("bulk covers only the eligible teeth", plan.covered.join(",") === "13", plan.covered.join(","));
+  check("a low-confidence tooth is left out by name", plan.excluded.some((x) => x.fdi === 11 && /low confidence/.test(x.reason)));
+  const after = approveAll({}, plan, at);
+  check("and it stays unreviewed after the bulk accept", after[11] === undefined && after[21] === undefined);
+  check("only a verdict he chooses puts one on it", markCannotJudge(after, 11, at)[11]!.verdict === "cannot_judge");
+}
+
 // 3. one click never overwrites a careful verdict, and never reaches an excluded tooth
 {
   const existing: ReviewMap = { 12: { verdict: "redraw", target: "rules", regions: ["biting_edge"], effort: { edit_actions: 3 }, at } };
@@ -54,6 +68,8 @@ const at = "2026-12-15T09:40:00.000Z";
   check("an unknown region is not", !validReview({ ...base, verdict: "minor_touchup", regions: ["colour"] }));
   check("a negative edit count is not", !validReview({ ...base, verdict: "minor_touchup", effort: { edit_actions: -1 } }));
   check("a touch-up with a real region is", validReview({ ...base, verdict: "minor_touchup", regions: [REVIEW_REGIONS[2]!], effort: { edit_actions: 2 } }));
+  // the verdict and the completed edit are separate facts: a touch-up that really happened keeps both
+  check("a touch-up with a completed edit keeps the count", validReview({ ...base, verdict: "minor_touchup", regions: [REVIEW_REGIONS[2]!], effort: { edit_actions: 3 } }));
 }
 
 // 5. legacy and confidence

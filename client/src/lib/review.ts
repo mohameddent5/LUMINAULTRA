@@ -93,6 +93,8 @@ export interface ReviewableTooth {
   fdi: number;
   /** the design drew this tooth, so a verdict on it is a verdict on something he actually saw */
   displayed: boolean;
+  /** the app flagged this tooth as low confidence: a clipped or refused mask. It needs the dentist's own verdict. */
+  lowConfidence?: boolean;
   /** why this tooth cannot be covered by a single click, when it cannot */
   excludedReason?: string;
 }
@@ -108,8 +110,10 @@ export interface ApproveAllPlan {
 export function approveAllPlan(teeth: ReviewableTooth[]): ApproveAllPlan {
   const covered: number[] = [], excluded: { fdi: number; reason: string }[] = [];
   for (const t of teeth) {
-    if (t.displayed) covered.push(t.fdi);
-    else excluded.push({ fdi: t.fdi, reason: t.excludedReason || "this tooth was not displayed, so there is nothing to accept" });
+    if (!t.displayed) { excluded.push({ fdi: t.fdi, reason: t.excludedReason || "this tooth was not displayed, so there is nothing to accept" }); continue; }
+    // a tooth the app itself flagged is not something one click may accept: it needs the dentist to look at it
+    if (t.lowConfidence) { excluded.push({ fdi: t.fdi, reason: "the app flagged this tooth low confidence, so it needs your own verdict" }); continue; }
+    covered.push(t.fdi);
   }
   return { covered, excluded };
 }

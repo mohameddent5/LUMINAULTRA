@@ -82,6 +82,8 @@ export interface CasePairInput {
   proposalSource?: { kind: "rules" | "model"; id: string } | null;
   /** the local collection the case was made in: an opaque profile id and the origin. Null => held-out metrics are refused. */
   collection?: { profile: string; origin: string } | null;
+  /** reviews the app refused to write, with the reason, so a contradictory verdict is visible instead of silently dropped */
+  reviewIssues?: { fdi: number; reason: string }[];
   teeth: CaseToothInput[];
 }
 
@@ -139,6 +141,8 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
     // the widest scope inside which the patient keys above can be trusted. Absent or mixed scope means no held-out number.
     collection: collectionOf(inp.collection?.profile, inp.collection?.origin),
     proposal_source: inp.proposalSource ?? { kind: "rules", id: inp.appVersion },
+    // a verdict that could not be written is listed here rather than quietly lost
+    review_issues: inp.reviewIssues ?? [],
     source_photo: {
       ref: inp.photoName,
       width_px: inp.frame.w,

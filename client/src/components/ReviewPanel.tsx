@@ -24,7 +24,7 @@ export function ReviewPanel(props: {
 }) {
   const { teeth, reviews, onChange, target, muted, card } = props;
   const at = () => new Date().toISOString();
-  const plan = approveAllPlan(teeth.map((t) => ({ fdi: t.fdi, displayed: t.displayed, excludedReason: "the design did not display this tooth" })));
+  const plan = approveAllPlan(teeth.map((t) => ({ fdi: t.fdi, displayed: t.displayed, lowConfidence: !!t.lowConfidence, excludedReason: "the design did not display this tooth" })));
   const set = (fdi: number, verdict: (typeof VERDICTS)[number]["id"]) => {
     const cur = reviews[fdi];
     onChange({ ...reviews, [fdi]: { verdict, target, regions: verdict === "minor_touchup" || verdict === "redraw" ? (cur?.regions ?? []) : [], effort: { edit_actions: cur?.effort.edit_actions ?? 0 }, at: at() } });
@@ -48,11 +48,11 @@ export function ReviewPanel(props: {
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="review-accept-all" className="rounded-lg border border-white/30 px-3 py-2 text-sm"
           onClick={() => onChange(approveAll(reviews, plan, at(), target))}>
-          Accept all {plan.covered.length} displayed teeth
+          Accept all {plan.covered.length} eligible {plan.covered.length === 1 ? "tooth" : "teeth"}
         </button>
         {plan.excluded.length > 0 && (
           <span className={`text-sm ${muted}`} data-testid="review-excluded">
-            {plan.excluded.length} tooth/teeth not displayed ({plan.excluded.map((x) => x.fdi).join(", ")}): left unreviewed
+            {plan.excluded.length} left out ({plan.excluded.map((x) => x.fdi).join(", ")}): {plan.excluded.some((x) => /low confidence/.test(x.reason)) ? "low confidence or not displayed" : "not displayed"}. They stay unreviewed unless you choose a verdict
           </span>
         )}
       </div>
@@ -69,7 +69,7 @@ export function ReviewPanel(props: {
                 {VERDICTS.map((v) => (
                   <button key={v.id} type="button" data-testid={`review-${v.id}-${t.fdi}`}
                     aria-pressed={r?.verdict === v.id}
-                    className={`rounded-md px-2 py-1 text-sm border ${r?.verdict === v.id ? "bg-white text-black border-white" : "border-white/30"}`}
+                    className={`rounded-md px-2 py-1 text-sm border-2 ${r?.verdict === v.id ? "bg-emerald-400 text-black border-emerald-200 font-semibold" : "border-white/30"}`}
                     onClick={() => (v.id === "cannot_judge" ? onChange(markCannotJudge(reviews, t.fdi, at(), target)) : set(t.fdi, v.id))}>
                     {v.label}
                   </button>
