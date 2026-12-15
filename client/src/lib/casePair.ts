@@ -19,7 +19,7 @@ import type { AutoDesign } from "./autoDesign";
 import { outlineSentence } from "./autoDesign";
 import { KEY_SCOPE_NOTE, isPatientKey, validReview, collectionOf, isDataOrigin, reviewForExport, type ToothReview, type DataOrigin, type ExportedReview } from "./review";
 
-export const CASE_PAIR_SCHEMA = "1.3.0";
+export const CASE_PAIR_SCHEMA = "1.3.1";
 /** The shared picture: two panels side by side and a caption bar under them. Recorded so the file describes its own image. */
 export const SHARE_PANEL_W = 900;
 export const SHARE_BAR_H = 90;
@@ -54,7 +54,9 @@ export interface CaseToothInput {
   /** where the drawn crown's top came from, in the app's own words */
   heightSource: "visible tooth" | "measured gum line" | "standard proportion" | "not stated";
   /** the dentist's verdict on this tooth, when he gave one. Absent means not reviewed, never approved. */
-  review?: ToothReview | null;  /** the app's own confidence flag, kept apart from the dentist's verdict */
+  review?: ToothReview | null;
+  /** the traced crown height against the proportional one, and whether the two were close enough to adopt */
+  traceVsProportion?: { prop_h_px: number; trace_h_px: number; delta_pct: number; state: "agreed" | "disagree_kept_proportion" } | null;  /** the app's own confidence flag, kept apart from the dentist's verdict */
   confidence?: { low: boolean; reasons: string[] } | null;
   sentence: string;
 }
@@ -217,6 +219,9 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
         edited: !!t.manual,
         sentence: t.sentence,
         ideal: t.ideal ?? null,
+        // the traced crown height against the proportional one: agreed (and adopted) or kept at the proportion because the
+        // two disagree too far to trust either blindly. Null when this tooth had no accepted trace to compare.
+        trace_vs_proportion: t.traceVsProportion ?? null,
         // what the Design view displayed, and where it came from
         proposal: { ...measurement({ outline: t.design, cervical: t.cervical, source: "displayed", marginSource: t.marginSource }), display_source: t.displaySource },
         // the parametric crown by itself, displayed or not

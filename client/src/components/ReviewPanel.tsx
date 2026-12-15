@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { approveAll, approveAllPlan, markCannotJudge, REVIEW_REGIONS, DATA_ORIGINS, type ReviewMap, type ReviewRegion, type DataOrigin } from "@/lib/review";
 
-export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string; /** why this tooth has no ideal outline drawn, when it has none */ idealNote?: string; /** fingerprint of the outline on screen now, so an acceptance binds to the outline he actually saw */ sig?: string }
+export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string; /** why this tooth has no ideal outline drawn, when it has none */ idealNote?: string; /** fingerprint of the outline on screen now, so an acceptance binds to the outline he actually saw */ sig?: string; /** the traced top and the proportional top disagree too far to adopt either: the tooth says so here */ traceNote?: string }
 
 const VERDICTS = [
   { id: "accept_unchanged", label: "Accept as is" },
@@ -131,6 +131,9 @@ export function ReviewPanel(props: {
                 ))}
               </div>
               {t.idealNote && <p className={`mt-1 text-xs ${muted}`} data-testid={`review-ideal-${t.fdi}`}>{t.idealNote}</p>}
+              {/* Neither number wins when the trace and the proportion disagree: the height stays at the proportion and the
+                  tooth says so, here and in the export, rather than being reshaped on trust in a trace that sits low. */}
+              {t.traceNote && <p className="mt-1 text-xs text-amber-300" data-testid={`review-trace-${t.fdi}`}>{t.traceNote}</p>}
               {/* An acceptance binds to the outline he saw. If the design moved under it, he is told here, in the review,
                   and the accept button is there to confirm the new outline. The verdict is never silently dropped. */}
               {t.sig && r?.verdict === "accept_unchanged" && r.accepted_sig && r.accepted_sig !== t.sig && (

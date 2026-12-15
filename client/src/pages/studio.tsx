@@ -1927,7 +1927,10 @@ useEffect(() => {
     const cx = d.poly.reduce((a, q) => a + q.x, 0) / Math.max(1, d.poly.length);
     const cy = d.poly.reduce((a, q) => a + q.y, 0) / Math.max(1, d.poly.length);
     const manual = manualContourNear(cx, cy, Math.max(1, d.wPx ?? (d.wMm || 1) * 10));
-    return { fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence, idealNote: idealReason(d.idealLayer, d.idealNotDrawn), sig: toothSignature(manual ?? d.poly) };
+    return { fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence, idealNote: idealReason(d.idealLayer, d.idealNotDrawn), sig: toothSignature(manual ?? d.poly),
+      traceNote: d.traceVsProportion && d.traceVsProportion.state === "disagree_kept_proportion"
+        ? `Trace and proportion disagree: the traced top sits ${Math.abs(d.traceVsProportion.delta_pct)} per cent ${d.traceVsProportion.delta_pct > 0 ? "below" : "above"} the proportional one, so the height stays at the proportion.`
+        : undefined };
   }), [designTab, contourTick]);
 
   /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */

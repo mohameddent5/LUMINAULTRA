@@ -6,7 +6,7 @@
  */
 import { buildCaseSidecar, caseId, toPhotoSpace, cervicalOnOutline, CASE_PAIR_SCHEMA, CASE_GRADE_SCALE, type CasePairInput } from "../client/src/lib/casePair";
 import { teethFromDesign } from "../client/src/lib/casePair";
-import { idealGhostPlan, IDEAL_MAX_ADD_MM } from "../client/src/lib/autoDesign";
+import { idealGhostPlan, IDEAL_MAX_ADD_MM, TRACE_AGREE_PCT } from "../client/src/lib/autoDesign";
 import { setManualContours, manualContourNear } from "../client/src/lib/designDraw";
 import { validReview, toothSignature } from "../client/src/lib/review";
 
@@ -34,7 +34,7 @@ const base: CasePairInput = {
 };
 
 const s = buildCaseSidecar(base) as Record<string, any>;
-check("schema version is the current one", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.3.0");
+check("schema version is the current one", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.3.1");
 check("the case id and time are in the file", s.case_id === id && s.created_at === at.toISOString());
 check("the frame is the photo's own pixel size", s.source_photo.width_px === 1280 && s.source_photo.height_px === 960);
 check("view carries the app's own vocabulary and its basis", s.source_photo.view === "closeup" && /no face/.test(s.source_photo.view_basis));
@@ -188,6 +188,28 @@ check("a case with no teeth is still valid", Array.isArray(empty.teeth) && empty
   check("and the changed acceptance is not written as an acceptance of the proposal", moved.teeth[0].accepted_ref === null);
   check("the flag sits on the row, not inside his verdict", moved.teeth[0].review.needs_reaccept === undefined);
   check("the tooth signature follows the shape, not the object identity", toothSignature(square(100, 200)) === toothSignature(square(100, 200).map((q) => ({ ...q }))) && toothSignature(square(100, 200)) !== toothSignature(square(101, 200)));
+}
+
+// the traced top against the proportion: written out per tooth, so a disagreement is visible rather than silent
+{
+  const mk = (extra: Record<string, unknown> = {}) => ({
+    fdi: 13, name: "Canine", side: "R", design: square(100, 200), displaySource: "proportions" as const, parametric: square(100, 200),
+    cervical: { x: 150, y: 200 }, outlineSource: "proportions" as const, marginSource: "measured" as const, marginShiftPx: 0, sentence: "s", ...extra,
+  });
+  const b = buildCaseSidecar({
+    id: "case-8", at: new Date("2026-12-15T10:00:00Z"), appVersion: "t", frame: { w: 1280, h: 1024 },
+    photoName: "p.jpg", designName: "d.jpg", view: { value: "retracted", basis: "t" }, calibration: null, grade: "B",
+    teeth: [
+      mk({ traceVsProportion: { prop_h_px: 37.2, trace_h_px: 26.5, delta_pct: -28.8, state: "disagree_kept_proportion" } }),
+      mk({ fdi: 11, traceVsProportion: { prop_h_px: 37.6, trace_h_px: 39.5, delta_pct: 5.1, state: "agreed" } }),
+      mk({ fdi: 12 }),
+    ],
+  } as never) as Record<string, any>;
+  check("schema is 1.3.1", b.schema_version === "1.3.1");
+  check("a disagreement is written per tooth, with both heights and the gap", b.teeth[0].trace_vs_proportion.state === "disagree_kept_proportion" && b.teeth[0].trace_vs_proportion.trace_h_px === 26.5 && b.teeth[0].trace_vs_proportion.delta_pct === -28.8);
+  check("an agreement is written too, so an adopted top is visible", b.teeth[1].trace_vs_proportion.state === "agreed" && b.teeth[1].trace_vs_proportion.delta_pct === 5.1);
+  check("a tooth with no accepted trace writes null, not a zero", b.teeth[2].trace_vs_proportion === null);
+  check("the band that decides adoption is stated in the code and is 10 per cent", TRACE_AGREE_PCT === 10);
 }
 
 console.log(failed === 0 ? "\ncase pair: all checks passed" : `\ncase pair: ${failed} FAILED`);

@@ -111,7 +111,7 @@ const at = "2026-12-15T09:40:00.000Z";
     }],
   };
   const s = buildCaseSidecar(inp) as any;
-  check("the export is schema 1.3.0", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.3.0");
+  check("the export is schema 1.3.1", s.schema_version === CASE_PAIR_SCHEMA && s.schema_version === "1.3.1");
   check("the patient block carries the key and no name", s.patient.key === key && !("name" in s.patient) && !("patient_name" in s));
   check("the collection scope is written", s.collection.profile.length === 32 && s.collection.origin === "https://luminaultra-sandy.vercel.app");
   check("the reviewed tooth carries its verdict", s.teeth[0].review.verdict === "minor_touchup" && s.teeth[0].review.effort.edit_actions === 2);
