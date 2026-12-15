@@ -239,6 +239,32 @@ export function boundedApproximateOutline(
 /** RED proportion 75%: each tooth is 75% of the apparent width of the one nearer the midline (canine, lateral, central). A teaching choice, not a measured norm. */
 const GOLD = [0.5625, 0.75, 1];
 /** Selectable width-ratio sets (canine, lateral, central, each relative to the central). Default stays RED 75%. */
+/**
+ * The incisal curve through the tips of the teeth the app trusts. He specified the shape himself: "its not line 2d it's a
+ * plane touching the tip incicsal of every tooth". This interpolates between the accepted tips sorted along the plane, so
+ * every tip lies on the curve by construction - which is the property a least-squares fit does not have, and the reason the
+ * canines sat 10.9 and 9.7 px off the line on a row with an uneven incisal plane. Outside the outermost tips the curve is
+ * flat rather than extrapolated, because there is no evidence past the last tooth.
+ *
+ * Returns null when fewer than four tips survive: four is the same minimum the quadratic fit uses, and below it the
+ * lip-based arc is the honest source.
+ */
+export function incisalCurveThroughTips(tips: { a: number; b: number }[]): ((a: number) => number) | null {
+  const t = tips.filter((p) => Number.isFinite(p.a) && Number.isFinite(p.b)).sort((p, q) => p.a - q.a);
+  if (t.length < 4) return null;
+  return (a: number) => {
+    if (a <= t[0].a) return t[0].b;
+    if (a >= t[t.length - 1].a) return t[t.length - 1].b;
+    for (let i = 0; i < t.length - 1; i++) {
+      if (a >= t[i].a && a <= t[i + 1].a) {
+        const k = (a - t[i].a) / ((t[i + 1].a - t[i].a) || 1);
+        return t[i].b + k * (t[i + 1].b - t[i].b);
+      }
+    }
+    return t[t.length - 1].b;
+  };
+}
+
 export type RatioSetId = "red75" | "red80" | "photo70";
 export const RATIO_SETS: Record<RatioSetId, { label: string; r: [number, number, number]; basis: string }> = {
   red75: { label: "RED 75% (default)", r: [0.5625, 0.75, 1], basis: "Teaching norm: each tooth is 75% of the apparent width of the one nearer the midline. Not met by measured teeth in 384 subjects (Sci Rep 2019, https://www.nature.com/articles/s41598-018-36770-w)." },

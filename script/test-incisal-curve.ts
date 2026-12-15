@@ -8,7 +8,7 @@
  *
  * Run with `npm run test:incisal-curve`.
  */
-import { autoDesign } from "../client/src/lib/autoDesign";
+import { autoDesign, incisalCurveThroughTips } from "../client/src/lib/autoDesign";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` - ${extra}` : ""}`); if (!ok) failed++; };
@@ -47,5 +47,28 @@ if (d) {
   check("today the curve averages: at least one biting edge is off the curve", offsets.some((o) => o > 1), `max ${Math.max(...offsets)} px`);
   check("and no biting edge is wildly off it", Math.max(...offsets) < 12, `max ${Math.max(...offsets)} px`);
 }
+
+// ---- the curve that passes through the tips, and the fallback under four of them ----
+{
+  // a row whose biting edges do not sit on one curve: the canine on each side ends lower, as an unlevelled plane does
+  const tips = [
+    { a: -150, b: 8 }, { a: -95, b: 2 }, { a: -40, b: 0 }, { a: 40, b: 1 }, { a: 95, b: 3 }, { a: 150, b: 9 },
+  ];
+  const f = incisalCurveThroughTips(tips);
+  check("four or more tips give a curve", !!f);
+  if (f) {
+    const off = tips.map((p) => Math.round(Math.abs(f(p.a) - p.b) * 1000) / 1000);
+    check("every accepted tip lies on the curve", Math.max(...off) < 0.001, `max ${Math.max(...off)} px`);
+    // between two tips the curve interpolates rather than jumping: the midpoint of a segment is the mean of its ends
+    const mid = f((-95 + -40) / 2);
+    check("between two tips it interpolates", Math.abs(mid - (2 + 0) / 2) < 1e-9, `mid ${mid}`);
+    // past the outermost tip it stays flat: there is no evidence past the last tooth
+    check("outside the outermost tips it does not extrapolate", f(-400) === 8 && f(400) === 9);
+  }
+  check("three tips fall back rather than fit a thin set", incisalCurveThroughTips(tips.slice(0, 3)) === null);
+  check("two tips fall back too", incisalCurveThroughTips(tips.slice(0, 2)) === null);
+  check("five tips still give a curve", !!incisalCurveThroughTips(tips.slice(0, 5)));
+}
+
 console.log(failed ? `\nincisal curve: ${failed} FAILED` : "\nincisal curve: all checks passed");
 process.exit(failed ? 1 : 0);
