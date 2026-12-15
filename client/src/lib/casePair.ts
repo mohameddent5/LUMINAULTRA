@@ -170,15 +170,16 @@ export function caseId(at: Date, salt: string): string {
 export function teethFromDesign(d: AutoDesign | null, manualFor: (centre: Pt, widthPx: number) => Pt[] | null): CaseToothInput[] {
   if (!d) return [];
   return d.teeth.filter((t) => !t.extra).map((t) => {
-    // what the Design view draws: the traced edge when the trace was accepted, else the parametric crown (designDraw.ts)
-    const displayed = t.draw ?? t.poly;
+    // what the Design view draws: the parametric crown, on every tooth (designDraw.ts). The traced edge is the Outline
+    // layer, not the design, so it must never be written as the proposal again.
+    const displayed = t.poly;
     const manual = manualFor(t.edge, Math.max(1, t.wMm || 1));
     return {
       fdi: t.fdi,
       name: t.name,
       side: t.side,
       design: displayed,
-      displaySource: (t.draw ? "traced edge" : "proportions") as "traced edge" | "proportions",
+      displaySource: "proportions" as "traced edge" | "proportions",
       parametric: t.poly,
       traced: t.real,
       refused: t.real
