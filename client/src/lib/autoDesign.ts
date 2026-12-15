@@ -1343,20 +1343,8 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
           : null;
         const dxv = x0 + det.cx - midX;
         const vTop = traceTop ?? (-dxv * sn + (y0 + det.by - edgeY) * cs);
-        // THE MEASURED TOP, IN BOTH DIRECTIONS. The trace used to be a cap only: the crown started at the ideal height and
-        // could be lowered to the traced top, never raised to it. Measured against his own exports the proposal then came
-        // out 3.6 to 7.1 per cent SHORTER than the measured crown on every measured tooth, because the ideal height sat
-        // below the tooth he could see. Where the tooth's own trace was accepted and its mask is not clipped, the traced
-        // top is now the height itself. A clipped mask still does not move the top (the pair stays symmetric), and the
-        // mask box top is never used to RAISE a crown: only a real accepted trace is a measurement.
-        if (!clippedTooths.has(det) && traceTop !== null && Math.abs(traceTop - topB) > 0.5) {
-          topB = traceTop;
-          const shortCrown = traceTop > edgeB - 0.6 * Hc;
-          heightNote = shortCrown
-            ? "crown height taken from the visible tooth, which reads shorter than a full crown, so treat it as a lower bound"
-            : "crown height taken from the visible tooth";
-          if (shortCrown) nHeightRefused++;
-        } else if (!clippedTooths.has(det) && vTop > topB) {
+        // a clipped mask does not cap the top: the pair has to stay symmetric (see clippedIds)
+        if (!clippedTooths.has(det) && vTop > topB) {
           // The visible tooth wins, always - including when the cap would leave a crown shorter than 60% of the ideal. That
           // case used to fall back to the ideal height, which is the invented height this whole change exists to stop: on
           // image-0645286b it left the canine and the lateral 22 and 35 px too tall while their own sentences said the
