@@ -41,6 +41,8 @@ export interface CaseToothInput {
   outlineSource: "traced" | "proportions";
   marginSource: "measured" | "estimated" | "not_measurable";
   marginShiftPx: number;
+  /** where the drawn crown's top came from, in the app's own words */
+  heightSource: "visible tooth" | "measured gum line" | "standard proportion" | "not stated";
   sentence: string;
 }
 
@@ -139,6 +141,8 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
         fdi: t.fdi,
         outline_source: t.outlineSource,
         margin_source: t.marginSource,
+        // where the drawn crown's TOP came from: the tooth in the photo, a measured gum line, or the standard proportion
+        height_source: t.heightSource,
         margin_shift_px: Math.round(t.marginShiftPx),
         edited: !!t.manual,
         sentence: t.sentence,
@@ -198,6 +202,7 @@ export function teethFromDesign(d: AutoDesign | null, manualFor: (centre: Pt, wi
       outlineSource: (t.draw ? "traced" : "proportions") as "traced" | "proportions",
       marginSource: (t.marginFrom === "measured" ? "measured" : t.marginFrom === "estimated" ? "estimated" : "not_measurable") as "measured" | "estimated" | "not_measurable",
       marginShiftPx: t.marginShiftPx ?? 0,
+      heightSource: (t.marginFrom === "measured" ? "measured gum line" : t.heightNote && /visible tooth/.test(t.heightNote) ? "visible tooth" : t.heightNote ? "standard proportion" : "not stated") as "visible tooth" | "measured gum line" | "standard proportion" | "not stated",
       sentence: outlineSentence(t),
     };
   });

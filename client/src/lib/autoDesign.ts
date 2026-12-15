@@ -1186,7 +1186,16 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
       // 60% of the ideal is a leaked or broken mask, and then the height is refused rather than invented: the tooth keeps
       // its outline at the ideal top and its height is reported as not measurable.
       if (det && photo) {
-        const dxv = x0 + det.cx - midX, vTop = -dxv * sn + (y0 + det.by - edgeY) * cs;
+        // the top of the tooth as the PHOTO shows it: the highest point of the traced edge when the trace was accepted, and
+        // the mask box top only when it was not. The box top sits above the tooth itself wherever the mask runs up into the
+        // gum, and capping to the box then still left the crown above the tooth: measured on image-0645286b, fdi 21's crown
+        // top was 14 px above the traced top with the cap in place, because the cap was measuring against the box.
+        const tr = traceCache.get(det);
+        const traceTop = tr && tr.ok && tr.outline.length > 6
+          ? Math.min(...tr.outline.map((p) => -(p.x - midX) * sn + (p.y - edgeY) * cs))
+          : null;
+        const dxv = x0 + det.cx - midX;
+        const vTop = traceTop ?? (-dxv * sn + (y0 + det.by - edgeY) * cs);
         // a clipped mask does not cap the top: the pair has to stay symmetric (see clippedIds)
         if (!clippedTooths.has(det) && vTop > topB) {
           // The visible tooth wins, always - including when the cap would leave a crown shorter than 60% of the ideal. That
