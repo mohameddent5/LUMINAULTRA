@@ -8,7 +8,7 @@ import { buildCaseSidecar, caseId, toPhotoSpace, cervicalOnOutline, CASE_PAIR_SC
 import { teethFromDesign } from "../client/src/lib/casePair";
 import { idealGhostPlan, IDEAL_MAX_ADD_MM } from "../client/src/lib/autoDesign";
 import { setManualContours, manualContourNear } from "../client/src/lib/designDraw";
-import { validReview } from "../client/src/lib/review";
+import { validReview, toothSignature } from "../client/src/lib/review";
 
 let failed = 0;
 const check = (n: string, ok: boolean, extra = "") => { console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${extra ? ` (${extra})` : ""}`); if (!ok) failed++; };
@@ -167,6 +167,27 @@ check("a case with no teeth is still valid", Array.isArray(empty.teeth) && empty
   check("a review that claims unchanged while carrying edits is still refused", validReview({ verdict: "accept_unchanged", target: "rules", regions: [], effort: { edit_actions: 1 }, at: "2026-12-15T10:00:00.000Z" }) === false);
   check("a review that claims unchanged while naming a region is still refused", validReview({ verdict: "accept_unchanged", target: "rules", regions: ["width"], effort: { edit_actions: 0 }, at: "2026-12-15T10:00:00.000Z" }) === false);
   check("not_reviewed can never be stored as a decision", validReview({ verdict: "not_reviewed", target: "rules", regions: [], effort: { edit_actions: 0 }, at: "2026-12-15T10:00:00.000Z" }) === false);
+}
+
+// an acceptance binds to the outline he saw: a design that changed under it keeps his verdict and flags it for a second look
+{
+  const mk = (extra: Record<string, unknown> = {}) => ({
+    fdi: 11, name: "Central", side: "R", design: square(100, 200), displaySource: "proportions" as const, parametric: square(100, 200),
+    cervical: { x: 150, y: 200 }, outlineSource: "proportions" as const, marginSource: "estimated" as const, marginShiftPx: 0, sentence: "s", ...extra,
+  });
+  const accepted = (sig?: string) => ({ verdict: "accept_unchanged", target: "rules", regions: [], effort: { edit_actions: 0 }, at: "2026-12-15T10:00:00.000Z", ...(sig ? { accepted_sig: sig } : {}) });
+  const build = (extra: Record<string, unknown>) => buildCaseSidecar({
+    id: "case-9", at: new Date("2026-12-15T10:00:00Z"), appVersion: "t", frame: { w: 1280, h: 1024 },
+    photoName: "p.jpg", designName: "d.jpg", view: { value: "retracted", basis: "t" }, calibration: null, grade: "B",
+    teeth: [mk(extra)],
+  } as never) as Record<string, any>;
+  const still = build({ review: accepted(toothSignature(square(100, 200))) });
+  check("an acceptance of the outline still on screen stays an acceptance of the proposal", still.teeth[0].accepted_ref === "proposal" && still.teeth[0].needs_reaccept === false);
+  const moved = build({ manual: square(101, 202), review: { ...accepted(toothSignature(square(100, 200))), needs_reaccept: true } });
+  check("a design that changed under an acceptance keeps the verdict and asks for a second look", moved.teeth[0].review.verdict === "accept_unchanged" && moved.teeth[0].needs_reaccept === true);
+  check("and the changed acceptance is not written as an acceptance of the proposal", moved.teeth[0].accepted_ref === null);
+  check("the flag sits on the row, not inside his verdict", moved.teeth[0].review.needs_reaccept === undefined);
+  check("the tooth signature follows the shape, not the object identity", toothSignature(square(100, 200)) === toothSignature(square(100, 200).map((q) => ({ ...q }))) && toothSignature(square(100, 200)) !== toothSignature(square(101, 200)));
 }
 
 console.log(failed === 0 ? "\ncase pair: all checks passed" : `\ncase pair: ${failed} FAILED`);

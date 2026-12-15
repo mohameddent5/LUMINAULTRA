@@ -12,7 +12,7 @@ import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSe
 import { renderExportDesign } from "@/lib/designDraw";
 import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, SHARE_PANEL_W, SHARE_BAR_H, type CaseCalibration } from "@/lib/casePair";
 import { designForExport } from "@/lib/autoDesign";
-import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, contourKeyPrefix, idealReason, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
+import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, contourKeyPrefix, idealReason, toothSignature, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
 import { RefLinesEditor } from "@/components/RefLinesEditor";
 import { spacingNotes, crowdingNotes } from "@/lib/spacingGeometry";
@@ -1917,7 +1917,8 @@ useEffect(() => {
   const contourCaseKey = `${patientRecordId || "none"}-${caseId}-${photoVersion}-${proposalSig ? proposalTag(proposalSig) : "nodesign"}`;
   const tier = designTab ? tierOf(quality, engine, !!analysis?.close) : "C";
   // a tooth with no drawn ideal says why, so "withheld for planning" and "inside the measurement tolerance" never look alike
-  const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => ({ fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence, idealNote: idealReason(d.idealLayer, d.idealNotDrawn) })), [designTab]);
+  // the fingerprint of each tooth's displayed outline, so an acceptance can bind to the outline he actually saw
+  const reviewTeeth = useMemo<ReviewPanelTooth[]>(() => (designTab?.teeth ?? []).filter((d) => !d.extra).map((d) => ({ fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence, idealNote: idealReason(d.idealLayer, d.idealNotDrawn), sig: toothSignature(d.poly) })), [designTab]);
 
   /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */
   const applySeed = useCallback((pt: Pt) => {
@@ -2210,12 +2211,18 @@ useEffect(() => {
     const reviewIssues: { fdi: number; reason: string }[] = [];
     // A verdict and the completed edit are separate facts. The verdict is his call; the count is what the app did. A review
     // that contradicts itself (accept unchanged, but the outline was retraced) is not written, and says so.
-    const reviewedFor = (fdi: number, manual?: unknown) => {
+    const reviewedFor = (fdi: number, manual?: unknown, sig?: string) => {
       const r = reviews[fdi];
       if (!r) return null;
+      // AN ACCEPTANCE BINDS TO THE OUTLINE HE SAW. If the design changed after he accepted it, the verdict is kept and
+      // flagged for a second look: it is never dropped into review_issues, where it would vanish from the case.
+      if (r.verdict === "accept_unchanged") {
+        const changed = !!manual && !!r.accepted_sig && !!sig && r.accepted_sig !== sig;
+        return { ...r, effort: { edit_actions: 0 }, ...(changed ? { needs_reaccept: true } : {}) };
+      }
       const withEffort = { ...r, effort: { edit_actions: r.effort.edit_actions + (manual ? 1 : 0) } };
       if (validReview(withEffort)) return withEffort;
-      reviewIssues.push({ fdi, reason: "the verdict and the edit disagree (accepted unchanged, but the outline was retraced)" });
+      reviewIssues.push({ fdi, reason: "the verdict and the edit disagree (a retrace was recorded, so the verdict and the outline do not match)" });
       return null;
     };
     const teeth = teethFromDesign(designTab, (c, w) => manualContourNear(c.x, c.y, w)).map((t) => ({
@@ -2227,7 +2234,7 @@ useEffect(() => {
       // the dentist's verdict, and the app's own confidence flag beside it. Neither is derived from the other.
       // The verdict says what he decided; the edit count says what the app actually did. A retrace is one meaningful action,
       // counted here and never inferred from the clock.
-      review: reviewedFor(t.fdi, t.manual),
+      review: reviewedFor(t.fdi, t.manual, toothSignature(t.design)),
       confidence: confidenceOf(!!lowByFdi.get(t.fdi), lowByFdi.get(t.fdi) ? ["clipped_mask"] : []),
     }));
     // The observation identity for this save: a random local id made when this case was first opened, and a save counter.

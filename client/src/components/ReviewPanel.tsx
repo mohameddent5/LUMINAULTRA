@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { approveAll, approveAllPlan, markCannotJudge, REVIEW_REGIONS, DATA_ORIGINS, type ReviewMap, type ReviewRegion, type DataOrigin } from "@/lib/review";
 
-export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string; /** why this tooth has no ideal outline drawn, when it has none */ idealNote?: string }
+export interface ReviewPanelTooth { fdi: number; label: string; displayed: boolean; lowConfidence?: string; /** why this tooth has no ideal outline drawn, when it has none */ idealNote?: string; /** fingerprint of the outline on screen now, so an acceptance binds to the outline he actually saw */ sig?: string }
 
 const VERDICTS = [
   { id: "accept_unchanged", label: "Accept as is" },
@@ -38,7 +38,8 @@ export function ReviewPanel(props: {
   const plan = approveAllPlan(teeth.map((t) => ({ fdi: t.fdi, displayed: t.displayed, lowConfidence: !!t.lowConfidence, excludedReason: "the design did not display this tooth" })));
   const set = (fdi: number, verdict: (typeof VERDICTS)[number]["id"]) => {
     const cur = reviews[fdi];
-    onChange({ ...reviews, [fdi]: { verdict, target, regions: verdict === "minor_touchup" || verdict === "redraw" ? (cur?.regions ?? []) : [], effort: { edit_actions: cur?.effort.edit_actions ?? 0 }, at: at() } });
+    const tooth = teeth.find((x) => x.fdi === fdi);
+    onChange({ ...reviews, [fdi]: { verdict, target, regions: verdict === "minor_touchup" || verdict === "redraw" ? (cur?.regions ?? []) : [], effort: { edit_actions: cur?.effort.edit_actions ?? 0 }, at: at(), ...(verdict === "accept_unchanged" && tooth?.sig ? { accepted_sig: tooth.sig } : {}) } });
   };
   const toggleRegion = (fdi: number, region: ReviewRegion) => {
     const cur = reviews[fdi];
@@ -130,6 +131,11 @@ export function ReviewPanel(props: {
                 ))}
               </div>
               {t.idealNote && <p className={`mt-1 text-xs ${muted}`} data-testid={`review-ideal-${t.fdi}`}>{t.idealNote}</p>}
+              {/* An acceptance binds to the outline he saw. If the design moved under it, he is told here, in the review,
+                  and the accept button is there to confirm the new outline. The verdict is never silently dropped. */}
+              {t.sig && r?.verdict === "accept_unchanged" && r.accepted_sig && r.accepted_sig !== t.sig && (
+                <p className="mt-1 text-xs text-amber-400" data-testid={`review-stale-${t.fdi}`}>The outline changed after you accepted it: accept it again.</p>
+              )}
               {r && (r.verdict === "minor_touchup" || r.verdict === "redraw") && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className={`text-xs ${muted}`}>What needed correcting:</span>

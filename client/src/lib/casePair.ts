@@ -203,7 +203,9 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
       // A review that does not hold together is refused here, naming the tooth, rather than exported as something a report
       // would count. A tooth he never decided on is written as not_reviewed, so it has its own shape in the file.
       if (t.review && !validReview(t.review)) throw new Error(`case tooth ${t.fdi}: the review is not valid (verdict, target, regions or edit count)`);
-      const review: ExportedReview = reviewForExport(t.review);
+      const reviewRaw: ExportedReview & { needs_reaccept?: boolean } = reviewForExport(t.review);
+      // the flag lives on the row, not inside the verdict: the verdict stays the dentist's own words
+      const { needs_reaccept: needsReaccept, ...review } = reviewRaw;
       const retraced = !!(t.manual && t.manual.length >= 3);
       return {
         fdi: t.fdi,
@@ -231,9 +233,12 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
         // what the dentist ended up with. Null unless he edited this tooth: a row where he did nothing must not read as a
         // row where he approved something, or a model learns that every case was accepted exactly as proposed.
         review,
+        // An acceptance binds to the outline he actually saw. When the design changed after he accepted it, the row says
+        // so: the verdict is kept, and needs_reaccept marks it for a second look rather than dropping it.
+        needs_reaccept: !!needsReaccept,
         // when he accepted the proposal as it stands, the zero delta is written down here rather than left to be inferred
         // from the verdict alone. Null on every other row, including a retrace, whose own outline is in accepted below.
-        accepted_ref: review.verdict === "accept_unchanged" && !retraced ? "proposal" : null,
+        accepted_ref: review.verdict === "accept_unchanged" && !retraced && !needsReaccept ? "proposal" : null,
         confidence: t.confidence ?? null,
         accepted: t.manual && t.manual.length >= 3
           ? measurement({ outline: t.manual, cervical: t.cervical, source: "edited", marginSource: t.marginSource })

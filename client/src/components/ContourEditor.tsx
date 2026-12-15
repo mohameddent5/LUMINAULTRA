@@ -67,7 +67,16 @@ export function ContourEditor({ src, contours, caseKey, muted, card, mouth, clea
   const polys = useMemo(() => cps.map((c) => toPolygon(c)), [cps]);
   const flags = useMemo(() => recheckOverlaps(polys), [polys]);
   useEffect(() => {
-    const ed = polys.filter((_, t) => t >= nL && t < cur.length - nR && cur[t] !== auto[t] && !insSet.current.has(auto[t]));
+    // A tooth counts as edited when its SHAPE moved, not when its array is a different object. The reference test used
+    // to mark every tooth edited as soon as the saved edits were restored or the list was rebuilt, so a tooth he never
+    // touched was published as his own outline, exported as edited, and any acceptance on it was refused as a
+    // contradiction. Comparing the points costs a few dozen subtractions and cannot mistake a rebuild for an edit.
+    const moved = (a: Pt[], b: Pt[]) => {
+      if (a.length !== b.length) return true;
+      for (let i = 0; i < a.length; i++) if (Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y) > 1) return true;
+      return false;
+    };
+    const ed = polys.filter((_, t) => t >= nL && t < cur.length - nR && moved(cur[t], auto[t]) && !insSet.current.has(auto[t]));
     setManualContours(log.length && ed.length ? ed : null);
     setManualAdds(polys.filter((_, t) => t < nL || t >= cur.length - nR || insSet.current.has(auto[t])));
   }, [polys, log.length, nL, nR]); // eslint-disable-line react-hooks/exhaustive-deps

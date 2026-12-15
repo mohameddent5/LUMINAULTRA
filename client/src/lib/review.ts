@@ -44,6 +44,11 @@ export interface ToothReview {
   /** meaningful edit actions the app performed on this tooth. Not elapsed time. */
   effort: { edit_actions: number };
   at: string;
+  /** the outline he was looking at when he decided, as a fingerprint. An acceptance binds to THAT outline: if the design
+   *  changes afterwards, the review can say so instead of the acceptance being dropped as a contradiction. */
+  accepted_sig?: string;
+  /** set by the export, never stored: the design changed after he accepted, so this tooth needs accepting again */
+  needs_reaccept?: boolean;
 }
 
 export type ReviewMap = Record<number, ToothReview>;
@@ -102,6 +107,17 @@ export function validReview(r: unknown): r is ToothReview {
   // accept_unchanged with regions or with edits contradicts itself: something was changed, so it was not unchanged
   if (v.verdict === "accept_unchanged" && (v.regions.length > 0 || n > 0)) return false;
   return true;
+}
+
+/** A fingerprint of one tooth's displayed outline, at the moment he looked at it. */
+export function toothSignature(outline: { x: number; y: number }[]): string {
+  if (!outline || outline.length < 3) return "none";
+  let h = 0x811c9dc5;
+  for (const p of outline) for (const v of [Math.round(p.x), Math.round(p.y)]) {
+    h = Math.imul(h ^ (v & 0xff), 0x01000193);
+    h = Math.imul(h ^ ((v >> 8) & 0xff), 0x01000193);
+  }
+  return `${outline.length}:${(h >>> 0).toString(36)}`;
 }
 
 /** The review row an export writes for one tooth: the dentist's own verdict when he gave one, or not_reviewed when he did
