@@ -10,7 +10,7 @@ import { DsdFlow, reportRows, GOAL, SRC } from "@/components/DsdFlow";
 import { renderDentistReport } from "@/lib/dentistReport";
 import { autoDesign, getRulerScale, setRulerScale, type AutoDesign, type RatioSetId } from "@/lib/autoDesign";
 import { renderExportDesign } from "@/lib/designDraw";
-import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, type CaseCalibration } from "@/lib/casePair";
+import { buildCaseSidecar, caseId as makeCaseId, teethFromDesign, toPhotoSpace, SHARE_PANEL_W, SHARE_BAR_H, type CaseCalibration } from "@/lib/casePair";
 import { designForExport } from "@/lib/autoDesign";
 import { makePatientKey, confidenceOf, profileId, validReview, readStoredReview, proposalSignature, proposalTag, writeStoredReview, contourKeyPrefix, readPatients, writePatients, newPatientRecord, patientById, nextSaveIdentity, type ReviewMap, type DataOrigin, type PatientRecord } from "@/lib/review";
 import { ReviewPanel, type ReviewPanelTooth } from "@/components/ReviewPanel";
@@ -1946,9 +1946,10 @@ useEffect(() => {
     const a0 = designExport.canvas || afterRef.current;
     const { o, a } = o0 && a0 ? cropBoth(o0, a0) : { o: o0 as HTMLCanvasElement, a: a0 as HTMLCanvasElement };
     if (!o || !a) return null;
-    const w = 900;
+    // the same numbers the sidecar records under design_render.share_picture, so the file describes this exact image
+    const w = SHARE_PANEL_W;
     const h = Math.round((o.height / o.width) * w);
-    const bar = 90;
+    const bar = SHARE_BAR_H;
     const c = document.createElement("canvas");
     c.width = w * 2;
     c.height = h + bar;

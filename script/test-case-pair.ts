@@ -112,5 +112,20 @@ check("a case with no teeth is still valid", Array.isArray(empty.teeth) && empty
   const g7 = idealGhostPlan(100, 90, mm, true);
   check("a NARROWER ideal inside the limit is drawn with a negative delta", g7.layer === "drawn" && g7.deltaPx === -10, `${g7.layer} ${g7.deltaPx}`);
 }
+// the file describes its own shared picture: the recorded crop and layout reproduce the image's size exactly
+{
+  const sc = buildCaseSidecar({
+    id: "case-1", at: new Date("2026-12-15T10:00:00Z"), appVersion: "t", frame: { w: 1280, h: 1024 },
+    photoName: "p.jpg", designName: "d.jpg", view: { value: "retracted", basis: "t" }, calibration: null, grade: "B",
+    teeth: [], designCrop: { x: 125, y: 226, w: 1071, h: 375, scale: 1 },
+  } as never);
+  const sp = (sc.design_render as { share_picture?: { crop: { w_px: number; h_px: number }; panel_w: number; bar_h: number; panel_h: number; size_px: { w: number; h: number } } }).share_picture;
+  check("the sidecar records the shared picture's crop", !!sp && sp.crop.w_px === 1071 && sp.crop.h_px === 375);
+  check("and a size that follows from that crop alone",
+    !!sp && sp.panel_h === Math.round((sp.crop.h_px / sp.crop.w_px) * sp.panel_w) && sp.size_px.w === sp.panel_w * 2 && sp.size_px.h === sp.panel_h + sp.bar_h,
+    sp ? `${sp.size_px.w}x${sp.size_px.h}` : "");
+  check("the recorded size is the size the app draws", !!sp && sp.size_px.w === 1800 && sp.size_px.h === 405, sp ? `${sp.size_px.w}x${sp.size_px.h}` : "");
+}
+
 console.log(failed === 0 ? "\ncase pair: all checks passed" : `\ncase pair: ${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

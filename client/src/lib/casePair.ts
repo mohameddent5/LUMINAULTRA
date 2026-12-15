@@ -16,6 +16,9 @@ import { outlineSentence } from "./autoDesign";
 import { KEY_SCOPE_NOTE, isPatientKey, validReview, collectionOf, isDataOrigin, type ToothReview, type DataOrigin } from "./review";
 
 export const CASE_PAIR_SCHEMA = "1.2.0";
+/** The shared picture: two panels side by side and a caption bar under them. Recorded so the file describes its own image. */
+export const SHARE_PANEL_W = 900;
+export const SHARE_BAR_H = 90;
 export const CASE_GRADE_SCALE = "app_grade_v1";
 
 export type Pt = { x: number; y: number };
@@ -179,10 +182,16 @@ export function buildCaseSidecar(inp: CasePairInput): Record<string, unknown> {
       width_px: inp.frame.w,
       height_px: inp.frame.h,
       coordinate_space: "source_photo",
-      // the shared picture is this crop of the render at this scale; without it a reader cannot reproduce what was shared
-      crop: inp.designCrop ? { x_px: Math.round(inp.designCrop.x), y_px: Math.round(inp.designCrop.y), w_px: Math.round(inp.designCrop.w), h_px: Math.round(inp.designCrop.h) } : null,
-      share_scale: inp.designCrop ? Math.round(inp.designCrop.scale * 1000) / 1000 : null,
-      share_size_px: inp.designCrop ? { w: Math.round(inp.designCrop.w * inp.designCrop.scale), h: Math.round(inp.designCrop.h * inp.designCrop.scale) } : null,
+      // HOW THE SHARED PICTURE IS MADE, in full: this crop of the render, drawn at panel_w per panel (before, design),
+      // over a caption bar of bar_h. Those four numbers reproduce the shared file's size from the file alone.
+      share_picture: inp.designCrop ? {
+        crop: { x_px: Math.round(inp.designCrop.x), y_px: Math.round(inp.designCrop.y), w_px: Math.round(inp.designCrop.w), h_px: Math.round(inp.designCrop.h) },
+        panel_w: SHARE_PANEL_W,
+        bar_h: SHARE_BAR_H,
+        panel_h: Math.round((inp.designCrop.h / inp.designCrop.w) * SHARE_PANEL_W),
+        size_px: { w: SHARE_PANEL_W * 2, h: Math.round((inp.designCrop.h / inp.designCrop.w) * SHARE_PANEL_W) + SHARE_BAR_H },
+        panels: ["before", "design"],
+      } : null,
     },
     teeth: inp.teeth.map((t) => {
       // A row that carries a displayed proposal must say which path drew it. Refusing here is cheaper than shipping a
