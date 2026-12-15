@@ -1928,7 +1928,7 @@ useEffect(() => {
     const cy = d.poly.reduce((a, q) => a + q.y, 0) / Math.max(1, d.poly.length);
     const manual = manualContourNear(cx, cy, Math.max(1, d.wPx ?? (d.wMm || 1) * 10));
     return { fdi: d.fdi, label: d.name, displayed: true, lowConfidence: d.lowConfidence, idealNote: idealReason(d.idealLayer, d.idealNotDrawn), sig: toothSignature(manual ?? d.poly) };
-  }), [designTab]);
+  }), [designTab, contourTick]);
 
   /* One tap on the tooth row: rebuild the colour region from that point and re-read the row from it. */
   const applySeed = useCallback((pt: Pt) => {
