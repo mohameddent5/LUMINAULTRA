@@ -1672,7 +1672,10 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
   // on the outlines it is meant to follow; same curvature limits, so it cannot zigzag.
   let edgeCurveDrawn: P2[] | null = null;
   let incBasisDrawn = incBasis;
-  if (teeth.length >= 4 && !useArchFit) {
+  // No refit through the drawn edges when the tips curve is the line in use: the drawn crown bottoms already sit on the tips,
+  // so refitting a parabola through them replaces the line the tips curve drew with an average of itself - and that parabola
+  // is what ran off the biting edges and across the lower teeth in the 9:42 and 9:45 screenshots.
+  if (teeth.length >= 4 && !useArchFit && !tipsCurve) {
     const pd = teeth.map((t) => { const dx = t.edge.x - midX, dy = t.edge.y - edgeY; return { a: dx * cs + dy * sn, b: -dx * sn + dy * cs }; });
     const Md = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], vd = [0, 0, 0];
     for (const p of pd) { const r = [1, p.a, p.a * p.a]; for (let i = 0; i < 3; i++) { vd[i] += r[i] * p.b; for (let j = 0; j < 3; j++) Md[i][j] += r[i] * r[j]; } }
