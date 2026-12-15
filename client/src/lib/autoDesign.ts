@@ -1304,6 +1304,37 @@ export function autoDesign(inp: ScreenInput, photo?: HTMLCanvasElement | null, c
         }
       }
       // M10: long axis vs the facial-midline direction, in the roll-corrected plane frame.
+      // THE CROWN'S BOTTOM FOLLOWS THE TOOTH'S OWN INCISAL CONTOUR where the trace was accepted, anchored to the tips plane
+      // at the tip. The plane says where the biting edge sits; the trace says what shape it has across the width, which is
+      // measured rather than invented. Where no trace exists the plane alone draws it, and the tooth says so.
+      if (toothTrace && toothTrace.ok && toothTrace.outline.length > 6) {
+        const planeOf = (p: P2) => ({ a: (p.x - midX) * cs + (p.y - edgeY) * sn, b: -(p.x - midX) * sn + (p.y - edgeY) * cs });
+        const near = toothTrace.outline.map(planeOf).filter((q) => Math.abs(q.a - m) <= (w / 2) * 1.02);
+        if (near.length >= 6) {
+          // one value per column of the crown: the LOWEST traced point there is its incisal contour, the rest of the contour
+          // is the wall and the neck
+          const cols = 13, lo = m - w / 2, hi = m + w / 2, bins: number[][] = Array.from({ length: cols }, () => []);
+          for (const q of near) { const k = Math.min(cols - 1, Math.max(0, Math.floor(((q.a - lo) / (hi - lo)) * cols))); bins[k].push(q.b); }
+          const curve: { a: number; b: number }[] = [];
+          for (let k = 0; k < cols; k++) if (bins[k].length) curve.push({ a: lo + ((k + 0.5) / cols) * (hi - lo), b: Math.max(...bins[k]) });
+          if (curve.length >= 4) {
+            const at = (a: number) => {
+              if (a <= curve[0].a) return curve[0].b;
+              if (a >= curve[curve.length - 1].a) return curve[curve.length - 1].b;
+              for (let k = 1; k < curve.length; k++) if (curve[k].a >= a) { const p0 = curve[k - 1], p1 = curve[k]; return p0.b + (p1.b - p0.b) * ((a - p0.a) / Math.max(1e-6, p1.a - p0.a)); }
+              return curve[curve.length - 1].b;
+            };
+            // the tip stays on the plane: the whole traced contour is shifted by however far it sits from the plane at the
+            // crown's own centre, so the measured shape rides on the measured plane instead of replacing it
+            const anchor = edgeAt(m) - at(m);
+            const tol = 0.03 * Math.max(4, edgeB - topB);
+            for (const p of poly) {
+              const q = planeOf(p);
+              if (Math.abs(q.b - edgeAt(q.a)) <= tol) { const img = to(q.a, at(q.a) + anchor); p.x = img.x; p.y = img.y; }
+            }
+          }
+        }
+      }
       // Reported as the measured tilt of the traced tooth. It is only stated when the mask can carry it: a tooth a
       // few pixels across has no usable long axis. On a guided capture with 20-30 px teeth the principal axis of the
       // contour reported -25.7, -39.0, -2.0 and +17.5 deg on teeth that look upright, so a size floor and a second,
