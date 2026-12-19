@@ -1,0 +1,10 @@
+# Patient photographs are never committed.
+images/
+
+# Secrets: the database DSN file lives outside the repo.
+.env
+*.env
+
+__pycache__/
+*.pyc
+*.png

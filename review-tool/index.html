@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LuminaUltra mask review</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --accent:#58a6ff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  #app { display:grid; grid-template-columns:340px 1fr; grid-template-rows:48px 1fr; height:100vh; }
+  header { grid-column:1/3; display:flex; align-items:center; gap:14px; padding:0 14px;
+    background:var(--panel); border-bottom:1px solid var(--line); }
+  header .title { font-weight:600; letter-spacing:.2px; }
+  header .meta { color:var(--dim); }
+  header .spacer { flex:1; }
+  button { background:#21262d; color:var(--fg); border:1px solid var(--line); border-radius:6px;
+    padding:5px 10px; cursor:pointer; font-size:12px; }
+  button:hover { border-color:#8b949e; }
+  button.on { background:#1f6feb; border-color:#1f6feb; }
+  aside { overflow:auto; border-right:1px solid var(--line); background:var(--panel); }
+  .qhead { position:sticky; top:0; background:var(--panel); border-bottom:1px solid var(--line);
+    padding:8px 12px; color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.6px; }
+  .row { display:grid; grid-template-columns:26px 1fr auto; gap:8px; padding:6px 12px;
+    border-bottom:1px solid #21262d; cursor:pointer; align-items:center; }
+  .row:hover { background:#1c2128; }
+  .row.sel { background:#1f2d3d; box-shadow:inset 3px 0 0 var(--accent); }
+  .row .rank { color:var(--dim); font-variant-numeric:tabular-nums; }
+  .row .main { min-width:0; }
+  .row .f { font-weight:600; }
+  .row .sub { color:var(--dim); font-size:11px; }
+  .row .sev { font-variant-numeric:tabular-nums; font-weight:600; }
+  .noimg { color:#f0883e; font-size:11px; }
+  main { overflow:auto; position:relative; }
+  .stage { position:relative; margin:0 auto; }
+  .stage img { display:block; width:100%; height:auto; }
+  .stage svg { position:absolute; inset:0; width:100%; height:100%; }
+  .stage.natural { width:max-content; margin:0; }
+  .stage.natural img { width:auto; max-width:none; }
+  .stage.natural svg { position:absolute; inset:0; width:100%; height:100%; }
+  poly { vector-effect:non-scaling-stroke; }
+  .lab { font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace; paint-order:stroke;
+    stroke:#000; stroke-width:2.5px; stroke-linejoin:round; }
+  #empty { display:none; padding:40px; color:#f0883e; max-width:640px; line-height:1.6; }
+  #hud { position:fixed; right:14px; bottom:14px; background:#161b22ee; border:1px solid var(--line);
+    border-radius:8px; padding:10px 12px; min-width:230px; font-size:12px; }
+  #hud b { color:var(--accent); }
+  #hud .k { color:var(--dim); }
+  .legend { display:flex; gap:12px; align-items:center; color:var(--dim); font-size:11px; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="title">Mask review</span>
+    <span class="meta" id="hmeta"></span>
+    <span class="spacer"></span>
+    <span class="legend">
+      <span><i class="sw" style="background:#3fb950"></i>inside box</span>
+      <span><i class="sw" style="background:#d29922"></i>to 5%</span>
+      <span><i class="sw" style="background:#db6d28"></i>5-20%</span>
+      <span><i class="sw" style="background:#f85149"></i>over 20%</span>
+    </span>
+    <button id="prevF" title="previous frame">&#8592; frame</button>
+    <button id="nextF" title="next frame">frame &#8594;</button>
+    <button id="zoom" title="toggle 1:1">1:1</button>
+    <button id="boxes" class="on" title="show detection boxes">boxes</button>
+  </header>
+  <aside>
+    <div class="qhead">Worst first &middot; v_review_queue</div>
+    <div id="queue"></div>
+  </aside>
+  <main id="main">
+    <div class="stage" id="stage">
+      <img id="photo" alt="">
+      <svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+    <div id="empty"></div>
+  </main>
+</div>
+<div id="hud"><span class="k">no tooth selected</span></div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const state = { frame:null, data:null, sel:null, zoom:params.get("zoom")==="1", boxes:true, frames:[], queue:[] };
+
+const SEV = s => s == null ? "#8b949e" : s <= 0 ? "#3fb950" : s <= 0.05 ? "#d29922" : s <= 0.20 ? "#db6d28" : "#f85149";
+const fmt = (v,d=2) => v == null ? "-" : Number(v).toFixed(d);
+
+async function getJSON(u){ const r = await fetch(u); if(!r.ok) throw new Error(u+" "+r.status); return r.json(); }
+
+function renderQueue(){
+  const el = document.getElementById("queue");
+  el.innerHTML = "";
+  state.queue.forEach((q,i) => {
+    const row = document.createElement("div");
+    row.className = "row" + (String(q.frame_id)===String(state.frame) && q.slot===state.sel ? " sel" : "");
+    row.innerHTML = `<div class="rank">${i+1}</div>
+      <div class="main">
+        <div class="f">frame ${q.frame_id} &middot; slot ${q.slot}${q.fdi_machine!=null?" &middot; FDI "+q.fdi_machine:""}</div>
+        <div class="sub">conf ${fmt(q.confidence,4)} &middot; ${q.detector_source} &middot; ${fmt(q.overshoot_px,1)}px out${q.has_image?"":" &middot; <span class=noimg>no photo on disk</span>"}</div>
+      </div>
+      <div class="sev" style="color:${SEV(q.severity)}">${fmt(q.severity,3)}</div>`;
+    row.onclick = () => select(q.frame_id, q.slot);
+    el.appendChild(row);
+  });
+}
+
+function draw(){
+  const d = state.data;
+  const stage = document.getElementById("stage");
+  const img = document.getElementById("photo");
+  const svg = document.getElementById("overlay");
+  const empty = document.getElementById("empty");
+  document.getElementById("hmeta").textContent = d ? `frame ${d.frame_id} · split ${d.split} · ${d.teeth.length} teeth` : "";
+
+  if (!d || !d.image_url){
+    img.style.display = "none"; svg.innerHTML = "";
+    empty.style.display = "block";
+    empty.innerHTML = `The photograph for frame <b>${d?d.frame_id:"?"}</b> is not on disk in this sandbox.<br><br>
+      The archive path is <code>${d?d.archive_path:""}</code>, which lives inside the source deposit's
+      Dataset.zip. Nothing is drawn as a placeholder: the overlay would be meaningless without the real pixels.`;
+    stage.style.width = "0"; return;
+  }
+  empty.style.display = "none";
+  img.style.display = "block";
+  img.src = d.image_url;
+  stage.style.width = state.zoom ? "auto" : "100%";
+  stage.classList.toggle("natural", state.zoom);
+  svg.setAttribute("viewBox", `0 0 ${d.width} ${d.height}`);
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+
+  const parts = [];
+  for (const t of d.teeth){
+    const c = SEV(t.severity), isSel = t.slot === state.sel;
+    if (state.boxes && t.box_x1 != null){
+      parts.push(`<rect x="${t.box_x1}" y="${t.box_y1}" width="${t.box_w}" height="${t.box_h}"
+        fill="none" stroke="${c}" stroke-opacity="${isSel?0.95:0.45}" stroke-width="${isSel?1.6:1}"
+        stroke-dasharray="5 4"/>`);
+    }
+    const pts = t.polygon.map(p => p[0]+","+p[1]).join(" ");
+    parts.push(`<polygon points="${pts}" fill="${c}" fill-opacity="${isSel?0.28:0.10}"
+      stroke="${c}" stroke-width="${isSel?2.4:1.3}" stroke-opacity="${isSel?1:0.85}"/>`);
+    const cx = t.polygon.reduce((a,p)=>a+p[0],0)/t.polygon.length;
+    const cy = t.polygon.reduce((a,p)=>a+p[1],0)/t.polygon.length;
+    const label = `${t.slot}${t.fdi_machine!=null?" · "+t.fdi_machine:""} · ${fmt(t.confidence,2)} · ${fmt(t.severity,2)}`;
+    parts.push(`<text class="lab" x="${cx}" y="${cy}" fill="${isSel?"#ffffff":c}" text-anchor="middle">${label}</text>`);
+  }
+  svg.innerHTML = parts.join("");
+
+  if (state.zoom && state.sel != null){
+    const st = d.teeth.find(t => t.slot === state.sel);
+    if (st){
+      const xs = st.polygon.map(p=>p[0]), ys = st.polygon.map(p=>p[1]);
+      const cx = (Math.min(...xs)+Math.max(...xs))/2, cy = (Math.min(...ys)+Math.max(...ys))/2;
+      const m = document.getElementById("main");
+      m.scrollTo({ left: Math.max(0, cx - m.clientWidth/2), top: Math.max(0, cy - m.clientHeight/2), behavior:"instant" });
+    }
+  }
+
+  const sel = d.teeth.find(t => t.slot === state.sel);
+  const hud = document.getElementById("hud");
+  if (sel){
+    hud.innerHTML = `<div><b>frame ${d.frame_id} · slot ${sel.slot}</b></div>
+      <div><span class="k">tooth id</span> ${sel.tooth_id} &nbsp; <span class="k">FDI</span> ${sel.fdi_machine ?? "none"}</div>
+      <div><span class="k">confidence</span> ${fmt(sel.confidence,4)} &nbsp; <span class="k">source</span> ${sel.detector_source}</div>
+      <div><span class="k">box</span> ${fmt(sel.box_w,1)} x ${fmt(sel.box_h,1)} px</div>
+      <div><span class="k">overshoot</span> ${fmt(sel.overshoot_px,1)} px &nbsp; <span class="k">severity</span>
+        <span style="color:${SEV(sel.severity)}">${fmt(sel.severity,3)}</span></div>`;
+  } else {
+    hud.innerHTML = `<span class="k">no tooth selected</span>`;
+  }
+}
+
+async function loadFrame(fid, slot){
+  state.frame = String(fid); state.sel = slot ?? null;
+  document.getElementById("hmeta").textContent = "loading frame " + fid + "...";
+  state.data = await getJSON("/api/frame/" + encodeURIComponent(fid));
+  if (state.sel == null && state.data.teeth && state.data.teeth.length){
+    const worst = state.data.teeth.reduce((a,b)=> (b.severity??-1) > (a.severity??-1) ? b : a);
+    state.sel = worst.slot;
+  }
+  renderQueue(); draw();
+  const u = new URL(location); u.searchParams.set("frame", state.frame);
+  if (state.sel != null) u.searchParams.set("slot", state.sel);
+  history.replaceState(null,"",u);
+}
+
+function select(fid, slot){
+  if (String(fid) === state.frame && slot === state.sel) return;
+  loadFrame(fid, slot);
+}
+
+function stepFrame(dir){
+  const withImg = state.frames.filter(f => f.has_image);
+  if (!withImg.length) return;
+  const i = withImg.findIndex(f => String(f.frame_id) === state.frame);
+  const next = withImg[(i + dir + withImg.length) % withImg.length];
+  loadFrame(next.frame_id, null);
+}
+
+document.getElementById("prevF").onclick = () => stepFrame(-1);
+document.getElementById("nextF").onclick = () => stepFrame(1);
+document.getElementById("zoom").onclick = e => { state.zoom = !state.zoom; e.target.classList.toggle("on", state.zoom); draw(); };
+document.getElementById("boxes").onclick = e => { state.boxes = !state.boxes; e.target.classList.toggle("on", state.boxes); draw(); };
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowRight") stepFrame(1);
+  if (e.key === "ArrowLeft") stepFrame(-1);
+  if (e.key === "ArrowDown" && state.data){
+    const i = state.data.teeth.findIndex(t => t.slot === state.sel);
+    const n = state.data.teeth[Math.min(i+1, state.data.teeth.length-1)];
+    if (n) { state.sel = n.slot; renderQueue(); draw(); }
+  }
+  if (e.key === "ArrowUp" && state.data){
+    const i = state.data.teeth.findIndex(t => t.slot === state.sel);
+    const n = state.data.teeth[Math.max(i-1, 0)];
+    if (n) { state.sel = n.slot; renderQueue(); draw(); }
+  }
+});
+
+(async () => {
+  [state.queue, state.frames] = await Promise.all([getJSON("/api/queue"), getJSON("/api/frames")]);
+  const fid = params.get("frame") || (state.queue[0] && state.queue[0].frame_id);
+  const slot = params.get("slot") ? Number(params.get("slot")) : null;
+  await loadFrame(fid, slot);
+  window.__ready = true;
+})();
+</script>
+</body>
+</html>
